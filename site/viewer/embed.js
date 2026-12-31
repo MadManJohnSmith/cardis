@@ -17,32 +17,128 @@ import {
   decodeSectionCut,
   encodeSectionCut,
 } from "./section.js";
-import { fetchRemoteModels, parseViewerHash } from "./url_loader.js";
+import {
+  buildViewerHash,
+  fetchRemoteModels,
+  formatViewPose,
+  parseViewerHash,
+} from "./url_loader.js";
 
 const els = {
   canvas: document.getElementById("scene"),
   status: document.getElementById("embed-status"),
+  errorWrap: document.getElementById("error-wrap"),
   errorPanel: document.getElementById("error-panel"),
-  errorClass: document.getElementById("error-class"),
+  errorTitle: document.getElementById("error-title"),
   errorDetail: document.getElementById("error-detail"),
-  errorNext: document.getElementById("error-next"),
+  retryBtn: document.getElementById("embed-retry-btn"),
+  openFullLink: document.getElementById("embed-open-full-link"),
+  resetViewBtn: document.getElementById("reset-view"),
   openLink: document.getElementById("open-in-cardis"),
 };
 
-const NEXT_STEPS = [
-  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
-  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
-  [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total)."],
-  [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure Access-Control-Allow-Origin on the host."],
-  [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 .CATPart or .CATProduct file."],
-  [/^truncated/, "The file seems to be cut short."],
-  [/^missing-(product-)?file/, "A file the assembly needs is missing."],
-  [/^webgl-unavailable/, "Turn on hardware acceleration or open this page in another browser."],
-];
+const EMBED_BG_DARK = 0x141517;
+const EMBED_BG_LIGHT = 0xf4f5f7;
 
-function nextStep(cls) {
-  const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
-  return hit ? hit[1] : "Open the full viewer for diagnostic details.";
+function resolveTheme() {
+  const query = new URLSearchParams(window.location.search || "");
+  let raw = (query.get("theme") || "").trim().toLowerCase();
+  if (!raw) {
+    const hash = window.location.hash || "";
+    const m = /(?:^|[#&$])theme=([^&$]+)/i.exec(hash);
+    if (m) {
+      try {
+        raw = decodeURIComponent(m[1]).trim().toLowerCase();
+      } catch {
+        raw = m[1].trim().toLowerCase();
+      }
+    }
+  }
+  return raw === "light" ? "light" : "dark";
+}
+
+function applyTheme(theme) {
+  if (document.documentElement) {
+    if (theme === "light") {
+      document.documentElement.dataset.theme = "light";
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+  }
+  if (renderer) {
+    renderer.setClearColor(theme === "light" ? EMBED_BG_LIGHT : EMBED_BG_DARK);
+  }
+  viewerState.theme = theme;
+}
+
+function describeEmbedError(cls, detail) {
+  const code = String(cls || "");
+  if (/^no-model/.test(code)) {
+    return {
+      title: "No model specified",
+      message: "Provide a public HTTPS model link in #model=, or use ?sample= or ?flatAssembly= to load a 3D model.",
+    };
+  }
+  if (/^invalid-url-scheme/.test(code)) {
+    return {
+      title: "Could not load remote model",
+      message: "The model link could not be reached or uses an unsupported protocol. Only public HTTPS links are allowed for embedded models.",
+    };
+  }
+  if (/^remote-http-error/.test(code)) {
+    const statusMatch = /HTTP\s+(\d{3})/i.exec(detail || "");
+    const statusNote = statusMatch ? ` (HTTP ${statusMatch[1]})` : "";
+    return {
+      title: "Could not load remote model",
+      message: `The remote server could not return this model${statusNote}. Check that the link is spelled correctly and publicly reachable without authentication.`,
+    };
+  }
+  if (/^remote-cors-error/.test(code)) {
+    return {
+      title: "Could not load remote model",
+      message: "The hosting server blocked cross-origin browser access (CORS) or the network request failed. Check your connection or host CORS settings and try again.",
+    };
+  }
+  if (/^remote-size-limit/.test(code)) {
+    return {
+      title: "Model exceeds size limit",
+      message: "This remote model exceeds the browser safety limit (128 MiB per file, 512 MiB total).",
+    };
+  }
+  if (/^(not-catia|not-a-catpart)/.test(code)) {
+    return {
+      title: "Unsupported file format",
+      message: "This file does not appear to be a CATIA V5 .CATPart or .CATProduct model.",
+    };
+  }
+  if (/^empty-mesh/.test(code)) {
+    return {
+      title: "No 3D surface found",
+      message: "The file decoded without any drawable 3D surface geometry.",
+    };
+  }
+  if (/^truncated/.test(code)) {
+    return {
+      title: "Incomplete model file",
+      message: "The model file appears to be truncated or incomplete.",
+    };
+  }
+  if (/^missing-(product-)?file/.test(code)) {
+    return {
+      title: "Missing assembly file",
+      message: "A required file for this assembly is missing.",
+    };
+  }
+  if (/^webgl-unavailable/.test(code)) {
+    return {
+      title: "3D graphics unavailable",
+      message: "WebGL could not be initialized. Enable hardware acceleration or open this page in another browser.",
+    };
+  }
+  return {
+    title: "Could not load model",
+    message: detail || "Open the full viewer for diagnostic details.",
+  };
 }
 
 function setStatus(text, hidden = false) {
@@ -53,27 +149,69 @@ function setStatus(text, hidden = false) {
 
 function showError(cls, detail) {
   if (!els.errorPanel) return;
+  const { title, message } = describeEmbedError(cls, detail);
+  if (els.errorWrap) els.errorWrap.hidden = false;
   els.errorPanel.hidden = false;
-  if (els.errorClass) els.errorClass.textContent = cls || "error";
-  if (els.errorDetail) els.errorDetail.textContent = detail || "";
-  if (els.errorNext) els.errorNext.textContent = nextStep(cls);
+  els.errorPanel.dataset.errorClass = cls || "error";
+  if (els.errorTitle) els.errorTitle.textContent = title;
+  if (els.errorDetail) els.errorDetail.textContent = message;
   setStatus("", true);
 }
 
 function clearError() {
   if (!els.errorPanel) return;
+  if (els.errorWrap) els.errorWrap.hidden = true;
   els.errorPanel.hidden = true;
-  if (els.errorClass) els.errorClass.textContent = "";
+  delete els.errorPanel.dataset.errorClass;
   if (els.errorDetail) els.errorDetail.textContent = "";
-  if (els.errorNext) els.errorNext.textContent = "";
+}
+
+function buildOpenInCardisHref() {
+  const target = new URL("viewer.html", window.location.href);
+  const query = new URLSearchParams(window.location.search || "");
+  query.delete("theme");
+  const hashState = parseViewerHash(window.location.hash || "");
+  const isLoaded = viewerState.status === "loaded" && typeof orbit !== "undefined";
+  const viewStr = isLoaded ? formatViewPose(orbit.pose()) : null;
+  const projStr = isLoaded
+    ? (projectionMode === "orthographic" ? "ortho" : null)
+    : (hashState.proj || query.get("proj") || null);
+  const cutStr = isLoaded ? viewerState.cut : (hashState.cut || query.get("cut") || null);
+
+  if (hashState.models.length > 0) {
+    target.search = query.toString() ? `?${query.toString()}` : "";
+    target.hash = buildViewerHash({
+      models: hashState.models,
+      view: viewStr || hashState.view,
+      proj: projStr,
+      cut: cutStr,
+    });
+    return target.toString();
+  }
+
+  if (viewStr) {
+    query.set("view", viewStr);
+  }
+  if (projStr) {
+    query.set("proj", projStr);
+  } else if (isLoaded) {
+    query.delete("proj");
+  }
+  if (cutStr) {
+    query.set("cut", cutStr);
+  } else if (isLoaded) {
+    query.delete("cut");
+  }
+  const qs = query.toString();
+  target.search = qs ? `?${qs}` : "";
+  target.hash = "";
+  return target.toString();
 }
 
 function updateOpenInCardisLink() {
-  if (!els.openLink) return;
-  const target = new URL("viewer.html", window.location.href);
-  target.search = window.location.search;
-  target.hash = window.location.hash;
-  els.openLink.href = target.toString();
+  const href = buildOpenInCardisHref();
+  if (els.openLink) els.openLink.href = href;
+  if (els.openFullLink) els.openFullLink.href = href;
 }
 
 const viewerState = {
@@ -83,12 +221,15 @@ const viewerState = {
   error: null,
   view: null,
   cut: null,
+  projection: "perspective",
+  theme: "dark",
 };
 
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
 } catch (err) {
+  applyTheme(resolveTheme());
   showError("webgl-unavailable", String(err && err.message ? err.message : err));
   viewerState.status = "failed";
   viewerState.error = { error_class: "webgl-unavailable", detail: String(err) };
@@ -96,11 +237,15 @@ try {
   throw err;
 }
 
-renderer.setClearColor(0x111214);
+applyTheme(resolveTheme());
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const perspCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
+let camera = perspCamera;
+let projectionMode = "perspective";
 scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
-scene.add(camera);
+scene.add(perspCamera);
+scene.add(orthoCamera);
 const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
 camera.add(key);
@@ -117,13 +262,40 @@ function requestRender() {
 }
 els.canvas.addEventListener("webglcontextrestored", requestRender);
 
-const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
+const orbit = createCadOrbit(camera, els.canvas, {
+  onChange: () => {
+    requestRender();
+    publishState();
+    updateOpenInCardisLink();
+  },
+});
 const assemblyScene = new AssemblyScene(scene, { defaultMaterial: null, applyRootBasis: true });
 
 let meshObject = null;
 let edgesObject = null;
 let sceneBounds = null;
+let initialViewSnapshot = null;
 let wasmReadyPromise = null;
+
+function setProjection(mode) {
+  const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
+  if (nextMode === projectionMode) return;
+  const nextCamera = nextMode === "orthographic" ? orthoCamera : perspCamera;
+  nextCamera.add(key);
+  nextCamera.add(key.target);
+  camera = nextCamera;
+  projectionMode = nextMode;
+  viewerState.projection = projectionMode;
+  const w = Math.max(window.innerWidth, 1);
+  const h = Math.max(window.innerHeight, 1);
+  const aspect = w / h;
+  perspCamera.aspect = aspect;
+  perspCamera.updateProjectionMatrix();
+  orbit.setCamera(camera, { aspect, fov: perspCamera.fov });
+  requestRender();
+  publishState();
+  updateOpenInCardisLink();
+}
 
 async function ensureWasmReady() {
   if (!wasmReadyPromise) {
@@ -145,10 +317,12 @@ function publishState() {
 function resize() {
   const w = Math.max(window.innerWidth, 1);
   const h = Math.max(window.innerHeight, 1);
+  const aspect = w / h;
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(window.devicePixelRatio || 1);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  perspCamera.aspect = aspect;
+  perspCamera.updateProjectionMatrix();
+  orbit.setAspect(aspect);
   orbit.update();
   requestRender();
 }
@@ -179,13 +353,53 @@ function currentFit() {
   return sceneBounds || { center: new THREE.Vector3(), radius: 10 };
 }
 
+function captureInitialViewSnapshot(customPose = null) {
+  const pose = customPose || orbit.pose();
+  initialViewSnapshot = {
+    hasCustomPose: Boolean(customPose),
+    pose: {
+      az: pose.az,
+      pol: pose.pol,
+      radius: pose.radius,
+      target: [...pose.target],
+      up: [...pose.up],
+    },
+    projection: projectionMode,
+  };
+}
+
+function resetView() {
+  if (viewerState.status !== "loaded") return;
+  if (initialViewSnapshot) {
+    setProjection(initialViewSnapshot.projection);
+    if (initialViewSnapshot.hasCustomPose) {
+      orbit.setPose(initialViewSnapshot.pose);
+    } else {
+      orbit.setPreset("iso", currentFit());
+    }
+  } else {
+    orbit.setPreset("iso", currentFit());
+  }
+  requestRender();
+  publishState();
+  updateOpenInCardisLink();
+}
+
 function applyViewAndCut() {
   const hashState = parseViewerHash(window.location.hash || "");
   const query = new URLSearchParams(window.location.search || "");
+  const projRaw = (hashState.proj || query.get("proj") || "").trim().toLowerCase();
+  if (projRaw === "ortho" || projRaw === "orthographic") {
+    setProjection("orthographic");
+  } else {
+    setProjection("perspective");
+  }
   const viewRaw = hashState.view || query.get("view") || "";
   const v = viewRaw.split(",").map(Number);
+  let customPose = null;
   if (v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
-    orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+    customPose = { az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) };
+    orbit.setPose(customPose);
   }
   const cutRaw = hashState.cut || query.get("cut") || "";
   const decodedCut = decodeSectionCut(cutRaw);
@@ -199,8 +413,10 @@ function applyViewAndCut() {
     renderer.clippingPlanes = [];
     viewerState.cut = null;
   }
+  captureInitialViewSnapshot(customPose);
   requestRender();
   publishState();
+  updateOpenInCardisLink();
 }
 
 function renderPartGeometry(vertices, triangles, triColors = null) {
@@ -448,6 +664,8 @@ let bootSeq = 0; // a newer hashchange wins over a slower fetch
 
 async function bootFromLocation() {
   const seq = ++bootSeq;
+  applyTheme(resolveTheme());
+  clearError();
   updateOpenInCardisLink();
   const hashState = parseViewerHash(window.location.hash || "");
   const query = new URLSearchParams(window.location.search || "");
@@ -481,7 +699,9 @@ async function bootFromLocation() {
     }
     showError("no-model", "No model URL was provided. Pass #model=<https-url>, ?sample=..., or ?flatAssembly=...");
     viewerState.status = "failed";
+    viewerState.error = { error_class: "no-model", detail: "No model URL was provided." };
     publishState();
+    updateOpenInCardisLink();
   } catch (err) {
     if (seq !== bootSeq) return;
     clearScene();
@@ -492,8 +712,28 @@ async function bootFromLocation() {
     viewerState.error = { error_class: errorClass, detail };
     showError(errorClass, detail);
     publishState();
+    updateOpenInCardisLink();
   }
 }
+
+if (els.retryBtn) {
+  els.retryBtn.addEventListener("click", () => {
+    bootFromLocation();
+  });
+}
+if (els.resetViewBtn) {
+  els.resetViewBtn.addEventListener("click", () => {
+    resetView();
+  });
+}
+window.addEventListener("keydown", (ev) => {
+  if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || ev.target?.isContentEditable) return;
+  if (ev.key === "r" || ev.key === "R") {
+    resetView();
+  }
+});
 
 resize();
 bootFromLocation();

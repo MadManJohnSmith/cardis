@@ -278,6 +278,17 @@
     [/^Excluded from volume\/mass: /, "Excluidas de volumen/masa: "],
     [/(\d+) open-shell\b/g, "$1 cáscara abierta"],
     [/(\d+) without mass data\b/g, "$1 sin datos de masa"],
+    // Remote URL modal validation & fetch recovery
+    [/^Fetching…$/, "Descargando…"],
+    [/^Fetching (\d+)\/(\d+)…$/, "Descargando $1/$2…"],
+    [/^Fetching remote model…$/, "Descargando modelo remoto…"],
+    [/^Fetching (\d+) remote files…$/, "Descargando $1 archivos remotos…"],
+    [/^Fetching remote file (\d+)\/(\d+)…$/, "Descargando archivo remoto $1/$2…"],
+    [/^Failed to load remote model$/, "No se pudo cargar el modelo remoto"],
+    [/^Please enter at least one HTTPS URL\.$/, "Ingresa al menos una URL HTTPS."],
+    [/^Edit URL$/, "Editar URL"],
+    [/^Retry$/, "Reintentar"],
+    [/^Load$/, "Cargar"],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

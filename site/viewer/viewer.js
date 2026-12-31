@@ -127,6 +127,7 @@ import {
   buildEmbedUrl,
   buildViewerHash,
   fetchRemoteModels,
+  parseUrlList,
   parseViewerHash,
 } from "./url_loader.js";
 
@@ -155,6 +156,8 @@ const els = {
   errorDetail: document.getElementById("error-detail"),
   errorReportLink: document.getElementById("error-report-link"),
   errorAddMissing: document.getElementById("error-add-missing"),
+  errorEditUrl: document.getElementById("error-edit-url"),
+  errorRetryUrl: document.getElementById("error-retry-url"),
   errorTryAnother: document.getElementById("error-try-another"),
   errorLoadSample: document.getElementById("error-load-sample"),
   gate: document.getElementById("gate"),
@@ -1875,6 +1878,8 @@ function buildIssueReportUrl(cls, detail, inspect, fileName) {
   return `${ISSUE_REPORT_BASE}?${params.toString()}`;
 }
 
+const REMOTE_ERROR_CLASS_RE = /^(invalid-url-scheme|remote-http-error|remote-size-limit|remote-cors-error)$/;
+
 function showError(cls, detail) {
   els.errorPanel.hidden = false;
   els.errorClass.textContent = cls;
@@ -1889,8 +1894,18 @@ function showError(cls, detail) {
       viewerState.fileName,
     );
   }
+  const isRemoteError = REMOTE_ERROR_CLASS_RE.test(cls || "");
   if (els.errorAddMissing) {
     els.errorAddMissing.hidden = !/^missing-/.test(cls || "");
+  }
+  if (els.errorEditUrl) {
+    els.errorEditUrl.hidden = !isRemoteError;
+  }
+  if (els.errorRetryUrl) {
+    els.errorRetryUrl.hidden = !(isRemoteError && lastRemoteUrls.length > 0);
+  }
+  if (els.errorTryAnother) {
+    els.errorTryAnother.hidden = isRemoteError;
   }
 }
 
@@ -1905,6 +1920,15 @@ function clearError() {
   }
   if (els.errorAddMissing) {
     els.errorAddMissing.hidden = true;
+  }
+  if (els.errorEditUrl) {
+    els.errorEditUrl.hidden = true;
+  }
+  if (els.errorRetryUrl) {
+    els.errorRetryUrl.hidden = true;
+  }
+  if (els.errorTryAnother) {
+    els.errorTryAnother.hidden = false;
   }
 }
 
@@ -3057,44 +3081,61 @@ function clearModelHash() {
   }
 }
 
-async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEpoch()) {
+var lastRemoteUrls = [];
+var lastRemoteUpdateHash = true;
+
+async function loadFromUrls(urls, { updateHash = true, prefetched = null } = {}, epoch = nextLoadEpoch()) {
+  const urlList = Array.isArray(urls) ? [...urls] : [];
+  if (urlList.length > 0) {
+    lastRemoteUrls = urlList;
+    lastRemoteUpdateHash = Boolean(updateHash);
+  }
+  const hadLoadedModel = viewerState.status === "loaded" && !els.canvas.hidden;
   clearError();
-  viewerState.status = "decoding";
+  if (!hadLoadedModel) {
+    viewerState.status = "decoding";
+  }
   viewerState.error = null;
   publishState();
-  setStatus(
-    urls.length === 1
-      ? "Fetching remote model…"
-      : `Fetching ${urls.length} remote files…`,
-  );
 
-  let fetched;
-  try {
-    fetched = await fetchRemoteModels(urls, {
-      onProgress: ({ index, total }) => {
-        if (isStaleLoad(epoch)) return;
-        if (total > 1) {
-          setStatus(`Fetching remote file ${index}/${total}…`);
-        }
-      },
-    });
-  } catch (err) {
-    if (isStaleLoad(epoch)) return false;
-    clearScene();
-    activeCatalog = null;
-    updateDropCompactPrompt(0);
-    els.canvas.hidden = true;
-    setUIMode("part");
-    els.drop.classList.remove("compact");
-    const errorClass = (err && err.error_class) || "remote-cors-error";
-    const detail = (err && err.detail) || String(err);
-    viewerState.status = "failed";
-    viewerState.fileName = null;
-    viewerState.error = { error_class: errorClass, detail };
-    showError(errorClass, detail);
-    setStatus("Failed to load remote model");
-    publishState();
-    return false;
+  let fetched = prefetched;
+  if (!fetched) {
+    setStatus(
+      urlList.length === 1
+        ? "Fetching remote model…"
+        : `Fetching ${urlList.length} remote files…`,
+    );
+    try {
+      fetched = await fetchRemoteModels(urlList, {
+        onProgress: ({ index, total }) => {
+          if (isStaleLoad(epoch)) return;
+          if (total > 1) {
+            setStatus(`Fetching remote file ${index}/${total}…`);
+          }
+        },
+      });
+    } catch (err) {
+      if (isStaleLoad(epoch) || err?.name === "AbortError") return false;
+      const errorClass = (err && err.error_class) || "remote-cors-error";
+      const detail = (err && err.detail) || String(err);
+      if (!hadLoadedModel) {
+        clearScene();
+        activeCatalog = null;
+        updateDropCompactPrompt(0);
+        els.canvas.hidden = true;
+        setUIMode("part");
+        els.drop.classList.remove("compact");
+        viewerState.status = "failed";
+        viewerState.fileName = null;
+      } else {
+        viewerState.status = "loaded";
+      }
+      viewerState.error = { error_class: errorClass, detail };
+      showError(errorClass, detail);
+      setStatus("Failed to load remote model");
+      publishState();
+      return false;
+    }
   }
 
   if (isStaleLoad(epoch)) return false;
@@ -3102,6 +3143,7 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
   if (isStaleLoad(epoch)) return false;
   if (viewerState.status === "loaded") {
     shareSource = { models: fetched.urls };
+    lastRemoteUrls = [...fetched.urls];
     if (updateHash && window.history && typeof window.history.replaceState === "function") {
       const nextUrl = new URL(window.location.href.split("?")[0].split("#")[0]);
       nextUrl.hash = buildViewerHash({ models: fetched.urls });
@@ -3155,8 +3197,26 @@ if (els.drop.tagName !== "BUTTON") {
     }
   });
 }
+if (els.errorEditUrl) {
+  els.errorEditUrl.addEventListener("click", () => {
+    openUrlModal(els.errorEditUrl, { prefillUrls: lastRemoteUrls });
+  });
+}
+if (els.errorRetryUrl) {
+  els.errorRetryUrl.addEventListener("click", () => {
+    if (lastRemoteUrls.length > 0) {
+      loadFromUrls(lastRemoteUrls, { updateHash: lastRemoteUpdateHash });
+    } else {
+      openUrlModal(els.errorRetryUrl);
+    }
+  });
+}
 if (els.errorTryAnother) {
   els.errorTryAnother.addEventListener("click", () => {
+    if (REMOTE_ERROR_CLASS_RE.test(viewerState.error?.error_class || "")) {
+      openUrlModal(els.errorTryAnother, { prefillUrls: lastRemoteUrls });
+      return;
+    }
     mergeNextFileInput = false;
     els.input.click();
   });
@@ -4969,12 +5029,40 @@ const shareCopyEmbed = document.getElementById("share-copy-embed");
 const shareModalStatus = document.getElementById("share-modal-status");
 
 let modalReturnFocus = null;
+let activeUrlModalFetch = null;
+const defaultUrlModalLoadLabel = urlModalLoad ? (urlModalLoad.textContent || "Load") : "Load";
+
+function setUrlModalBusy(busy, label = null) {
+  if (urlModalLoad) {
+    urlModalLoad.disabled = Boolean(busy);
+    urlModalLoad.textContent = busy ? (label || "Fetching…") : defaultUrlModalLoadLabel;
+    if (typeof urlModalLoad.setAttribute === "function") {
+      urlModalLoad.setAttribute("aria-busy", String(Boolean(busy)));
+    }
+  }
+  if (urlModalInput) {
+    urlModalInput.disabled = Boolean(busy);
+  }
+}
+
+function abortActiveUrlModalFetch() {
+  if (!activeUrlModalFetch) return;
+  const pending = activeUrlModalFetch;
+  activeUrlModalFetch = null;
+  try {
+    pending.controller?.abort();
+  } catch {
+    /* ignore */
+  }
+  setUrlModalBusy(false);
+}
 
 function isAnyModalOpen() {
   return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
 }
 
 function closeModals({ restoreFocus = true } = {}) {
+  abortActiveUrlModalFetch();
   if (urlModal) urlModal.hidden = true;
   if (shareModal) shareModal.hidden = true;
   if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
@@ -5057,16 +5145,23 @@ function refreshShareModalFields() {
   shareEmbedCode.value = buildEmbedSnippet(embedUrl);
 }
 
-function openUrlModal(triggerEl = openUrlBtn) {
+function openUrlModal(triggerEl = openUrlBtn, { prefillUrls = null } = {}) {
   if (!urlModal) return;
   closeModals({ restoreFocus: false });
   modalReturnFocus = triggerEl || null;
+  setUrlModalBusy(false);
   if (urlModalError) {
     urlModalError.textContent = "";
     urlModalError.hidden = true;
   }
-  if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
-    urlModalInput.value = shareSource.models.join("\n");
+  if (urlModalInput) {
+    if (Array.isArray(prefillUrls) && prefillUrls.length > 0) {
+      urlModalInput.value = prefillUrls.join("\n");
+    } else if (!urlModalInput.value && lastRemoteUrls.length > 0) {
+      urlModalInput.value = lastRemoteUrls.join("\n");
+    } else if (!urlModalInput.value && shareSource?.models?.length) {
+      urlModalInput.value = shareSource.models.join("\n");
+    }
   }
   urlModal.hidden = false;
   if (urlModalInput && typeof urlModalInput.focus === "function") {
@@ -5163,21 +5258,73 @@ if (urlModal) {
     if (ev.target === urlModal) closeModals();
   });
 }
+if (urlModalInput) {
+  urlModalInput.addEventListener("input", () => {
+    if (urlModalError && !urlModalError.hidden) {
+      urlModalError.textContent = "";
+      urlModalError.hidden = true;
+    }
+  });
+}
 if (urlModalLoad) {
   urlModalLoad.addEventListener("click", async () => {
-    const rawLines = String(urlModalInput?.value || "")
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    if (rawLines.length === 0) {
+    if (activeUrlModalFetch) return;
+    let validatedUrls;
+    try {
+      validatedUrls = parseUrlList(urlModalInput?.value || "");
+    } catch (err) {
       if (urlModalError) {
-        urlModalError.textContent = "Please enter at least one HTTPS URL.";
+        urlModalError.textContent = (err && (err.detail || err.message)) || "Please enter at least one HTTPS URL.";
         urlModalError.hidden = false;
       }
       return;
     }
+    if (urlModalError) {
+      urlModalError.textContent = "";
+      urlModalError.hidden = true;
+    }
+    lastRemoteUrls = [...validatedUrls];
+    lastRemoteUpdateHash = true;
+
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const fetchToken = { controller };
+    activeUrlModalFetch = fetchToken;
+    setUrlModalBusy(
+      true,
+      validatedUrls.length === 1 ? "Fetching…" : `Fetching 1/${validatedUrls.length}…`,
+    );
+
+    let fetched;
+    try {
+      fetched = await fetchRemoteModels(validatedUrls, {
+        ...(controller ? { signal: controller.signal } : {}),
+        onProgress: ({ index, total }) => {
+          if (activeUrlModalFetch !== fetchToken) return;
+          if (total > 1) {
+            setUrlModalBusy(true, `Fetching ${index}/${total}…`);
+          }
+        },
+      });
+    } catch (err) {
+      if (activeUrlModalFetch !== fetchToken || err?.name === "AbortError" || controller?.signal?.aborted) {
+        return;
+      }
+      activeUrlModalFetch = null;
+      setUrlModalBusy(false);
+      if (urlModalError) {
+        urlModalError.textContent = (err && (err.detail || err.message)) || String(err);
+        urlModalError.hidden = false;
+      }
+      return;
+    }
+
+    if (activeUrlModalFetch !== fetchToken || controller?.signal?.aborted) {
+      return;
+    }
+    activeUrlModalFetch = null;
+    setUrlModalBusy(false);
     closeModals({ restoreFocus: false });
-    await loadFromUrls(rawLines, { updateHash: true });
+    await loadFromUrls(fetched.urls, { updateHash: true, prefetched: fetched });
   });
 }
 

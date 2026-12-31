@@ -11,20 +11,33 @@
 <body>
   <canvas id="scene" class="embed-scene" role="img" aria-label="Embedded 3D model view"></canvas>
   <div id="embed-status" class="embed-status" role="status" aria-live="polite">Loading model…</div>
-  <div id="error-panel" class="embed-error" role="alert" hidden>
-    <div class="embed-error-title">Could not load model — <code id="error-class"></code></div>
-    <p id="error-detail" class="embed-error-detail"></p>
-    <p id="error-next" class="embed-error-next"></p>
+  <div id="error-wrap" class="embed-error-wrap" hidden>
+    <section id="error-panel" class="embed-error" role="alert" aria-labelledby="error-title" hidden>
+      <h1 id="error-title" class="embed-error-title">Could not load remote model</h1>
+      <p id="error-detail" class="embed-error-detail"></p>
+      <div class="embed-error-actions">
+        <button id="embed-retry-btn" class="embed-btn embed-btn-primary" type="button">Retry</button>
+        <a id="embed-open-full-link" class="embed-btn embed-btn-ghost" href="viewer.html" target="_blank" rel="noopener noreferrer">Open in full viewer</a>
+      </div>
+    </section>
   </div>
-  <a id="open-in-cardis" class="embed-open-link" href="viewer.html" target="_blank" rel="noopener noreferrer">
-    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <circle cx="32" cy="32" r="26" stroke="#ff5a36" stroke-width="5.5"/>
-      <path d="M32 15 46.5 23.5 32 32 17.5 23.5Z" fill="#ff5a36"/>
-      <path d="M17.5 23.5 32 32v17l-14.5-8.5Z" fill="currentColor"/>
-      <path d="M32 32 46.5 23.5v17L32 49Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
-    </svg>
-    <span>Open in CARDIS</span>
-  </a>
+  <div class="embed-controls">
+    <button id="reset-view" class="embed-pill embed-reset-btn" type="button" title="Reset view (R)" aria-label="Reset view">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+        <path d="M3 3v5h5"/>
+      </svg>
+      <span>Reset view</span>
+    </button>
+    <a id="open-in-cardis" class="embed-pill embed-open-link" href="viewer.html" target="_blank" rel="noopener noreferrer">
+      <span class="embed-cardis-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zm0 2.3L6 8.7v6.6l6 3.4 6-3.4V8.7l-6-3.4z"/>
+        </svg>
+      </span>
+      <span>Open in CARDIS</span>
+    </a>
+  </div>
   <script type="module" src="embed.js"></script>
 </body>
 </html>

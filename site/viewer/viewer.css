@@ -2773,6 +2773,14 @@ dialog.snapshot-dialog::backdrop {
   border-color: var(--accent);
   background: var(--tint-soft);
 }
+.modal-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.modal-textarea:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
 .modal-btn-accent {
   border-color: var(--accent);
   background: var(--tint-soft);

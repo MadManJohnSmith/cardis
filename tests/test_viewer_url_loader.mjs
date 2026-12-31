@@ -365,3 +365,26 @@ test("buildEmbedSnippet sanitizes URLs and escapes HTML attribute injection atte
     (err) => err instanceof RemoteFetchError && err.error_class === "invalid-url-scheme",
   );
 });
+
+test("fetchRemoteModels honors caller AbortSignal cancellation with AbortError", async () => {
+  const controller = new AbortController();
+  let observedAbort = false;
+  const promise = fetchRemoteModels(["https://example.com/slow.CATPart"], {
+    signal: controller.signal,
+    fetchImpl: async (_url, init) =>
+      await new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          observedAbort = true;
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      }),
+  });
+  controller.abort();
+  await assert.rejects(
+    () => promise,
+    (err) => err && err.name === "AbortError",
+  );
+  assert.equal(observedAbort, true);
+});
