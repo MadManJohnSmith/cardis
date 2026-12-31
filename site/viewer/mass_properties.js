@@ -49,6 +49,18 @@ export const UNIT_CONFIG = {
     areaDecimals: 2,
     volumeDecimals: 2,
   },
+  m: {
+    id: "m",
+    label: "m",
+    areaLabel: "m²",
+    volumeLabel: "m³",
+    lengthFactor: 0.001,
+    areaFactor: 1e-6,
+    volumeFactor: 1e-9,
+    lengthDecimals: 3,
+    areaDecimals: 4,
+    volumeDecimals: 6,
+  },
   in: {
     id: "in",
     label: "in",

@@ -12,10 +12,48 @@ import * as THREE from "./three.module.min.js";
 
 export const MEASURE_MODES = ["distance", "angle", "parallel"];
 
+export const DEFAULT_UNIT = "mm";
+export const DEFAULT_DECIMALS = 2;
+export const MIN_DECIMALS = 1;
+export const MAX_DECIMALS = 6;
+
 export const UNITS = {
-  mm: { id: "mm", label: "mm", factorFromMm: 1 },
-  cm: { id: "cm", label: "cm", factorFromMm: 0.1 },
-  in: { id: "in", label: "in", factorFromMm: 1 / 25.4 },
+  mm: {
+    id: "mm",
+    label: "mm",
+    areaLabel: "mm²",
+    volumeLabel: "mm³",
+    factorFromMm: 1,
+    areaFactorFromMm2: 1,
+    volumeFactorFromMm3: 1,
+  },
+  cm: {
+    id: "cm",
+    label: "cm",
+    areaLabel: "cm²",
+    volumeLabel: "cm³",
+    factorFromMm: 0.1,
+    areaFactorFromMm2: 0.01,
+    volumeFactorFromMm3: 0.001,
+  },
+  m: {
+    id: "m",
+    label: "m",
+    areaLabel: "m²",
+    volumeLabel: "m³",
+    factorFromMm: 0.001,
+    areaFactorFromMm2: 1e-6,
+    volumeFactorFromMm3: 1e-9,
+  },
+  in: {
+    id: "in",
+    label: "in",
+    areaLabel: "in²",
+    volumeLabel: "in³",
+    factorFromMm: 1 / 25.4,
+    areaFactorFromMm2: 1 / (25.4 * 25.4),
+    volumeFactorFromMm3: 1 / (25.4 * 25.4 * 25.4),
+  },
 };
 
 export const PARALLEL_TOLERANCE_DEG = 2.0;
@@ -24,7 +62,13 @@ export const EXPLODED_VIEW_WARNING =
   "; the exploded view moves parts apart, so set it to 0 to measure between parts";
 
 export function normalizeUnit(unit) {
-  return Object.prototype.hasOwnProperty.call(UNITS, unit) ? unit : "mm";
+  return Object.prototype.hasOwnProperty.call(UNITS, unit) ? unit : DEFAULT_UNIT;
+}
+
+export function normalizeDecimals(decimals, fallback = DEFAULT_DECIMALS) {
+  const n = Number(decimals);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(MAX_DECIMALS, Math.max(MIN_DECIMALS, Math.round(n)));
 }
 
 export function convertLength(valueMm, unit = "mm") {
@@ -32,15 +76,33 @@ export function convertLength(valueMm, unit = "mm") {
   return valueMm * u.factorFromMm;
 }
 
-export function formatNumber(v, sigFigs = 5) {
+export function convertArea(valueMm2, unit = "mm") {
+  const u = UNITS[normalizeUnit(unit)];
+  return valueMm2 * u.areaFactorFromMm2;
+}
+
+export function convertVolume(valueMm3, unit = "mm") {
+  const u = UNITS[normalizeUnit(unit)];
+  return valueMm3 * u.volumeFactorFromMm3;
+}
+
+export function formatNumber(v, sigFigs = 5, decimals = null) {
   if (!Number.isFinite(v)) return "0";
+  if (decimals !== null && decimals !== undefined) {
+    const d = normalizeDecimals(decimals);
+    const normalized = Math.abs(v) < 1e-12 ? 0 : v;
+    return normalized.toLocaleString("en-US", {
+      minimumFractionDigits: d,
+      maximumFractionDigits: d,
+    });
+  }
   const rounded = Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(sigFigs));
   return rounded.toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
 
-export function formatLength(valueMm, unit = "mm") {
+export function formatLength(valueMm, unit = "mm", decimals = null) {
   const u = normalizeUnit(unit);
-  return `${formatNumber(convertLength(valueMm, u))} ${u}`;
+  return `${formatNumber(convertLength(valueMm, u), 5, decimals)} ${u}`;
 }
 
 export function formatAngle(deg) {
@@ -55,11 +117,17 @@ export function unitAssumptionNote(unit = "mm") {
     : "Converted from assumed file units: mm";
 }
 
-export function formatSizeReadout(bbox, unit = "mm") {
+export function formatSizeReadout(bbox, unit = "mm", decimals = null) {
   if (!bbox || !bbox.min || !bbox.max) return "";
   const u = normalizeUnit(unit);
   const dims = bbox.max
-    .map((v, i) => Number(convertLength(v - bbox.min[i], u).toPrecision(4)))
+    .map((v, i) => {
+      const converted = convertLength(v - bbox.min[i], u);
+      if (decimals !== null && decimals !== undefined) {
+        return formatNumber(converted, 4, decimals);
+      }
+      return Number(converted.toPrecision(4));
+    })
     .join(" × ");
   return u === "mm"
     ? `size ${dims} mm (assumed file units: mm)`
@@ -147,21 +215,21 @@ export function computeParallelClearance(
 /**
  * Human-readable monospace summary line for a stored measurement record.
  */
-export function formatMeasurementRow(entry, unit = "mm") {
+export function formatMeasurementRow(entry, unit = "mm", decimals = null) {
   const u = normalizeUnit(unit);
   const warn = entry.exploded ? EXPLODED_VIEW_WARNING : "";
   if (entry.type === "distance") {
-    const dist = formatLength(entry.distanceMm, u);
-    const dx = formatNumber(convertLength(entry.dxMm, u));
-    const dy = formatNumber(convertLength(entry.dyMm, u));
-    const dz = formatNumber(convertLength(entry.dzMm, u));
+    const dist = formatLength(entry.distanceMm, u, decimals);
+    const dx = formatNumber(convertLength(entry.dxMm, u), 5, decimals);
+    const dy = formatNumber(convertLength(entry.dyMm, u), 5, decimals);
+    const dz = formatNumber(convertLength(entry.dzMm, u), 5, decimals);
     return `Distance · ${dist} (dx ${dx} × dy ${dy} × dz ${dz})${warn}`;
   }
   if (entry.type === "angle") {
     return `Face angle · ${formatAngle(entry.angleDeg)} (2 faces)`;
   }
   if (entry.type === "parallel") {
-    const dist = formatLength(entry.distanceMm, u);
+    const dist = formatLength(entry.distanceMm, u, decimals);
     return `Parallel faces · ${dist} (clearance)${warn}`;
   }
   return "";

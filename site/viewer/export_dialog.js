@@ -3,7 +3,12 @@
    (Entire model vs Visible only), live triangle/scope summary, zero-triangle
    guard, active exporting state, and keyboard accessibility (Escape, focus trap). */
 
-import { baseExportName, exportSceneToBytes } from "./export.js";
+import {
+  baseExportName,
+  defaultExportUnitForFormat,
+  exportSceneToBytes,
+} from "./export.js";
+import { normalizeUnit } from "./measure.js";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -36,7 +41,12 @@ export function formatScopeSummary(scene) {
   if (scene.unitKind === "body") {
     return `${tris} · ${scene.includedCount.toLocaleString("en")} of ${scene.totalCount.toLocaleString("en")} bodies`;
   }
-  const scopeLabel = scene.scope === "visible" ? "visible only" : "entire model";
+  const scopeLabel =
+    scene.scope === "visible"
+      ? "visible only"
+      : scene.scope === "selected"
+        ? "selected only"
+        : "entire model";
   return `${tris} · ${scopeLabel}`;
 }
 
@@ -46,13 +56,15 @@ export function formatScopeSummary(scene) {
  * @param {Object} opts
  * @param {HTMLElement|null} opts.modal
  * @param {HTMLElement|null} opts.triggerBtn
- * @param {(scope: "entire"|"visible") => ReturnType<import("./export.js").collectExportScene>|null} opts.collectScene
+ * @param {(scope: "entire"|"visible"|"selected") => ReturnType<import("./export.js").collectExportScene>|null} opts.collectScene
+ * @param {() => boolean} [opts.hasSelection]
  * @param {(blob: Blob, filename: string) => void} [opts.triggerDownload]
  */
 export function createExportDialog({
   modal,
   triggerBtn,
   collectScene,
+  hasSelection = null,
   triggerDownload = defaultTriggerDownload,
 }) {
   if (!modal) {
@@ -71,11 +83,15 @@ export function createExportDialog({
   const summaryEl = modal.querySelector("#export-summary");
   const errorEl = modal.querySelector("#export-error");
   const statusEl = modal.querySelector("#export-status");
+  const unitSelect = modal.querySelector("#export-unit");
+  const scopeHintEl = modal.querySelector("#export-scope-hint");
   const formatInputs = Array.from(modal.querySelectorAll('input[name="export-format"]'));
   const scopeInputs = Array.from(modal.querySelectorAll('input[name="export-scope"]'));
+  const selectedScopeInput = scopeInputs.find((i) => i.value === "selected") || null;
 
   let busy = false;
   let lastTrigger = triggerBtn || null;
+  let unitManuallyOverridden = false;
 
   function selectedFormat() {
     const checked = formatInputs.find((i) => i.checked);
@@ -85,6 +101,50 @@ export function createExportDialog({
   function selectedScope() {
     const checked = scopeInputs.find((i) => i.checked);
     return checked ? checked.value : "entire";
+  }
+
+  function selectedUnit() {
+    if (unitSelect && unitSelect.value) {
+      return normalizeUnit(unitSelect.value);
+    }
+    return defaultExportUnitForFormat(selectedFormat());
+  }
+
+  function setExportUnitValue(unit) {
+    if (!unitSelect) return;
+    unitSelect.value = normalizeUnit(unit);
+  }
+
+  function canUseSelectedScope() {
+    if (typeof hasSelection === "function") {
+      return Boolean(hasSelection());
+    }
+    if (!collectScene) return false;
+    const probe = collectScene("selected");
+    return Boolean(probe && probe.triangleCount > 0);
+  }
+
+  function syncSelectedScopeAvailability() {
+    if (!selectedScopeInput) return;
+    const available = canUseSelectedScope();
+    selectedScopeInput.disabled = busy || !available;
+    const labelEl =
+      typeof selectedScopeInput.closest === "function"
+        ? selectedScopeInput.closest(".export-scope-option")
+        : null;
+    if (labelEl && labelEl.classList) {
+      labelEl.classList.toggle("is-disabled", !available);
+    }
+    if (!available && selectedScopeInput.checked) {
+      const entireInput = scopeInputs.find((i) => i.value === "entire");
+      if (entireInput) entireInput.checked = true;
+    }
+    if (scopeHintEl) {
+      scopeHintEl.textContent = available
+        ? ""
+        : "Select a part or body to enable Selected only.";
+      scopeHintEl.hidden = available;
+    }
   }
 
   function isOpen() {
@@ -108,14 +168,19 @@ export function createExportDialog({
     for (const input of [...formatInputs, ...scopeInputs]) {
       input.disabled = busy;
     }
+    if (unitSelect) unitSelect.disabled = busy;
     if (closeBtn) closeBtn.disabled = busy;
     if (cancelBtn) cancelBtn.disabled = busy;
     if (confirmBtn) confirmBtn.disabled = busy;
     modal.setAttribute("aria-busy", busy ? "true" : "false");
+    if (!busy) {
+      syncSelectedScopeAvailability();
+    }
   }
 
   function refresh() {
     if (!isOpen()) return;
+    syncSelectedScopeAvailability();
     const scope = selectedScope();
     const scene = collectScene ? collectScene(scope) : null;
 
@@ -128,7 +193,9 @@ export function createExportDialog({
       setError(
         scope === "visible"
           ? "No visible triangles to export. Show at least one part or switch to Entire model."
-          : "No exportable triangles are currently loaded.",
+          : scope === "selected"
+            ? "No selected triangles to export. Select a part or switch to Entire model."
+            : "No exportable triangles are currently loaded.",
       );
       if (confirmBtn) confirmBtn.disabled = true;
       return;
@@ -141,8 +208,16 @@ export function createExportDialog({
     if (confirmBtn) confirmBtn.disabled = busy;
   }
 
-  function open(invoker = null) {
+  function open(invoker = null, opts = {}) {
     if (invoker) lastTrigger = invoker;
+    unitManuallyOverridden = false;
+    setExportUnitValue(
+      opts && opts.unit ? opts.unit : defaultExportUnitForFormat(selectedFormat()),
+    );
+    if (opts && opts.scope) {
+      const target = scopeInputs.find((i) => i.value === opts.scope);
+      if (target) target.checked = true;
+    }
     modal.hidden = false;
     setStatusText("");
     setError("");
@@ -171,6 +246,7 @@ export function createExportDialog({
     if (busy) return;
     const scope = selectedScope();
     const format = selectedFormat();
+    const unit = selectedUnit();
     const scene = collectScene ? collectScene(scope) : null;
 
     if (!scene || scene.triangleCount <= 0) {
@@ -184,7 +260,7 @@ export function createExportDialog({
 
     try {
       await nextPaint();
-      const { bytes, mime, extension } = exportSceneToBytes(scene, format);
+      const { bytes, mime, extension } = exportSceneToBytes(scene, format, { unit });
       const filename = `${baseExportName(scene.name)}.${extension}`;
       const blob = new Blob([bytes], { type: mime });
       triggerDownload(blob, filename);
@@ -204,8 +280,17 @@ export function createExportDialog({
   }
   for (const input of formatInputs) {
     input.addEventListener("change", () => {
+      if (!unitManuallyOverridden) {
+        setExportUnitValue(defaultExportUnitForFormat(selectedFormat()));
+      }
       setError("");
       refresh();
+    });
+  }
+  if (unitSelect) {
+    unitSelect.addEventListener("change", () => {
+      unitManuallyOverridden = true;
+      setError("");
     });
   }
   if (closeBtn) closeBtn.addEventListener("click", close);

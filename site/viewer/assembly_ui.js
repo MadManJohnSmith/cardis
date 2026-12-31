@@ -32,6 +32,13 @@ import {
   formatDimensions,
   formatVolume,
 } from "./geometry_metrics.js";
+import {
+  UNITS,
+  convertLength,
+  normalizeDecimals,
+  normalizeUnit,
+  unitAssumptionNote,
+} from "./measure.js";
 
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
@@ -518,6 +525,12 @@ function renderQuaternionTableHtml(transform) {
 export function renderTransformTableHtml(transform, status, options = {}) {
   const norm = normalizeStatus(status);
   const detail = options.detail || "";
+  const unit = normalizeUnit(options.unit || DEFAULT_UNIT);
+  const unitLabel = UNITS[unit].label;
+  const transDecimals =
+    options.decimals !== undefined && options.decimals !== null
+      ? normalizeDecimals(options.decimals)
+      : 4;
 
   if (norm === STATUS_UNDECODABLE) {
     return `
@@ -545,6 +558,7 @@ export function renderTransformTableHtml(transform, status, options = {}) {
 
   if (norm === STATUS_IDENTITY) {
     const euler = computeEulerDegrees([1, 0, 0, 0]);
+    const zeroText = `${formatCoordinate(0, transDecimals)} ${unitLabel}`;
     return `
       <div class="inspector-notice info">
         <div class="notice-title"><strong>Placed at origin</strong></div>
@@ -558,21 +572,21 @@ export function renderTransformTableHtml(transform, status, options = {}) {
         <caption class="sr">Identity coordinates</caption>
         <thead>
           <tr>
-            <th colspan="2" scope="colgroup">Translation (mm)</th>
+            <th colspan="2" scope="colgroup">Translation (${unitLabel})</th>
             <th colspan="2" scope="colgroup">Rotation (deg)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <th scope="row">X</th><td><code>0.0000 mm</code></td>
+            <th scope="row">X</th><td><code>${zeroText}</code></td>
             <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
           </tr>
           <tr>
-            <th scope="row">Y</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Y</th><td><code>${zeroText}</code></td>
             <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
           </tr>
           <tr>
-            <th scope="row">Z</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Z</th><td><code>${zeroText}</code></td>
             <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
           </tr>
         </tbody>
@@ -585,9 +599,9 @@ export function renderTransformTableHtml(transform, status, options = {}) {
     ? transform
     : [0, 0, 0, 1, 0, 0, 0];
 
-  const tx = t[0];
-  const ty = t[1];
-  const tz = t[2];
+  const tx = convertLength(t[0], unit);
+  const ty = convertLength(t[1], unit);
+  const tz = convertLength(t[2], unit);
   const euler = computeEulerDegrees([t[3], t[4], t[5], t[6]]);
 
   return `
@@ -595,21 +609,21 @@ export function renderTransformTableHtml(transform, status, options = {}) {
       <caption class="sr">Spatial coordinates</caption>
       <thead>
         <tr>
-          <th colspan="2" scope="colgroup">Translation (mm)</th>
+          <th colspan="2" scope="colgroup">Translation (${unitLabel})</th>
           <th colspan="2" scope="colgroup">Rotation (deg)</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <th scope="row">X</th><td><code>${formatCoordinate(tx)} mm</code></td>
+          <th scope="row">X</th><td><code>${formatCoordinate(tx, transDecimals)} ${unitLabel}</code></td>
           <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
         </tr>
         <tr>
-          <th scope="row">Y</th><td><code>${formatCoordinate(ty)} mm</code></td>
+          <th scope="row">Y</th><td><code>${formatCoordinate(ty, transDecimals)} ${unitLabel}</code></td>
           <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
         </tr>
         <tr>
-          <th scope="row">Z</th><td><code>${formatCoordinate(tz)} mm</code></td>
+          <th scope="row">Z</th><td><code>${formatCoordinate(tz, transDecimals)} ${unitLabel}</code></td>
           <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
         </tr>
       </tbody>
@@ -831,7 +845,7 @@ export function renderTreeNodeHtml(instance, options = {}) {
  * @param {boolean} [loading=false]
  * @returns {string}
  */
-export function renderGeometryMetricsHtml(metrics, loading = false) {
+export function renderGeometryMetricsHtml(metrics, loading = false, unit = "mm", decimals = null) {
   if (loading) {
     return `
       <div class="inspector-section inspector-geometry">
@@ -841,11 +855,12 @@ export function renderGeometryMetricsHtml(metrics, loading = false) {
     `;
   }
   if (!metrics) return "";
+  const u = normalizeUnit(unit);
   const verts = Number(metrics.vertexCount || 0).toLocaleString("en-US");
   const tris = Number(metrics.triangleCount || 0).toLocaleString("en-US");
-  const dims = formatDimensions(metrics.dimensions, true);
-  const area = formatArea(metrics.surfaceArea);
-  const volText = formatVolume(metrics);
+  const dims = formatDimensions(metrics.dimensions, true, u, decimals);
+  const area = formatArea(metrics.surfaceArea, u, decimals);
+  const volText = formatVolume(metrics, u, decimals);
   const volClass = metrics.volume === null ? "kv-val geom-unavailable" : "kv-val";
 
   return `
@@ -873,7 +888,7 @@ export function renderGeometryMetricsHtml(metrics, loading = false) {
           <span class="${volClass}"><code>${escapeHtml(volText)}</code></span>
         </div>
       </div>
-      <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+      <p class="geom-unit-note dim">${escapeHtml(unitAssumptionNote(u))}</p>
     </div>
   `;
 }
@@ -940,8 +955,19 @@ export function renderInspectorHtml(instance, options = {}) {
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
     : null;
   const detail = instance.classification_detail || options.classificationDetail || "";
+  const displayUnit = normalizeUnit(options.unit || DEFAULT_UNIT);
+  const displayDecimals =
+    options.decimals !== undefined && options.decimals !== null
+      ? normalizeDecimals(options.decimals)
+      : null;
   const metrics = options.metrics || instance.geometry_metrics || null;
-  const geomHtml = renderGeometryMetricsHtml(metrics, !!options.metricsLoading);
+  const geomHtml = renderGeometryMetricsHtml(metrics, !!options.metricsLoading, displayUnit, displayDecimals);
+  const canExportSelected =
+    (normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY) &&
+    options.showExportSelected !== false;
+  const exportBtnHtml = canExportSelected
+    ? `<button type="button" class="inspector-export-btn" data-export-selected="${escapeHtml(name)}">Export selected</button>`
+    : "";
   const quatHtml = normStatus === STATUS_PLACED
     ? renderQuaternionTableHtml(instance.transform)
     : normStatus === STATUS_IDENTITY
@@ -951,8 +977,11 @@ export function renderInspectorHtml(instance, options = {}) {
   return `
     <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
       <div class="inspector-header">
-        <h3 class="inspector-title">${escapeHtml(name)}</h3>
-        ${renderBadgeHtml(normStatus)}
+        <div class="inspector-header-main">
+          <h3 class="inspector-title">${escapeHtml(name)}</h3>
+          ${renderBadgeHtml(normStatus)}
+        </div>
+        ${exportBtnHtml}
       </div>
       <div class="inspector-kv">
         <div class="kv-row">
@@ -977,7 +1006,7 @@ export function renderInspectorHtml(instance, options = {}) {
       ${geomHtml}
       <div class="inspector-section">
         <div class="section-title">Position &amp; orientation</div>
-        ${renderTransformTableHtml(instance.transform, normStatus, { detail })}
+        ${renderTransformTableHtml(instance.transform, normStatus, { detail, unit: displayUnit, decimals: displayDecimals })}
       </div>
       <details class="tech-details">
         <summary>Technical details</summary>
@@ -1768,8 +1797,12 @@ function createQuaternionTableElement(transform, doc = null) {
   return table;
 }
 
-export function createTransformTableElement(transform, doc = null, isIdentity = false) {
+export function createTransformTableElement(transform, doc = null, isIdentity = false, unit = "mm", decimals = null) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const u = normalizeUnit(unit);
+  const unitLabel = UNITS[u].label;
+  const transDecimals =
+    decimals !== undefined && decimals !== null ? normalizeDecimals(decimals) : 4;
   const table = d.createElement("table");
   table.className = "transform-table";
   table.setAttribute("aria-label", isIdentity ? "Identity coordinates table" : "Spatial coordinates table");
@@ -1785,7 +1818,7 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   const th1 = d.createElement("th");
   th1.setAttribute("colspan", "2");
   th1.setAttribute("scope", "colgroup");
-  th1.textContent = "Translation (mm)";
+  th1.textContent = `Translation (${unitLabel})`;
   hrow.appendChild(th1);
 
   const th2 = d.createElement("th");
@@ -1802,9 +1835,9 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   const t = Array.isArray(transform) && transform.length >= 7
     ? transform
     : [0, 0, 0, 1, 0, 0, 0];
-  const tx = t[0];
-  const ty = t[1];
-  const tz = t[2];
+  const tx = convertLength(t[0], u);
+  const ty = convertLength(t[1], u);
+  const tz = convertLength(t[2], u);
   const euler = computeEulerDegrees([t[3], t[4], t[5], t[6]]);
 
   function addRow(axis, tVal, rotDeg) {
@@ -1817,7 +1850,7 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
 
     const td2 = d.createElement("td");
     const c1 = d.createElement("code");
-    c1.textContent = `${formatCoordinate(tVal)} mm`;
+    c1.textContent = `${formatCoordinate(tVal, transDecimals)} ${unitLabel}`;
     td2.appendChild(c1);
     tr.appendChild(td2);
 
@@ -1879,6 +1912,11 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
     : null;
   const detail = instance.classification_detail || options.classificationDetail || "";
+  const displayUnit = normalizeUnit(options.unit || DEFAULT_UNIT);
+  const displayDecimals =
+    options.decimals !== undefined && options.decimals !== null
+      ? normalizeDecimals(options.decimals)
+      : null;
 
   const content = d.createElement("div");
   content.className = "inspector-content";
@@ -1887,19 +1925,40 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   // Header
   const header = d.createElement("div");
   header.className = "inspector-header";
+  const headerMain = d.createElement("div");
+  headerMain.className = "inspector-header-main";
   const title = d.createElement("h3");
   title.className = "inspector-title";
   title.textContent = name;
-  header.appendChild(title);
+  headerMain.appendChild(title);
   if (flatPreview) {
     const meshBadge = d.createElement("span");
     meshBadge.className = "status-badge badge-mesh pill";
     meshBadge.title = "Flat world-space mesh preview";
     meshBadge.setAttribute("data-status", "mesh");
     meshBadge.textContent = "Mesh";
-    header.appendChild(meshBadge);
+    headerMain.appendChild(meshBadge);
   } else {
-    header.appendChild(createBadgeElement(normStatus, { includeDescription: true }, d));
+    headerMain.appendChild(createBadgeElement(normStatus, { includeDescription: true }, d));
+  }
+  header.appendChild(headerMain);
+
+  const canExportSelected =
+    !flatPreview &&
+    (normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY) &&
+    options.showExportSelected !== false;
+  if (canExportSelected) {
+    const exportBtn = d.createElement("button");
+    exportBtn.type = "button";
+    exportBtn.className = "inspector-export-btn";
+    exportBtn.textContent = "Export selected";
+    exportBtn.setAttribute("data-export-selected", name);
+    if (typeof options.onExportSelected === "function") {
+      exportBtn.addEventListener("click", () => {
+        options.onExportSelected(instance, exportBtn);
+      });
+    }
+    header.appendChild(exportBtn);
   }
   content.appendChild(header);
 
@@ -1991,14 +2050,14 @@ export function createInspectorElement(instance, options = {}, doc = null) {
 
       addGeomRow("Vertices", Number(metrics.vertexCount || 0).toLocaleString("en-US"));
       addGeomRow("Triangles", Number(metrics.triangleCount || 0).toLocaleString("en-US"));
-      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true));
-      addGeomRow("Surface area", formatArea(metrics.surfaceArea));
-      addGeomRow("Enclosed volume", formatVolume(metrics), metrics.volume === null);
+      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true, displayUnit, displayDecimals));
+      addGeomRow("Surface area", formatArea(metrics.surfaceArea, displayUnit, displayDecimals));
+      addGeomRow("Enclosed volume", formatVolume(metrics, displayUnit, displayDecimals), metrics.volume === null);
       geomSection.appendChild(gkv);
 
       const note = d.createElement("p");
       note.className = "geom-unit-note dim";
-      note.textContent = "Computed in browser from decoded mesh (file units, most likely mm).";
+      note.textContent = unitAssumptionNote(displayUnit);
       geomSection.appendChild(note);
     }
     content.appendChild(geomSection);
@@ -2071,13 +2130,13 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     section.appendChild(notice);
 
     resolvedTransform = [0, 0, 0, 1, 0, 0, 0];
-    section.appendChild(createTransformTableElement(resolvedTransform, d, true));
+    section.appendChild(createTransformTableElement(resolvedTransform, d, true, displayUnit, displayDecimals));
   } else {
     // STATUS_PLACED
     resolvedTransform = Array.isArray(instance.transform) && instance.transform.length >= 7
       ? instance.transform
       : [0, 0, 0, 1, 0, 0, 0];
-    section.appendChild(createTransformTableElement(resolvedTransform, d, false));
+    section.appendChild(createTransformTableElement(resolvedTransform, d, false, displayUnit, displayDecimals));
   }
 
   content.appendChild(section);
@@ -2508,8 +2567,14 @@ export class AssemblyUI {
     /** @type {any[]} List of available product entries for switcher */
     this.productsList = [];
 
-    /** @type {string} Active display unit for assembly mass properties */
-    this.massUnit = DEFAULT_UNIT;
+    /** @type {string} Active display unit for assembly inspector and mass properties */
+    this.massUnit = normalizeUnit(options.unit || DEFAULT_UNIT);
+
+    /** @type {number|null} Active decimal precision for inspector metrics */
+    this.displayDecimals =
+      options.decimals !== undefined && options.decimals !== null
+        ? normalizeDecimals(options.decimals)
+        : null;
 
     /** @type {string} Active material preset id for assembly mass properties */
     this.massMaterialId = DEFAULT_MATERIAL_ID;
@@ -3211,6 +3276,26 @@ export class AssemblyUI {
   }
 
   /**
+   * Updates display unit and decimal precision for Instance Inspector and
+   * Assembly Mass Rollup, re-rendering active views immediately.
+   *
+   * @param {string} unit
+   * @param {number|null} [decimals=null]
+   */
+  setDisplayUnits(unit, decimals = null) {
+    this.massUnit = normalizeUnit(unit);
+    this.displayDecimals =
+      decimals !== undefined && decimals !== null ? normalizeDecimals(decimals) : null;
+    if (this.massRollupContainer && this.lastMassRollup) {
+      this.renderMassRollup();
+    }
+    const selected = this.getSelectedInstance();
+    if (selected) {
+      this.renderInspector(selected);
+    }
+  }
+
+  /**
    * Renders the Inspector sidebar with instance details and transform table.
    *
    * @param {Object} record
@@ -3243,7 +3328,12 @@ export class AssemblyUI {
         ? poolEntry.massProperties || (poolEntry.summary && poolEntry.summary.mass_properties) || null
         : null,
       unit: this.massUnit,
+      decimals: this.displayDecimals,
       densityGcm3: this.massDensityGcm3,
+      onExportSelected:
+        typeof this.options.onExportSelected === "function"
+          ? this.options.onExportSelected
+          : null,
     };
 
     const cachedMetrics =

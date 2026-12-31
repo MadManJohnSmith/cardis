@@ -172,13 +172,23 @@
               <option value="parallel">Parallel faces</option>
             </select>
             <span class="measure-sep" aria-hidden="true"></span>
-            <span id="measure-units" class="measure-units" role="group" aria-label="Measurement units">
+            <button id="measure-clear" type="button" class="measure-clear">Clear</button>
+          </span>
+          <span id="viewer-unit-controls" class="viewer-unit-controls">
+            <span id="measure-units" class="measure-units" role="group" aria-label="Display units">
               <button type="button" data-unit="mm" aria-pressed="true">mm</button>
               <button type="button" data-unit="cm" aria-pressed="false">cm</button>
+              <button type="button" data-unit="m" aria-pressed="false">m</button>
               <button type="button" data-unit="in" aria-pressed="false">in</button>
             </span>
-            <span class="measure-sep" aria-hidden="true"></span>
-            <button id="measure-clear" type="button" class="measure-clear">Clear</button>
+            <select id="unit-decimals" class="unit-decimals" aria-label="Decimal places">
+              <option value="1">Decimals: 1</option>
+              <option value="2" selected>Decimals: 2</option>
+              <option value="3">Decimals: 3</option>
+              <option value="4">Decimals: 4</option>
+              <option value="5">Decimals: 5</option>
+              <option value="6">Decimals: 6</option>
+            </select>
           </span>
           <button id="share-view" type="button" disabled>Share view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
@@ -505,7 +515,7 @@
           <h2 id="export-dialog-title">Export 3D model</h2>
           <button id="export-close" type="button" class="export-close-btn" aria-label="Close export dialog">&times;</button>
         </div>
-        <p class="dim export-dialog-lede">Serialized locally in your browser — nothing is uploaded. Coordinates stay in native file units (most likely mm).</p>
+        <p class="dim export-dialog-lede">Serialized locally in your browser — nothing is uploaded. Coordinates are scaled from assumed file units (mm).</p>
         <fieldset class="export-fieldset">
           <legend>Format</legend>
           <div class="export-options-grid">
@@ -532,6 +542,18 @@
           </div>
         </fieldset>
         <fieldset class="export-fieldset">
+          <legend>Export units</legend>
+          <div class="export-unit-row">
+            <select id="export-unit" name="export-unit" class="export-unit-select" aria-label="Export units">
+              <option value="mm">Millimeters (mm)</option>
+              <option value="cm">Centimeters (cm)</option>
+              <option value="m" selected>Meters (m)</option>
+              <option value="in">Inches (in)</option>
+            </select>
+            <span class="export-unit-note dim">glTF/GLB defaults to meters; STL/OBJ defaults to mm</span>
+          </div>
+        </fieldset>
+        <fieldset class="export-fieldset">
           <legend>Scope</legend>
           <div class="export-scope-row">
             <label class="export-scope-option">
@@ -542,7 +564,12 @@
               <input type="radio" name="export-scope" value="visible">
               <span>Visible only</span>
             </label>
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="selected" disabled>
+              <span>Selected only</span>
+            </label>
           </div>
+          <p id="export-scope-hint" class="export-scope-hint dim" hidden></p>
         </fieldset>
         <div class="export-summary-box">
           <span class="export-summary-label dim">Selection summary</span>

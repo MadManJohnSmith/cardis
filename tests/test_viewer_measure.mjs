@@ -7,16 +7,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "../site/viewer/three.module.min.js";
 import {
+  DEFAULT_DECIMALS,
+  DEFAULT_UNIT,
   EXPLODED_VIEW_WARNING,
   PARALLEL_TOLERANCE_DEG,
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
+  convertArea,
   convertLength,
+  convertVolume,
   formatLength,
   formatMeasurementRow,
+  formatNumber,
   formatSizeReadout,
   measurePrompt,
+  normalizeDecimals,
   unitAssumptionNote,
   worldFaceNormal,
 } from "../site/viewer/measure.js";
@@ -173,4 +179,42 @@ test("formatMeasurementRow formats all modes across units and preserves exploded
   assert.match(measurePrompt("distance", 0), /first point/);
   assert.match(measurePrompt("angle", 1), /second face/);
   assert.match(measurePrompt("parallel", 1), /parallel face/);
+});
+
+test("meter unit, area/volume conversion, and decimal precision formatting", () => {
+  assert.equal(DEFAULT_UNIT, "mm");
+  assert.equal(DEFAULT_DECIMALS, 2);
+  assert.equal(normalizeDecimals(0), 1);
+  assert.equal(normalizeDecimals(9), 6);
+  assert.equal(normalizeDecimals(3), 3);
+  assert.equal(normalizeDecimals("bad"), DEFAULT_DECIMALS);
+
+  assert.ok(Math.abs(convertLength(1000, "m") - 1.0) < EPS);
+  assert.ok(Math.abs(convertArea(1_000_000, "m") - 1.0) < EPS);
+  assert.ok(Math.abs(convertVolume(1_000_000_000, "m") - 1.0) < EPS);
+  assert.ok(Math.abs(convertArea(25.4 * 25.4, "in") - 1.0) < EPS);
+  assert.ok(Math.abs(convertVolume(25.4 ** 3, "in") - 1.0) < EPS);
+
+  assert.equal(formatNumber(1.23456, 5, 4), "1.2346");
+  assert.equal(formatLength(100, "m", 3), "0.100 m");
+  assert.equal(formatLength(25.4, "in", 2), "1.00 in");
+
+  const bbox = { min: [0, 0, 0], max: [100, 200, 50] };
+  assert.equal(
+    formatSizeReadout(bbox, "m", 3),
+    "size 0.100 × 0.200 × 0.050 m (converted from assumed mm)",
+  );
+
+  const distEntry = {
+    type: "distance",
+    distanceMm: 100,
+    dxMm: 100,
+    dyMm: 0,
+    dzMm: 0,
+    exploded: false,
+  };
+  assert.equal(
+    formatMeasurementRow(distEntry, "m", 3),
+    "Distance · 0.100 m (dx 0.100 × dy 0.000 × dz 0.000)",
+  );
 });

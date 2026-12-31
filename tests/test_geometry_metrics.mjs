@@ -307,3 +307,84 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
 
   scene.dispose();
 });
+
+test("formatDimensions, formatArea, and formatVolume convert across mm, cm, m, in with decimals", () => {
+  assert.equal(formatDimensions([25.4, 50.8, 76.2], true, "in", 2), "1.00 × 2.00 × 3.00 in");
+  assert.equal(formatDimensions([100, 200, 300], true, "m", 3), "0.100 × 0.200 × 0.300 m");
+  assert.equal(formatDimensions([10, 20, 30], true, "cm", 1), "1.0 × 2.0 × 3.0 cm");
+  assert.equal(formatArea(25.4 * 25.4, "in", 2), "1.00 in²");
+  assert.equal(formatArea(1_000_000, "m", 3), "1.000 m²");
+  assert.equal(formatVolume({ volume: 25.4 ** 3 }, "in", 2), "1.00 in³");
+  assert.equal(formatVolume({ volume: 1_000_000_000 }, "m", 4), "1.0000 m³");
+});
+
+test("Instance Inspector converts geometry & translation units, renders Export selected button, and updates via setDisplayUnits", async () => {
+  const instance = {
+    instance_name: "Bracket.1",
+    part_number: "Bracket",
+    placement_status: STATUS_PLACED,
+    pairing_rule: "triple",
+    transform: [25.4, 50.8, 0, 1, 0, 0, 0],
+  };
+  const metrics = {
+    vertexCount: 8,
+    triangleCount: 12,
+    dimensions: [25.4, 50.8, 76.2],
+    surfaceArea: 25.4 * 25.4 * 22,
+    volume: 25.4 ** 3 * 6,
+    closureStatus: "closed",
+    volumeUnavailableReason: null,
+  };
+
+  const html = renderInspectorHtml(instance, { metrics, unit: "in", decimals: 2 });
+  assert.ok(html.includes("inspector-export-btn"), "inspector header must include Export selected button");
+  assert.ok(html.includes("Export selected"));
+  assert.ok(html.includes("1.00 × 2.00 × 3.00 in"));
+  assert.ok(html.includes("22.00 in²"));
+  assert.ok(html.includes("6.00 in³"));
+  assert.ok(html.includes("Translation (in)"));
+  assert.ok(html.includes("1.00"));
+  assert.ok(html.includes("2.00"));
+
+  const doc = createMinimalDocument();
+  const scene = new AssemblyScene(null);
+  const { vertices, triangles } = makeBoxMesh(100, 200, 300);
+  scene.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
+    vertex_count: 8,
+    triangle_count: 12,
+    mesh: { manifold: true, closed: true },
+  });
+  scene.addInstance(instance);
+
+  const treeContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  let exportedInstanceId = null;
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    inspectorContainer,
+    scene,
+    onExportSelected: (inst) => {
+      exportedInstanceId = inst?.instance_name ?? null;
+    },
+  });
+  ui.setAssembly({ product_name: "Test.CATProduct", instances: [instance] });
+  ui.selectInstance("Bracket.1");
+  await scene.ensurePartMetrics("Bracket");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  ui.setDisplayUnits("m", 3);
+  const rendered = inspectorContainer.innerHTML;
+  assert.ok(rendered.includes("0.100 × 0.200 × 0.300 m"), "setDisplayUnits must refresh dimensions in m");
+  assert.ok(rendered.includes("Translation (m)"), "setDisplayUnits must refresh translation unit header");
+  assert.ok(rendered.includes("Export selected"), "Export selected button must persist after unit refresh");
+
+  // Verify onExportSelected callback is wired on the inspector header button
+  const exportBtn = inspectorContainer.querySelector(".inspector-export-btn");
+  if (exportBtn) {
+    exportBtn.click();
+    assert.equal(exportedInstanceId, "Bracket.1");
+  }
+
+  scene.dispose();
+});

@@ -26,7 +26,9 @@ import {
 } from "../site/viewer/assembly_scene.js";
 import {
   collectExportScene,
+  defaultExportUnitForFormat,
   extractIndexedMeshData,
+  resolveExportScale,
   serializeStlBinary,
   serializeObj,
   serializeGltfDocument,
@@ -370,6 +372,105 @@ function decodeDataUri(uri) {
   validateGltf2(parsedJson, decodedBin);
   assert.equal(parsedJson.nodes.length, 2);
   assert.equal(parsedJson.meshes.length, 1, "Both visible Bolt_M8 instances share 1 mesh");
+
+  // --- Test 4: Format-aware export unit defaults & scale resolution ---
+  assert.equal(defaultExportUnitForFormat("glb"), "m");
+  assert.equal(defaultExportUnitForFormat("gltf"), "m");
+  assert.equal(defaultExportUnitForFormat("stl"), "mm");
+  assert.equal(defaultExportUnitForFormat("obj"), "mm");
+  assert.deepEqual(resolveExportScale({ unit: "mm" }), { unit: "mm", scaleFactor: 1 });
+  assert.deepEqual(resolveExportScale({ unit: "cm" }), { unit: "cm", scaleFactor: 0.1 });
+  assert.deepEqual(resolveExportScale({ unit: "m" }), { unit: "m", scaleFactor: 0.001 });
+  const inScale = resolveExportScale({ unit: "in" });
+  assert.equal(inScale.unit, "in");
+  assert.ok(Math.abs(inScale.scaleFactor - 1 / 25.4) < 1e-12);
+  assert.deepEqual(resolveExportScale({ scale: 0.5 }), { unit: "custom", scaleFactor: 0.5 });
+
+  // --- Test 5: Selected-only scope for assembly instance and part body ---
+  const asmSelected = collectExportScene({
+    mode: "assembly",
+    modelName: "Gearbox.CATProduct",
+    assemblyScene: asm,
+    scope: "selected",
+    selectedInstanceId: "Bolt_M8.1",
+  });
+  assert.equal(asmSelected.includedCount, 1);
+  assert.equal(asmSelected.triangleCount, 2);
+  assert.equal(asmSelected.items[0].name, "Bolt_M8.1");
+  assert.equal(formatScopeSummary(asmSelected), "2 triangles · 1 of 3 instances");
+
+  const asmSelectedNone = collectExportScene({
+    mode: "assembly",
+    modelName: "Gearbox.CATProduct",
+    assemblyScene: asm,
+    scope: "selected",
+    selectedInstanceId: null,
+  });
+  assert.equal(asmSelectedNone.includedCount, 0);
+  assert.equal(asmSelectedNone.triangleCount, 0);
+
+  const bodyPos = new Float32Array([
+    0, 0, 0, 10, 0, 0, 0, 10, 0,
+    100, 0, 0, 110, 0, 0, 100, 10, 0,
+  ]);
+  const bodyPosAttr = new THREE.BufferAttribute(bodyPos, 3);
+  const bg0 = new THREE.BufferGeometry();
+  bg0.setAttribute("position", bodyPosAttr);
+  bg0.setIndex(new THREE.BufferAttribute(new Uint32Array([0, 1, 2]), 1));
+  const bg1 = new THREE.BufferGeometry();
+  bg1.setAttribute("position", bodyPosAttr);
+  bg1.setIndex(new THREE.BufferAttribute(new Uint32Array([3, 4, 5]), 1));
+  const bodyMat = new THREE.MeshStandardMaterial();
+  const partSelectedBody = collectExportScene({
+    mode: "part",
+    modelName: "Bracket.CATPart",
+    bodiesComponents: [
+      { mesh: new THREE.Mesh(bg0, bodyMat), triangles: 1, visible: true },
+      { mesh: new THREE.Mesh(bg1, bodyMat), triangles: 1, visible: false },
+    ],
+    scope: "selected",
+    selectedBodyIndex: 1,
+  });
+  assert.equal(partSelectedBody.includedCount, 1);
+  assert.equal(partSelectedBody.triangleCount, 1);
+  assert.equal(partSelectedBody.items[0].name, "Component_2");
+
+  // --- Test 6: Scaled exports (STL, OBJ, GLB, glTF) in meters & inches without mutating live geometry ---
+  const origPosSnapshot = new Float32Array(boltGeom.getAttribute("position").array);
+  const origBoltNodePos = asm.getInstance("Bolt_M8.1").position.clone();
+
+  // Export Bolt_M8.1 (translated +50 mm on X, vertices at 0..10 mm) in meters (scale 0.001)
+  const glbMeters = serializeGlb(asmSelected, { unit: "m" });
+  const parsedGlbMeters = parseGlb(glbMeters);
+  validateGltf2(parsedGlbMeters.gltf, parsedGlbMeters.binBuffer);
+  assert.ok(
+    Math.abs(parsedGlbMeters.gltf.nodes[0].translation[0] - 0.05) < 1e-6,
+    "GLB node translation must be scaled to meters (50 mm -> 0.05 m)",
+  );
+  const posAcc = parsedGlbMeters.gltf.accessors[0];
+  assert.ok(Math.abs(posAcc.max[0] - 0.01) < 1e-6, "GLB accessor max X must be scaled (10 mm -> 0.01 m)");
+
+  const gltfMeters = JSON.parse(serializeGltfJson(asmSelected, { unit: "m" }));
+  assert.ok(Math.abs(gltfMeters.nodes[0].translation[0] - 0.05) < 1e-6);
+
+  const stlMeters = serializeStlBinary(asmSelected, { unit: "m" });
+  const dvMeters = new DataView(stlMeters.buffer, stlMeters.byteOffset, stlMeters.byteLength);
+  assert.ok(Math.abs(dvMeters.getFloat32(84 + 12, true) - 0.05) < 1e-5, "STL vertex X must be 0.05 m");
+
+  const objCm = serializeObj(asmSelected, { unit: "cm" });
+  assert.match(objCm, /^v 5 0 0$/m, "OBJ vertex (50, 0, 0) mm must scale to (5, 0, 0) cm");
+
+  // Confirm live Three.js BufferGeometry and Object3D were NOT mutated
+  assert.deepEqual(
+    Array.from(boltGeom.getAttribute("position").array),
+    Array.from(origPosSnapshot),
+    "Live BufferGeometry positions must remain untouched after scaled export",
+  );
+  assert.deepEqual(
+    asm.getInstance("Bolt_M8.1").position.toArray(),
+    origBoltNodePos.toArray(),
+    "Live assembly mesh transform must remain untouched after scaled export",
+  );
 }
 
 console.log("ALL VIEWER EXPORT TESTS PASSED");

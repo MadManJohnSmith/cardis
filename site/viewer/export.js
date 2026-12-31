@@ -10,9 +10,41 @@
 */
 
 import * as THREE from "./three.module.min.js";
+import { UNITS, normalizeUnit } from "./measure.js";
 
 const STATUS_PLACED = "placed";
 const STATUS_IDENTITY = "identity";
+
+/**
+ * Returns the recommended default export unit for a given format.
+ * glTF 2.0 specifies meters as its canonical coordinate unit; STL and OBJ
+ * default to assumed native file millimetres.
+ *
+ * @param {string} format
+ * @returns {"mm"|"cm"|"m"|"in"}
+ */
+export function defaultExportUnitForFormat(format) {
+  const key = String(format || "").toLowerCase();
+  return key === "glb" || key === "gltf" ? "m" : "mm";
+}
+
+/**
+ * Resolves export unit and positive scale factor from assumed millimetre
+ * coordinates.
+ *
+ * @param {{ unit?: string, scale?: number }|undefined} options
+ * @returns {{ unit: string, scaleFactor: number }}
+ */
+export function resolveExportScale(options = {}) {
+  if (options && typeof options.scale === "number" && Number.isFinite(options.scale) && options.scale > 0) {
+    return {
+      unit: options.unit ? normalizeUnit(options.unit) : "custom",
+      scaleFactor: options.scale,
+    };
+  }
+  const unit = normalizeUnit(options && options.unit ? options.unit : "mm");
+  return { unit, scaleFactor: UNITS[unit].factorFromMm };
+}
 
 const FORMAT_META = {
   stl: { mime: "model/stl", extension: "stl" },
@@ -320,8 +352,11 @@ export function collectExportScene({
   partFallback = null,
   assemblyScene = null,
   scope = "entire",
+  selectedInstanceId = null,
+  selectedBodyIndex = null,
 } = {}) {
-  const normalizedScope = scope === "visible" ? "visible" : "entire";
+  const normalizedScope =
+    scope === "visible" ? "visible" : scope === "selected" ? "selected" : "entire";
   const baseName = baseExportName(modelName);
   const items = [];
   let totalCount = 0;
@@ -332,7 +367,7 @@ export function collectExportScene({
 
   if (mode === "assembly" && assemblyScene && assemblyScene.instances) {
     const identity = new THREE.Matrix4().identity();
-    for (const inst of assemblyScene.instances.values()) {
+    for (const [mapKey, inst] of assemblyScene.instances.entries()) {
       const ud = inst.userData || {};
       const status = String(ud.placementStatus || "").toLowerCase();
       // Exclude unresolved and undecodable instances
@@ -351,7 +386,17 @@ export function collectExportScene({
       if (triCount === 0) continue;
 
       totalCount += 1;
+      const instName = ud.instanceName || inst.name || mapKey || `instance_${totalCount}`;
       if (normalizedScope === "visible" && inst.visible === false) continue;
+      if (normalizedScope === "selected") {
+        const matchesSelection =
+          selectedInstanceId !== null &&
+          selectedInstanceId !== undefined &&
+          (instName === selectedInstanceId ||
+            inst.name === selectedInstanceId ||
+            mapKey === selectedInstanceId);
+        if (!matchesSelection) continue;
+      }
 
       const mat = ud.originalMatrix
         ? ud.originalMatrix.clone()
@@ -359,7 +404,6 @@ export function collectExportScene({
           ? inst.matrix.clone()
           : identity.clone();
 
-      const instName = ud.instanceName || inst.name || `instance_${totalCount}`;
       const partNumber = ud.partNumber || null;
       const geometryKey = meshChild.geometry.uuid || (partNumber ? `part:${partNumber}` : `inst:${instName}`);
 
@@ -387,6 +431,7 @@ export function collectExportScene({
 
       totalCount += 1;
       if (normalizedScope === "visible" && !comp.visible) continue;
+      if (normalizedScope === "selected" && selectedBodyIndex !== k) continue;
 
       if (comp.mesh.geometry.getAttribute("color")) hasColors = true;
       items.push({
@@ -404,13 +449,16 @@ export function collectExportScene({
     const identity = new THREE.Matrix4().identity();
     let foundMesh = false;
     if (meshObject) {
+      let meshIdx = 0;
       meshObject.traverse((child) => {
         if (child.isMesh && child.geometry) {
           const triCount = countGeometryTriangles(child.geometry);
           if (triCount === 0) return;
           foundMesh = true;
+          const idx = meshIdx++;
           totalCount += 1;
           if (normalizedScope === "visible" && child.visible === false) return;
+          if (normalizedScope === "selected" && selectedBodyIndex !== idx) return;
           if (child.geometry.getAttribute("color")) hasColors = true;
           items.push({
             name: baseName,
@@ -430,23 +478,30 @@ export function collectExportScene({
       const triCount = countGeometryTriangles(geom);
       if (triCount > 0) {
         totalCount = 1;
-        includedCount = 1;
-        triangleCount = triCount;
-        if (geom.getAttribute("color")) hasColors = true;
-        items.push({
-          name: baseName,
-          partNumber: baseName,
-          geometry: geom,
-          geometryKey: geom.uuid || `part:${baseName}`,
-          matrix: identity.clone(),
-          triangleCount: triCount,
-        });
+        if (normalizedScope !== "selected" || selectedBodyIndex === 0) {
+          includedCount = 1;
+          triangleCount = triCount;
+          if (geom.getAttribute("color")) hasColors = true;
+          items.push({
+            name: baseName,
+            partNumber: baseName,
+            geometry: geom,
+            geometryKey: geom.uuid || `part:${baseName}`,
+            matrix: identity.clone(),
+            triangleCount: triCount,
+          });
+        }
       }
     }
   }
 
+  const exportName =
+    normalizedScope === "selected" && items.length === 1 && items[0].name
+      ? baseExportName(items[0].name)
+      : baseName;
+
   return {
-    name: baseName,
+    name: exportName,
     mode,
     scope: normalizedScope,
     unitKind,
@@ -460,16 +515,19 @@ export function collectExportScene({
 
 /**
  * Serializes an exportScene to binary STL (Uint8Array).
- * Applies each item's native placement matrix to vertex positions.
+ * Applies each item's native placement matrix and optional unit scale to
+ * vertex positions without mutating live scene geometry.
  *
  * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {{ unit?: string, scale?: number }} [options={}]
  * @returns {Uint8Array}
  */
-export function serializeStlBinary(exportScene) {
+export function serializeStlBinary(exportScene, options = {}) {
   if (!exportScene || exportScene.triangleCount <= 0) {
     throw new Error("No triangles to export");
   }
 
+  const { scaleFactor } = resolveExportScale(options);
   const totalTris = exportScene.triangleCount;
   const buf = new ArrayBuffer(84 + totalTris * 50);
   const view = new DataView(buf);
@@ -495,6 +553,12 @@ export function serializeStlBinary(exportScene) {
       p0.set(positions[i0], positions[i0 + 1], positions[i0 + 2]).applyMatrix4(m);
       p1.set(positions[i1], positions[i1 + 1], positions[i1 + 2]).applyMatrix4(m);
       p2.set(positions[i2], positions[i2 + 1], positions[i2 + 2]).applyMatrix4(m);
+
+      if (scaleFactor !== 1) {
+        p0.multiplyScalar(scaleFactor);
+        p1.multiplyScalar(scaleFactor);
+        p2.multiplyScalar(scaleFactor);
+      }
 
       const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
       const vx = p2.x - p0.x, vy = p2.y - p0.y, vz = p2.z - p0.z;
@@ -542,20 +606,23 @@ function fmtObjNum(v) {
 /**
  * Serializes an exportScene to Wavefront OBJ text.
  * Groups meshes by instance/body name using `o` and `g` directives and applies
- * each item's native placement transform.
+ * each item's native placement transform and optional unit scale.
  *
  * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {{ unit?: string, scale?: number }} [options={}]
  * @returns {string}
  */
-export function serializeObj(exportScene) {
+export function serializeObj(exportScene, options = {}) {
   if (!exportScene || exportScene.triangleCount <= 0) {
     throw new Error("No triangles to export");
   }
 
+  const { unit, scaleFactor } = resolveExportScale(options);
   const lines = [
     "# CARDIS Wavefront OBJ export",
     `# Model: ${exportScene.name}`,
     `# Triangles: ${exportScene.triangleCount}`,
+    `# Units: ${unit} (scale ${scaleFactor} from assumed mm)`,
   ];
 
   const v = new THREE.Vector3();
@@ -582,6 +649,7 @@ export function serializeObj(exportScene) {
 
     for (let i = 0; i < vertexCount; i++) {
       v.set(positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]).applyMatrix4(m);
+      if (scaleFactor !== 1) v.multiplyScalar(scaleFactor);
       lines.push(`v ${fmtObjNum(v.x)} ${fmtObjNum(v.y)} ${fmtObjNum(v.z)}`);
     }
 
@@ -635,11 +703,12 @@ function align4(n) {
  * @param {ReturnType<typeof collectExportScene>} exportScene
  * @returns {{ gltf: Object, binaryBuffer: Uint8Array }}
  */
-export function serializeGltfDocument(exportScene) {
+export function serializeGltfDocument(exportScene, options = {}) {
   if (!exportScene || exportScene.triangleCount <= 0) {
     throw new Error("No triangles to export");
   }
 
+  const { scaleFactor } = resolveExportScale(options);
   const chunks = [];
   let byteLength = 0;
 
@@ -719,7 +788,35 @@ export function serializeGltfDocument(exportScene) {
       const data = extractIndexedMeshData(item.geometry);
       if (data.triangleCount === 0) continue;
 
-      const posView = appendBufferView(data.positions, GLTF_ARRAY_BUFFER);
+      let exportPositions = data.positions;
+      let exportMin = data.min;
+      let exportMax = data.max;
+      if (scaleFactor !== 1) {
+        exportPositions = new Float32Array(data.positions.length);
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let vi = 0; vi < data.vertexCount; vi++) {
+          const sx = data.positions[3 * vi] * scaleFactor;
+          const sy = data.positions[3 * vi + 1] * scaleFactor;
+          const sz = data.positions[3 * vi + 2] * scaleFactor;
+          exportPositions[3 * vi] = sx;
+          exportPositions[3 * vi + 1] = sy;
+          exportPositions[3 * vi + 2] = sz;
+          const fx = exportPositions[3 * vi];
+          const fy = exportPositions[3 * vi + 1];
+          const fz = exportPositions[3 * vi + 2];
+          if (fx < minX) minX = fx;
+          if (fy < minY) minY = fy;
+          if (fz < minZ) minZ = fz;
+          if (fx > maxX) maxX = fx;
+          if (fy > maxY) maxY = fy;
+          if (fz > maxZ) maxZ = fz;
+        }
+        exportMin = [minX === 0 ? 0 : minX, minY === 0 ? 0 : minY, minZ === 0 ? 0 : minZ];
+        exportMax = [maxX === 0 ? 0 : maxX, maxY === 0 ? 0 : maxY, maxZ === 0 ? 0 : maxZ];
+      }
+
+      const posView = appendBufferView(exportPositions, GLTF_ARRAY_BUFFER);
       const posAccessor = accessors.length;
       accessors.push({
         bufferView: posView,
@@ -727,8 +824,8 @@ export function serializeGltfDocument(exportScene) {
         componentType: GLTF_FLOAT,
         count: data.vertexCount,
         type: "VEC3",
-        min: data.min,
-        max: data.max,
+        min: exportMin,
+        max: exportMax,
       });
 
       const attributes = { POSITION: posAccessor };
@@ -797,8 +894,11 @@ export function serializeGltfDocument(exportScene) {
     if (item.matrix) {
       item.matrix.decompose(pos, quat, scale);
       quat.normalize();
+      const tx = pos.x * scaleFactor;
+      const ty = pos.y * scaleFactor;
+      const tz = pos.z * scaleFactor;
       const hasTranslation =
-        Math.abs(pos.x) > 1e-9 || Math.abs(pos.y) > 1e-9 || Math.abs(pos.z) > 1e-9;
+        Math.abs(tx) > 1e-9 || Math.abs(ty) > 1e-9 || Math.abs(tz) > 1e-9;
       const hasRotation =
         Math.abs(quat.x) > 1e-9 ||
         Math.abs(quat.y) > 1e-9 ||
@@ -809,7 +909,7 @@ export function serializeGltfDocument(exportScene) {
         Math.abs(scale.y - 1) > 1e-6 ||
         Math.abs(scale.z - 1) > 1e-6;
 
-      if (hasTranslation) node.translation = [pos.x, pos.y, pos.z];
+      if (hasTranslation) node.translation = [tx, ty, tz];
       if (hasRotation) node.rotation = [quat.x, quat.y, quat.z, quat.w];
       if (hasScale) node.scale = [scale.x, scale.y, scale.z];
     }
@@ -879,8 +979,8 @@ function uint8ToBase64(bytes) {
  * @param {ReturnType<typeof collectExportScene>} exportScene
  * @returns {Uint8Array}
  */
-export function serializeGlb(exportScene) {
-  const { gltf, binaryBuffer } = serializeGltfDocument(exportScene);
+export function serializeGlb(exportScene, options = {}) {
+  const { gltf, binaryBuffer } = serializeGltfDocument(exportScene, options);
   const encoder = new TextEncoder();
   const jsonBytes = encoder.encode(JSON.stringify(gltf));
   const jsonPaddedLen = align4(jsonBytes.byteLength);
@@ -916,10 +1016,11 @@ export function serializeGlb(exportScene) {
  * Serializes an exportScene to self-contained JSON glTF 2.0 (.gltf) with
  * embedded base64 data URI buffer.
  * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {{ unit?: string, scale?: number }} [options={}]
  * @returns {string}
  */
-export function serializeGltfJson(exportScene) {
-  const { gltf, binaryBuffer } = serializeGltfDocument(exportScene);
+export function serializeGltfJson(exportScene, options = {}) {
+  const { gltf, binaryBuffer } = serializeGltfDocument(exportScene, options);
   gltf.buffers[0].uri = `data:application/octet-stream;base64,${uint8ToBase64(binaryBuffer)}`;
   return JSON.stringify(gltf, null, 2);
 }
@@ -929,9 +1030,10 @@ export function serializeGltfJson(exportScene) {
  *
  * @param {ReturnType<typeof collectExportScene>} exportScene
  * @param {"stl"|"obj"|"glb"|"gltf"} format
+ * @param {{ unit?: string, scale?: number }} [options={}]
  * @returns {{ bytes: Uint8Array, mime: string, extension: string }}
  */
-export function exportSceneToBytes(exportScene, format) {
+export function exportSceneToBytes(exportScene, format, options = {}) {
   const key = String(format || "stl").toLowerCase();
   const meta = FORMAT_META[key];
   if (!meta) {
@@ -943,13 +1045,13 @@ export function exportSceneToBytes(exportScene, format) {
 
   let bytes;
   if (key === "stl") {
-    bytes = serializeStlBinary(exportScene);
+    bytes = serializeStlBinary(exportScene, options);
   } else if (key === "obj") {
-    bytes = new TextEncoder().encode(serializeObj(exportScene));
+    bytes = new TextEncoder().encode(serializeObj(exportScene, options));
   } else if (key === "glb") {
-    bytes = serializeGlb(exportScene);
+    bytes = serializeGlb(exportScene, options);
   } else {
-    bytes = new TextEncoder().encode(serializeGltfJson(exportScene));
+    bytes = new TextEncoder().encode(serializeGltfJson(exportScene, options));
   }
 
   return { bytes, mime: meta.mime, extension: meta.extension };

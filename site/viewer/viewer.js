@@ -69,6 +69,7 @@ import {
   getMaterialPreset,
 } from "./mass_properties.js";
 import {
+  DEFAULT_DECIMALS,
   PARALLEL_TOLERANCE_DEG,
   computeDistance,
   computeFaceAngle,
@@ -76,6 +77,7 @@ import {
   formatMeasurementRow,
   formatSizeReadout as formatMeasureSizeReadout,
   measurePrompt,
+  normalizeDecimals,
   normalizeUnit,
   unitAssumptionNote,
   worldFaceNormal,
@@ -417,7 +419,38 @@ const MATERIAL_PRESETS = {
 let materialPreset = "native";
 let hasNativeTriColors = false; // the last build carried per-triangle CATIA colors
 let edgesObject = null;
+const UNIT_STORAGE_KEY = "cardis.viewer.unit";
+const DECIMALS_STORAGE_KEY = "cardis.viewer.decimals";
+
+function loadPersistedUnit() {
+  try {
+    const raw = window.localStorage.getItem(UNIT_STORAGE_KEY);
+    return raw ? normalizeUnit(raw) : DEFAULT_UNIT;
+  } catch {
+    return DEFAULT_UNIT;
+  }
+}
+
+function loadPersistedDecimals() {
+  try {
+    const raw = window.localStorage.getItem(DECIMALS_STORAGE_KEY);
+    return raw !== null ? normalizeDecimals(raw, DEFAULT_DECIMALS) : DEFAULT_DECIMALS;
+  } catch {
+    return DEFAULT_DECIMALS;
+  }
+}
+
+function persistDisplayUnits(unit, decimals) {
+  try {
+    window.localStorage.setItem(UNIT_STORAGE_KEY, unit);
+    window.localStorage.setItem(DECIMALS_STORAGE_KEY, String(decimals));
+  } catch {
+    // Ignore storage failures in private browsing or restricted sandboxes.
+  }
+}
+
 let bodiesComponents = null; // null while not measured / < 2 components
+let selectedBodyIndex = null;
 let bodiesDom = null; // cached DOM nodes patched in place per decoded part
 let bodiesEpoch = 0; // guards the async body labeling across reloads
 let loadEpoch = 0; // monotonic counter guarding overlapping async model loads
@@ -426,7 +459,9 @@ let metricsEpoch = 0; // guards the async geometric properties calculation acros
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 let cogMarkerGroup = null; // 3D Center of Gravity crosshair pin in Part mode
 let showCogMarker = false;
-let massUnit = DEFAULT_UNIT;
+var measureUnit = loadPersistedUnit();
+var unitDecimals = loadPersistedDecimals();
+let massUnit = measureUnit;
 let massMaterialId = DEFAULT_MATERIAL_ID;
 let massDensityGcm3 = DEFAULT_DENSITY_GCM3;
 let currentMassSummary = null; // latest decoded Part summary for live unit/material updates
@@ -463,6 +498,12 @@ const assemblyUI = new AssemblyUI({
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
   scene: assemblyScene,
+  unit: measureUnit,
+  decimals: unitDecimals,
+  onExportSelected: (rec, triggerBtn) => {
+    if (!lastExport || !rec) return;
+    exportDialog.open(triggerBtn || els.exportBtn, { scope: "selected" });
+  },
   onAddMissingFiles: () => {
     if (els.input) els.input.click();
   },
@@ -788,6 +829,7 @@ function clearScene() {
   curveGroup = null;
   displayGroup = null;
   bodiesComponents = null;
+  selectedBodyIndex = null;
   bodiesDom = null;
   sceneBounds = null;
   bodiesEpoch += 1;
@@ -1161,6 +1203,7 @@ function renderBodiesPanel() {
       const comp = bodiesComponents[k];
       const row = document.createElement("div");
       row.className = "body-row";
+      row.dataset.body = String(k);
 
       const toggle = document.createElement("button");
       toggle.type = "button";
@@ -1188,16 +1231,17 @@ function renderBodiesPanel() {
 
       infoEl.appendChild(topEl);
 
+      let metricsEl = null;
       if (comp.dimensions && Number.isFinite(comp.surfaceArea)) {
-        const metricsEl = document.createElement("div");
+        metricsEl = document.createElement("div");
         metricsEl.className = "body-metrics";
-        metricsEl.textContent = `${formatDimensions(comp.dimensions, false)} · ${formatArea(comp.surfaceArea)}`;
+        metricsEl.textContent = `${formatDimensions(comp.dimensions, true, measureUnit, unitDecimals)} · ${formatArea(comp.surfaceArea, measureUnit, unitDecimals)}`;
         infoEl.appendChild(metricsEl);
       }
 
       row.appendChild(infoEl);
       frag.appendChild(row);
-      rows.push({ row, toggle });
+      rows.push({ row, toggle, metricsEl });
     }
 
     const showAllBtn = document.createElement("button");
@@ -1215,7 +1259,11 @@ function renderBodiesPanel() {
     const comp = bodiesComponents[k];
     const entry = bodiesDom.rows[k];
     entry.row.classList.toggle("body-hidden", !comp.visible);
+    entry.row.classList.toggle("body-selected", selectedBodyIndex === k);
     entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
+    if (entry.metricsEl && comp.dimensions && Number.isFinite(comp.surfaceArea)) {
+      entry.metricsEl.textContent = `${formatDimensions(comp.dimensions, true, measureUnit, unitDecimals)} · ${formatArea(comp.surfaceArea, measureUnit, unitDecimals)}`;
+    }
   }
   bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
@@ -1235,9 +1283,9 @@ function renderGeometryPropertiesPanel(metrics, loading = false) {
     return;
   }
   els.geometryPanel.hidden = false;
-  const dims = formatDimensions(metrics.dimensions, true);
-  const area = formatArea(metrics.surfaceArea);
-  const volText = formatVolume(metrics);
+  const dims = formatDimensions(metrics.dimensions, true, measureUnit, unitDecimals);
+  const area = formatArea(metrics.surfaceArea, measureUnit, unitDecimals);
+  const volText = formatVolume(metrics, measureUnit, unitDecimals);
   const volClass = metrics.volume === null ? "geom-unavailable" : "";
   const closureText = formatClosureLabel(metrics.closureStatus);
   els.geometryProps.innerHTML = `
@@ -1259,7 +1307,7 @@ function renderGeometryPropertiesPanel(metrics, loading = false) {
         <dd>${esc(closureText)}</dd>
       </div>
     </dl>
-    <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+    <p class="geom-unit-note dim">${esc(unitAssumptionNote(measureUnit))}</p>
   `;
 }
 
@@ -1285,7 +1333,7 @@ function updateAssemblySizeReadout() {
     return;
   }
   const b = bboxFromBox3(box);
-  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit, unitDecimals) : "";
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -1376,13 +1424,11 @@ function bboxFromBox3(box) {
   };
 }
 
-var measureUnit = "mm";
-
 function updateSizeReadout() {
   if (!els.sizeReadout) return;
   const b = (lastExport && lastExport.bbox) ||
     (viewerState.mode === "assembly" ? bboxFromBox3(assemblyScene.catiaBoundingBox) : null);
-  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit, unitDecimals) : "";
 }
 
 function collectCurrentExport(scope = "entire") {
@@ -1393,6 +1439,7 @@ function collectCurrentExport(scope = "entire") {
       modelName: lastExport.name,
       assemblyScene,
       scope,
+      selectedInstanceId: assemblyUI ? assemblyUI.selectedInstanceId : null,
     });
   }
   return collectExportScene({
@@ -1402,13 +1449,21 @@ function collectCurrentExport(scope = "entire") {
     bodiesComponents,
     partFallback: lastExport,
     scope,
+    selectedBodyIndex,
   });
+}
+
+function hasExportSelection() {
+  if (!lastExport) return false;
+  const selectedScene = collectCurrentExport("selected");
+  return Boolean(selectedScene && selectedScene.triangleCount > 0);
 }
 
 const exportDialog = createExportDialog({
   modal: els.exportModal,
   triggerBtn: els.exportBtn,
   collectScene: collectCurrentExport,
+  hasSelection: hasExportSelection,
 });
 
 function setExport(next) {
@@ -3422,6 +3477,13 @@ els.bodiesList.addEventListener("click", (ev) => {
     renderBodiesPanel();
     requestRender();
     publishState();
+    return;
+  }
+  const row = ev.target.closest(".body-row[data-body]");
+  if (row && bodiesComponents) {
+    const k = Number(row.dataset.body);
+    selectedBodyIndex = selectedBodyIndex === k ? null : k;
+    renderBodiesPanel();
   }
 });
 
@@ -4454,6 +4516,7 @@ const measureBtn = document.getElementById("measure-toggle");
 const measureTools = document.getElementById("measure-tools");
 const measureModeSelect = document.getElementById("measure-mode");
 const measureUnitsGroup = document.getElementById("measure-units");
+const unitDecimalsSelect = document.getElementById("unit-decimals");
 const measureClearBtn = document.getElementById("measure-clear");
 const measureReadout = document.getElementById("measure-readout");
 const measureListBox = document.getElementById("measure-list-box");
@@ -4703,7 +4766,7 @@ function renderMeasureList() {
 
     const text = document.createElement("span");
     text.className = "measure-row-text";
-    text.textContent = formatMeasurementRow(entry, measureUnit);
+    text.textContent = formatMeasurementRow(entry, measureUnit, unitDecimals);
 
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
@@ -4751,19 +4814,72 @@ function clearMeasure() {
   setMeasureStatus(measuring ? measurePrompt(measureMode, 0) : "", false);
 }
 
-function setMeasureUnit(nextUnit) {
-  measureUnit = normalizeUnit(nextUnit);
+function syncDisplayUnitControls() {
   if (measureUnitsGroup) {
     measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.unit === measureUnit));
     });
   }
+  if (unitDecimalsSelect) {
+    unitDecimalsSelect.value = String(unitDecimals);
+  }
+  if (els.massUnitToggle) {
+    els.massUnitToggle.querySelectorAll("button[data-unit]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-unit") === massUnit));
+    });
+  }
+}
+
+function refreshAllUnitPanels() {
   updateSizeReadout();
   renderMeasureList();
   if (measuring && activeMeasureId !== null && !pendingPick) {
     const active = measureEntries.find((e) => e.id === activeMeasureId);
-    if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit), false);
+    if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit, unitDecimals), false);
   }
+  if (viewerState.mode === "part" && viewerState.geometryMetrics) {
+    renderGeometryPropertiesPanel(viewerState.geometryMetrics, false);
+  }
+  if (bodiesComponents && bodiesComponents.length > 0) {
+    renderBodiesPanel();
+  }
+  if (currentMassSummary && viewerState.mode === "part") {
+    renderMassProperties(currentMassSummary);
+  }
+  if (assemblyUI && typeof assemblyUI.setDisplayUnits === "function") {
+    assemblyUI.setDisplayUnits(measureUnit, unitDecimals);
+  }
+}
+
+function setMeasureUnit(nextUnit) {
+  measureUnit = normalizeUnit(nextUnit);
+  massUnit = measureUnit;
+  persistDisplayUnits(measureUnit, unitDecimals);
+  syncDisplayUnitControls();
+  refreshAllUnitPanels();
+}
+
+function setUnitDecimals(nextDecimals) {
+  unitDecimals = normalizeDecimals(nextDecimals, DEFAULT_DECIMALS);
+  persistDisplayUnits(measureUnit, unitDecimals);
+  syncDisplayUnitControls();
+  refreshAllUnitPanels();
+}
+
+syncDisplayUnitControls();
+
+if (measureUnitsGroup) {
+  measureUnitsGroup.addEventListener("click", (ev) => {
+    const btn = ev.target && ev.target.closest("button[data-unit]");
+    if (!btn) return;
+    setMeasureUnit(btn.dataset.unit);
+  });
+}
+
+if (unitDecimalsSelect) {
+  unitDecimalsSelect.addEventListener("change", () => {
+    setUnitDecimals(unitDecimalsSelect.value);
+  });
 }
 
 function appendMeasurement(entry) {
@@ -4777,7 +4893,7 @@ function appendMeasurement(entry) {
   requestRender();
   measureEntries.push(entry);
   renderMeasureList();
-  setMeasureStatus(formatMeasurementRow(entry, measureUnit), false);
+  setMeasureStatus(formatMeasurementRow(entry, measureUnit, unitDecimals), false);
 }
 
 function measureAt(ev) {
@@ -4874,14 +4990,6 @@ if (measureBtn) {
       measureMode = measureModeSelect.value;
       clearPendingPick();
       if (measuring) setMeasureStatus(measurePrompt(measureMode, 0), false);
-    });
-  }
-
-  if (measureUnitsGroup) {
-    measureUnitsGroup.addEventListener("click", (ev) => {
-      const btn = ev.target && ev.target.closest("button[data-unit]");
-      if (!btn) return;
-      setMeasureUnit(btn.dataset.unit);
     });
   }
 

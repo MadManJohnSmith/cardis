@@ -453,3 +453,95 @@ def test_batch_inspect_partial_failure_continues_and_exits_1(
 
     records = json.loads(captured.out)
     assert [r["path"] for r in records] == [str(part_a), str(part_b)]
+
+
+# --- CLI --unit and --scale export tests -----------------------------------
+
+
+def test_cli_export_unit_meters_scales_glb_and_stl_and_reports_metadata(
+    tmp_path: Path, capsys
+) -> None:
+    part = tmp_path / "cube.CATPart"
+    part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+
+    # Default export (mm, scale 1.0)
+    out_mm = tmp_path / "cube_mm.stl"
+    assert main_export([str(part), "-o", str(out_mm)]) == 0
+    rec_mm = json.loads(capsys.readouterr().out)
+    assert rec_mm["export_unit"] == "mm"
+    assert rec_mm["scale_factor"] == 1.0
+    _, _, tris_mm = parse_binary_stl(out_mm.read_bytes())
+
+    # Meter export (--unit m -> scale 0.001)
+    out_m = tmp_path / "cube_m.stl"
+    assert main_export([str(part), "-o", str(out_m), "--unit", "m"]) == 0
+    rec_m = json.loads(capsys.readouterr().out)
+    assert rec_m["export_unit"] == "m"
+    assert rec_m["scale_factor"] == pytest.approx(0.001)
+    validate(rec_m, load_schema("export-summary-v1"))
+    _, _, tris_m = parse_binary_stl(out_m.read_bytes())
+    for (_, *verts_mm), (_, *verts_m) in zip(tris_mm, tris_m, strict=True):
+        for p_mm, p_m in zip(verts_mm, verts_m, strict=True):
+            assert list(p_m) == pytest.approx([c * 0.001 for c in p_mm], rel=1e-5, abs=1e-6)
+
+    # GLB export in inches (--unit in)
+    out_glb = tmp_path / "cube_in.glb"
+    assert main_export([str(part), "-o", str(out_glb), "--unit", "in"]) == 0
+    rec_glb = json.loads(capsys.readouterr().out)
+    assert rec_glb["export_unit"] == "in"
+    assert rec_glb["scale_factor"] == pytest.approx(1.0 / 25.4)
+    gltf, _ = parse_binary_glb(out_glb.read_bytes())
+    pos_acc = gltf["accessors"][0]
+    bbox_max_mm = rec_mm["bounding_box"]["max"]
+    assert pos_acc["max"] == pytest.approx([c / 25.4 for c in bbox_max_mm], rel=1e-5, abs=1e-5)
+
+
+def test_cli_export_custom_scale_and_batch_forwarding(tmp_path: Path, capsys) -> None:
+    part_a = tmp_path / "a.CATPart"
+    part_b = tmp_path / "b.CATPart"
+    part_a.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+    part_b.write_bytes(build_fixture("part", seed=8, variant="geometry"))
+    out_dir = tmp_path / "scaled_out"
+
+    code = main_export(
+        [
+            str(part_a),
+            str(part_b),
+            "--format",
+            "obj",
+            "--output-dir",
+            str(out_dir),
+            "--scale",
+            "0.1",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    records = json.loads(captured.out)
+    assert len(records) == 2
+    for rec in records:
+        assert rec["export_unit"] == "custom"
+        assert rec["scale_factor"] == pytest.approx(0.1)
+        validate(rec, load_schema("export-summary-v1"))
+
+
+def test_cli_export_rejects_unit_and_scale_together_and_non_positive_scale(
+    tmp_path: Path, capsys
+) -> None:
+    part = tmp_path / "a.CATPart"
+    part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+
+    with pytest.raises(SystemExit) as exc_both:
+        main_export([str(part), "--unit", "m", "--scale", "0.001"])
+    assert exc_both.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc_zero:
+        main_export([str(part), "--scale", "0"])
+    assert exc_zero.value.code == 2
+    assert "positive" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc_neg:
+        main_export([str(part), "--scale", "-2.5"])
+    assert exc_neg.value.code == 2
+    assert "positive" in capsys.readouterr().err

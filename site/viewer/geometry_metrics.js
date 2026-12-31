@@ -7,6 +7,15 @@
    triangles, using chunked frame-yielding passes like cadviews.js so large
    meshes never block main-thread rendering frames. */
 
+import {
+  UNITS,
+  convertArea,
+  convertLength,
+  convertVolume,
+  normalizeDecimals,
+  normalizeUnit,
+} from "./measure.js";
+
 const DEFAULT_CHUNK = 250000;
 
 function defaultScheduleFrame(cb) {
@@ -352,10 +361,19 @@ export async function computeComponentMetrics(
  * Formats a scalar geometric value with clean engineering precision.
  *
  * @param {number} value
+ * @param {number|null} [decimals=null]
  * @returns {string}
  */
-export function formatMetricNumber(value) {
+export function formatMetricNumber(value, decimals = null) {
   if (!Number.isFinite(value)) return "—";
+  if (decimals !== null && decimals !== undefined) {
+    const d = normalizeDecimals(decimals);
+    const normalized = Math.abs(value) < 1e-12 ? 0 : value;
+    return normalized.toLocaleString("en-US", {
+      minimumFractionDigits: d,
+      maximumFractionDigits: d,
+    });
+  }
   const abs = Math.abs(value);
   if (abs === 0) return "0.0";
   if (abs >= 1000) {
@@ -374,39 +392,51 @@ export function formatMetricNumber(value) {
 }
 
 /**
- * Formats X × Y × Z dimensions.
+ * Formats X × Y × Z dimensions converted from assumed millimetres.
  *
  * @param {number[]} dims
  * @param {boolean} [includeUnit=true]
+ * @param {string} [unit="mm"]
+ * @param {number|null} [decimals=null]
  * @returns {string}
  */
-export function formatDimensions(dims, includeUnit = true) {
+export function formatDimensions(dims, includeUnit = true, unit = "mm", decimals = null) {
   if (!Array.isArray(dims) || dims.length < 3) return "—";
-  const text = dims.slice(0, 3).map((v) => formatMetricNumber(v)).join(" × ");
-  return includeUnit ? `${text} mm` : text;
+  const u = normalizeUnit(unit);
+  const text = dims
+    .slice(0, 3)
+    .map((v) => formatMetricNumber(convertLength(v, u), decimals))
+    .join(" × ");
+  return includeUnit ? `${text} ${UNITS[u].label}` : text;
 }
 
 /**
- * Formats surface area in file units squared (most likely mm²).
+ * Formats surface area converted from assumed mm².
  *
  * @param {number} area
+ * @param {string} [unit="mm"]
+ * @param {number|null} [decimals=null]
  * @returns {string}
  */
-export function formatArea(area) {
+export function formatArea(area, unit = "mm", decimals = null) {
   if (!Number.isFinite(area)) return "—";
-  return `${formatMetricNumber(area)} mm²`;
+  const u = normalizeUnit(unit);
+  return `${formatMetricNumber(convertArea(area, u), decimals)} ${UNITS[u].areaLabel}`;
 }
 
 /**
  * Formats guarded enclosed volume or explicit unavailability notice.
  *
  * @param {{ volume: number|null, volumeUnavailableReason?: string|null }} metrics
+ * @param {string} [unit="mm"]
+ * @param {number|null} [decimals=null]
  * @returns {string}
  */
-export function formatVolume(metrics) {
+export function formatVolume(metrics, unit = "mm", decimals = null) {
   if (!metrics) return "—";
   if (metrics.volume !== null && Number.isFinite(metrics.volume)) {
-    return `${formatMetricNumber(metrics.volume)} mm³`;
+    const u = normalizeUnit(unit);
+    return `${formatMetricNumber(convertVolume(metrics.volume, u), decimals)} ${UNITS[u].volumeLabel}`;
   }
   const reason = metrics.volumeUnavailableReason || "open shell";
   return `Unavailable (${reason})`;

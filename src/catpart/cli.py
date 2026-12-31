@@ -58,6 +58,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import math
 import mmap
 import sys
 from pathlib import Path
@@ -75,6 +76,7 @@ from catpart.export import (
     export_mesh,
     resolve_export_format,
 )
+from catpart.export.writer import EXPORT_UNITS
 from catpart.geometry import ExportError
 from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
@@ -83,6 +85,21 @@ from catpart.version import detect_version
 
 SCHEMA_VERSION = 1
 _CAD_EXTENSIONS = frozenset({".catpart", ".catproduct"})
+
+
+def _positive_float(value: str) -> float:
+    """Argparse type validator for strictly positive finite floats."""
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"invalid positive float value: {value!r}"
+        ) from exc
+    if not math.isfinite(parsed) or parsed <= 0.0:
+        raise argparse.ArgumentTypeError(
+            f"value must be a positive finite number, got {value!r}"
+        )
+    return parsed
 
 
 def _positive_int(value: str) -> int:
@@ -152,6 +169,8 @@ def _export_one_worker(
     output_path_str: str,
     fmt: str = "ply",
     create_parents: bool = False,
+    unit: str | None = None,
+    scale: float | None = None,
 ) -> dict:
     """Top-level worker helper for batch and parallel export."""
     input_path = Path(input_path_str)
@@ -198,7 +217,7 @@ def _export_one_worker(
                 },
             }
     try:
-        summary = export_mesh(input_path, output_path, fmt=fmt)
+        summary = export_mesh(input_path, output_path, fmt=fmt, unit=unit, scale=scale)
     except ExportError as exc:
         return {
             "status": "error",
@@ -469,6 +488,27 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         default=None,
         help="number of parallel worker processes for batch export (default: 1)",
     )
+    scale_group = parser.add_mutually_exclusive_group()
+    scale_group.add_argument(
+        "--unit",
+        dest="unit",
+        choices=tuple(EXPORT_UNITS),
+        default=None,
+        help=(
+            "target coordinate unit scaled from assumed mm: mm, cm, m, or in "
+            "(default: mm; mutually exclusive with --scale)"
+        ),
+    )
+    scale_group.add_argument(
+        "--scale",
+        dest="scale",
+        type=_positive_float,
+        default=None,
+        help=(
+            "positive multiplicative coordinate scale factor applied to "
+            "exported vertices (mutually exclusive with --unit)"
+        ),
+    )
     args = parser.parse_args(argv)
 
     is_single_file = (
@@ -535,7 +575,9 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
             )
             return 1
         try:
-            summary = export_mesh(src, dst, fmt=resolved_fmt)
+            summary = export_mesh(
+                src, dst, fmt=resolved_fmt, unit=args.unit, scale=args.scale
+            )
         except ExportError as exc:
             emit_error(
                 parser.prog,
@@ -598,7 +640,9 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     create_parents = args.output_dir is not None
     if jobs == 1:
         worker_results = [
-            _export_one_worker(str(src), str(dst), resolved_fmt, create_parents)
+            _export_one_worker(
+                str(src), str(dst), resolved_fmt, create_parents, args.unit, args.scale
+            )
             for src, dst in tasks
         ]
     else:
@@ -612,6 +656,8 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                     str(dst),
                     resolved_fmt,
                     create_parents,
+                    args.unit,
+                    args.scale,
                 )
                 for src, dst in tasks
             ]
