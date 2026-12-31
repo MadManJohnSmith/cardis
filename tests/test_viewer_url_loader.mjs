@@ -345,13 +345,38 @@ test("formatSectionCut, buildDirectLink, and buildEmbedUrl carry multi-axis and 
 test("buildEmbedSnippet sanitizes URLs and escapes HTML attribute injection attempts", () => {
   assert.equal(escapeHtmlAttr('a"b<c>&\'d'), "a&quot;b&lt;c&gt;&amp;&#39;d");
 
-  const snippet = buildEmbedSnippet(
-    'https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart',
-  );
+  const embedUrl =
+    "https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart";
+  const snippet = buildEmbedSnippet(embedUrl);
   assert.equal(
     snippet,
-    '<iframe\n  src="https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart"\n  width="100%" height="480" frameborder="0"></iframe>',
+    '<iframe\n  src="https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart"\n  title="CARDIS 3D model viewer"\n  width="100%" height="480" frameborder="0"></iframe>',
   );
+
+  // Custom title is trimmed and emitted
+  const customTitle = buildEmbedSnippet(embedUrl, { title: "  Submarine S42 Hull  " });
+  assert.equal(
+    customTitle,
+    '<iframe\n  src="https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart"\n  title="Submarine S42 Hull"\n  width="100%" height="480" frameborder="0"></iframe>',
+  );
+
+  // Blank or whitespace-only titles fall back to the default accessible name
+  for (const blank of ["", "   ", "\t\n", null, undefined]) {
+    const fallback = buildEmbedSnippet(embedUrl, { title: blank });
+    assert.equal(fallback.includes('title="CARDIS 3D model viewer"'), true);
+  }
+
+  // Title attribute escapes HTML special characters and prevents attribute injection
+  const escapedTitle = buildEmbedSnippet(embedUrl, {
+    title: 'Bracket "A" <1> & \'2\' onload="alert(1)"',
+  });
+  assert.equal(
+    escapedTitle.includes(
+      'title="Bracket &quot;A&quot; &lt;1&gt; &amp; &#39;2&#39; onload=&quot;alert(1)&quot;"',
+    ),
+    true,
+  );
+  assert.equal(escapedTitle.includes('onload="alert(1)"'), false);
 
   // Injection attempt in hash gets percent-encoded by URL and attribute-escaped
   const crafted = buildEmbedSnippet(

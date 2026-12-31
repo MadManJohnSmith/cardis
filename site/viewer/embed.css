@@ -63,6 +63,19 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .embed-scene {
   display: block;
   width: 100vw;
@@ -72,6 +85,10 @@ body {
 }
 .embed-scene:active {
   cursor: grabbing;
+}
+.embed-scene:focus-visible {
+  outline: 2px solid #ff5a36;
+  outline-offset: -3px;
 }
 .embed-scene[hidden] {
   display: none;
@@ -228,6 +245,7 @@ body {
   outline: 2px solid var(--embed-focus);
   outline-offset: 2px;
   border-color: var(--embed-accent);
+  box-shadow: 0 0 0 2px var(--embed-bg);
 }
 
 .embed-reset-btn svg {
