@@ -365,6 +365,77 @@ def test_a_record_that_cannot_be_read_is_a_refusal(monkeypatch) -> None:
     assert export.step_text == ""
 
 
+@pytest.mark.parametrize("bad_count", [0, 1, 0x1FFF_FFFE, 0xFFFF_FFFF])
+def test_extent_e7_rejects_bad_or_overflowing_count(bad_count: int) -> None:
+    payload = b"\x80" + b"\xff" * 12 + struct.pack("<I", bad_count) + b"\x00" * 12
+    assert fs._extent({1: (0xE7, payload)}, 1) is None
+
+
+def test_extent_rejects_truncated_c8_and_e7_and_bad_wrapper() -> None:
+    # Truncated 0xC8 (needs >= 105 bytes; includes 80-byte reproducer size).
+    assert fs._extent({1: (0xC8, b"\x80" * 80)}, 1) is None
+    assert fs._extent({1: (0xC8, b"\x80" * 104)}, 1) is None
+    # Truncated 0xE7 (needs at + 28 <= len(payload)).
+    assert fs._extent({1: (0xE7, b"\x80" * 28)}, 1) is None
+    # Truncated 0xE7 in second lane.
+    lane0 = (
+        b"\x00" * 12
+        + struct.pack("<I", 2)
+        + b"\x00" * 4
+        + struct.pack("<2d", 1.0, 2.0)
+        + b"\x00" * 8
+    )
+    assert fs._extent({1: (0xE7, b"\x80" + lane0 + b"\x00" * 20)}, 1) is None
+    # Wrapper surface with empty or malformed references.
+    assert fs._extent({1: (0xD4, b"\x80")}, 1) is None
+    assert fs._extent({1: (0xD4, b"")}, 1) is None
+
+
+def test_short_line_and_edge_helpers_handle_malformed_records() -> None:
+    # Empty or 8-byte malformed tail does not raise struct.error / IndexError.
+    assert fs._short_line(b"", None) is None
+    assert fs._short_line(b"\x01" + b"\x00" * 7, None) is None
+    # _place_on_curve with short PARAMETER payload returns None.
+    assert fs._place_on_curve({1: (fs.PARAMETER, b"\x81\x81\x00\x00")}, 1) is None
+    # _close with empty ids or short/malformed PARAMETER payload does not raise.
+    recs = {1: (fs.PARAMETER, b"\x81\x81\x00\x00"), 2: (fs.PARAMETER, b"")}
+    fs._close(recs, 1, [])
+    fs._close(recs, 1, [99])
+    fs._close(recs, 2, [99])
+    # _edges with malformed or wrong-arity EDGE references does not raise.
+    edge_recs = {1: (fs.EDGE, b""), 2: (fs.EDGE, b"\x82\x81\x82")}
+    fs._edges(edge_recs)
+
+
+def test_lane_rejects_out_of_range_base() -> None:
+    def counted(base: int) -> bytes:
+        return struct.pack("<2IBi2dB", 5, 2, 0, base, 0.0, 1.0, 1)
+
+    assert fs._lane(counted(0), 0, False) is not None
+    assert fs._lane(counted(1), 0, False) is not None
+    assert fs._lane(counted(-1), 0, False) is None
+    assert fs._lane(counted(2), 0, False) is None
+
+    def by_id(base: int) -> bytes:
+        return (
+            b"".join(signed(v) for v in (5, 0, 0, 2, base))
+            + struct.pack("<2d", 0.0, 1.0)
+            + signed(6)
+            + signed(6)
+        )
+
+    assert fs._lane(by_id(0), 0, True) is not None
+    assert fs._lane(by_id(-4), 0, True) is None
+    assert fs._lane(by_id(2), 0, True) is None
+
+
+def test_limit_a0_rejects_negative_base_in_header() -> None:
+    # base = -1 would index into named_end + 12 if not explicitly rejected.
+    records = {1: (0xA0, _a0_payload((1,), -1, (2.5, 4.0), 10.0, 20.0))}
+    assert fs._limit(records, 1, False) is None
+    assert fs._limit(records, 1, True) is None
+
+
 def _a0_payload(refs: tuple[int, ...], base: int, knots: tuple[float, ...], low: float, high: float) -> bytes:
     head = bytes((0x80 + len(refs), *(0x80 + r for r in refs)))
     return (
