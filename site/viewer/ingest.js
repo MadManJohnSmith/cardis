@@ -17,7 +17,6 @@ import {
   CatalogEntry,
   normalizePath,
   extractFilename,
-  extractStem,
   extractExtension,
 } from "./catalog.js";
 
@@ -626,18 +625,6 @@ function _createConcurrencyLimiter(limit = DEFAULT_IO_CONCURRENCY) {
       next();
     });
   };
-}
-
-/**
- * Traverses a FileSystemEntry (file or directory) recursively.
- * Handles FileSystemDirectoryReader.readEntries batching loop.
- *
- * @param {any} entry - WebKit FileSystemEntry (FileEntry or DirectoryEntry)
- * @returns {Promise<Array<{file: File, path: string, name: string, size: number}>>}
- */
-export async function traverseFileSystemEntry(entry) {
-  const limit = _createConcurrencyLimiter();
-  return _walkEntry(entry, limit);
 }
 
 async function _walkEntry(entry, limit) {

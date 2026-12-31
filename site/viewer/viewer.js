@@ -30,8 +30,7 @@ import {
   createOriginAxesGroup,
   getGizmoViewportRect,
 } from "./orientation_gizmo.js";
-import { VirtualFileCatalog } from "./catalog.js";
-import { ingestFiles, isZipFile } from "./ingest.js";
+import { ingestFiles } from "./ingest.js";
 import {
   buildS42FlatManifest,
   isS42Catalog,
@@ -44,10 +43,6 @@ import {
 import {
   AssemblyScene,
   firstVisibleHit,
-  STATUS_PLACED,
-  STATUS_IDENTITY,
-  STATUS_UNRESOLVED,
-  STATUS_UNDECODABLE,
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import {
@@ -5045,19 +5040,6 @@ function sayShare(text, { autoDismiss = true } = {}) {
 
 function currentSectionState() {
   return sectionState;
-}
-
-function viewLink({ includeCamera = true, includeCut = true } = {}) {
-  if (!shareSource) return "";
-  return buildDirectLink({
-    pageUrl: location.href,
-    shareSource,
-    pose: orbit.pose(),
-    cut: currentSectionState(),
-    projection: projectionMode,
-    includeCamera,
-    includeCut,
-  });
 }
 
 function refreshShareModalFields() {

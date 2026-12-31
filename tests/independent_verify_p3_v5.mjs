@@ -26,7 +26,6 @@ import {
   normalizeStatus,
   createBadgeElement,
   createRootRowElement,
-  createTreeNodeElement,
   createTransformTableElement,
   createInspectorElement,
   createSummaryBarElement,
@@ -845,13 +844,20 @@ check("7.1: Malicious strings in instance names and part numbers are fully neutr
   const doc = createMinimalDocument();
 
   // In tree DOM rendering
-  const treeEl = createTreeNodeElement({
-    instance_name: maliciousName,
-    part_number: maliciousPn,
-    placement_status: STATUS_PLACED,
-  }, {}, doc);
-  assert.equal(treeEl.outerHTML.includes("<script>"), false);
-  assert.equal(treeEl.outerHTML.includes("<img"), false);
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+  ui.setAssembly({
+    product_name: "XssTest.CATProduct",
+    instances: [
+      {
+        instance_name: maliciousName,
+        part_number: maliciousPn,
+        placement_status: STATUS_PLACED,
+      },
+    ],
+  });
+  assert.equal(treeContainer.outerHTML.includes("<script>"), false);
+  assert.equal(treeContainer.outerHTML.includes("<img"), false);
 
   // In root row DOM rendering
   const rootEl = createRootRowElement({

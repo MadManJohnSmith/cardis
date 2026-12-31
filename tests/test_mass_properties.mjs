@@ -18,7 +18,6 @@ import {
 import { GeometryPool } from "../site/viewer/assembly_scene.js";
 import {
   AssemblyUI,
-  createAssemblyMassRollupElement,
   createInspectorElement,
 } from "../site/viewer/assembly_ui.js";
 
@@ -234,7 +233,7 @@ test("createInspectorElement renders per-instance properties and anti-masking no
   assert.doesNotMatch(openText, /mm³/);
 });
 
-test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusion counts", () => {
+test("AssemblyUI renders mass rollup with exclusion counts", () => {
   const pool = new GeometryPool();
   pool.set("Box", {
     geometry: { dispose() {} },
@@ -250,24 +249,31 @@ test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusio
     },
   });
 
-  const rollup = computeAssemblyMassRollup(
-    [
+  const rollupHost = {
+    hidden: false,
+    children: [],
+    replaceChildren(...nodes) {
+      this.children = nodes;
+    },
+  };
+  const ui = new AssemblyUI({
+    scene: { geometryPool: pool },
+    massRollupContainer: rollupHost,
+  });
+  ui.setAssembly({
+    product_name: "DemoAsm",
+    instances: [
       { instance_name: "Box.1", part_number: "Box", placement_status: "identity", transform: null },
       { instance_name: "Missing.1", part_number: "None", placement_status: "unresolved", transform: null },
     ],
-    pool,
-    2.7,
-  );
-  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
-  const text = collectText(el);
+  });
+  const text = collectText(rollupHost);
   assert.match(text, /Assembly mass rollup/);
   assert.match(text, /18,400\.0 mm²/);
   assert.match(text, /120,000\.0 mm³/);
   assert.match(text, /324\.0 g/);
   assert.match(text, /1 unresolved/);
 
-  // Integration through AssemblyUI
-  const ui = new AssemblyUI({ scene: { geometryPool: pool } });
   ui.setAssembly({
     product_name: "DemoAsm",
     instances: [
@@ -301,12 +307,6 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   assert.equal(rollup.excludedUnavailable, 1);
   assert.equal(rollup.excludedTotal, 1);
 
-  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
-  const text = collectText(el);
-  assert.doesNotMatch(text, /unresolved/);
-  assert.match(text, /1 without mass data/);
-
-  // Flat-preview documents (e.g. S42 assembly.json) hide the CATProduct mass rollup strip.
   const rollupHost = {
     hidden: false,
     children: [],
@@ -318,6 +318,17 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
     scene: { geometryPool: pool },
     massRollupContainer: rollupHost,
   });
+  ui.setAssembly({
+    product_name: "DemoAsm",
+    instances: [
+      { instance_name: "LoadedFlatPart", part_number: "LoadedFlatPart", placement_status: "identity", transform: null },
+    ],
+  });
+  const text = collectText(rollupHost);
+  assert.doesNotMatch(text, /unresolved/);
+  assert.match(text, /1 without mass data/);
+
+  // Flat-preview documents (e.g. S42 assembly.json) hide the CATProduct mass rollup strip.
   ui.setAssembly({
     product_name: "S42 Submarine",
     flat_preview: true,

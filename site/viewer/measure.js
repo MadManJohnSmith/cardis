@@ -10,8 +10,6 @@
 
 import * as THREE from "./three.module.min.js";
 
-export const MEASURE_MODES = ["distance", "angle", "parallel"];
-
 export const UNITS = {
   mm: { id: "mm", label: "mm", factorFromMm: 1 },
   cm: { id: "cm", label: "cm", factorFromMm: 0.1 },

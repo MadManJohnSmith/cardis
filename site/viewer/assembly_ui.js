@@ -1160,10 +1160,6 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   return { row: li, visBtn, isoBtn, selBtn, browseBtn };
 }
 
-export function createTreeNodeElement(instance, options = {}, doc = null) {
-  return _createTreeNodeParts(instance, options, doc).row;
-}
-
 /**
  * Creates the Coordinate Transform Table DOM element.
  *
@@ -1878,24 +1874,6 @@ function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
   };
   patchAssemblyMassRollupDom(dom, rollup, options);
   return dom;
-}
-
-/**
- * Creates the Assembly Mass Rollup strip DOM element displayed next to the
- * Summary Bar in Assembly mode.
- *
- * @param {Object} rollup - Result of computeAssemblyMassRollup(...)
- * @param {Object} [options={}]
- * @param {string} [options.unit="mm"]
- * @param {string} [options.materialId="aluminum-6061"]
- * @param {number} [options.densityGcm3=2.7]
- * @param {(unit: string) => void} [options.onUnitChange]
- * @param {(materialId: string, density: number) => void} [options.onMaterialChange]
- * @param {any} [doc=null]
- * @returns {any}
- */
-export function createAssemblyMassRollupElement(rollup, options = {}, doc = null) {
-  return createAssemblyMassRollupDom(rollup, options, doc).strip;
 }
 
 /**

@@ -24,7 +24,6 @@ import {
   unpackZip,
   selectRootProduct,
   ingestFiles,
-  traverseFileSystemEntry,
   scanDataTransfer,
   scanFileInput,
 } from "../site/viewer/ingest.js";
@@ -467,7 +466,7 @@ test("ingestFiles processes files, unpacks ZIPs, and returns IngestionResult", a
 /* -------------------------------------------------------------------------- */
 /* Test 10: Recursive Directory Traversal & Batching Reader                   */
 /* -------------------------------------------------------------------------- */
-test("traverseFileSystemEntry handles nested directories and batching reader", async () => {
+test("scanDataTransfer handles nested directories and batching reader", async () => {
   // Mock FileEntry
   function mockFile(name, fullPath, content) {
     return {
@@ -532,7 +531,10 @@ test("traverseFileSystemEntry handles nested directories and batching reader", a
     },
   };
 
-  const walked = await traverseFileSystemEntry(rootDir);
+  const walked = await scanDataTransfer({
+    items: [{ kind: "file", webkitGetAsEntry: () => rootDir }],
+    files: [],
+  });
   assert.equal(walked.length, 2);
   assert.equal(walked[0].path, "assembly/p1.CATPart");
   assert.equal(walked[1].path, "assembly/sub/p2.CATPart");
@@ -1042,7 +1044,7 @@ test("ingestFiles shares budget across nested ZIPs and propagates limit errors",
 /* -------------------------------------------------------------------------- */
 /* Test 24: Bounded Traversal Concurrency, Deep Nesting & Deterministic Order */
 /* -------------------------------------------------------------------------- */
-test("traverseFileSystemEntry and scanDataTransfer bound concurrency and preserve deterministic order", async () => {
+test("scanDataTransfer bounds concurrency and preserves deterministic order", async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let active = 0;
   let maxActive = 0;
@@ -1107,7 +1109,10 @@ test("traverseFileSystemEntry and scanDataTransfer bound concurrency and preserv
   }
 
   const rootDir = makeDirEntry("root", "/root", [...fileEntries.slice(0, 20), deep, ...fileEntries.slice(20)]);
-  const walked = await traverseFileSystemEntry(rootDir);
+  const walked = await scanDataTransfer({
+    items: [{ kind: "file", webkitGetAsEntry: () => rootDir }],
+    files: [],
+  });
 
   assert.equal(walked.length, 41);
   assert.ok(maxActive > 1, `expected concurrent reads (>1), got maxActive=${maxActive}`);

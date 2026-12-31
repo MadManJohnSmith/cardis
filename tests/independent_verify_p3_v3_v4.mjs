@@ -33,11 +33,8 @@ import {
   STATUS_UNDECODABLE,
   createBasisMatrix,
   createBasisInverseMatrix,
-  transformPointBasis,
   composeCatiaMatrix,
   catiaToThreeMatrix,
-  composeThreeMatrix,
-  decomposeTransform,
   normalizePartNumber,
   buildBufferGeometry,
   computeAssemblyCentroid,
@@ -365,13 +362,13 @@ check("3.1: Change-of-basis matrix B and orthogonal inverse B^{-1} = B^T", () =>
 check("3.2: Coordinate mapping: CATIA Z-up (+X right, +Y fwd, +Z up) -> Three Y-up (+X right, +Y up, +Z out)", () => {
   const B = createBasisMatrix();
 
-  const pX = transformPointBasis(new THREE.Vector3(100, 0, 0), B);
+  const pX = new THREE.Vector3(100, 0, 0).applyMatrix4(B);
   assertVector3Close(pX, new THREE.Vector3(100, 0, 0), "CATIA +X maps to Three +X");
 
-  const pY = transformPointBasis(new THREE.Vector3(0, 100, 0), B);
+  const pY = new THREE.Vector3(0, 100, 0).applyMatrix4(B);
   assertVector3Close(pY, new THREE.Vector3(0, 0, -100), "CATIA +Y (north) maps to Three -Z (into screen)");
 
-  const pZ = transformPointBasis(new THREE.Vector3(0, 0, 100), B);
+  const pZ = new THREE.Vector3(0, 0, 100).applyMatrix4(B);
   assertVector3Close(pZ, new THREE.Vector3(0, 100, 0), "CATIA +Z (up) maps to Three +Y (up)");
 });
 

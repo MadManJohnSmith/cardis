@@ -22,7 +22,6 @@ import {
   getStatusDescriptionId,
   createBadgeElement,
   createMissingPartsBannerElement,
-  createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
   createMinimalDocument,
@@ -1525,21 +1524,6 @@ test("A11y: aria-current='true' marks only the active .node-select-btn (DOM and 
   ui.selectInstance("B.1");
   assert.equal(selA.hasAttribute("aria-current"), false);
   assert.equal(selB.getAttribute("aria-current"), "true");
-
-  // Initial selected and unselected states in createTreeNodeElement
-  const selectedLi = createTreeNodeElement(
-    { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
-    { selected: true },
-    doc
-  );
-  assert.equal(selectedLi.querySelector(".node-select-btn").getAttribute("aria-current"), "true");
-
-  const unselectedLi = createTreeNodeElement(
-    { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
-    { selected: false },
-    doc
-  );
-  assert.equal(unselectedLi.querySelector(".node-select-btn").hasAttribute("aria-current"), false);
 });
 
 test("A11y: Status badges, summary chips, aria-describedby descriptions, and status legend expose full text", () => {
@@ -1890,20 +1874,7 @@ test("Unresolved tree rows render inline Browse button in both HTML and DOM fact
     transform: [0, 0, 0, 1, 0, 0, 0],
   };
 
-  // 1. createTreeNodeElement
   const doc = createMinimalDocument();
-  const unresolvedEl = createTreeNodeElement(unresolvedInst, {}, doc);
-  const browseEl = unresolvedEl.querySelector(".inst-browse-btn");
-  assert.ok(browseEl, "createTreeNodeElement must render .inst-browse-btn on unresolved row");
-  assert.equal(browseEl.textContent, "Browse");
-  assert.equal(browseEl.getAttribute("aria-label"), "Browse for missing part Seal_Ring", "Browse button must have accessible aria-label");
-  assert.equal(browseEl.getAttribute("data-instance-id"), "Seal_Ring.1");
-  assert.equal(browseEl.getAttribute("data-part-number"), "Seal_Ring");
-
-  const placedEl = createTreeNodeElement(placedInst, {}, doc);
-  assert.equal(placedEl.querySelector(".inst-browse-btn"), null, "createTreeNodeElement must NOT render Browse button on placed row");
-
-  // 3. Clicking Browse in AssemblyUI triggers onAddMissingFiles without selecting the row
   const treeContainer = doc.createElement("div");
   const browseCalls = [];
   const selectCalls = [];
@@ -1919,8 +1890,16 @@ test("Unresolved tree rows render inline Browse button in both HTML and DOM fact
     instances: [placedInst, unresolvedInst],
   });
 
-  const treeBrowseBtn = treeContainer.querySelector(".inst-browse-btn");
+  const placedRow = ui.rowCache.get("Housing.1").row;
+  assert.equal(placedRow.querySelector(".inst-browse-btn"), null, "Placed row must NOT render Browse button");
+
+  const unresolvedRow = ui.rowCache.get("Seal_Ring.1").row;
+  const treeBrowseBtn = unresolvedRow.querySelector(".inst-browse-btn");
   assert.ok(treeBrowseBtn, "Rendered tree must contain inline Browse button for unresolved row");
+  assert.equal(treeBrowseBtn.textContent, "Browse");
+  assert.equal(treeBrowseBtn.getAttribute("aria-label"), "Browse for missing part Seal_Ring", "Browse button must have accessible aria-label");
+  assert.equal(treeBrowseBtn.getAttribute("data-instance-id"), "Seal_Ring.1");
+  assert.equal(treeBrowseBtn.getAttribute("data-part-number"), "Seal_Ring");
   treeBrowseBtn.click();
 
   assert.equal(browseCalls.length, 1, "Clicking Browse must invoke onAddMissingFiles");
@@ -2199,14 +2178,13 @@ test("Roving tabindex uses cached row buttons for O(1) DOM ops on ArrowDown, cli
 
   // 8. Uncached .tree-node fallback: externally inserted row still receives focus and supports ArrowUp/Down
   ui._orderedRows[5].row.hidden = true;
-  const customRow = createTreeNodeElement({
-    instance_name: "External.1",
-    part_number: "EXT",
-    placement_status: STATUS_PLACED,
-    transform: [0, 0, 0, 1, 0, 0, 0],
-  }, {}, doc);
+  const customRow = doc.createElement("li");
+  customRow.className = "tree-node";
+  const customVis = doc.createElement("button");
+  customVis.className = "inst-vis-toggle";
+  customVis.setAttribute("tabindex", "-1");
+  customRow.appendChild(customVis);
   grid.appendChild(customRow);
-  const customVis = customRow.querySelector(".inst-vis-toggle");
   const fallbackActive = ui.syncRovingTabindex();
   assert.equal(fallbackActive, customVis, "syncRovingTabindex falls back to uncached .tree-node children");
   assert.equal(customVis.getAttribute("tabindex"), "0");
