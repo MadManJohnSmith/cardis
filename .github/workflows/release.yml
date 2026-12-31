@@ -15,9 +15,9 @@
 # - publish: on `release` events or `workflow_dispatch` with `dry_run=false`,
 #   downloads and verifies the artifacts, emits SLSA build provenance
 #   attestations, and publishes the distributions to PyPI via trusted publishing.
-# - publish-github-release: on `release` events only, downloads and verifies
-#   the artifacts and attaches the sdist, wheel, and SHA256SUMS to the
-#   published GitHub Release.
+# - publish-github-release: on `release` events only, after `publish`
+#   succeeds, downloads and verifies the artifacts and attaches the sdist,
+#   wheel, and SHA256SUMS to the published GitHub Release.
 
 name: Release to PyPI
 
@@ -176,7 +176,7 @@ jobs:
 
   publish-github-release:
     name: attach assets to GitHub Release
-    needs: verify
+    needs: publish
     if: ${{ github.event_name == 'release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
