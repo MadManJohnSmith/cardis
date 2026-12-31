@@ -30,8 +30,8 @@ import {
   createTransformTableElement,
   createInspectorElement,
   createSummaryBarElement,
-  createMinimalDocument,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./dom_mock.mjs";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
 import { AssemblyScene } from "../site/viewer/assembly_scene.js";

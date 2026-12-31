@@ -3,7 +3,7 @@ import { registerHooks } from "node:module";
 import test from "node:test";
 import { AssemblyScene, GeometryPool } from "../site/viewer/assembly_scene.js";
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
-import { createMinimalDocument } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./dom_mock.mjs";
 
 const harness = {
   productDocsByName: new Map(),

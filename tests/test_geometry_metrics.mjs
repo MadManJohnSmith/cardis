@@ -10,8 +10,8 @@ import {
 import {
   AssemblyUI,
   createInspectorElement,
-  createMinimalDocument,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./dom_mock.mjs";
 import {
   computeComponentMetrics,
   computeGeometryMetrics,
