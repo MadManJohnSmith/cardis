@@ -658,3 +658,41 @@ def test_batch_invalid_flag_combinations_exit_2(
         main_export(argv_builder(p1, p2, d, out))
     assert exc_info.value.code == 2
 
+
+def test_scan_pool_groups_truncated_eof_wrapper_skips_safely() -> None:
+    from catpart.geometry.pool import FULL_WRAP, POOL_SUBKIND, scan_pool_groups
+
+    data = FULL_WRAP + POOL_SUBKIND
+    groups, kinds = scan_pool_groups(data, 0, len(data))
+    assert groups == []
+    assert kinds == [POOL_SUBKIND]
+
+    # Oversized body_hi clamps to len(data) without raising IndexError.
+    groups, kinds = scan_pool_groups(data, 0, len(data) + 64)
+    assert groups == []
+    assert kinds == [POOL_SUBKIND]
+
+
+def test_export_truncated_catprtcont_pool_wrapper_returns_classified_error(
+    tmp_path: Path, capsys
+) -> None:
+    payload = (
+        b"V5_CFV2\x00"
+        + b"\x00" * 24
+        + b"\x34\x12CATStorageProperty"
+        + b"CATUnicodeString\xa0\x02\x00\x00\x00\x00\x34"
+        + bytes([len(b"CATPrtCont")])
+        + b"CATPrtCont"
+        + b"\x01\x01\x01\x02\x01\x00"
+        + b"\x10\x24\x04\xff\xff\x00\x00\x00\x01\x06"
+    )
+    assert len(payload) == 102
+
+    code, captured, _, ply_path = run_export(tmp_path, capsys, payload)
+    assert code == 1
+    assert captured.out == ""
+    error = json.loads(captured.err)
+    assert error["error_class"] == "missing-geometry-store"
+    assert not ply_path.exists()
+
+
