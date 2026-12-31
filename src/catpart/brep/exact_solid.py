@@ -5962,8 +5962,11 @@ def _add_surface(
             params = surface.params
             origin = tuple(float(value) for value in params["origin"])
             axis = tuple(float(value) for value in params["axis"])
+            placement = arena.axis1_placement(origin, axis)
             curve = _add_revolution_profile(arena, params["profile"], origin, axis)
-            return arena.surface_of_revolution(origin, axis, curve)
+            return arena.surface_of_revolution(
+                origin, axis, curve, placement=placement
+            )
         if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
             return arena.b_spline_surface_with_knots(surface.params)
     except (StepEntityError, ValueError) as exc:
@@ -5991,7 +5994,8 @@ def _add_curve_geometry(
                 raise ExactSolidError(
                     "corner-refit-exceeded", "line edge has zero length"
                 )
-            return arena.line(curve.start, curve.direction, length)
+            vector = arena.vector(arena.direction(curve.direction), length)
+            return arena.line(curve.start, vector)
         if curve.kind in {"CIRCLE", "ELLIPSE"}:
             if (
                 curve.center is None
@@ -6088,8 +6092,14 @@ def _add_sphere_seam_bound(arena: StepEntityArena, surface: FaceSurface) -> int:
     center, radius = _sphere_equation(surface)
     south = (center[0], center[1], center[2] - radius)
     north = (center[0], center[1], center[2] + radius)
+    south_point = arena.cartesian_point(south)
+    north_point = arena.cartesian_point(north)
+    south_vertex = arena.vertex_point(south_point)
+    north_vertex = arena.vertex_point(north_point)
     circle = arena.circle(center, (0.0, -1.0, 0.0), radius, (1.0, 0.0, 0.0))
-    edge = arena.edge_curve(south, north, circle, same_sense=True)
+    edge = arena.edge_curve(
+        south_vertex, north_vertex, circle, same_sense=True
+    )
     loop = arena.edge_loop(
         (arena.oriented_edge(edge, True), arena.oriented_edge(edge, False))
     )
@@ -7036,6 +7046,7 @@ def _render_data(
         length_unit=length_unit,
         intern=False,
     )
+    arena.emit_product_context(application_context="automotive design")
     annotations: list[str] = [
         f"units: caller-supplied {length_unit} (U2 0/108)",
         "uncertainty: "
@@ -7129,14 +7140,18 @@ def _render_data(
             f"catpart exact solid; length_unit={length_unit} is caller-supplied "
             "(U2 0/108); PLANE-only B-Rep emitted by cp-06"
         )
-    text = arena.render(description=description, compact=True)
+    text = arena.render(
+        description=description,
+        compact=True,
+        include_product_category=False,
+    )
     annotations.append(
         f"faces={sum(len(solid.outer.faces) for solid in solids)} "
         f"solids={len(solids)}"
     )
     return _make_export(
         text=text,
-        entity_counts=arena.counts(),
+        entity_counts=arena.counts(include_rational_subtypes=False),
         annotations=tuple(annotations),
         refusal=None,
         faces=tuple(emitted_faces),

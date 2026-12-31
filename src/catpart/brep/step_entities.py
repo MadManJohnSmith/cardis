@@ -243,7 +243,7 @@ class StepEntityArena:
         self._definition_shape: int = 0
         self._context_ref: int | None = None
         self._representation_emitted: bool = False
-        self._subset_context_emitted: bool = False
+        self._subset_length_unit_ref: int | None = None
 
     # -- identity ----------------------------------------------------------
 
@@ -276,19 +276,27 @@ class StepEntityArena:
         """All record bodies in emission order (id ``i + 1``)."""
         return tuple(self._bodies)
 
-    def counts(self) -> dict[str, int]:
+    def counts(self, *, include_rational_subtypes: bool = True) -> dict[str, int]:
         """Entity-name histogram of the emitted DATA section."""
         tally: dict[str, int] = {}
+        spline_tokens = (
+            (
+                "B_SPLINE_SURFACE_WITH_KNOTS",
+                "RATIONAL_B_SPLINE_SURFACE",
+                "B_SPLINE_CURVE_WITH_KNOTS",
+                "RATIONAL_B_SPLINE_CURVE",
+            )
+            if include_rational_subtypes
+            else (
+                "B_SPLINE_SURFACE_WITH_KNOTS",
+                "B_SPLINE_CURVE_WITH_KNOTS",
+            )
+        )
         for body in self._bodies:
             name = body.lstrip()
             if name.startswith("("):
                 matched = False
-                for token in (
-                    "B_SPLINE_SURFACE_WITH_KNOTS",
-                    "RATIONAL_B_SPLINE_SURFACE",
-                    "B_SPLINE_CURVE_WITH_KNOTS",
-                    "RATIONAL_B_SPLINE_CURVE",
-                ):
+                for token in spline_tokens:
                     if token in body:
                         tally[token] = tally.get(token, 0) + 1
                         matched = True
@@ -473,12 +481,19 @@ class StepEntityArena:
 
     def surface_of_revolution(
         self,
-        origin: Sequence[float],
-        axis: Sequence[float],
+        origin: Sequence[float] | None,
+        axis: Sequence[float] | None,
         swept_curve: int,
+        *,
+        placement: int | None = None,
     ) -> int:
         """``SURFACE_OF_REVOLUTION`` with Part-21's curve/axis order."""
-        placement = self.axis1_placement(origin, axis)
+        if placement is None:
+            if origin is None or axis is None:
+                raise StepEntityError(
+                    "origin and axis are required when placement is not provided"
+                )
+            placement = self.axis1_placement(origin, axis)
         return self._add(
             f"SURFACE_OF_REVOLUTION('',#{swept_curve},#{placement})",
         )
@@ -536,7 +551,7 @@ class StepEntityArena:
     def line(
         self,
         origin: int | Sequence[float],
-        direction: Sequence[float],
+        direction: int | Sequence[float],
         magnitude: float = 1.0,
     ) -> int:
         point_ref = (
@@ -544,7 +559,11 @@ class StepEntityArena:
             if isinstance(origin, int) and not isinstance(origin, bool)
             else self.cartesian_point(origin)
         )
-        vector_ref = self.vector(self.direction(direction), magnitude)
+        vector_ref = (
+            direction
+            if isinstance(direction, int) and not isinstance(direction, bool)
+            else self.vector(self.direction(direction), magnitude)
+        )
         return self._add(f"LINE('',#{point_ref},#{vector_ref})")
 
     def circle(
@@ -803,18 +822,25 @@ class StepEntityArena:
 
     # -- document ----------------------------------------------------------
 
-    def _context(self) -> int:
-        if self._context_ref is not None and not self._intern:
+    def emit_product_context(
+        self,
+        *,
+        application_context: str = (
+            "core data for automotive mechanical design processes"
+        ),
+    ) -> int:
+        """Emit AP214 product structure, units, uncertainty, and context (idempotent)."""
+        if self._context_ref is not None:
             return self._context_ref
-        application_context = self._add(
-            "APPLICATION_CONTEXT('core data for automotive mechanical design processes')",
+        app_context = self._add(
+            f"APPLICATION_CONTEXT('{_step_string(application_context)}')",
         )
         self._add(
             "APPLICATION_PROTOCOL_DEFINITION('international standard',"
-            f"'automotive_design',2000,#{application_context})",
+            f"'automotive_design',2000,#{app_context})",
         )
         product_context = self._add(
-            f"PRODUCT_CONTEXT('',#{application_context},'mechanical')",
+            f"PRODUCT_CONTEXT('',#{app_context},'mechanical')",
         )
         product = self._add(
             f"PRODUCT('{_step_string(self.part_name)}',"
@@ -825,7 +851,7 @@ class StepEntityArena:
             f"PRODUCT_DEFINITION_FORMATION('','',#{product})",
         )
         definition_context = self._add(
-            f"PRODUCT_DEFINITION_CONTEXT('part definition',#{application_context},'design')",
+            f"PRODUCT_DEFINITION_CONTEXT('part definition',#{app_context},'design')",
         )
         definition = self._add(
             f"PRODUCT_DEFINITION('design','',#{formation},#{definition_context})",
@@ -854,14 +880,14 @@ class StepEntityArena:
             f"GLOBAL_UNIT_ASSIGNED_CONTEXT((#{length_unit},#{angle_unit},"
             f"#{solid_angle_unit}))REPRESENTATION_CONTEXT('',''))",
         )
-        self._axis_ref = self.axis2_placement_3d((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
         self._definition_shape = definition_shape
         self._context_ref = representation_context
         return representation_context
 
-    def _subset_context(self) -> None:
-        if self._subset_context_emitted and not self._intern:
-            return
+    def emit_subset_context(self) -> int:
+        """Emit minimal STEP_SUBSET units, context, and uncertainty (idempotent)."""
+        if self._subset_length_unit_ref is not None:
+            return self._subset_length_unit_ref
         length_unit = self._add(
             f"(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT{_UNIT_ENTITIES[self.length_unit]})",
         )
@@ -873,7 +899,8 @@ class StepEntityArena:
             "UNCERTAINTY_MEASURE_WITH_UNIT("
             f"LENGTH_MEASURE({_real(self.uncertainty_mm, 6)}),#{length_unit},'','')",
         )
-        self._subset_context_emitted = True
+        self._subset_length_unit_ref = length_unit
+        return length_unit
 
     def render(
         self,
@@ -883,6 +910,7 @@ class StepEntityArena:
         time_stamp: str = "",
         schema: str = "AP214",
         product_structure: bool = True,
+        include_product_category: bool = True,
         preprocessor: str = "catpart exact solid",
         originating_system: str = "CARDIS",
         compact: bool = False,
@@ -896,10 +924,12 @@ class StepEntityArena:
         if not self._solid_refs:
             raise StepEntityError("no solid was assembled; add a MANIFOLD_SOLID_BREP first")
         if product_structure:
-            representation_context = self._context()
-            if self._axis_ref is None:  # pragma: no cover - _context always sets it
-                raise StepEntityError("representation axis was not emitted")
+            representation_context = self.emit_product_context()
             if self._intern or not self._representation_emitted:
+                if self._axis_ref is None:
+                    self._axis_ref = self.axis2_placement_3d(
+                        (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+                    )
                 representation = self._add(
                     "ADVANCED_BREP_SHAPE_REPRESENTATION('',"
                     f"({','.join([*(f'#{solid}' for solid in self._solid_refs), f'#{self._axis_ref}'])}),"
@@ -908,12 +938,13 @@ class StepEntityArena:
                 self._add(
                     f"SHAPE_DEFINITION_REPRESENTATION(#{self._definition_shape},#{representation})",
                 )
-                self._add(
-                    f"PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,#{self._product_ref})",
-                )
+                if include_product_category:
+                    self._add(
+                        f"PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,#{self._product_ref})",
+                    )
                 self._representation_emitted = True
         else:
-            self._subset_context()
+            self.emit_subset_context()
 
         resolved_description = (
             description

@@ -196,6 +196,64 @@ def test_arena_compound_context_counts_in_ap214_mode() -> None:
     assert counts["PRODUCT_RELATED_PRODUCT_CATEGORY"] == 1
 
 
+def test_arena_upfront_context_ordering_and_preemitted_children() -> None:
+    # Upfront AP214 product context matches exact_solid.py layout (#1..#13 first,
+    # custom application_context, no PRODUCT_RELATED_PRODUCT_CATEGORY).
+    arena = StepEntityArena("ordered_part", intern=False)
+    ctx_ref = arena.emit_product_context(application_context="automotive design")
+    assert ctx_ref == 13
+    assert arena.emit_product_context(application_context="ignored") == 13
+
+    # Pre-emitted vector for line() and pre-emitted axis1_placement for surface_of_revolution()
+    vec = arena.vector(arena.direction((0.0, 0.0, 1.0)), 5.0)
+    line_ref = arena.line((1.0, 0.0, 0.0), vec)
+    assert arena.body(vec).startswith("VECTOR(")
+    assert arena.body(line_ref) == f"LINE('',#{line_ref - 1},#{vec})"
+
+    axis1 = arena.axis1_placement((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    rev = arena.surface_of_revolution(None, None, line_ref, placement=axis1)
+    assert arena.body(rev) == f"SURFACE_OF_REVOLUTION('',#{line_ref},#{axis1})"
+
+    # Rational B-spline surface counted with/without rational subtype tag
+    bspline = arena.b_spline_surface_with_knots(
+        {
+            "u_degree": 1,
+            "v_degree": 1,
+            "control_points": [
+                [(0.0, 0.0, 0.0), (0.0, 1.0, 0.0)],
+                [(1.0, 0.0, 0.0), (1.0, 1.0, 0.0)],
+            ],
+            "u_multiplicities": [2, 2],
+            "v_multiplicities": [2, 2],
+            "u_knots": [0.0, 1.0],
+            "v_knots": [0.0, 1.0],
+            "weights": [[1.0, 1.0], [1.0, 1.0]],
+        }
+    )
+    face = _face(arena, bspline)
+    arena.manifold_solid_brep(arena.closed_shell([face]))
+    text = arena.render(compact=True, include_product_category=False)
+    assert "#1=APPLICATION_CONTEXT('automotive design');" in text
+    assert "PRODUCT_RELATED_PRODUCT_CATEGORY" not in text
+    assert arena.counts(include_rational_subtypes=True)["RATIONAL_B_SPLINE_SURFACE"] == 1
+    assert "RATIONAL_B_SPLINE_SURFACE" not in arena.counts(include_rational_subtypes=False)
+    assert arena.counts(include_rational_subtypes=False)["B_SPLINE_SURFACE_WITH_KNOTS"] == 1
+
+    # Upfront STEP_SUBSET context matches step_export.py layout (#1..#3 first)
+    sub = StepEntityArena("subset_ordered", intern=False)
+    sub.comment("UNIT: caller-supplied MM")
+    unit_ref = sub.emit_subset_context()
+    assert unit_ref == 1
+    assert sub.emit_subset_context() == 1
+    sub_surf = sub.plane((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    sub.manifold_solid_brep(sub.closed_shell([_face(sub, sub_surf)]))
+    sub_text = sub.render(product_structure=False, compact=True)
+    assert "#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));" in sub_text
+    assert "#2=(GEOMETRIC_REPRESENTATION_CONTEXT(3)" in sub_text
+    assert "#3=UNCERTAINTY_MEASURE_WITH_UNIT(" in sub_text
+    assert sub.counts()["LENGTH_UNIT"] == 1
+
+
 def test_shared_real_formatting() -> None:
     assert _real(0.0) == "0."
     assert _real(-0.0) == "0."

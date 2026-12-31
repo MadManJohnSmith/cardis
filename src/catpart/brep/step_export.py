@@ -891,6 +891,7 @@ def _render(
     arena.comment(
         f"UNIT: caller-supplied {unit}; no model unit system decoded (U2 0/108)"
     )
+    arena.emit_subset_context()
     annotations.append(
         f"units: caller-supplied {unit} (no measured model unit); "
         "uncertainty 1.E-7 in that unit"
