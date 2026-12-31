@@ -172,6 +172,10 @@
   /* Where the site shows each published document (see PROJECT_DOCS and
      FORMAT_DOCS_DIRNAME in scripts/publish_fitness.py). */
   var SITE_DOCS = {
+    "docs/viewer-manual.md": "docs.html#viewer-manual",
+    "docs/supported-formats.md": "docs.html#supported-formats",
+    "docs/cli-reference.md": "docs.html#cli-reference",
+    "docs/troubleshooting.md": "docs.html#troubleshooting",
     "docs/results.md": "results.html",
     "docs/architecture.md": "docs.html#architecture",
     "docs/ROADMAP.md": "docs.html#roadmap",
