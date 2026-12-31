@@ -434,7 +434,8 @@ def _emit_from_groups(
     ]
     | None = None,
     fit_cache: dict[
-        tuple[bool, bool], dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]]
+        tuple[bool, bool],
+        dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface | None]],
     ]
     | None = None,
     refine_cache: dict[
@@ -623,17 +624,24 @@ def _emit_from_groups(
                         for group in groups
                     }
                     analytic_fits: dict[
-                        tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]
+                        tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface | None]
                     ] = {}
                     for group in refined:
                         key = (group.face_id, group.component_id)
+                        if input_by_key.get(key) != group.triangles:
+                            continue
                         surface = fitted.get(key)
                         if (
                             surface is not None
                             and surface.entity in ANALYTIC_FIT_ENTITIES
-                            and input_by_key.get(key) == group.triangles
                         ):
                             analytic_fits[key] = (group.triangles, surface)
+                        else:
+                            # Unchanged group that failed the analytic ladder
+                            # (None or decoded B-spline hit): cache negative miss
+                            # so retry passes skip redundant analytic fits unless
+                            # an adjacent group gains a new neighbor axis.
+                            analytic_fits[key] = (group.triangles, None)
                     fit_cache[closure_key] = analytic_fits
         except TimeoutError:
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
@@ -956,7 +964,7 @@ def emit_exact_step(
     fit_cache: (
         dict[
             tuple[bool, bool],
-            dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]],
+            dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface | None]],
         ]
         | None
     ) = {} if use_retry_cache else None

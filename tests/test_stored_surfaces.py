@@ -1048,3 +1048,225 @@ def test_refine_with_stored_surfaces_forwards_cached_fits_for_unchanged_groups(
     assert fitted[(1, 0)] is pass1_fitted[(1, 0)]
     assert fitted[(2, 0)] is not None
 
+
+def _saddle_and_neighbor_groups():
+    """Two edge-adjacent groups: (1, 0) is a wavy freeform patch, (2, 0) is a planar neighbor."""
+    vertices: list[tuple[float, float, float]] = []
+    rows, cols = 6, 6
+    for i in range(rows):
+        u = float(i)
+        for j in range(cols):
+            v = float(j)
+            z = 0.0 if i == 0 else (1.5 * math.sin(0.9 * u) * math.cos(0.9 * v) + 0.3 * u)
+            vertices.append((u, v, z))
+    freeform_tris = []
+    for i in range(rows - 1):
+        for j in range(cols - 1):
+            a = i * cols + j
+            b = a + 1
+            c = a + cols + 1
+            d = a + cols
+            freeform_tris.append((a, b, c))
+            freeform_tris.append((a, c, d))
+    # Adjacent planar strip sharing edge (0, 0)-(0, 1)-...-(0, cols-1) at u=0, z=0.
+    base = len(vertices)
+    for j in range(cols):
+        vertices.append((-2.0, float(j), 0.0))
+    neighbor_tris = []
+    for j in range(cols - 1):
+        a = j
+        b = j + 1
+        c = base + j + 1
+        d = base + j
+        neighbor_tris.append((a, b, c))
+        neighbor_tris.append((a, c, d))
+    freeform_group = FaceGroup(
+        face_id=1, component_id=0, triangles=tuple(freeform_tris), provenance="record"
+    )
+    neighbor_group = FaceGroup(
+        face_id=2, component_id=0, triangles=tuple(neighbor_tris), provenance="record"
+    )
+    return vertices, (freeform_group, neighbor_group)
+
+
+def _minimal_bspline_surface() -> object:
+    from catpart.brep.exact_types import FaceSurface
+
+    return FaceSurface(
+        entity="B_SPLINE_SURFACE_WITH_KNOTS",
+        params={
+            "u_degree": 1,
+            "v_degree": 1,
+            "control_points": (
+                ((0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                ((1.0, 0.0, 0.0), (1.0, 1.0, 0.0)),
+            ),
+            "u_multiplicities": (2, 2),
+            "v_multiplicities": (2, 2),
+            "u_knots": (0.0, 1.0),
+            "v_knots": (0.0, 1.0),
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+
+
+def test_negative_cache_skips_analytic_ladder_when_unchanged(monkeypatch) -> None:
+    """Unchanged negative cached_fits entry skips plane, cylinder, cone, sphere, and torus fits."""
+    from catpart.brep import surface_fit as sf
+
+    vertices, (freeform_group, neighbor_group) = _saddle_and_neighbor_groups()
+    pass1_plane = sf.fit_plane_group(vertices, neighbor_group, tol_mm=1e-3)
+    assert pass1_plane is not None and pass1_plane.entity == "PLANE"
+
+    cached_fits = {
+        (1, 0): (freeform_group.triangles, None),
+        (2, 0): (neighbor_group.triangles, pass1_plane),
+    }
+
+    calls = {"plane": 0, "cylinder": 0, "cone": 0, "sphere": 0, "torus": 0}
+    monkeypatch.setattr(
+        sf, "fit_plane_group", lambda *a, **kw: calls.__setitem__("plane", calls["plane"] + 1)
+    )
+    monkeypatch.setattr(
+        sf, "fit_cylinder_group", lambda *a, **kw: calls.__setitem__("cylinder", calls["cylinder"] + 1)
+    )
+    monkeypatch.setattr(
+        sf, "fit_cone_group", lambda *a, **kw: calls.__setitem__("cone", calls["cone"] + 1)
+    )
+    monkeypatch.setattr(
+        sf, "fit_sphere_group", lambda *a, **kw: calls.__setitem__("sphere", calls["sphere"] + 1)
+    )
+    monkeypatch.setattr(
+        sf, "fit_torus_group", lambda *a, **kw: calls.__setitem__("torus", calls["torus"] + 1)
+    )
+    # Stored surface matches neighbor with the SAME plane normal -> no new neighbor axis.
+    monkeypatch.setattr(
+        stored,
+        "match_stored_surface",
+        lambda _v, g, _s, tol_mm: pass1_plane if (g.face_id, g.component_id) == (2, 0) else None,
+    )
+
+    _refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices,
+        (freeform_group, neighbor_group),
+        (object(),),
+        refine_face_groups,
+        tol_mm=1e-3,
+        rule1_only=True,
+        cached_fits=cached_fits,
+    )
+    assert count == 1
+    assert fitted[(1, 0)] is None
+    assert calls == {"plane": 0, "cylinder": 0, "cone": 0, "sphere": 0, "torus": 0}
+
+
+def test_negative_cache_invalidated_when_adjacent_stored_surface_adds_new_axis(
+    monkeypatch,
+) -> None:
+    """Matching an adjacent group with a new axis-bearing surface invalidates negative cache."""
+    from catpart.brep import surface_fit as sf
+    from catpart.brep.exact_types import FaceSurface
+
+    vertices, (freeform_group, neighbor_group) = _saddle_and_neighbor_groups()
+    new_axis_surface = FaceSurface(
+        entity="PLANE",
+        params={"origin": (0.0, 0.0, 0.0), "normal": (0.0, 0.0, 1.0)},
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    # In Pass 1, both groups were unfitted (no neighbor axis on (2, 0)).
+    cached_fits = {
+        (1, 0): (freeform_group.triangles, None),
+        (2, 0): (neighbor_group.triangles, None),
+    }
+
+    curved_calls = 0
+    orig_curved = sf._fit_curved_ladder
+
+    def spy_curved(*args, **kwargs):
+        nonlocal curved_calls
+        curved_calls += 1
+        return orig_curved(*args, **kwargs)
+
+    seen_prior: list[object] = []
+
+    def recording_refine(verts, grps, **options):
+        seen_prior.append(options.get("prior_fits"))
+        return refine_face_groups(verts, grps, **options)
+
+    monkeypatch.setattr(sf, "_fit_curved_ladder", spy_curved)
+    monkeypatch.setattr(
+        stored,
+        "match_stored_surface",
+        lambda _v, g, _s, tol_mm: new_axis_surface if (g.face_id, g.component_id) == (2, 0) else None,
+    )
+
+    _refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices,
+        (freeform_group, neighbor_group),
+        (object(),),
+        recording_refine,
+        tol_mm=1e-3,
+        cached_fits=cached_fits,
+    )
+    assert count == 1
+    assert seen_prior == [None]
+    assert curved_calls >= 1
+    assert fitted[(2, 0)] is new_axis_surface
+
+
+def test_negative_cache_preserved_when_patches_first_matches_non_axis_bspline(
+    monkeypatch,
+) -> None:
+    """A stored B-spline patch on an adjacent group adds no axis and keeps negative cache valid."""
+    from catpart.brep import surface_fit as sf
+
+    vertices, (freeform_group, neighbor_group) = _saddle_and_neighbor_groups()
+    bspline_surface = _minimal_bspline_surface()
+    cached_fits = {
+        (1, 0): (freeform_group.triangles, None),
+        (2, 0): (neighbor_group.triangles, None),
+    }
+
+    curved_calls = 0
+
+    def spy_curved(*_a, **_kw):
+        nonlocal curved_calls
+        curved_calls += 1
+        return None
+
+    monkeypatch.setattr(sf, "_fit_curved_ladder", spy_curved)
+    monkeypatch.setattr(stored, "match_stored_surface", lambda *_a, **_kw: None)
+    monkeypatch.setattr(
+        stored,
+        "_stored_patch",
+        lambda _v, g, _d, _t: bspline_surface if (g.face_id, g.component_id) == (2, 0) else None,
+    )
+
+    seen_prior: list[object] = []
+
+    def recording_refine(verts, grps, **options):
+        seen_prior.append(options.get("prior_fits"))
+        return refine_face_groups(verts, grps, **options)
+
+    _refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices,
+        (freeform_group, neighbor_group),
+        (object(),),
+        recording_refine,
+        tol_mm=1e-3,
+        patches_first=True,
+        decoded_surfaces=(object(),),
+        cached_fits=cached_fits,
+    )
+    assert count == 1
+    assert seen_prior == [{(1, 0): None}]
+    assert curved_calls == 0
+    assert fitted[(2, 0)] is bspline_surface
+
+

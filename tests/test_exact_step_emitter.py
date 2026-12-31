@@ -637,6 +637,135 @@ def test_pass1_analytic_fits_cached_across_retries_and_pass4_skips_refine(
     assert plane_fit_calls == 6
 
 
+def test_negative_fit_cache_skips_analytic_ladder_across_retry_passes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Unchanged Pass 1 unfitted faces skip plane/cylinder/cone/sphere/torus fits on Passes 2-3."""
+    from catpart.brep import stored_surfaces as ss
+    from catpart.brep import surface_fit
+
+    vertices, triangles, groups = _box()
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+    monkeypatch.setattr(ese, "read_stored_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ese, "decode_exact_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ss, "match_stored_surface", lambda *_a, **_k: None)
+    monkeypatch.setattr(ss, "_stored_patch", lambda *_a, **_k: None)
+
+    # Simulate face_id=1 failing every analytic fitter in Pass 1 (freeform face)
+    # while the other 5 faces fit as planes.
+    unfitted_face_id = groups[0].face_id
+    curved_calls: list[int] = []
+    real_plane = surface_fit.fit_plane_group
+    real_cyl = surface_fit.fit_cylinder_group
+    real_curved = surface_fit._fit_curved_ladder
+
+    plane_calls_on_unfitted = 0
+    cyl_calls_on_unfitted = 0
+
+    def spy_plane(verts, grp, **kw):
+        nonlocal plane_calls_on_unfitted
+        if grp.face_id == unfitted_face_id:
+            plane_calls_on_unfitted += 1
+            return None
+        return real_plane(verts, grp, **kw)
+
+    def spy_cyl(verts, grp, **kw):
+        nonlocal cyl_calls_on_unfitted
+        if grp.face_id == unfitted_face_id:
+            cyl_calls_on_unfitted += 1
+            return None
+        return real_cyl(verts, grp, **kw)
+
+    def spy_curved(verts, grp, axes, tol_mm):
+        if grp.face_id == unfitted_face_id:
+            curved_calls.append(grp.face_id)
+            return None
+        return real_curved(verts, grp, axes, tol_mm)
+
+    monkeypatch.setattr(surface_fit, "fit_plane_group", spy_plane)
+    monkeypatch.setattr(surface_fit, "fit_cylinder_group", spy_cyl)
+    monkeypatch.setattr(surface_fit, "_fit_curved_ladder", spy_curved)
+    monkeypatch.setattr(surface_fit, "match_decoded_bspline_group", lambda *_a, **_k: None)
+
+    export, _v, _t = ese.emit_exact_step(_part_file(tmp_path))
+    assert export.refusal == "unfitted-faces"
+    # Pass 1 ran plane, cylinder, and curved ladder once on the unfitted face;
+    # Passes 2 (stored_surfaces) and 3 (patches_first) reused the negative cache.
+    assert plane_calls_on_unfitted == 1
+    assert cyl_calls_on_unfitted == 1
+    assert len(curved_calls) == 1
+
+
+def test_negative_fit_cache_covers_decoded_bspline_pass1_hits(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Pass 1 decoded B-spline hits record negative analytic cache so retries skip analytic fits."""
+    from catpart.brep import stored_surfaces as ss
+    from catpart.brep import surface_fit
+    from catpart.brep.exact_types import FaceSurface
+
+    vertices, triangles, groups = _box()
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+    monkeypatch.setattr(ese, "read_stored_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ese, "decode_exact_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ss, "match_stored_surface", lambda *_a, **_k: None)
+    monkeypatch.setattr(ss, "_stored_patch", lambda *_a, **_k: None)
+
+    bspline_face_id = groups[0].face_id
+    bspline_surface = FaceSurface(
+        entity="B_SPLINE_SURFACE_WITH_KNOTS",
+        params={
+            "u_degree": 1,
+            "v_degree": 1,
+            "control_points": (
+                ((0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                ((1.0, 0.0, 0.0), (1.0, 1.0, 0.0)),
+            ),
+            "u_multiplicities": (2, 2),
+            "v_multiplicities": (2, 2),
+            "u_knots": (0.0, 1.0),
+            "v_knots": (0.0, 1.0),
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    real_plane = surface_fit.fit_plane_group
+    curved_calls = 0
+
+    def spy_plane(verts, grp, **kw):
+        if grp.face_id == bspline_face_id:
+            return None
+        return real_plane(verts, grp, **kw)
+
+    def spy_curved(verts, grp, axes, tol_mm):
+        nonlocal curved_calls
+        if grp.face_id == bspline_face_id:
+            curved_calls += 1
+            return None
+        return None
+
+    monkeypatch.setattr(surface_fit, "fit_plane_group", spy_plane)
+    monkeypatch.setattr(surface_fit, "fit_cylinder_group", lambda *_a, **_k: None)
+    monkeypatch.setattr(surface_fit, "_fit_curved_ladder", spy_curved)
+    monkeypatch.setattr(
+        surface_fit,
+        "match_decoded_bspline_group",
+        lambda _v, grp, *_a, **_k: bspline_surface if grp.face_id == bspline_face_id else None,
+    )
+    monkeypatch.setattr(
+        ese.exact_solid,
+        "render_exact_solid_step",
+        lambda *_a, **_k: ese._refusal("edge-spline-exceeded"),
+    )
+
+    export, _v, _t = ese.emit_exact_step(_part_file(tmp_path))
+    assert export.refusal == "edge-spline-exceeded"
+    # Curved ladder ran once on Pass 1; Passes 2 and 3 skipped it via negative cache.
+    assert curved_calls == 1
+
+
 def test_retry_budget_routes_directly_to_stored_solid_step(
     tmp_path: Path, monkeypatch
 ) -> None:

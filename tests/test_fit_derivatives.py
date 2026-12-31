@@ -1,4 +1,4 @@
-"""Closed-form derivatives and canonical cone origin normalization (#1264)."""
+"""Closed-form derivatives, LM convergence guards, and canonical cone origin normalization (#1264)."""
 
 from __future__ import annotations
 
@@ -79,6 +79,30 @@ def test_a_point_on_the_axis_does_not_stop_the_fit(entity):
         assert math.isfinite(column[0])
 
 
+def test_point_on_tube_center_has_finite_derivatives():
+    # Torus point directly on the tube-centre circle (rho == major, h == h0):
+    # tube == 0.0 must zero the singular direction vector cleanly.
+    axis = (0.0, 0.0, 1.0)
+    e1 = (1.0, 0.0, 0.0)
+    e2 = (0.0, 1.0, 0.0)
+    major = 6.0
+    h0 = 0.9
+    point = (major, 0.0, h0)
+    params = [0.0, 0.0, 0.0, 0.0, h0, major, 1.5]
+    cols = sf._torus_columns([point], axis, e1, e2, params)
+    assert cols is not None
+    for index, column in enumerate(cols):
+        assert math.isfinite(column[0])
+        if index < 6:
+            assert column[0] == 0.0
+        else:
+            assert column[0] == -1.0
+
+    # 2D tube-circle point directly at (x0, y0): distance == 0.0.
+    circle_cols = sf._tube_circle_columns([(1.25, -2.5)], 1.25, -2.5)
+    assert circle_cols == [[0.0], [0.0], [-1.0]]
+
+
 def test_both_ways_to_the_derivatives_end_in_the_same_circle():
     rng = random.Random(1)
     points = [
@@ -97,8 +121,73 @@ def test_both_ways_to_the_derivatives_end_in_the_same_circle():
         columns_fn=lambda v: sf._tube_circle_columns(points, v[0], v[1]),
     )
     differences = sf._levenberg_marquardt_generic(residuals, start, steps)
+    assert closed is not None and differences is not None
     assert closed[0] == pytest.approx([3.0, -1.0, 5.0], abs=1e-9)
     assert differences[0] == pytest.approx(closed[0], abs=1e-9)
+
+
+def test_lm_generic_exits_on_relative_step_norm_before_trial_eval():
+    # Residual r(x) = [1.0, x - 100.0] started 1e-11 away from 100.0:
+    # step ||delta|| = 1e-11 <= 1e-12 * 100 = 1e-10 exits before trial eval.
+    calls = 0
+
+    def residuals(params: list[float]) -> list[float]:
+        nonlocal calls
+        calls += 1
+        return [1.0, params[0] - 100.0]
+
+    def columns(_params: list[float]) -> list[list[float]]:
+        return [[0.0, 1.0]]
+
+    result = sf._levenberg_marquardt_generic(
+        residuals, [100.0 + 1e-11], [1e-7], columns_fn=columns
+    )
+    assert result is not None
+    assert calls == 1
+
+
+def test_lm_generic_exits_after_consecutive_tiny_cost_improvements():
+    # Each accepted step reduces cost by ~5e-8 relative (above 1e-9, below 1e-7):
+    # solver must stop after two consecutive tiny-improvement steps.
+    evals = 0
+
+    def residuals(params: list[float]) -> list[float]:
+        nonlocal evals
+        evals += 1
+        x = params[0]
+        return [1.0, 1.0 - 2.5e-8 * x]
+
+    def columns(_params: list[float]) -> list[list[float]]:
+        return [[0.0, -1.0]]
+
+    result = sf._levenberg_marquardt_generic(
+        residuals, [0.0], [1e-7], max_iterations=50, columns_fn=columns
+    )
+    assert result is not None
+    assert evals <= 6
+
+
+def test_lm_generic_exits_on_damping_oscillation_without_max_reduction():
+    # Reject attempt 0 (forcing retries > 0), accept damped step with ~1e-5
+    # relative cost reduction while r[0] == 1.0 pins max(|r|) at 1.0.
+    evals = 0
+
+    def residuals(params: list[float]) -> list[float]:
+        nonlocal evals
+        evals += 1
+        x = params[0]
+        if x > 0.05:
+            return [2.0, 2.0]
+        return [1.0, 0.5 - 1e-4 * x]
+
+    def columns(_params: list[float]) -> list[list[float]]:
+        return [[0.0, -0.005]]
+
+    result = sf._levenberg_marquardt_generic(
+        residuals, [0.0], [1e-7], max_iterations=40, columns_fn=columns
+    )
+    assert result is not None
+    assert evals < 40
 
 
 def test_cone_origin_is_canonical_across_tilted_seed_axes():

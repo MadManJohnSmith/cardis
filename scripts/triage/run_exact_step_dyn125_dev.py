@@ -40,15 +40,14 @@ DEFAULT_CORPUS_ROOT = Path("/home/alan/dev/catpart-corpus")
 DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
-# Re-pinned for PR #1416 (per #837): exact_step_validate.py adds BVH indexing
-# (adaptive threshold + clipped/volume-gated B-spline sub-boxes, O(1) probe
-# lower_bound, analytic-first tie-breaking, no slow B-spline untrimmed accel),
-# cone/B-spline lower bounds, regex Rule 1 parsing, and distinct worker_timeout/
-# worker_crash reporting (ADR-0006 tolerances and Rules 1-3 unchanged);
-# exact_step_corpus_run.py adds --validator-timeout-s and timeout/crash cause split.
+# Re-pinned for PR #1429 + negative retry caching (per #837):
+# exact_step_emitter.py extends fit_cache to record unchanged Pass 1 groups
+# that failed the analytic ladder (None or decoded B-spline hits) so retry
+# passes skip redundant analytic fits when triangles and neighbor axes are
+# unchanged (ADR-0006 tolerances, Rules 1-3, and FIT_BUDGET_TRIANGLES unchanged).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
-    "scripts/triage/exact_step_emitter.py": "c8f446eb0f65550db0f1d4ee4ca3763b835dde57e1612f83b7faebed8d6e6aaf",
+    "scripts/triage/exact_step_emitter.py": "0da649ac2754729acd16f3da970519d4e3eb54d8801e5d36c47a604ccf502a26",
     "scripts/triage/exact_step_validate.py": "cc939977bc5d81a1b125229bd2579d8d26ff8533d0f90f9fcc4b22a8ba5da1bf",
     "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
 }

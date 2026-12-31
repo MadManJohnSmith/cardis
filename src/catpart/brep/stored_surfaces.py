@@ -648,6 +648,50 @@ def _accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
     )
 
 
+def _adds_new_neighbor_axis(
+    surface: FaceSurface,
+    previous: tuple[tuple[Any, ...], FaceSurface | None] | None,
+) -> bool:
+    """Whether ``surface`` introduces an axis not already present in ``previous``."""
+    axis = sf._coerce_axis(surface)
+    if axis is None:
+        return False
+    prev_surface = None if previous is None else previous[1]
+    prev_axis = sf._coerce_axis(prev_surface)
+    if prev_axis is None:
+        return True
+    return abs(sf._dot(axis, prev_axis)) < math.cos(sf.SEED_AXIS_ANGLE)
+
+
+def _negative_cache_invalidated_keys(
+    groups: Sequence[FaceGroup],
+    exact: dict[tuple[Any, Any], FaceSurface],
+    cached_fits: dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface | None]],
+) -> set[tuple[Any, Any]]:
+    """Keys in ``rest`` whose negative cache entry must be dropped due to a new neighbor axis."""
+    if not exact:
+        return set()
+    new_axis_exact = {
+        key
+        for key, surface in exact.items()
+        if _adds_new_neighbor_axis(surface, cached_fits.get(key))
+    }
+    if not new_axis_exact:
+        return set()
+    group_list = list(groups)
+    adjacency = sf._group_adjacency(group_list)
+    key_by_index = [(group.face_id, group.component_id) for group in group_list]
+    invalidated: set[tuple[Any, Any]] = set()
+    for index, key in enumerate(key_by_index):
+        if key not in new_axis_exact:
+            continue
+        for neighbor_index in adjacency[index]:
+            neighbor_key = key_by_index[neighbor_index]
+            if neighbor_key not in exact:
+                invalidated.add(neighbor_key)
+    return invalidated
+
+
 def refine_with_stored_surfaces(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
@@ -656,7 +700,8 @@ def refine_with_stored_surfaces(
     *,
     tol_mm: float,
     patches_first: bool = False,
-    cached_fits: dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]] | None = None,
+    cached_fits: dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface | None]]
+    | None = None,
     **options: Any,
 ) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
     """``refine`` on the groups with no stored surface, plus those that have one.
@@ -667,7 +712,9 @@ def refine_with_stored_surfaces(
 
     ``cached_fits`` maps ``(face_id, component_id)`` to ``(triangles, surface)``
     from an earlier pass on the same closed mesh so unchanged groups in ``rest``
-    skip redundant analytic re-fitting.
+    skip redundant analytic re-fitting.  A ``None`` surface records a negative
+    analytic-ladder miss from Pass 1; it is invalidated whenever ``stored`` or
+    ``patches_first`` assigns a surface with a new axis to an adjacent group.
 
     The third value is how many groups took a stored surface; with none the
     first two are the ones of ``refine``.
@@ -701,12 +748,24 @@ def refine_with_stored_surfaces(
         if _accepts_kwarg(refine, "reserved_keys"):
             refine_options["reserved_keys"] = frozenset(exact.keys())
     if cached_fits and _accepts_kwarg(refine, "prior_fits"):
-        prior_fits: dict[tuple[Any, Any], FaceSurface] = {}
+        has_negative = any(
+            (cached := cached_fits.get((group.face_id, group.component_id))) is not None
+            and cached[1] is None
+            and cached[0] == group.triangles
+            for group in rest
+        )
+        invalidated_negative = (
+            _negative_cache_invalidated_keys(groups, exact, cached_fits)
+            if has_negative
+            else set()
+        )
+        prior_fits: dict[tuple[Any, Any], FaceSurface | None] = {}
         for group in rest:
             key = (group.face_id, group.component_id)
             cached = cached_fits.get(key)
             if cached is not None and cached[0] == group.triangles:
-                prior_fits[key] = cached[1]
+                if cached[1] is not None or key not in invalidated_negative:
+                    prior_fits[key] = cached[1]
         if prior_fits:
             refine_options["prior_fits"] = prior_fits
     refined, fitted = refine(vertices, rest, tol_mm=tol_mm, **refine_options)
