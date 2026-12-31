@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html df6ddf65a77d4079">
+<meta name="cardis:translation-of" content="viewer/viewer.html f3953c170b690d5b">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -560,7 +560,7 @@
     </div>
   </div>
 
-  <div id="url-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="url-modal-title" hidden>
+  <dialog id="url-modal" class="modal-dialog" aria-labelledby="url-modal-title">
     <div class="modal-card">
       <div class="modal-head">
         <h2 id="url-modal-title">Abrir desde URL</h2>
@@ -582,9 +582,9 @@
       </div>
       <p class="modal-foot">El servidor remoto debe permitir peticiones entre orígenes (CORS). Solo se permiten URLs HTTPS.</p>
     </div>
-  </div>
+  </dialog>
 
-  <div id="share-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" hidden>
+  <dialog id="share-modal" class="modal-dialog" aria-labelledby="share-modal-title">
     <div class="modal-card">
       <div class="modal-head">
         <h2 id="share-modal-title">Compartir vista</h2>
@@ -632,7 +632,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </dialog>
 
 </main>
 

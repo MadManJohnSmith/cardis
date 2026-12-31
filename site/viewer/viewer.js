@@ -3830,6 +3830,9 @@ for (const axis of SECTION_AXES) {
 // Display popover: background presets & theme sync, lighting presets,
 // edge color, and 0-90 degree crease angle threshold.
 const displayToggle = document.getElementById("display-toggle");
+const displayControl = displayToggle && typeof displayToggle.closest === "function"
+  ? displayToggle.closest(".display-control")
+  : null;
 const displayPopover = document.getElementById("display-popover");
 const displayBgColorInput = document.getElementById("display-bg-color");
 const displayEdgeColorInput = document.getElementById("display-edge-color");
@@ -3994,6 +3997,13 @@ if (displayToggle && displayPopover) {
     if (ev.target && displayPopover.contains && displayPopover.contains(ev.target)) return;
     closeDisplayPopover();
   });
+  if (displayControl && typeof displayControl.addEventListener === "function") {
+    displayControl.addEventListener("focusout", (ev) => {
+      if (!displayPopover.hidden && ev.relatedTarget && displayControl.contains && !displayControl.contains(ev.relatedTarget)) {
+        closeDisplayPopover();
+      }
+    });
+  }
   if (typeof displayPopover.querySelectorAll === "function") {
     displayPopover.querySelectorAll("[data-bg-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4971,16 +4981,31 @@ const shareModalStatus = document.getElementById("share-modal-status");
 let modalReturnFocus = null;
 
 function isAnyModalOpen() {
-  return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
+  return Boolean((urlModal && urlModal.open) || (shareModal && shareModal.open));
+}
+
+function restoreModalFocus() {
+  const target = modalReturnFocus;
+  modalReturnFocus = null;
+  if (target && typeof target.focus === "function") {
+    target.focus();
+  }
 }
 
 function closeModals({ restoreFocus = true } = {}) {
-  if (urlModal) urlModal.hidden = true;
-  if (shareModal) shareModal.hidden = true;
-  if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
-    modalReturnFocus.focus();
-  }
+  const target = restoreFocus ? modalReturnFocus : null;
   modalReturnFocus = null;
+  if (urlModal && urlModal.open) {
+    if (typeof urlModal.close === "function") urlModal.close();
+    else urlModal.open = false;
+  }
+  if (shareModal && shareModal.open) {
+    if (typeof shareModal.close === "function") shareModal.close();
+    else shareModal.open = false;
+  }
+  if (target && typeof target.focus === "function") {
+    target.focus();
+  }
 }
 const SHARE_MSG_TIMEOUT_MS = 5000;
 function clearShareMsg() {
@@ -5059,6 +5084,7 @@ function refreshShareModalFields() {
 
 function openUrlModal(triggerEl = openUrlBtn) {
   if (!urlModal) return;
+  closeDisplayPopover();
   closeModals({ restoreFocus: false });
   modalReturnFocus = triggerEl || null;
   if (urlModalError) {
@@ -5068,7 +5094,11 @@ function openUrlModal(triggerEl = openUrlBtn) {
   if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
     urlModalInput.value = shareSource.models.join("\n");
   }
-  urlModal.hidden = false;
+  if (typeof urlModal.showModal === "function") {
+    if (!urlModal.open) urlModal.showModal();
+  } else {
+    urlModal.open = true;
+  }
   if (urlModalInput && typeof urlModalInput.focus === "function") {
     urlModalInput.focus();
   }
@@ -5076,6 +5106,7 @@ function openUrlModal(triggerEl = openUrlBtn) {
 
 function openShareModal(triggerEl = shareBtn) {
   if (!shareModal) return;
+  closeDisplayPopover();
   closeModals({ restoreFocus: false });
   modalReturnFocus = triggerEl || null;
   if (shareModalStatus) {
@@ -5093,7 +5124,11 @@ function openShareModal(triggerEl = shareBtn) {
     if (shareModalHosted) shareModalHosted.hidden = true;
     if (shareModalLocal) shareModalLocal.hidden = false;
   }
-  shareModal.hidden = false;
+  if (typeof shareModal.showModal === "function") {
+    if (!shareModal.open) shareModal.showModal();
+  } else {
+    shareModal.open = true;
+  }
   const focusTarget = shareSource ? shareDirectLink : shareOpenUrlBtn;
   if (focusTarget && typeof focusTarget.focus === "function") {
     focusTarget.focus();
@@ -5162,6 +5197,9 @@ if (urlModal) {
   urlModal.addEventListener("click", (ev) => {
     if (ev.target === urlModal) closeModals();
   });
+  urlModal.addEventListener("close", () => {
+    if (!isAnyModalOpen()) restoreModalFocus();
+  });
 }
 if (urlModalLoad) {
   urlModalLoad.addEventListener("click", async () => {
@@ -5205,6 +5243,9 @@ if (shareModal) {
   shareModal.addEventListener("click", (ev) => {
     if (ev.target === shareModal) closeModals();
   });
+  shareModal.addEventListener("close", () => {
+    if (!isAnyModalOpen()) restoreModalFocus();
+  });
 }
 if (shareIncludeCamera) {
   shareIncludeCamera.addEventListener("change", refreshShareModalFields);
@@ -5240,17 +5281,13 @@ function toggleKeys() {
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
+    const returnFocus = !displayControl || (document.activeElement && displayControl.contains && displayControl.contains(document.activeElement));
     closeDisplayPopover();
-    if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
+    if (returnFocus && displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
     ev.preventDefault();
     return;
   }
   if (snapshotDialog && snapshotDialog.open) return;
-  if (ev.key === "Escape" && isAnyModalOpen()) {
-    closeModals();
-    ev.preventDefault();
-    return;
-  }
   if (isAnyModalOpen()) return;
   if (exportDialog && exportDialog.isOpen()) return;
   const action = resolveShortcutAction(ev, shortcutMode, {
