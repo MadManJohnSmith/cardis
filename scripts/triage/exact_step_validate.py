@@ -1193,7 +1193,10 @@ class _FaceProbe:
         if self.v_period > 0.0:
             v = _into_range(v, v0, v1, self.v_period)
         if self.fclass is not None:
-            return self.fclass.Perform(gp_Pnt2d(u, v), True) == TopAbs_IN
+            return (
+                self.fclass.Classify(gp_Pnt2d(u, v), self.tolerance, True)
+                == TopAbs_IN
+            )
         from OCP.BRepClass import BRepClass_FaceClassifier
 
         classifier = BRepClass_FaceClassifier(
@@ -1492,13 +1495,23 @@ def _validate_accel(probe: _FaceProbe) -> bool:
         return False
 
 
+def _build_face_classifier(face: Any) -> Any | None:
+    """Cached 2D face classifier via ``BRepTopAdaptor_TopolTool``, or ``None``."""
+    try:
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from OCP.BRepTopAdaptor import BRepTopAdaptor_TopolTool
+
+        return BRepTopAdaptor_TopolTool(BRepAdaptor_Surface(face, True))
+    except Exception:  # noqa: BLE001 - fall back to BRepClass_FaceClassifier
+        return None
+
+
 def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
     """Build exact-distance probes; ``None`` means use the safe fallback."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRep import BRep_Tool
     from OCP.BRepBndLib import BRepBndLib
     from OCP.BRepTools import BRepTools
-    from OCP.BRepTopAdaptor import BRepTopAdaptor_FClass2d
     from OCP.ShapeAnalysis import ShapeAnalysis_Surface
     from OCP.TopAbs import TopAbs_EDGE
     from OCP.TopExp import TopExp_Explorer
@@ -1616,7 +1629,7 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                 if use_torus_accel:
                     candidate_frame = _torus_frame(face)
                     if candidate_frame is not None:
-                        fclass_cand = BRepTopAdaptor_FClass2d(face, tolerance)
+                        fclass_cand = _build_face_classifier(face)
                         probe = _FaceProbe(
                             face, bounds, kind, params, edges, edge_boxes,
                             None, None, uv_bounds, tolerance,
@@ -1647,7 +1660,7 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                             if surface.IsVPeriodic() and surface.VPeriod() > 0.0
                             else 0.0
                         )
-                        fclass_cand = BRepTopAdaptor_FClass2d(face, tolerance)
+                        fclass_cand = _build_face_classifier(face)
                         probe = _FaceProbe(
                             face, bounds, kind, params, edges, edge_boxes,
                             candidate, surface_analysis_cand, uv_bounds, tolerance,

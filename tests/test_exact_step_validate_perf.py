@@ -757,7 +757,7 @@ _OCCT_CASES = textwrap.dedent(
     cases.append(check("perforated_bspline", bbox_grid(perf_face, n=4), [perf_face]))
 
     # High-edge trimmed cylinder (>= 12 trim edges): verify untrimmed accel +
-    # cached FClass2d + ParOnFaceS2 + per-face edge BVH are enabled and exact.
+    # cached TopolTool classifier + ParOnFaceS2 + per-face edge BVH are enabled and exact.
     holed_cyl_probes = module._prepare_face_probes(faces_of(holed_cylinder))
     if not holed_cyl_probes or not any(
         p.kind == 2 and p.accel is not None and p.fclass is not None and p.edge_bvh is not None
