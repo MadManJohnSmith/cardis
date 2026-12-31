@@ -92,7 +92,7 @@
 //! ``PLANE_TOL = 2e-3`` coplanarity, ``NOISE_REL = 1e-5`` re-listing
 //! matching with the exact ``max(1.0, abs(...), ...)`` scale). All of
 //! it is IEEE-exact ``+ - * /`` and comparisons on f64 widened once
-//! from f32 (``f32_widen`` — the twin's ``struct.unpack('<f')`` exact
+//! from f32 (``f32_le_widen`` — the twin's ``struct.unpack('<f')`` exact
 //! widening); expression shape copies the Python verbatim (no
 //! reassociation, no factoring). The plane law's
 //! ``nn = (n0**2 + n1**2 + n2**2) ** 0.5`` is the one non-``+ - * /``
@@ -116,6 +116,8 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Serialize, Serializer, ser::SerializeMap};
+
+use crate::bytes::{f32_le_widen, read_p1g_zeropad, read_p1g_zeropad_checked};
 
 use super::errors::{ExportError, UNDECODED_VARIANT};
 use super::facets;
@@ -576,12 +578,6 @@ pub struct CompositeDecode {
     pub relist_forced: u32,
 }
 
-/// The twin's ``_f32`` (composite.py:222): the ONE widening point —
-/// an f32 load, widened to f64 exactly (spec §2.2).
-fn f32_widen(data: &[u8], pos: usize) -> f64 {
-    f32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as f64
-}
-
 /// The twin's ``_nice`` (composite.py:226-235): the stage-3b walk's
 /// finite/plausible predicate — ``v == v and abs(v) < 1e9``. The
 /// table-driven walk needs no pruning predicate (the table fixes the
@@ -591,37 +587,6 @@ fn f32_widen(data: &[u8], pos: usize) -> f64 {
 /// checks.
 pub(crate) fn nice(v: f64) -> bool {
     v.is_finite() && v.abs() < 1e9
-}
-
-/// The twin's ``read_count`` (P1g): one byte, ``ff`` escapes to u32le.
-/// Returns ``(value, next_pos)``. The escape branch reads a SHORT
-/// slice when the payload ends inside the count — Python's
-/// ``int.from_bytes`` parses what is there (a smaller value, next
-/// ``pos`` still ``pos + 5``); the port mirrors that. A ``pos`` past
-/// the payload is the twin's uncaught ``IndexError`` (an unclassified
-/// crash the compared populations never reach) — this flavor panics;
-/// :fn:`read_count_checked` returns ``None`` where the twin catches.
-fn read_count(data: &[u8], pos: usize) -> (u32, usize) {
-    if data[pos] == 0xFF {
-        let end = (pos + 5).min(data.len());
-        let mut value: u32 = 0;
-        for (i, b) in data[pos + 1..end].iter().enumerate() {
-            value |= u32::from(*b) << (8 * i);
-        }
-        (value, pos + 5)
-    } else {
-        (u32::from(data[pos]), pos + 1)
-    }
-}
-
-/// :fn:`read_count` where the twin catches ``(IndexError,
-/// struct.error)``: ``None`` on a ``pos`` past the payload.
-fn read_count_checked(data: &[u8], pos: usize) -> Option<(u32, usize)> {
-    if pos >= data.len() {
-        None
-    } else {
-        Some(read_count(data, pos))
-    }
 }
 
 /// The twin's f64-triple set membership: Python's set hashes
@@ -661,8 +626,8 @@ fn find_list_node(data: &[u8], lo: usize, hi: usize) -> Option<(usize, usize, u3
         // A node that ends inside its two counts is not a list node.
         if let Some(tok) = find(payload, LIST_TOKEN, 0, payload.len())
             && tok <= 64
-            && let Some((c1, p)) = read_count_checked(payload, tok + 5)
-            && let Some((c2, p)) = read_count_checked(payload, p)
+            && let Some((c1, p)) = read_p1g_zeropad_checked(payload, tok + 5)
+            && let Some((c2, p)) = read_p1g_zeropad_checked(payload, p)
             && p <= payload.len()
             && (1..=MAX_ELEMENT_COUNT).contains(&c1)
             && best.is_none_or(|(bplo, bphi, _, _)| phi - plo > bphi - bplo)
@@ -706,9 +671,9 @@ fn layout(
     // The twin's count reads are uncaught (see find_list_node) — the
     // panicking flavor mirrors them; both are unreachable here (the
     // callers validated the counts on the same payload).
-    let (_, np) = read_count(payload, p);
+    let (_, np) = read_p1g_zeropad(payload, p);
     p = np;
-    let (_, np) = read_count(payload, p);
+    let (_, np) = read_p1g_zeropad(payload, p);
     p = np;
     while p + 4 <= payload.len() && payload[p..p + 4] == [0u8; 4] {
         p += 4;
@@ -735,7 +700,7 @@ fn layout(
             ),
         ));
     }
-    let (write_count, region_start) = read_count(payload, count_pos);
+    let (write_count, region_start) = read_p1g_zeropad(payload, count_pos);
     let region_end = region_start + 4 * write_count as usize;
     if region_end > payload.len() {
         return Err(ExportError::new(
@@ -823,15 +788,15 @@ fn decode_region(
         }
         let z = match shape {
             3 => {
-                x = f32_widen(payload, pos);
-                y = f32_widen(payload, pos + 4);
-                f32_widen(payload, pos + 8)
+                x = f32_le_widen(payload, pos);
+                y = f32_le_widen(payload, pos + 4);
+                f32_le_widen(payload, pos + 8)
             }
             2 => {
-                y = f32_widen(payload, pos);
-                f32_widen(payload, pos + 4)
+                y = f32_le_widen(payload, pos);
+                f32_le_widen(payload, pos + 4)
             }
-            _ => f32_widen(payload, pos),
+            _ => f32_le_widen(payload, pos),
         };
         let vals = [x, y, z];
         // The twin checks only the WRITTEN vals: shape 3 -> (x, y, z),
@@ -1255,9 +1220,9 @@ fn parse_strip_records(
                 continue;
             }
             normal = Some((
-                f32_widen(data, o + hlen + 4),
-                f32_widen(data, o + hlen + 8),
-                f32_widen(data, o + hlen + 12),
+                f32_le_widen(data, o + hlen + 4),
+                f32_le_widen(data, o + hlen + 8),
+                f32_le_widen(data, o + hlen + 12),
             ));
         }
         if mk == 0x49 {
@@ -1593,21 +1558,21 @@ fn parse_escaped_extended_records(
         let mut b3 = 0u32;
         let mut b4 = 0u32;
         if mk & 1 != 0 {
-            let Some((value, next)) = read_count_checked(data, p) else {
+            let Some((value, next)) = read_p1g_zeropad_checked(data, p) else {
                 continue;
             };
             ty = value;
             p = next;
         }
         if mk & 2 != 0 {
-            let Some((value, next)) = read_count_checked(data, p) else {
+            let Some((value, next)) = read_p1g_zeropad_checked(data, p) else {
                 continue;
             };
             b3 = value;
             p = next;
         }
         if mk & 4 != 0 {
-            let Some((value, next)) = read_count_checked(data, p) else {
+            let Some((value, next)) = read_p1g_zeropad_checked(data, p) else {
                 continue;
             };
             b4 = value;
@@ -1627,9 +1592,9 @@ fn parse_escaped_extended_records(
                 continue;
             }
             let nm = Some((
-                f32_widen(data, p),
-                f32_widen(data, p + 4),
-                f32_widen(data, p + 8),
+                f32_le_widen(data, p),
+                f32_le_widen(data, p + 4),
+                f32_le_widen(data, p + 8),
             ));
             p += 12;
             nm
@@ -1902,9 +1867,9 @@ pub(crate) fn parse_extended_facet_records(
         ]);
         let normal = if has_normal {
             Some((
-                f32_widen(data, n_off + 4),
-                f32_widen(data, n_off + 8),
-                f32_widen(data, n_off + 12),
+                f32_le_widen(data, n_off + 4),
+                f32_le_widen(data, n_off + 8),
+                f32_le_widen(data, n_off + 12),
             ))
         } else {
             None
@@ -2144,7 +2109,7 @@ fn readings_at(
             if p + 5 > stop {
                 return Vec::new();
             }
-            (*value, p) = read_count(data, p);
+            (*value, p) = read_p1g_zeropad(data, p);
         }
     }
     let [ty, b3, b4] = head;
@@ -2824,8 +2789,8 @@ fn scan_token_nodes(data: &[u8], lo: usize, hi: usize) -> Vec<TokenNode> {
             let p = tok + 5;
             // The twin catches (IndexError, struct.error) around
             // BOTH reads — an unreadable count skips the node.
-            let first = read_count_checked(payload, p);
-            let second = first.and_then(|(_, p2)| read_count_checked(payload, p2));
+            let first = read_p1g_zeropad_checked(payload, p);
+            let second = first.and_then(|(_, p2)| read_p1g_zeropad_checked(payload, p2));
             if let (Some((c1, _)), Some(_)) = (first, second)
                 && 0 < c1
                 && c1 <= MAX_ELEMENT_COUNT
@@ -3801,10 +3766,10 @@ fn region_decode_with_extent(
             let Some(tok) = find(payload, LIST_TOKEN, 0, payload.len()) else {
                 return Err(orig);
             };
-            let Some((_c1, mut q)) = read_count_checked(payload, tok + 5) else {
+            let Some((_c1, mut q)) = read_p1g_zeropad_checked(payload, tok + 5) else {
                 return Err(orig);
             };
-            let Some((_c2, q2)) = read_count_checked(payload, q) else {
+            let Some((_c2, q2)) = read_p1g_zeropad_checked(payload, q) else {
                 return Err(orig);
             };
             q = q2;
@@ -3854,8 +3819,8 @@ fn region_decode_with_extent(
 /// middle's silence.
 fn container_decode(payload: &[u8], element_count: u32) -> Option<(Vec<Element>, RegionInfo)> {
     let tok = find(payload, LIST_TOKEN, 0, payload.len())?;
-    let (_c1, mut q) = read_count_checked(payload, tok + 5)?;
-    let (_c2, q2) = read_count_checked(payload, q)?;
+    let (_c1, mut q) = read_p1g_zeropad_checked(payload, tok + 5)?;
+    let (_c2, q2) = read_p1g_zeropad_checked(payload, q)?;
     q = q2;
     if payload.get(q..q + 4)? != b"\x00\x00\x00\x01" {
         return None;
@@ -3867,9 +3832,9 @@ fn container_decode(payload: &[u8], element_count: u32) -> Option<(Vec<Element>,
     }
     let mut elements: Vec<Element> = Vec::with_capacity(element_count as usize);
     for k in 0..element_count as usize {
-        let x = f32_widen(payload, start + 12 * k);
-        let y = f32_widen(payload, start + 12 * k + 4);
-        let z = f32_widen(payload, start + 12 * k + 8);
+        let x = f32_le_widen(payload, start + 12 * k);
+        let y = f32_le_widen(payload, start + 12 * k + 4);
+        let z = f32_le_widen(payload, start + 12 * k + 8);
         if !nice(x) || !nice(y) || !nice(z) {
             return None;
         }
@@ -4846,9 +4811,9 @@ fn walk_mismatch(payload: &[u8], elem_decl: u32) -> Option<&'static str> {
     let tok = find(payload, LIST_TOKEN, 0, payload.len())?;
     // unreachable behind find_list_node, kept total
     let mut p = tok + 5;
-    let (_, np) = read_count_checked(payload, p)?; // unreadable declared counts
+    let (_, np) = read_p1g_zeropad_checked(payload, p)?; // unreadable declared counts
     p = np;
-    let (_, np) = read_count_checked(payload, p)?;
+    let (_, np) = read_p1g_zeropad_checked(payload, p)?;
     p = np;
     while p + 4 <= payload.len() && payload[p..p + 4] == [0u8; 4] {
         p += 4;
@@ -4858,7 +4823,7 @@ fn walk_mismatch(payload: &[u8], elem_decl: u32) -> Option<&'static str> {
     if count_pos >= payload.len() {
         return Some("layout: the 2-bit table runs past the payload");
     }
-    let (write_count, region_start) = read_count_checked(payload, count_pos)?; // unreadable write count
+    let (write_count, region_start) = read_p1g_zeropad_checked(payload, count_pos)?; // unreadable write count
     let region_end = region_start + 4 * write_count as usize;
     if region_end > payload.len() {
         return Some("layout: the declared write count overruns the payload");
@@ -4969,9 +4934,9 @@ fn decode_raw_array(
     let mut nicec = 0u32;
     let span = &payload[start..start + 12 * elem_decl as usize];
     for triple in span.as_chunks::<12>().0 {
-        let x = f32_widen(triple, 0);
-        let y = f32_widen(triple, 4);
-        let z = f32_widen(triple, 8);
+        let x = f32_le_widen(triple, 0);
+        let y = f32_le_widen(triple, 4);
+        let z = f32_le_widen(triple, 8);
         if raw_nice(x) && raw_nice(y) && raw_nice(z) {
             nicec += 1;
         }
@@ -5016,7 +4981,7 @@ fn decode_raw_array(
     };
     // The escape byte's count runs past the payload: open, named —
     // recorded only when readable (the twin's try/except pass).
-    if let Some((count3, _after)) = read_count_checked(payload, trail_at) {
+    if let Some((count3, _after)) = read_p1g_zeropad_checked(payload, trail_at) {
         info.raw_count3 = Some(count3);
     }
     Ok((points, info))
@@ -5211,8 +5176,8 @@ fn token_counts_end(payload: &[u8]) -> Option<usize> {
         return None;
     }
     let p = tok + 5;
-    let (_, np) = read_count_checked(payload, p)?;
-    let (_, np) = read_count_checked(payload, np)?;
+    let (_, np) = read_p1g_zeropad_checked(payload, p)?;
+    let (_, np) = read_p1g_zeropad_checked(payload, np)?;
     Some(np)
 }
 
@@ -5300,7 +5265,7 @@ fn walk_table_region(
     if table_start + table_len >= payload.len() {
         return None;
     }
-    let (write_count, region_start) = read_count_checked(payload, table_start + table_len)?;
+    let (write_count, region_start) = read_p1g_zeropad_checked(payload, table_start + table_len)?;
     if write_count > 3 * element_count {
         return None;
     }
@@ -5324,15 +5289,15 @@ fn walk_table_region(
         }
         let z = match shape {
             3 => {
-                x = f32_widen(payload, pos);
-                y = f32_widen(payload, pos + 4);
-                f32_widen(payload, pos + 8)
+                x = f32_le_widen(payload, pos);
+                y = f32_le_widen(payload, pos + 4);
+                f32_le_widen(payload, pos + 8)
             }
             2 => {
-                y = f32_widen(payload, pos);
-                f32_widen(payload, pos + 4)
+                y = f32_le_widen(payload, pos);
+                f32_le_widen(payload, pos + 4)
             }
-            _ => f32_widen(payload, pos),
+            _ => f32_le_widen(payload, pos),
         };
         // the written values only (the twin's vals construction)
         let vals = [x, y, z];
@@ -5441,9 +5406,9 @@ fn raw_escape_probe(payload: &[u8], element_count: u32) -> Option<(usize, f64, f
     let mut nicec = 0u32;
     let mut xs: Vec<f64> = Vec::with_capacity(element_count as usize);
     for k in 0..element_count as usize {
-        let x = f32_widen(payload, s + 12 * k);
-        let y = f32_widen(payload, s + 12 * k + 4);
-        let z = f32_widen(payload, s + 12 * k + 8);
+        let x = f32_le_widen(payload, s + 12 * k);
+        let y = f32_le_widen(payload, s + 12 * k + 4);
+        let z = f32_le_widen(payload, s + 12 * k + 8);
         if raw_nice(x) && raw_nice(y) && raw_nice(z) {
             nicec += 1;
         }
@@ -5533,7 +5498,7 @@ fn flat_reading(
             .as_chunks::<12>()
             .0
             .iter()
-            .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+            .map(|t| (f32_le_widen(t, 0), f32_le_widen(t, 4), f32_le_widen(t, 8)))
             .collect();
         if pts.iter().all(|&(x, y, z)| nice(x) && nice(y) && nice(z)) {
             return Some(pts);
@@ -5580,7 +5545,7 @@ fn decode_node_mixedwrite(
             .as_chunks::<12>()
             .0
             .iter()
-            .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+            .map(|t| (f32_le_widen(t, 0), f32_le_widen(t, 4), f32_le_widen(t, 8)))
             .collect();
         // Fase 3 L2 (#72, the S6 Dodge store anatomy): the raw-vs-flat
         // absorption tiebreak — the raw claim loses when a flat reading
@@ -5623,9 +5588,9 @@ fn decode_node_mixedwrite(
         let mut ok = true;
         let mut xs: Vec<f64> = Vec::with_capacity(element_count as usize);
         for k in 0..element_count as usize {
-            let x = f32_widen(payload, s + 12 * k);
-            let y = f32_widen(payload, s + 12 * k + 4);
-            let z = f32_widen(payload, s + 12 * k + 8);
+            let x = f32_le_widen(payload, s + 12 * k);
+            let y = f32_le_widen(payload, s + 12 * k + 4);
+            let z = f32_le_widen(payload, s + 12 * k + 8);
             if !(nice(x) && nice(y) && nice(z)) {
                 ok = false;
                 break;
@@ -5639,7 +5604,7 @@ fn decode_node_mixedwrite(
                 .as_chunks::<12>()
                 .0
                 .iter()
-                .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+                .map(|t| (f32_le_widen(t, 0), f32_le_widen(t, 4), f32_le_widen(t, 8)))
                 .collect();
             let pset: HashSet<(u64, u64, u64)> = poolv.iter().copied().map(vkey).collect();
             let hits = pset
@@ -6188,10 +6153,10 @@ mod tests {
     #[test]
     fn p1g_count_escapes_ff_to_u32le() {
         let data = [0x05u8, 0xFF, 0x11, 0x22, 0x33, 0x44, 0x00];
-        assert_eq!(read_count(&data, 0), (5, 1));
-        assert_eq!(read_count(&data, 1), (0x44332211, 6));
+        assert_eq!(read_p1g_zeropad(&data, 0), (5, 1));
+        assert_eq!(read_p1g_zeropad(&data, 1), (0x44332211, 6));
         // A truncated escape: one count byte, value 0x11.
-        assert_eq!(read_count(&data[..3], 1), (0x11, 6));
+        assert_eq!(read_p1g_zeropad(&data[..3], 1), (0x11, 6));
     }
 
     /// The twin's ``table_slots``: LSB-first 2-bit extraction, one
