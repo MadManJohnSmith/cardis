@@ -12,6 +12,7 @@
 */
 
 import * as THREE from "./three.module.min.js";
+import { createOverlayController } from "./overlay_controller.js";
 import init, {
   decode_export,
   decode_inspect,
@@ -1405,10 +1406,13 @@ function collectCurrentExport(scope = "entire") {
   });
 }
 
+const overlayController = createOverlayController();
+
 const exportDialog = createExportDialog({
   modal: els.exportModal,
   triggerBtn: els.exportBtn,
   collectScene: collectCurrentExport,
+  overlayController,
 });
 
 function setExport(next) {
@@ -3972,27 +3976,14 @@ function setBackgroundPreset(preset, customHex = null) {
 }
 
 function closeDisplayPopover() {
-  if (!displayPopover || displayPopover.hidden) return;
-  displayPopover.hidden = true;
-  if (displayToggle) displayToggle.setAttribute("aria-expanded", "false");
+  overlayController.closePopover({ restoreFocus: false });
 }
 
 if (displayToggle && displayPopover) {
   syncDisplayControls();
-  displayToggle.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    const opening = displayPopover.hidden;
-    displayPopover.hidden = !opening;
-    displayToggle.setAttribute("aria-expanded", String(opening));
-  });
-  displayPopover.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-  });
-  document.addEventListener("click", (ev) => {
-    if (displayPopover.hidden) return;
-    if (ev.target && displayToggle.contains && displayToggle.contains(ev.target)) return;
-    if (ev.target && displayPopover.contains && displayPopover.contains(ev.target)) return;
-    closeDisplayPopover();
+  overlayController.registerPopover({
+    element: displayPopover,
+    trigger: displayToggle,
   });
   if (typeof displayPopover.querySelectorAll === "function") {
     displayPopover.querySelectorAll("[data-bg-preset]").forEach((btn) => {
@@ -4269,9 +4260,8 @@ function selectSnapshotPreset(preset) {
 }
 
 function openSnapshotDialog() {
-  closeDisplayPopover();
-  if (!snapshotDialog || typeof snapshotDialog.showModal !== "function") {
-    // Fallback for environments without native <dialog>.showModal
+  if (!snapshotDialog) {
+    // Fallback when snapshot dialog element is absent
     const cur = currentCanvasDimensions();
     captureSnapshotBlob(cur.width, cur.height, false).then((blob) => {
       if (!blob) return;
@@ -4286,15 +4276,7 @@ function openSnapshotDialog() {
     });
     return;
   }
-  setSnapshotStatus("");
-  syncDisplayControls();
-  if (snapshotPreset === "current") {
-    selectSnapshotPreset("current");
-  } else {
-    syncSnapshotPresetButtons();
-    updateSnapshotPreview();
-  }
-  snapshotDialog.showModal();
+  overlayController.openDialog("snapshot", savePng);
 }
 
 if (savePng) {
@@ -4302,16 +4284,26 @@ if (savePng) {
 }
 
 if (snapshotDialog) {
+  overlayController.registerDialog("snapshot", {
+    element: snapshotDialog,
+    defaultTrigger: savePng,
+    getInitialFocus: () => snapshotCloseBtn || snapshotDownloadBtn,
+    onBeforeOpen: () => {
+      setSnapshotStatus("");
+      syncDisplayControls();
+      if (snapshotPreset === "current") {
+        selectSnapshotPreset("current");
+      } else {
+        syncSnapshotPresetButtons();
+        updateSnapshotPreview();
+      }
+    },
+  });
   const closeDialog = () => {
-    if (snapshotDialog.open && typeof snapshotDialog.close === "function") {
-      snapshotDialog.close();
-    }
+    overlayController.closeDialog("snapshot");
   };
   if (snapshotCloseBtn) snapshotCloseBtn.addEventListener("click", closeDialog);
   if (snapshotCancelBtn) snapshotCancelBtn.addEventListener("click", closeDialog);
-  snapshotDialog.addEventListener("click", (ev) => {
-    if (ev.target === snapshotDialog) closeDialog();
-  });
   if (typeof snapshotDialog.querySelectorAll === "function") {
     snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4968,19 +4960,13 @@ const shareCopyLink = document.getElementById("share-copy-link");
 const shareCopyEmbed = document.getElementById("share-copy-embed");
 const shareModalStatus = document.getElementById("share-modal-status");
 
-let modalReturnFocus = null;
-
 function isAnyModalOpen() {
-  return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
+  return overlayController.isAnyDialogOpen();
 }
 
 function closeModals({ restoreFocus = true } = {}) {
-  if (urlModal) urlModal.hidden = true;
-  if (shareModal) shareModal.hidden = true;
-  if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
-    modalReturnFocus.focus();
-  }
-  modalReturnFocus = null;
+  overlayController.closeDialog("url", { restoreFocus });
+  overlayController.closeDialog("share", { restoreFocus });
 }
 const SHARE_MSG_TIMEOUT_MS = 5000;
 function clearShareMsg() {
@@ -5057,47 +5043,56 @@ function refreshShareModalFields() {
   shareEmbedCode.value = buildEmbedSnippet(embedUrl);
 }
 
+if (urlModal) {
+  overlayController.registerDialog("url", {
+    element: urlModal,
+    defaultTrigger: openUrlBtn,
+    getInitialFocus: () => urlModalInput || urlModalClose,
+    onBeforeOpen: () => {
+      if (urlModalError) {
+        urlModalError.textContent = "";
+        urlModalError.hidden = true;
+      }
+      if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
+        urlModalInput.value = shareSource.models.join("\n");
+      }
+    },
+  });
+}
+
+if (shareModal) {
+  overlayController.registerDialog("share", {
+    element: shareModal,
+    defaultTrigger: shareBtn,
+    getInitialFocus: () => (shareSource ? shareDirectLink : shareOpenUrlBtn) || shareModalClose,
+    onBeforeOpen: () => {
+      if (shareModalStatus) {
+        shareModalStatus.textContent = "";
+        shareModalStatus.hidden = true;
+      }
+      if (shareSource) {
+        if (shareModalHosted) shareModalHosted.hidden = false;
+        if (shareModalLocal) shareModalLocal.hidden = true;
+        if (shareIncludeCut) {
+          shareIncludeCut.checked = Boolean(encodeSectionCut(sectionState));
+        }
+        refreshShareModalFields();
+      } else {
+        if (shareModalHosted) shareModalHosted.hidden = true;
+        if (shareModalLocal) shareModalLocal.hidden = false;
+      }
+    },
+  });
+}
+
 function openUrlModal(triggerEl = openUrlBtn) {
   if (!urlModal) return;
-  closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
-  if (urlModalError) {
-    urlModalError.textContent = "";
-    urlModalError.hidden = true;
-  }
-  if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
-    urlModalInput.value = shareSource.models.join("\n");
-  }
-  urlModal.hidden = false;
-  if (urlModalInput && typeof urlModalInput.focus === "function") {
-    urlModalInput.focus();
-  }
+  overlayController.openDialog("url", triggerEl || openUrlBtn);
 }
 
 function openShareModal(triggerEl = shareBtn) {
   if (!shareModal) return;
-  closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
-  if (shareModalStatus) {
-    shareModalStatus.textContent = "";
-    shareModalStatus.hidden = true;
-  }
-  if (shareSource) {
-    if (shareModalHosted) shareModalHosted.hidden = false;
-    if (shareModalLocal) shareModalLocal.hidden = true;
-    if (shareIncludeCut) {
-      shareIncludeCut.checked = Boolean(encodeSectionCut(sectionState));
-    }
-    refreshShareModalFields();
-  } else {
-    if (shareModalHosted) shareModalHosted.hidden = true;
-    if (shareModalLocal) shareModalLocal.hidden = false;
-  }
-  shareModal.hidden = false;
-  const focusTarget = shareSource ? shareDirectLink : shareOpenUrlBtn;
-  if (focusTarget && typeof focusTarget.focus === "function") {
-    focusTarget.focus();
-  }
+  overlayController.openDialog("share", triggerEl || shareBtn);
 }
 
 async function copyFieldText(inputEl, statusText) {
@@ -5153,15 +5148,10 @@ if (openUrlBtn) {
   openUrlBtn.addEventListener("click", () => openUrlModal(openUrlBtn));
 }
 if (urlModalClose) {
-  urlModalClose.addEventListener("click", () => closeModals());
+  urlModalClose.addEventListener("click", () => overlayController.closeDialog("url"));
 }
 if (urlModalCancel) {
-  urlModalCancel.addEventListener("click", () => closeModals());
-}
-if (urlModal) {
-  urlModal.addEventListener("click", (ev) => {
-    if (ev.target === urlModal) closeModals();
-  });
+  urlModalCancel.addEventListener("click", () => overlayController.closeDialog("url"));
 }
 if (urlModalLoad) {
   urlModalLoad.addEventListener("click", async () => {
@@ -5176,7 +5166,7 @@ if (urlModalLoad) {
       }
       return;
     }
-    closeModals({ restoreFocus: false });
+    overlayController.closeDialog("url", { restoreFocus: false });
     await loadFromUrls(rawLines, { updateHash: true });
   });
 }
@@ -5193,18 +5183,13 @@ if (shareBtn) {
   });
 }
 if (shareModalClose) {
-  shareModalClose.addEventListener("click", () => closeModals());
+  shareModalClose.addEventListener("click", () => overlayController.closeDialog("share"));
 }
 if (shareLocalClose) {
-  shareLocalClose.addEventListener("click", () => closeModals());
+  shareLocalClose.addEventListener("click", () => overlayController.closeDialog("share"));
 }
 if (shareOpenUrlBtn) {
   shareOpenUrlBtn.addEventListener("click", () => openUrlModal(shareBtn));
-}
-if (shareModal) {
-  shareModal.addEventListener("click", (ev) => {
-    if (ev.target === shareModal) closeModals();
-  });
 }
 if (shareIncludeCamera) {
   shareIncludeCamera.addEventListener("change", refreshShareModalFields);
@@ -5239,20 +5224,8 @@ function toggleKeys() {
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
-    closeDisplayPopover();
-    if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
-    ev.preventDefault();
-    return;
-  }
-  if (snapshotDialog && snapshotDialog.open) return;
-  if (ev.key === "Escape" && isAnyModalOpen()) {
-    closeModals();
-    ev.preventDefault();
-    return;
-  }
-  if (isAnyModalOpen()) return;
-  if (exportDialog && exportDialog.isOpen()) return;
+  if (overlayController.isAnyDialogOpen()) return;
+  if (ev.key === "Escape" && overlayController.isPopoverOpen()) return;
   const action = resolveShortcutAction(ev, shortcutMode, {
     canvas: els.canvas,
     stage: stageEl,
