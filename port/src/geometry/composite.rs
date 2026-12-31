@@ -2841,6 +2841,7 @@ fn rep_node_positions(nodes: &[TokenNode], groups: &[PoolGroup]) -> Vec<Option<u
 /// coordinate; returns the best (smallest) relative delta, or
 /// ``None`` when ``pts`` is empty. The scale is the twin's exact
 /// ``max(1.0, abs(...), abs(...), abs(...))`` expression.
+#[cfg(test)]
 fn tol_match(v: (f64, f64, f64), pts: &[(f64, f64, f64)]) -> Option<f64> {
     let scale = 1.0f64.max(v.0.abs()).max(v.1.abs()).max(v.2.abs());
     let mut best: Option<f64> = None;
@@ -2853,6 +2854,115 @@ fn tol_match(v: (f64, f64, f64), pts: &[(f64, f64, f64)]) -> Option<f64> {
         }
     }
     best
+}
+
+/// Sorted-axis spatial index for noise-aware vertex matching — the
+/// twin's ``_tol_unmatched`` lookup strategy (commit 60760b9a).
+/// Deduplicates finite points with :fn:`vkey`, picks the coordinate
+/// axis with the widest span, sorts once along that axis, and narrows
+/// candidates with binary search while checking the verbatim ``f64``
+/// per-coordinate relative tolerance predicate.
+struct TolMatchIndex {
+    axis: usize,
+    pts: Vec<(f64, f64, f64)>,
+    keys: Vec<f64>,
+}
+
+impl TolMatchIndex {
+    #[inline]
+    fn axis_coord(p: (f64, f64, f64), axis: usize) -> f64 {
+        match axis {
+            0 => p.0,
+            1 => p.1,
+            _ => p.2,
+        }
+    }
+
+    fn from_pts(pts: &[(f64, f64, f64)]) -> Self {
+        let mut seen: HashSet<(u64, u64, u64)> = HashSet::with_capacity(pts.len());
+        let mut finite_pts: Vec<(f64, f64, f64)> = Vec::with_capacity(pts.len());
+        for &p in pts {
+            if p.0.is_finite() && p.1.is_finite() && p.2.is_finite() && seen.insert(vkey(p)) {
+                finite_pts.push(p);
+            }
+        }
+        if finite_pts.is_empty() {
+            return Self {
+                axis: 0,
+                pts: finite_pts,
+                keys: Vec::new(),
+            };
+        }
+
+        let (mut min0, mut max0) = (finite_pts[0].0, finite_pts[0].0);
+        let (mut min1, mut max1) = (finite_pts[0].1, finite_pts[0].1);
+        let (mut min2, mut max2) = (finite_pts[0].2, finite_pts[0].2);
+        for &(x, y, z) in &finite_pts[1..] {
+            if x < min0 {
+                min0 = x;
+            } else if x > max0 {
+                max0 = x;
+            }
+            if y < min1 {
+                min1 = y;
+            } else if y > max1 {
+                max1 = y;
+            }
+            if z < min2 {
+                min2 = z;
+            } else if z > max2 {
+                max2 = z;
+            }
+        }
+        let span0 = max0 - min0;
+        let span1 = max1 - min1;
+        let span2 = max2 - min2;
+        let axis = if span0 >= span1 && span0 >= span2 {
+            0
+        } else if span1 >= span2 {
+            1
+        } else {
+            2
+        };
+
+        finite_pts
+            .sort_by(|a, b| Self::axis_coord(*a, axis).total_cmp(&Self::axis_coord(*b, axis)));
+        let keys: Vec<f64> = finite_pts
+            .iter()
+            .map(|&p| Self::axis_coord(p, axis))
+            .collect();
+        Self {
+            axis,
+            pts: finite_pts,
+            keys,
+        }
+    }
+
+    fn has_match(&self, v: (f64, f64, f64), tol: f64) -> bool {
+        if self.pts.is_empty()
+            || !v.0.is_finite()
+            || !v.1.is_finite()
+            || !v.2.is_finite()
+            || !tol.is_finite()
+            || tol < 0.0
+        {
+            return false;
+        }
+        let scale = 1.0f64.max(v.0.abs()).max(v.1.abs()).max(v.2.abs());
+        let margin = (tol * (1.0 + 1e-12) + 1e-12) * scale;
+        let center = Self::axis_coord(v, self.axis);
+        let lo = self.keys.partition_point(|&k| k < center - margin);
+        let hi = self.keys.partition_point(|&k| k <= center + margin);
+        for &p in &self.pts[lo..hi] {
+            if (p.0 - v.0).abs() / scale <= tol
+                && (p.1 - v.1).abs() / scale <= tol
+                && (p.2 - v.2).abs() / scale <= tol
+            {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// One law-decoded rep of the per-rep decomposition (the twin's
@@ -3074,10 +3184,8 @@ fn decode_per_rep(
         if !unmatched.is_empty() {
             // noise-aware absorption (stage-4b R3): the verbatim
             // misses may be double-rounding re-listings
-            unmatched.retain(|v| match tol_match(*v, &d.pts) {
-                None => true,
-                Some(best) => best > NOISE_REL,
-            });
+            let idx = TolMatchIndex::from_pts(&d.pts);
+            unmatched.retain(|&v| !idx.has_match(v, NOISE_REL));
         }
         if !unmatched.is_empty() {
             reps_unexported.push(format!(
@@ -5475,9 +5583,8 @@ fn region_absorbs(pts: &[(f64, f64, f64)], poolv: &[(f64, f64, f64)]) -> bool {
         return true;
     }
     if pset.len() <= 10_000 {
-        missing
-            .iter()
-            .all(|&v| matches!(tol_match(v, pts), Some(best) if best <= NOISE_REL))
+        let idx = TolMatchIndex::from_pts(pts);
+        missing.iter().all(|&v| idx.has_match(v, NOISE_REL))
     } else {
         false
     }
@@ -5816,10 +5923,8 @@ fn decode_mixedwrite(
             .filter(|v| !pts_set.contains(&vkey(*v)))
             .collect();
         if !missing.is_empty() && distinct_vals.len() <= 10_000 {
-            missing.retain(|v| match tol_match(*v, &rep.pts) {
-                None => true,
-                Some(best) => best > NOISE_REL,
-            });
+            let idx = TolMatchIndex::from_pts(&rep.pts);
+            missing.retain(|&v| !idx.has_match(v, NOISE_REL));
         }
         // Bounded forced-surplus waiver (dyn-168 design, N-231 #814):
         // pigeonhole forces |distinct| - elem uncovered vertices when a
@@ -6782,6 +6887,182 @@ mod tests {
         assert!(tol_match(far, &pts).unwrap() > NOISE_REL);
         // empty points: None (kept as unmatched)
         assert_eq!(tol_match(noisy, &[]), None);
+    }
+
+    #[test]
+    fn tol_match_index_boundary_and_edge_cases() {
+        // Empty index
+        let empty = TolMatchIndex::from_pts(&[]);
+        assert!(!empty.has_match((1.0, 2.0, 3.0), NOISE_REL));
+
+        // Exact NOISE_REL boundaries at zero, negative, and large scales
+        for base in [0.0f64, -0.25, -1e6, 1e6] {
+            let v = (base, -base, base * 0.5);
+            let scale = 1.0f64.max(v.0.abs()).max(v.1.abs()).max(v.2.abs());
+            let p_in = (v.0 + NOISE_REL * scale * (1.0 - 1e-12), v.1, v.2);
+            let p_out = (v.0 + NOISE_REL * scale * (1.0 + 1e-12), v.1, v.2);
+            let idx_in = TolMatchIndex::from_pts(&[p_in]);
+            let idx_out = TolMatchIndex::from_pts(&[p_out]);
+            assert_eq!(
+                idx_in.has_match(v, NOISE_REL),
+                matches!(tol_match(v, &[p_in]), Some(best) if best <= NOISE_REL)
+            );
+            assert_eq!(
+                idx_out.has_match(v, NOISE_REL),
+                matches!(tol_match(v, &[p_out]), Some(best) if best <= NOISE_REL)
+            );
+        }
+
+        // Planar clouds along each constant axis (widest-axis selection)
+        for const_axis in 0..3 {
+            let mut pts = Vec::with_capacity(50);
+            for i in 0..50 {
+                let mut c = [i as f64, -(i as f64) * 2.0, (i as f64) * 0.5];
+                c[const_axis] = 7.5;
+                pts.push((c[0], c[1], c[2]));
+            }
+            let idx = TolMatchIndex::from_pts(&pts);
+            assert_ne!(idx.axis, const_axis);
+            for &p in &pts {
+                let q = (
+                    p.0 + if const_axis != 0 { 5e-6 } else { 0.0 },
+                    p.1 + if const_axis != 1 { 5e-6 } else { 0.0 },
+                    p.2 + if const_axis != 2 { 5e-6 } else { 0.0 },
+                );
+                assert!(idx.has_match(q, NOISE_REL));
+                assert_eq!(
+                    idx.has_match(q, NOISE_REL),
+                    matches!(tol_match(q, &pts), Some(best) if best <= NOISE_REL)
+                );
+            }
+        }
+
+        // Duplicate points and -0.0 / +0.0 deduplication
+        let dup_pts = [
+            (0.0, 1.0, 2.0),
+            (-0.0, 1.0, 2.0),
+            (0.0, 1.0, 2.0),
+            (5.0, -3.0, 1.0),
+        ];
+        let dup_idx = TolMatchIndex::from_pts(&dup_pts);
+        assert_eq!(dup_idx.pts.len(), 2);
+        assert!(dup_idx.has_match((-0.0, 1.0 + 1e-7, 2.0), NOISE_REL));
+        assert!(!dup_idx.has_match((10.0, 10.0, 10.0), NOISE_REL));
+
+        // Non-finite points in pts or queries must never corrupt ordering or match
+        let pts_with_nonfinite = [
+            (f64::NAN, 0.0, 0.0),
+            (0.0, f64::INFINITY, 0.0),
+            (0.0, 0.0, f64::NEG_INFINITY),
+            (10.0, 20.0, 30.0),
+            (-5.0, 2.0, 1.0),
+        ];
+        let nf_idx = TolMatchIndex::from_pts(&pts_with_nonfinite);
+        assert_eq!(nf_idx.pts.len(), 2);
+        assert!(nf_idx.has_match((10.0 + 1e-7, 20.0, 30.0), NOISE_REL));
+        assert!(!nf_idx.has_match((100.0, 200.0, 300.0), NOISE_REL));
+        assert!(!nf_idx.has_match((f64::NAN, 20.0, 30.0), NOISE_REL));
+        assert!(!nf_idx.has_match((f64::INFINITY, 20.0, 30.0), NOISE_REL));
+        assert!(!nf_idx.has_match((10.0, f64::NEG_INFINITY, 30.0), NOISE_REL));
+
+        let all_nonfinite =
+            TolMatchIndex::from_pts(&[(f64::NAN, f64::NAN, f64::NAN), (f64::INFINITY, 0.0, 0.0)]);
+        assert!(!all_nonfinite.has_match((10.0, 20.0, 30.0), NOISE_REL));
+    }
+
+    #[test]
+    fn tol_match_index_differential_fuzz() {
+        // Deterministic SplitMix64 PRNG (zero external test dependencies).
+        struct Rng(u64);
+        impl Rng {
+            fn next_u64(&mut self) -> u64 {
+                self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = self.0;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^ (z >> 31)
+            }
+            fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
+                let u = (self.next_u64() >> 11) as f64 * (1.0 / ((1u64 << 53) as f64));
+                lo + (hi - lo) * u
+            }
+        }
+        let mut rng = Rng(0x2026_1226_CAFE_BABEu64);
+
+        let scales = [0.05, 1.0, 100.0, 1e6];
+        let boundary_factors = [1.0 - 1e-9, 1.0, 1.0 + 1e-9, 1.0 + 1e-6];
+
+        for _ in 0..150 {
+            let n_pts = (rng.next_u64() % 80) as usize;
+            let scale_exp = scales[(rng.next_u64() as usize) % scales.len()];
+            let planar_axis = match rng.next_u64() % 5 {
+                0 | 1 => None,
+                2 => Some(0usize),
+                3 => Some(1usize),
+                _ => Some(2usize),
+            };
+            let planar_val = if rng.next_u64().is_multiple_of(2) {
+                0.0
+            } else {
+                -42.5
+            };
+            let mut pts = Vec::with_capacity(n_pts + 1);
+            for _ in 0..n_pts {
+                let mut c = [
+                    rng.uniform(-scale_exp, scale_exp),
+                    rng.uniform(-scale_exp, scale_exp),
+                    rng.uniform(-scale_exp, scale_exp),
+                ];
+                if let Some(ax) = planar_axis {
+                    c[ax] = planar_val;
+                }
+                pts.push((c[0], c[1], c[2]));
+            }
+            if !pts.is_empty() && (rng.next_u64() % 10) < 3 {
+                pts.push(pts[0]); // exercise duplicate points
+            }
+
+            let idx = TolMatchIndex::from_pts(&pts);
+            let n_queries = (rng.next_u64() % 60) as usize;
+            for _ in 0..n_queries {
+                let mode = rng.next_u64() % 5;
+                let q = if !pts.is_empty() && mode == 0 {
+                    let p = pts[(rng.next_u64() as usize) % pts.len()];
+                    let sc = 1.0f64.max(p.0.abs()).max(p.1.abs()).max(p.2.abs());
+                    (
+                        p.0 + rng.uniform(-0.9, 0.9) * NOISE_REL * sc,
+                        p.1 + rng.uniform(-0.9, 0.9) * NOISE_REL * sc,
+                        p.2 + rng.uniform(-0.9, 0.9) * NOISE_REL * sc,
+                    )
+                } else if !pts.is_empty() && mode == 1 {
+                    let p = pts[(rng.next_u64() as usize) % pts.len()];
+                    let sc = 1.0f64.max(p.0.abs()).max(p.1.abs()).max(p.2.abs());
+                    let axis = (rng.next_u64() % 3) as usize;
+                    let factor =
+                        boundary_factors[(rng.next_u64() as usize) % boundary_factors.len()];
+                    let sign = if rng.next_u64().is_multiple_of(2) {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let mut c = [p.0, p.1, p.2];
+                    c[axis] += sign * factor * NOISE_REL * sc;
+                    (c[0], c[1], c[2])
+                } else if !pts.is_empty() && mode == 2 {
+                    pts[(rng.next_u64() as usize) % pts.len()]
+                } else {
+                    (
+                        rng.uniform(-scale_exp, scale_exp),
+                        rng.uniform(-scale_exp, scale_exp),
+                        rng.uniform(-scale_exp, scale_exp),
+                    )
+                };
+
+                let expected = matches!(tol_match(q, &pts), Some(best) if best <= NOISE_REL);
+                let got = idx.has_match(q, NOISE_REL);
+                assert_eq!(got, expected, "mismatch for query {q:?}");
+            }
+        }
     }
 
     /// One extended-header record: ``01 mk ty b3 b4 ff | u32le n |
