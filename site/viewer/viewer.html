@@ -82,7 +82,7 @@
         <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
           <div class="scene-loader-card">
             <div id="scene-loader-title" class="scene-loader-title">Loading S42 submarine mesh preview…</div>
-            <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-labelledby="scene-loader-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <div id="scene-loader-fill" class="scene-loader-fill"></div>
             </div>
             <div class="scene-loader-meta">
@@ -261,6 +261,7 @@
         </dl>
         <p class="dim">With single-key shortcuts off, press Alt+Shift with any shortcut key (for example Alt+Shift+W for wireframe).</p>
         <p class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
+        <p class="keys-guide-link"><a href="../docs.html#viewer-manual">Read the full viewer manual</a></p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-header">
@@ -279,7 +280,10 @@
         </div>
         <div class="error-links">
           <p class="error-report"><a id="error-report-link" href="https://github.com/MadManJohnSmith/cardis/issues/new" target="_blank" rel="noopener noreferrer">Report a problem (pre-filled diagnostics)</a> <span class="error-privacy-note">No local filenames included</span></p>
-          <a class="error-docs-link" href="../docs.html#format/README">Supported CATIA V5 versions</a>
+          <div class="error-docs-links">
+            <a class="error-docs-link" href="../docs.html#supported-formats">Supported CATIA V5 versions</a>
+            <a class="error-docs-link" href="../docs.html#troubleshooting">Troubleshooting</a>
+          </div>
         </div>
       </div>
       <dialog id="snapshot-dialog" class="snapshot-dialog" aria-labelledby="snapshot-dialog-title">
@@ -641,7 +645,7 @@
 </main>
 
   <!-- chrome:footer -->
-<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="../viewer/viewer.html">Open the viewer</a></li><li><a href="../viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="../gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="../results.html">All results</a></li><li><a href="../exact-step.html">Exact STEP progress</a></li><li><a href="../grind.html">Progress log</a></li><li><a href="../evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="../docs.html#architecture">How it's built</a></li><li><a href="../docs.html#format/README">File format</a></li><li><a href="../docs.html#roadmap">Roadmap</a></li><li><a href="../docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="../licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="../viewer/viewer.html">Open the viewer</a></li><li><a href="../viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="../gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="../results.html">All results</a></li><li><a href="../exact-step.html">Exact STEP progress</a></li><li><a href="../grind.html">Progress log</a></li><li><a href="../evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="../docs.html#viewer-manual">User guide</a></li><li><a href="../docs.html#supported-formats">Supported formats</a></li><li><a href="../docs.html#troubleshooting">Troubleshooting</a></li><li><a href="../docs.html#architecture">How it's built</a></li><li><a href="../docs.html#format/README">File format</a></li><li><a href="../docs.html#roadmap">Roadmap</a></li><li><a href="../docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="../licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 </div>
 <script src="../handoff.js"></script>
