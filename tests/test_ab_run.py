@@ -273,3 +273,61 @@ def test_vm_runner_without_cloud_build_is_a_usage_error(monkeypatch, tmp_path) -
     cfg = ab_run.SideConfig(levels=("l2",), runner="vm")
     with pytest.raises(ab_run.ABError, match="cloud-build"):
         ab_run.run_side(tmp_path, [], cfg)
+
+
+def test_validator_timeout_s_cli_and_forwarding(corpus, tmp_path) -> None:
+    # Default is None and omitted from _side_args / vm_command for backward compat.
+    ns_default = ab_run._parser().parse_args([])
+    assert ns_default.validator_timeout_s is None
+    cfg_default = ab_run.SideConfig(levels=("exact",), runner="vm", jobs=4)
+    assert "--validator-timeout-s" not in ab_run._side_args(cfg_default, "m", "c", ".", 4)
+    assert "--validator-timeout-s" not in ab_run.vm_command(cfg_default)
+
+    # Explicit value is parsed and forwarded through _side_args and vm_command.
+    ns_custom = ab_run._parser().parse_args(["--validator-timeout-s", "120"])
+    assert ns_custom.validator_timeout_s == pytest.approx(120.0)
+    cfg_custom = ab_run.SideConfig(
+        levels=("exact",), runner="vm", jobs=4, validator_timeout_s=120.0
+    )
+    side_args = ab_run._side_args(cfg_custom, "m", "c", ".", 4)
+    assert "--validator-timeout-s" in side_args
+    assert side_args[side_args.index("--validator-timeout-s") + 1] == "120"
+    assert "--validator-timeout-s 120" in ab_run.vm_command(cfg_custom)
+
+    # End-to-end local ab_side forwarding: passes flag only when explicitly set.
+    root, rows = corpus
+    record_corpus_run = '''
+import argparse, csv, json, sys
+
+def _primary_cause(row):
+    return row.get("refusal") or "unknown"
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    for flag in ("--manifest", "--corpus-root", "--split", "--out-jsonl", "--emitter",
+                 "--part-timeout-s", "--validator-timeout-s", "--occ-python"):
+        p.add_argument(flag)
+    p.add_argument("--offset", type=int, default=0)
+    p.add_argument("--limit", type=int)
+    a = p.parse_args()
+    rows = list(csv.DictReader(open(a.manifest)))[a.offset:a.offset + a.limit]
+    with open(a.out_jsonl, "w") as out:
+        for row in rows:
+            out.write(json.dumps({
+                "part_id": row["sha256"],
+                "status": "emitter_refused",
+                "refusal": f"vt={a.validator_timeout_s}",
+            }) + "\\n")
+'''
+    measure = "{'status': 'pass', 'failed_check': None, 'error_class': None}"
+    side = _fake_checkout(tmp_path / "side", measure, record_corpus_run)
+
+    cfg_none = ab_run.SideConfig(levels=("exact",), corpus_root=root, jobs=2)
+    res_none = ab_run.run_ab(side, side, rows[:2], cfg_none)
+    assert {r["base_detail"] for r in res_none} == {"vt=None"}
+
+    cfg_set = ab_run.SideConfig(
+        levels=("exact",), corpus_root=root, jobs=2, validator_timeout_s=95.0
+    )
+    res_set = ab_run.run_ab(side, side, rows[:2], cfg_set)
+    assert {r["base_detail"] for r in res_set} == {"vt=95"}

@@ -204,6 +204,7 @@ class SideConfig:
     corpus_root: Path | None = None
     jobs: int = os.cpu_count() or 1
     part_timeout_s: float = 300.0
+    validator_timeout_s: float | None = None
     occ_python: str | None = None
 
 
@@ -235,6 +236,8 @@ def _side_args(cfg: SideConfig, manifest: str, corpus: str, checkout: str, jobs:
         "--jobs", str(jobs),
         "--part-timeout-s", f"{cfg.part_timeout_s:g}",
     ]
+    if cfg.validator_timeout_s is not None:
+        args += ["--validator-timeout-s", f"{cfg.validator_timeout_s:g}"]
     if cfg.occ_python:
         args += ["--occ-python", cfg.occ_python]
     return args
@@ -421,6 +424,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--jobs", type=int, default=None,
                         help=f"parallel parts/shards per side (vm: {VM_JOBS}, local: CPUs)")
     parser.add_argument("--part-timeout-s", type=float, default=300.0)
+    parser.add_argument(
+        "--validator-timeout-s",
+        type=float,
+        default=None,
+        help="per-part OCCT validator worker timeout in seconds (default: runner default 60s)",
+    )
     parser.add_argument("--occ-python", help="OCCT interpreter for --level exact")
     parser.add_argument("--out-dir", type=Path, default=ROOT / ".runtime" / "ab")
     parser.add_argument("--workdir", type=Path, help="where the worktrees go (default: a temp dir)")
@@ -460,6 +469,7 @@ def _run(args: argparse.Namespace) -> int:
         corpus_root=args.corpus_root,
         jobs=jobs,
         part_timeout_s=args.part_timeout_s,
+        validator_timeout_s=args.validator_timeout_s,
         occ_python=args.occ_python,
     )
     if args.runner == "local":

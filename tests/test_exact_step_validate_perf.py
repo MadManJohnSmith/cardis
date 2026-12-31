@@ -179,6 +179,142 @@ def test_face_probe_lower_bound_is_o1_and_bspline_cost_defers_to_analytic() -> N
     assert bs_probe.lower_bound((13.0, 5.0, 5.0)) == pytest.approx(
         3.0 - esv._BND_BOX_SAFETY_MM
     )
+    assert bs_probe.sub_bvh is not None
+
+
+def test_bvh_min_aabb_distance_matches_bruteforce() -> None:
+    """Local sub-box BVH query returns exact minimum distance and closest index."""
+    rng = random.Random(2026)
+    boxes = []
+    for _ in range(32):
+        cx = rng.uniform(-50.0, 50.0)
+        cy = rng.uniform(-50.0, 50.0)
+        cz = rng.uniform(-50.0, 50.0)
+        boxes.append((cx - 1.0, cy - 1.0, cz - 1.0, cx + 1.0, cy + 1.0, cz + 1.0))
+    root = esv._build_bvh([(b, i) for i, b in enumerate(boxes)])
+    assert root is not None
+    for _ in range(60):
+        pt = (rng.uniform(-60.0, 60.0), rng.uniform(-60.0, 60.0), rng.uniform(-60.0, 60.0))
+        dists = [esv._point_to_aabb_lower_bound(pt, b) for b in boxes]
+        expected = min(dists)
+        got_dist, got_idx = esv._bvh_min_aabb_distance(root, pt)
+        assert got_dist == pytest.approx(expected, abs=1e-12)
+        assert 0 <= got_idx < len(boxes)
+        assert dists[got_idx] == pytest.approx(expected, abs=1e-12)
+
+
+def test_face_probe_edge_count_guards_edge_boxes() -> None:
+    """_FaceProbe tracks edge_count for cost even when edge_boxes is skipped."""
+    box = (0.0, 0.0, 0.0, 5.0, 5.0, 5.0)
+    plane_probe = esv._FaceProbe(
+        face=None, box=box, kind=1, params=(0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        edges=[], edge_boxes=[], accel=None, surface_analysis=None,
+        uv_bounds=(0.0, 0.0, 0.0, 0.0), tolerance=1e-6, edge_count=7,
+    )
+    bs_probe = esv._FaceProbe(
+        face=None, box=box, kind=6, params=(),
+        edges=[], edge_boxes=[], accel=None, surface_analysis=None,
+        uv_bounds=(0.0, 1.0, 0.0, 1.0), tolerance=1e-6, edge_count=4,
+    )
+    assert plane_probe.cost == 7
+    assert plane_probe.edge_boxes == []
+    assert bs_probe.cost == 1004
+    assert bs_probe.edge_boxes == []
+
+
+def test_bspline_sub_bvh_pruning_and_upper_bound_shortcut(monkeypatch) -> None:
+    """B-spline face_distance prunes via sub_bvh and skips _authoritative on certified UB."""
+    sub_boxes = (
+        (0.0, 0.0, 0.0, 1.0, 1.0, 1.0),
+        (10.0, 0.0, 0.0, 11.0, 1.0, 1.0),
+    )
+    sub_uvs = ((0.25, 0.5), (0.75, 0.5))
+    probe = esv._FaceProbe(
+        face=None, box=(0.0, 0.0, 0.0, 11.0, 1.0, 1.0), kind=6, params=(),
+        edges=[], edge_boxes=[], accel=None, surface_analysis=None,
+        uv_bounds=(0.0, 1.0, 0.0, 1.0), tolerance=1e-6,
+        sub_boxes=sub_boxes, sub_uv_centers=sub_uvs, edge_count=4,
+    )
+    calls = {"auth": 0, "ub": 0}
+
+    def fake_auth(_self, _vertex: object) -> float:
+        calls["auth"] += 1
+        return 0.42
+
+    ub_result: list[float | None] = [0.05]
+
+    def fake_ub(_self, _point, uv_seed, stop_at: float) -> float | None:
+        calls["ub"] += 1
+        assert uv_seed == (0.25, 0.5)
+        val = ub_result[0]
+        return val if val is not None and val <= stop_at else None
+
+    monkeypatch.setattr(esv._FaceProbe, "_authoritative", fake_auth)
+    monkeypatch.setattr(esv._FaceProbe, "_bspline_certified_upper_bound", fake_ub)
+
+    # 1. Point in the gap between sub-boxes is pruned when sub_lb >= best.
+    got = probe.face_distance(None, (5.0, 0.5, 0.5), best=2.0, stop_at=0.5)
+    assert got == 2.0
+    assert calls == {"auth": 0, "ub": 0}
+
+    # 2. Point near sub-box 0 with certified UB <= stop_at skips _authoritative.
+    got = probe.face_distance(None, (0.5, 0.5, 0.5), best=2.0, stop_at=0.1)
+    assert got == pytest.approx(0.05)
+    assert calls == {"auth": 0, "ub": 1}
+
+    # 3. When certified UB exceeds stop_at (returns None), falls back to _authoritative.
+    ub_result[0] = None
+    got = probe.face_distance(None, (0.5, 0.5, 0.5), best=2.0, stop_at=0.1)
+    assert got == pytest.approx(0.42)
+    assert calls == {"auth": 1, "ub": 2}
+
+    # 4. When stop_at == 0.0, does not attempt UB shortcut and calls _authoritative.
+    got = probe.face_distance(None, (0.5, 0.5, 0.5), best=2.0, stop_at=0.0)
+    assert got == pytest.approx(0.42)
+    assert calls == {"auth": 2, "ub": 2}
+
+
+def test_occt_stage_emits_flushed_markers_and_records_ms(capsys) -> None:
+    """_occt_stage writes start/end markers to stderr and records elapsed ms."""
+    stage_ms: dict[str, float] = {}
+    with esv._occt_stage("step_read", stage_ms):
+        pass
+    err = capsys.readouterr().err
+    assert "[occt-stage] start step_read\n" in err
+    assert "[occt-stage] end step_read " in err
+    assert "step_read" in stage_ms and stage_ms["step_read"] >= 0.0
+
+
+def test_worker_timeout_captures_stalled_stage_in_stderr_tail(tmp_path, monkeypatch) -> None:
+    """On worker timeout, PersistentOCCTValidator reports the stalled OCCT stage in stderr tail."""
+    fake_worker = tmp_path / "fake_worker.py"
+    fake_worker.write_text(
+        textwrap.dedent(
+            """
+            import json, sys, time
+            for line in sys.stdin:
+                req = json.loads(line)
+                if req.get("op") == "ping":
+                    sys.stdout.write(json.dumps({"worker_pid": 1, "pong": True, "error": None}) + "\\n")
+                    sys.stdout.flush()
+                    continue
+                sys.stderr.write("[occt-stage] start step_read\\n")
+                sys.stderr.flush()
+                sys.stderr.write("[occt-stage] end step_read 1.2ms\\n")
+                sys.stderr.flush()
+                sys.stderr.write("[occt-stage] start brepcheck\\n")
+                sys.stderr.flush()
+                time.sleep(5.0)
+            """
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(esv, "__file__", str(fake_worker))
+    with esv.PersistentOCCTValidator(occ_python=sys.executable, timeout_s=0.3) as validator:
+        resp = validator.validate(tmp_path / "dummy.stp")
+    assert resp["error_kind"] == "worker_timeout"
+    assert "[occt-stage] end step_read 1.2ms" in resp["error"]
+    assert "[occt-stage] start brepcheck" in resp["error"]
 
 
 def test_cone_lower_bound_never_exceeds_true_distance() -> None:
@@ -489,8 +625,14 @@ _OCCT_CASES = textwrap.dedent(
 
     cases = []
     cube = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape()
+    cube_faces = faces_of(cube)
+    cube_probes = module._prepare_face_probes(cube_faces)
+    if not cube_probes or any(p.edge_boxes for p in cube_probes):
+        raise RuntimeError("planar faces should skip edge_boxes when use_accel is False")
+    if any(p.cost <= 0 for p in cube_probes):
+        raise RuntimeError("planar face edge_count cost missing")
     cube_vertices = surface_points(cube) + bbox_grid(cube)
-    cases.append(check("cube", cube_vertices, faces_of(cube)))
+    cases.append(check("cube", cube_vertices, cube_faces))
 
     cylinder = BRepPrimAPI_MakeCylinder(5.0, 20.0).Shape()
     cases.append(check("cylinder", bbox_grid(cylinder), faces_of(cylinder)))
@@ -519,9 +661,31 @@ _OCCT_CASES = textwrap.dedent(
 
     spline = bspline_face()
     spline_probes = module._prepare_face_probes([spline])
-    if not spline_probes or spline_probes[0].kind != 6 or not spline_probes[0].sub_boxes:
-        raise RuntimeError("B-spline sub_boxes missing")
+    if (
+        not spline_probes
+        or spline_probes[0].kind != 6
+        or not spline_probes[0].sub_boxes
+        or spline_probes[0].sub_bvh is None
+        or len(spline_probes[0].sub_uv_centers) != len(spline_probes[0].sub_boxes)
+        or spline_probes[0].edge_boxes
+    ):
+        raise RuntimeError("B-spline sub_boxes / sub_bvh / guarded edge_boxes invalid")
     cases.append(check("bspline_face", bbox_grid(spline, n=5), [spline]))
+
+    # Trimmed B-spline face with a hole + displaced vertex (exercises certified UB shortcut
+    # with stop_at > 0 and TopAbs_OUT fallback near the hole).
+    hole_box = BRepPrimAPI_MakeBox(gp_Pnt(10.0, 10.0, -5.0), 10.0, 10.0, 20.0).Shape()
+    trimmed_cut = BRepAlgoAPI_Cut(spline, hole_box)
+    if not trimmed_cut.IsDone():
+        raise RuntimeError("trimmed B-spline cut failed")
+    trimmed_faces = faces_of(trimmed_cut.Shape())
+    trimmed_verts = bbox_grid(spline, n=5) + [[15.0, 15.0, 0.5], [5.0, 5.0, 2.0]]
+    cases.append(check("trimmed_bspline", trimmed_verts, trimmed_faces))
+
+    # Multi-face solid combining planar faces with a helical B-spline face.
+    combo_faces = cube_faces + [spline]
+    combo_verts = cube_vertices + bbox_grid(spline, n=4) + [[5.0, 5.0, 10.05]]
+    cases.append(check("bspline_plus_planes", combo_verts, combo_faces))
 
     # Multi-turn helical B-spline face (representative of spring/screw parts).
     nu, nv = 24, 6
@@ -605,6 +769,44 @@ _OCCT_CASES = textwrap.dedent(
     displaced.append([5.0, 5.0, 10.002])
     cases.append(check("displaced_0_002", displaced, faces_of(cube)))
 
+    # Verify _occt_facts records all 7 stage_ms entries on a valid STEP solid.
+    import os
+    import tempfile
+    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+    with tempfile.NamedTemporaryFile(suffix=".stp", delete=False) as tf:
+        step_file = tf.name
+    # Redirect C++ stdout from STEPControl_Writer so proc.stdout stays pure JSON.
+    sys.stdout.flush()
+    saved_fd = os.dup(1)
+    devnull_fd = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull_fd, 1)
+        writer = STEPControl_Writer()
+        writer.Transfer(cube, STEPControl_AsIs)
+        writer.Write(step_file)
+    finally:
+        os.dup2(saved_fd, 1)
+        os.close(saved_fd)
+        os.close(devnull_fd)
+    facts = module._occt_facts(step_file, cube_vertices, None, 1000.0)
+    expected_stages = {
+        "step_read",
+        "brepcheck",
+        "shell_check",
+        "free_bounds",
+        "volume_props",
+        "rule3_prepare_probes",
+        "rule3_vertex_distance",
+    }
+    stage_ms = facts.get("stage_ms") or {}
+    if not expected_stages.issubset(stage_ms) or any(
+        not math.isfinite(float(stage_ms[k])) or float(stage_ms[k]) < 0.0
+        for k in expected_stages
+    ):
+        raise RuntimeError(f"missing or invalid stage_ms: {stage_ms}")
+    os.unlink(step_file)
+
     print(json.dumps(cases))
     """
 )
@@ -621,7 +823,10 @@ def _run_occt_cases() -> list[dict[str, object]]:
         cwd=REPO_ROOT,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    return json.loads(proc.stdout)
+    for line in proc.stdout.splitlines():
+        if line.startswith("["):
+            return json.loads(line)
+    raise AssertionError(f"no JSON cases found in stdout: {proc.stdout!r}")
 
 
 @requires_occt
@@ -636,6 +841,8 @@ def test_fast_distance_matches_naive_reference() -> None:
         "sphere",
         "torus",
         "bspline_face",
+        "trimmed_bspline",
+        "bspline_plus_planes",
         "helical_bspline",
         "moved_cone",
         "wide_cylinder",

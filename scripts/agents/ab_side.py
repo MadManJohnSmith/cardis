@@ -147,6 +147,7 @@ def run_exact(
     jobs: int,
     part_timeout_s: float,
     occ_python: str | None,
+    validator_timeout_s: float | None = None,
 ) -> None:
     runner = checkout / "scripts" / "triage" / "exact_step_corpus_run.py"
     # Shards run over the manifest the driver wrote, restricted to present parts.
@@ -176,6 +177,8 @@ def run_exact(
                 "--emitter", EMITTER,
                 "--part-timeout-s", f"{part_timeout_s:g}",
             ]
+            if validator_timeout_s is not None:
+                cmd += ["--validator-timeout-s", f"{validator_timeout_s:g}"]
             if occ_python:
                 cmd += ["--occ-python", occ_python]
             log_path = Path(tmp) / f"shard-{index}.log"
@@ -223,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checkout", type=Path, default=Path.cwd())
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--part-timeout-s", type=float, default=300.0)
+    parser.add_argument("--validator-timeout-s", type=float, default=None)
     parser.add_argument("--occ-python", default=None)
     ns = parser.parse_args(args)
 
@@ -248,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
         run_l2(runnable, corpus_root, ns.jobs, timeout)
     if "exact" in ns.level and runnable:
         run_exact(runnable, ns.sample_manifest, corpus_root, checkout, ns.jobs,
-                  ns.part_timeout_s, ns.occ_python)
+                  ns.part_timeout_s, ns.occ_python, ns.validator_timeout_s)
     return 0
 
 
