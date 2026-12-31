@@ -20,6 +20,8 @@ from catpart.geometry.export import _export_data
 from catpart.geometry.ply import write_binary_little_endian_ply
 
 SUPPORTED_FORMATS: tuple[str, ...] = ("ply", "stl", "obj", "glb")
+ALL_EXPORT_FORMATS: tuple[str, ...] = (*SUPPORTED_FORMATS, "step")
+_STEP_SUFFIXES = frozenset({"step", "stp"})
 
 _FORMAT_WRITERS = {
     "ply": write_binary_little_endian_ply,
@@ -32,18 +34,23 @@ _FORMAT_WRITERS = {
 def resolve_export_format(
     fmt: str | None = None,
     out_path: Path | str | None = None,
+    *,
+    allow_step: bool = False,
 ) -> str:
-    """Resolve the target mesh format from an explicit flag or output suffix.
+    """Resolve the target export format from an explicit flag or output suffix.
 
     When ``fmt`` is provided it takes precedence and must be one of
-    :data:`SUPPORTED_FORMATS`. Otherwise, if ``out_path`` carries a
-    supported suffix (``.ply``, ``.stl``, ``.obj``, ``.glb``, case-
-    insensitive), that format is selected. Defaults to ``"ply"``.
+    :data:`SUPPORTED_FORMATS` (or :data:`ALL_EXPORT_FORMATS` when
+    ``allow_step=True``). Otherwise, if ``out_path`` carries a supported
+    suffix (``.ply``, ``.stl``, ``.obj``, ``.glb``, plus ``.step``/``.stp``
+    when ``allow_step=True``, case-insensitive), that format is selected.
+    Defaults to ``"ply"``.
     """
+    allowed = ALL_EXPORT_FORMATS if allow_step else SUPPORTED_FORMATS
     if fmt is not None:
         normalized = fmt.lower()
-        if normalized not in _FORMAT_WRITERS:
-            supported = ", ".join(SUPPORTED_FORMATS)
+        if normalized not in allowed:
+            supported = ", ".join(allowed)
             raise ValueError(
                 f"unsupported export format {fmt!r}; expected one of: {supported}"
             )
@@ -52,6 +59,8 @@ def resolve_export_format(
         suffix = Path(out_path).suffix.lower().lstrip(".")
         if suffix in _FORMAT_WRITERS:
             return suffix
+        if allow_step and suffix in _STEP_SUFFIXES:
+            return "step"
     return "ply"
 
 

@@ -71,10 +71,12 @@ from catpart._cli_contract import (
 )
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.export import (
-    SUPPORTED_FORMATS,
+    ALL_EXPORT_FORMATS,
     export_mesh,
+    export_step,
     resolve_export_format,
 )
+from catpart.export.step import validate_step_length_unit
 from catpart.geometry import ExportError
 from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
@@ -152,6 +154,7 @@ def _export_one_worker(
     output_path_str: str,
     fmt: str = "ply",
     create_parents: bool = False,
+    length_unit: str | None = None,
 ) -> dict:
     """Top-level worker helper for batch and parallel export."""
     input_path = Path(input_path_str)
@@ -198,7 +201,12 @@ def _export_one_worker(
                 },
             }
     try:
-        summary = export_mesh(input_path, output_path, fmt=fmt)
+        if fmt == "step":
+            summary = export_step(
+                input_path, output_path, length_unit=length_unit
+            )
+        else:
+            summary = export_mesh(input_path, output_path, fmt=fmt)
     except ExportError as exc:
         return {
             "status": "error",
@@ -437,11 +445,20 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     parser.add_argument(
         "--format",
         dest="format",
-        choices=SUPPORTED_FORMATS,
+        choices=ALL_EXPORT_FORMATS,
         default=None,
         help=(
-            "output mesh format: ply, stl, obj, or glb (default: inferred "
+            "output format: ply, stl, obj, glb, or step (default: inferred "
             "from -o/--output suffix when given, otherwise ply)"
+        ),
+    )
+    parser.add_argument(
+        "--unit",
+        dest="unit",
+        default=None,
+        help=(
+            "caller-supplied model length unit for STEP export (required "
+            "when exporting STEP; currently only 'mm', case-insensitive)"
         ),
     )
     parser.add_argument(
@@ -487,8 +504,21 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     if args.output is not None and args.output_dir is not None:
         parser.error("-o/--output and --output-dir cannot be used together")
 
-    resolved_fmt = resolve_export_format(args.format, args.output)
+    resolved_fmt = resolve_export_format(
+        args.format, args.output, allow_step=True
+    )
     ext = f".{resolved_fmt}"
+
+    if resolved_fmt == "step":
+        normalized_unit, unit_error = validate_step_length_unit(args.unit)
+        if normalized_unit is None:
+            emit_error(
+                parser.prog,
+                unit_error or "unit undetermined",
+                error_class="unit-undetermined",
+                json_mode=True,
+            )
+            return 1
 
     if is_single_file:
         src = args.files[0]
@@ -535,7 +565,10 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
             )
             return 1
         try:
-            summary = export_mesh(src, dst, fmt=resolved_fmt)
+            if resolved_fmt == "step":
+                summary = export_step(src, dst, length_unit=args.unit)
+            else:
+                summary = export_mesh(src, dst, fmt=resolved_fmt)
         except ExportError as exc:
             emit_error(
                 parser.prog,
@@ -598,7 +631,9 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     create_parents = args.output_dir is not None
     if jobs == 1:
         worker_results = [
-            _export_one_worker(str(src), str(dst), resolved_fmt, create_parents)
+            _export_one_worker(
+                str(src), str(dst), resolved_fmt, create_parents, args.unit
+            )
             for src, dst in tasks
         ]
     else:
@@ -612,6 +647,7 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                     str(dst),
                     resolved_fmt,
                     create_parents,
+                    args.unit,
                 )
                 for src, dst in tasks
             ]
@@ -675,7 +711,7 @@ def main_rewrite(argv: list[str] | None = None) -> int:
 
 _PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
     ("inspect", "Inspect a .CATPart/.CATProduct file and emit schema-v1 JSON"),
-    ("export", "Export decoded geometry as a binary PLY and emit a JSON summary"),
+    ("export", "Export decoded geometry as PLY, STL, OBJ, GLB, or exact STEP"),
     ("describe", "Describe a .CATPart/.CATProduct as prompt text or describe-v1 JSON"),
     ("diff", "Compare two .CATPart/.CATProduct documents"),
     ("assembly", "Build the assembly graph of a .CATProduct"),

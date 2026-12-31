@@ -1198,9 +1198,11 @@ def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
 
 
 class _Writer:
-    def __init__(self, store: Store, name: str) -> None:
+    def __init__(
+        self, store: Store, name: str, *, length_unit: str = "MM"
+    ) -> None:
         self.store = store
-        self.arena = StepEntityArena(name)
+        self.arena = StepEntityArena(name, length_unit=length_unit)
         #: A corner is a vertex of the store and a number, see ``place_vertices``.
         self.points: dict[tuple[int, int], Point3] = {}
         #: The corner at the start and at the end of an edge.
@@ -1726,11 +1728,36 @@ def stored_solid_step(
     groups: Sequence[FaceGroup],
     name: str = "catpart_exact_solid",
     records: Records | None = None,
+    *,
+    length_unit: str | None = "MM",
 ) -> ExactStepExport:
     """The solids of the store that make this mesh, or a refusal that says why.
 
     ``records`` takes the place of the E5 store of ``data``, which can then be None.
     """
+    if length_unit is None:
+        return ExactStepExport(
+            step_text="",
+            refusal="unit-undetermined",
+            metadata={
+                "detail": (
+                    "no model length unit is decoded (U2 0/108); "
+                    "pass length_unit='MM' explicitly"
+                )
+            },
+        )
+    if not isinstance(length_unit, str) or length_unit.strip().upper() != "MM":
+        return ExactStepExport(
+            step_text="",
+            refusal="unit-undetermined",
+            metadata={
+                "detail": (
+                    f"unit {length_unit!r} is not emitted; pass 'MM' "
+                    "(no unit conversion is decoded)"
+                )
+            },
+        )
+    normalized_unit = "MM"
     try:
         if records is None:
             records = read_records(data)
@@ -1738,7 +1765,7 @@ def stored_solid_step(
         store = Store(records)
         bodies = _shown_bodies(store, vertices)
         tolerance = _volume_tolerance(store, bodies, vertices, groups)
-        writer = _Writer(store, name)
+        writer = _Writer(store, name, length_unit=normalized_unit)
         for lumps in bodies:
             writer.place_vertices(set().union(*map(_lump_edges, lumps)), _loops(store, lumps))
             for lump in lumps:
