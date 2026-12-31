@@ -535,10 +535,11 @@ body { --accent: var(--link); }
 .vcm-item:hover,
 .vcm-item:focus-visible {
   background: var(--tint-soft);
-  outline: none;
 }
 .vcm-item:focus-visible {
-  box-shadow: inset 2px 0 0 var(--accent);
+  outline: 2px solid var(--focus-outer);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--focus-inner);
 }
 .vcm-shortcut {
   font-size: 11.5px;
