@@ -711,8 +711,11 @@ function renderMassProperties(summary) {
   };
 }
 
+let restoreCanvasFocusAfterLoader = false;
+
 function showSceneLoader(completed, total, title) {
   if (!els.sceneLoader) return;
+  const wasHidden = els.sceneLoader.hidden;
   const safeTotal = Math.max(Number(total) || 0, 0);
   const safeDone = Math.max(0, Math.min(Number(completed) || 0, safeTotal || 0));
   const pct = safeTotal > 0 ? Math.floor((safeDone / safeTotal) * 100) : 0;
@@ -726,12 +729,31 @@ function showSceneLoader(completed, total, title) {
       : `${safeDone} / ${safeTotal} parts`;
   }
   if (els.sceneLoaderPct) els.sceneLoaderPct.textContent = `${pct}%`;
+  if (els.canvas) {
+    if (wasHidden) {
+      restoreCanvasFocusAfterLoader = document.activeElement === els.canvas;
+      if (restoreCanvasFocusAfterLoader) {
+        els.canvas.blur();
+      }
+    }
+    els.canvas.inert = true;
+    els.canvas.setAttribute("tabindex", "-1");
+  }
   els.sceneLoader.hidden = false;
 }
 
 function hideSceneLoader() {
   if (!els.sceneLoader) return;
   els.sceneLoader.hidden = true;
+  const shouldRestoreFocus = restoreCanvasFocusAfterLoader;
+  restoreCanvasFocusAfterLoader = false;
+  if (els.canvas) {
+    els.canvas.inert = false;
+    els.canvas.setAttribute("tabindex", "0");
+    if (shouldRestoreFocus && !els.canvas.hidden && document.activeElement === document.body) {
+      els.canvas.focus();
+    }
+  }
 }
 
 function setModelControlsEnabled(enabled) {
@@ -2278,11 +2300,19 @@ function applyMaterialPreset(name) {
         if (!targetMat) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
-        targetMat.color.setHex(useInstCols ? 0xffffff : p.color);
-        targetMat.vertexColors = useInstCols;
-        targetMat.metalness = p.metalness;
-        targetMat.roughness = p.roughness;
-        targetMat.needsUpdate = true;
+        const targetColor = useInstCols ? 0xffffff : p.color;
+        const changed =
+          targetMat.color.getHex() !== targetColor ||
+          targetMat.vertexColors !== useInstCols ||
+          targetMat.metalness !== p.metalness ||
+          targetMat.roughness !== p.roughness;
+        if (changed) {
+          targetMat.color.setHex(targetColor);
+          targetMat.vertexColors = useInstCols;
+          targetMat.metalness = p.metalness;
+          targetMat.roughness = p.roughness;
+          targetMat.needsUpdate = true;
+        }
       }
     });
   }
@@ -2512,6 +2542,136 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
 
 /* ---- loading (Assembly Mode) ---- */
 
+function finalizeAssemblyUI(doc, catalog, rootName, counts) {
+  // Load into AssemblyUI (instance tree, badges, inspector, summary bar),
+  // reflecting any per-part decode failures classified by AssemblyScene.
+  const uiDoc = {
+    ...doc,
+    instances: doc.instances.map((rec) => {
+      const inst = assemblyScene.instances.get(rec.instance_name);
+      if (!inst) return rec;
+      return {
+        ...rec,
+        placement_status: inst.userData.placementStatus || rec.placement_status,
+        classification_detail: inst.userData.classificationDetail ?? rec.classification_detail,
+      };
+    }),
+  };
+  // setAssembly resets the tree's visibility and isolation; reset the scene too,
+  // or an incremental merge keeps parts hidden that the tree shows as visible.
+  assemblyScene.clearIsolation();
+  assemblyUI.setAssembly(uiDoc, catalog);
+  const candidates = typeof catalog.getProducts === "function" ? catalog.getProducts() : [];
+  if (candidates.length > 1) {
+    assemblyUI.setProductList(candidates, rootName);
+  } else {
+    assemblyUI.setProductList([]);
+  }
+
+  // Settle into the CATIA isometric view for the loaded product (the
+  // autoFrame's plain fit already ran inside loadAssembly).
+  frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
+
+  els.canvas.hidden = false;
+  const missingPartNames =
+    counts.unresolvedInstances > 0 && typeof catalog.listUnresolved === "function"
+      ? catalog.listUnresolved(doc.instances || [])
+      : [];
+  const missingPartCount =
+    counts.unresolvedInstances > 0
+      ? (missingPartNames.length || counts.unresolvedInstances)
+      : 0;
+  updateDropCompactPrompt(missingPartCount);
+  setAssemblyExport(rootName);
+  const allUnresolved =
+    counts.totalInstances > 0 &&
+    counts.unresolvedInstances === counts.totalInstances &&
+    counts.placedInstances === 0 &&
+    counts.identityInstances === 0;
+  const instanceSummary =
+    `${rootName} — ${counts.totalInstances} instance${counts.totalInstances === 1 ? "" : "s"} ` +
+    `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
+    `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`;
+  setStatus(
+    allUnresolved
+      ? `${rootName} — ${counts.totalInstances} unresolved instance${counts.totalInstances === 1 ? "" : "s"}: ` +
+          `a .CATProduct contains no 3D mesh; drop or browse missing .CATPart files (or a folder / .zip) to complete this assembly.`
+      : counts.unresolvedInstances > 0
+        ? `${instanceSummary}. Drop or browse missing .CATPart files to complete.`
+        : instanceSummary,
+  );
+  setModelControlsEnabled(true);
+  viewerState.status = "loaded";
+  if (typeof applySection === "function") applySection();
+  publishState();
+  resize();
+}
+
+function findMatchingCandidatePartNumbers(doc, incomingCatalog) {
+  if (
+    !doc ||
+    !Array.isArray(doc.instances) ||
+    !incomingCatalog ||
+    typeof incomingCatalog.resolvePart !== "function"
+  ) {
+    return [];
+  }
+  const checked = new Set();
+  const matched = [];
+  for (const rec of doc.instances) {
+    const pn = rec && rec.part_number ? String(rec.part_number).trim() : "";
+    if (!pn) continue;
+    const inst = assemblyScene.instances.get(rec.instance_name);
+    const curStatus = inst?.userData?.placementStatus || rec.placement_status;
+    if (curStatus !== "unresolved" && curStatus !== "undecodable") continue;
+    const key = pn.toLowerCase();
+    if (checked.has(key)) continue;
+    checked.add(key);
+    if (assemblyScene.geometryPool.has(pn)) continue;
+    if (incomingCatalog.resolvePart(pn)) {
+      matched.push(pn);
+    }
+  }
+  return matched;
+}
+
+async function resolveAssemblyPartsIncrementally(doc, catalog, rootName, partNumbers, epoch) {
+  clearError();
+  viewerState.error = null;
+  viewerState.status = "decoding";
+  publishState();
+
+  try {
+    await ensureWasmReady();
+  } catch (err) {
+    if (isStaleLoad(epoch)) return false;
+    throw { error_class: "viewer-init", detail: String(err) };
+  }
+  if (isStaleLoad(epoch)) return false;
+
+  const counts = await assemblyScene.resolveIncrementalParts(doc, catalog, {
+    partNumbers,
+    decodeExport: decode_export,
+    isCancelled: () => isStaleLoad(epoch),
+    onProgress: ({ completed, total }) => {
+      if (isStaleLoad(epoch)) return;
+      const percent = total > 0 ? Math.floor((completed / total) * 100) : 100;
+      setStatus(`Decoding assembly ${rootName}: ${completed}/${total} parts (${percent}%)…`);
+    },
+  });
+  if (isStaleLoad(epoch) || !counts || counts.cancelled) return false;
+
+  if (materialPreset !== "native") {
+    applyMaterialPreset(materialPreset);
+  }
+  if (showEvenShading) {
+    applyEvenShading(true);
+  }
+
+  finalizeAssemblyUI(doc, catalog, rootName, counts);
+  return true;
+}
+
 async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = nextLoadEpoch(), { predecodedDoc = null } = {}) {
   activeCatalog = catalog;
   resetBeforeDecode("assembly");
@@ -2563,64 +2723,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
   });
   if (isStaleLoad(epoch) || !counts || counts.cancelled) return;
 
-  // Load into AssemblyUI (instance tree, badges, inspector, summary bar),
-  // reflecting any per-part decode failures classified by AssemblyScene.
-  const uiDoc = {
-    ...doc,
-    instances: doc.instances.map((rec) => {
-      const inst = assemblyScene.instances.get(rec.instance_name);
-      if (!inst) return rec;
-      return {
-        ...rec,
-        placement_status: inst.userData.placementStatus || rec.placement_status,
-        classification_detail: inst.userData.classificationDetail ?? rec.classification_detail,
-      };
-    }),
-  };
-  assemblyUI.setAssembly(uiDoc, catalog);
-  if (candidates.length > 1) {
-    assemblyUI.setProductList(candidates, rootProduct.name);
-  } else {
-    assemblyUI.setProductList([]);
-  }
-
-  // Settle into the CATIA isometric view for the loaded product (the
-  // autoFrame's plain fit already ran inside loadAssembly).
-  frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
-
-  els.canvas.hidden = false;
-  const missingPartNames =
-    counts.unresolvedInstances > 0 && typeof catalog.listUnresolved === "function"
-      ? catalog.listUnresolved(doc.instances || [])
-      : [];
-  const missingPartCount =
-    counts.unresolvedInstances > 0
-      ? (missingPartNames.length || counts.unresolvedInstances)
-      : 0;
-  updateDropCompactPrompt(missingPartCount);
-  setAssemblyExport(rootProduct.name);
-  const allUnresolved =
-    counts.totalInstances > 0 &&
-    counts.unresolvedInstances === counts.totalInstances &&
-    counts.placedInstances === 0 &&
-    counts.identityInstances === 0;
-  const instanceSummary =
-    `${rootProduct.name} — ${counts.totalInstances} instance${counts.totalInstances === 1 ? "" : "s"} ` +
-    `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
-    `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`;
-  setStatus(
-    allUnresolved
-      ? `${rootProduct.name} — ${counts.totalInstances} unresolved instance${counts.totalInstances === 1 ? "" : "s"}: ` +
-          `a .CATProduct contains no 3D mesh; drop or browse missing .CATPart files (or a folder / .zip) to complete this assembly.`
-      : counts.unresolvedInstances > 0
-        ? `${instanceSummary}. Drop or browse missing .CATPart files to complete.`
-        : instanceSummary,
-  );
-  setModelControlsEnabled(true);
-  viewerState.status = "loaded";
-  if (typeof applySection === "function") applySection();
-  publishState();
-  resize();
+  finalizeAssemblyUI(doc, catalog, rootProduct.name, counts);
 }
 
 /* ---- Input Handling (Single Part vs Multi-File / Assembly) ---- */
@@ -2740,7 +2843,8 @@ async function handleUploadedInputs(
     activeCatalog !== null &&
     typeof activeCatalog.register === "function" &&
     viewerState.assembly !== null &&
-    Number(viewerState.assembly.unresolvedInstances || 0) > 0 &&
+    (Number(viewerState.assembly.unresolvedInstances || 0) > 0 ||
+      Number(viewerState.assembly.undecodableInstances || 0) > 0) &&
     viewerState.assembly.kind !== "s42-unique-mesh-view";
 
   if (canMergeIntoActiveAssembly) {
@@ -2783,10 +2887,41 @@ async function handleUploadedInputs(
         });
       } else if (incoming.partsCount > 0) {
         const before = viewerState.assembly;
-        await ingestFiles(incoming.catalog.getAllEntries(), { catalog: activeCatalog });
-        if (isStaleLoad(epoch)) return;
-        await loadAssemblyFromCatalog(activeCatalog, activeRootName, epoch);
-        if (isStaleLoad(epoch)) return;
+        const activeDoc = before && before.document;
+        if (activeDoc && Array.isArray(activeDoc.instances)) {
+          const matchedPartNumbers = findMatchingCandidatePartNumbers(activeDoc, incoming.catalog);
+          if (matchedPartNumbers.length === 0) {
+            // With no part missing there is nothing to protect: open what was added.
+            if (Number(before.unresolvedInstances || 0) === 0) {
+              await handleUploadedInputs(inputs, epoch, { allowMerge: false });
+              return;
+            }
+            showIngestWarning(
+              [zipWarning, "The added files did not supply any missing part."]
+                .filter(Boolean)
+                .join(" "),
+            );
+            return;
+          }
+          for (const entry of incoming.catalog.getAllEntries()) {
+            activeCatalog.register(entry);
+          }
+          const completed = await resolveAssemblyPartsIncrementally(
+            activeDoc,
+            activeCatalog,
+            activeRootName,
+            matchedPartNumbers,
+            epoch,
+          );
+          if (!completed || isStaleLoad(epoch)) return;
+        } else {
+          for (const entry of incoming.catalog.getAllEntries()) {
+            activeCatalog.register(entry);
+          }
+          if (isStaleLoad(epoch)) return;
+          await loadAssemblyFromCatalog(activeCatalog, activeRootName, epoch);
+          if (isStaleLoad(epoch)) return;
+        }
         if (addedFilesChangedNothing(before, viewerState.assembly)) {
           showIngestWarning(
             [zipWarning, "The added files did not supply any missing part."]
