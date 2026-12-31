@@ -12,7 +12,10 @@ They mirror the Rust tests in `port/src/product/{transforms,binding}.rs`.
 
 from __future__ import annotations
 
+import math
+import mmap
 import struct
+import tracemalloc
 from pathlib import Path
 
 import pytest
@@ -37,6 +40,15 @@ def _identity_stream() -> bytes:
 def _translated_stream(tx: float, ty: float, tz: float) -> bytes:
     out = bytearray([0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8, 0xE7])
     for value in (tx, ty, tz):
+        out.append(0xE6)
+        out.extend(struct.pack("<d", value))
+    return bytes(out)
+
+
+def _all_e6_stream(values: list[float]) -> bytes:
+    assert len(values) == 12
+    out = bytearray()
+    for value in values:
         out.append(0xE6)
         out.extend(struct.pack("<d", value))
     return bytes(out)
@@ -175,3 +187,118 @@ def test_legacy_129b_count_mismatch_never_masks_to_identity():
     for inst in instances:
         assert inst["placement_status"] == "undecodable"
         assert inst["transform"] is None
+
+
+def test_position_matrix_records_worst_case_108b_and_mmap(tmp_path: Path):
+    theta = math.radians(30.0)
+    c, s = math.cos(theta), math.sin(theta)
+    worst_case_values = [
+        c, -s, 0.0,
+        s, c, 0.0,
+        0.0, 0.0, 1.0,
+        12.5, -3.25, 44.75,
+    ]
+    worst_case_stream = _all_e6_stream(worst_case_values)
+    assert len(worst_case_stream) == 108
+
+    data = b"".join([
+        b"\x00" * 64,
+        _entry(POSITION_EXPLICIT_HEADER, worst_case_stream),
+        b"\x00" * 32,
+        _entry(POSITION_IDENTITY_HEADER, _identity_stream()),
+        b"\x00" * 16,
+        _entry(POSITION_EXPLICIT_HEADER, _translated_stream(1.0, 2.0, 3.0)),
+    ])
+
+    bytes_records = parse_position_matrix_records(data)
+    assert len(bytes_records) == 3
+    assert bytes_records[0]["kind"] == "explicit"
+    assert len(bytes_records[0]["matrix"]) == 108
+    assert bytes_records[0]["matrix"] == worst_case_stream
+    assert bytes_records[0]["translation"] == [12.5, -3.25, 44.75]
+    assert bytes_records[0]["quaternion"] == pytest.approx(
+        [math.cos(theta / 2.0), 0.0, 0.0, math.sin(theta / 2.0)],
+        abs=1e-9,
+    )
+    assert bytes_records[1]["kind"] == "identity"
+    assert bytes_records[2]["translation"] == [1.0, 2.0, 3.0]
+
+    path = tmp_path / "positions.bin"
+    path.write_bytes(data)
+    with path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        mmap_records = parse_position_matrix_records(mm)
+
+    assert mmap_records == bytes_records
+
+
+def test_position_matrix_records_truncated_at_end_of_buffer(tmp_path: Path):
+    worst_case_stream = _all_e6_stream([
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, 0.0, 1.0,
+        5.0, -6.0, 7.0,
+    ])
+    assert len(worst_case_stream) == 108
+
+    # Valid 108-byte record ending exactly at EOF (no trailing delimiter).
+    exact_eof = POSITION_EXPLICIT_HEADER + MARKER + worst_case_stream
+    exact_records = parse_position_matrix_records(exact_eof)
+    assert len(exact_records) == 1
+    assert exact_records[0]["translation"] == [5.0, -6.0, 7.0]
+    assert len(exact_records[0]["matrix"]) == 108
+
+    # Valid record followed by a truncated trailing record (only 11 floats + partial 12th).
+    truncated_tail = POSITION_EXPLICIT_HEADER + MARKER + worst_case_stream[:-4]
+    data = _entry(POSITION_EXPLICIT_HEADER, _translated_stream(1.0, 2.0, 3.0)) + truncated_tail
+
+    bytes_records = parse_position_matrix_records(data)
+    assert len(bytes_records) == 1
+    assert bytes_records[0]["translation"] == [1.0, 2.0, 3.0]
+
+    path = tmp_path / "truncated.bin"
+    path.write_bytes(data)
+    with path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        mmap_records = parse_position_matrix_records(mm)
+
+    assert mmap_records == bytes_records
+
+
+def test_position_matrix_records_bounded_peak_memory(tmp_path: Path):
+    # 4 MB buffer with 200 records distributed across it.
+    # Unbounded `data[pos + 2 :]` allocates ~4 MB on the very first match.
+    record_count = 200
+    chunk_size = 20 * 1024
+    parts: list[bytes] = []
+    for i in range(record_count):
+        rec = _entry(POSITION_EXPLICIT_HEADER, _translated_stream(float(i), 0.0, 0.0))
+        parts.append(rec)
+        parts.append(b"\x00" * (chunk_size - len(rec)))
+    data = b"".join(parts)
+    assert len(data) >= 4_000_000
+
+    path = tmp_path / "large.bin"
+    path.write_bytes(data)
+
+    def _measure_peak(buf: bytes | mmap.mmap) -> tuple[list[dict], int]:
+        was_tracing = tracemalloc.is_tracing()
+        if not was_tracing:
+            tracemalloc.start()
+        try:
+            tracemalloc.reset_peak()
+            result = parse_position_matrix_records(buf)
+            _, peak = tracemalloc.get_traced_memory()
+            return result, peak
+        finally:
+            if not was_tracing:
+                tracemalloc.stop()
+
+    bytes_records, bytes_peak = _measure_peak(data)
+    assert len(bytes_records) == record_count
+    assert bytes_peak < 1_000_000
+
+    with path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        mmap_records, mmap_peak = _measure_peak(mm)
+
+    assert mmap_records == bytes_records
+    assert mmap_peak < 1_000_000
+
