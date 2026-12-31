@@ -2113,13 +2113,15 @@ def _stored_curve_edge(
                 seg_lo, seg_hi = min(t_a, t_b), max(t_a, t_b)
             # Confirm interior chain vertices lie near this curve span.
             interior_ok = True
+            interior_ts: list[float] = []
             for pt in check_points[1:-1]:
-                _t, dist = _nearest_param_on_curve(
+                t_pt, dist = _nearest_param_on_curve(
                     curve, pt, seg_lo, seg_hi, samples=16
                 )
                 if dist > chain_tol:
                     interior_ok = False
                     break
+                interior_ts.append(t_pt)
             if not interior_ok:
                 continue
             # Build seeded sample points along [t_a, t_b] including curve knots.
@@ -2129,9 +2131,16 @@ def _stored_curve_edge(
             ]
             n_uniform = max(8, len(check_points) * 2)
             if closed:
+                # One vertex closes the edge, so only the chain says which way
+                # round it goes; refuse a chain that does not go once around.
                 span = t_high - t_low
+                walk = [t_start, *interior_ts, t_start]
+                turn = sum(math.remainder(b - a, span) for a, b in zip(walk, walk[1:]))
+                if abs(abs(turn) - span) > 1e-6 * span:
+                    continue
+                step = math.copysign(span, turn)
                 sample_ts = [
-                    t_low + ((t_start - t_low + span * i / n_uniform) % span)
+                    t_low + ((t_start - t_low + step * i / n_uniform) % span)
                     for i in range(n_uniform + 1)
                 ]
             else:
