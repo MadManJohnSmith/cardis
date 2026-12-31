@@ -82,23 +82,7 @@ from catpart.trailer import parse_trailer
 from catpart.version import detect_version
 
 SCHEMA_VERSION = 1
-_EXPORTABLE_EXTENSIONS = frozenset({".catpart"})
-_PRODUCT_EXTENSION = ".catproduct"
-_ERROR_UNSUPPORTED_PRODUCT = "unsupported-product-file"
-
-
-def _is_catproduct_path(path: Path) -> bool:
-    """Return True if ``path`` has a ``.CATProduct`` suffix (case-insensitive)."""
-    return path.suffix.lower() == _PRODUCT_EXTENSION
-
-
-def _catproduct_export_error_detail(path: Path) -> str:
-    """Return plain-language guidance for direct ``.CATProduct`` export attempts."""
-    return (
-        f"{path.name} is a .CATProduct assembly file, which contains assembly "
-        "structure rather than part geometry; run `cardis assembly` to inspect "
-        "the assembly or export the referenced .CATPart files instead"
-    )
+_CAD_EXTENSIONS = frozenset({".catpart", ".catproduct"})
 
 
 def _positive_int(value: str) -> int:
@@ -120,34 +104,27 @@ def _discover_export_tasks(
     recursive: bool,
     out_dir: Path | None,
     ext: str = ".ply",
-) -> tuple[list[tuple[Path, Path]], list[Path]]:
+) -> list[tuple[Path, Path]]:
     """Expand file/directory inputs into ``(input_path, output_path)`` pairs.
 
-    Directory inputs are expanded case-insensitively for ``.CATPart`` files
-    in sorted order (descending into subdirectories only when ``recursive``
-    is True), while skipping ``.CATProduct`` assembly files and returning
-    them separately. Raises :class:`ExportError` if no matching ``.CATPart``
-    files are discovered.
+    Directory inputs are expanded case-insensitively for ``.CATPart`` and
+    ``.CATProduct`` files in sorted order (descending into subdirectories
+    only when ``recursive`` is True). Raises :class:`ExportError` if no
+    matching files are discovered.
     """
     tasks: list[tuple[Path, Path]] = []
-    skipped_products: list[Path] = []
     for raw_path in paths:
         if raw_path.is_dir():
             candidates = raw_path.rglob("*") if recursive else raw_path.iterdir()
-            discovered_parts: list[Path] = []
-            discovered_products: list[Path] = []
-            for candidate in candidates:
-                if not candidate.is_file():
-                    continue
-                suffix = candidate.suffix.lower()
-                if suffix in _EXPORTABLE_EXTENSIONS:
-                    discovered_parts.append(candidate)
-                elif suffix == _PRODUCT_EXTENSION:
-                    discovered_products.append(candidate)
-            discovered_parts.sort(key=lambda p: p.as_posix())
-            discovered_products.sort(key=lambda p: p.as_posix())
-            skipped_products.extend(discovered_products)
-            for item in discovered_parts:
+            discovered = sorted(
+                (
+                    p
+                    for p in candidates
+                    if p.is_file() and p.suffix.lower() in _CAD_EXTENSIONS
+                ),
+                key=lambda p: p.as_posix(),
+            )
+            for item in discovered:
                 if out_dir is None:
                     target = item.with_suffix(ext)
                 else:
@@ -162,22 +139,12 @@ def _discover_export_tasks(
             tasks.append((raw_path, target))
 
     if not tasks:
-        if skipped_products:
-            count = len(skipped_products)
-            noun = "file" if count == 1 else "files"
-            raise ExportError(
-                "no-input-files",
-                f"no matching .CATPart files found (only .CATProduct assembly "
-                f"files were found; skipped {count} .CATProduct {noun}) — "
-                ".CATProduct files contain assembly structure rather than part "
-                "geometry; run `cardis assembly` or target .CATPart files",
-            )
         raise ExportError(
             "no-input-files",
-            "no matching .CATPart files found in the provided paths",
+            "no matching .CATPart or .CATProduct files found in the provided paths",
         )
 
-    return tasks, skipped_products
+    return tasks
 
 
 def _export_one_worker(
@@ -207,15 +174,6 @@ def _export_one_worker(
                 "path": input_path_str,
                 "error_class": ERROR_UNREADABLE,
                 "detail": str(exc),
-            },
-        }
-    if _is_catproduct_path(input_path):
-        return {
-            "status": "error",
-            "error": {
-                "path": input_path_str,
-                "error_class": _ERROR_UNSUPPORTED_PRODUCT,
-                "detail": _catproduct_export_error_detail(input_path),
             },
         }
     if file_size == 0:
@@ -426,11 +384,11 @@ def main_fitness(argv: list[str] | None = None) -> int:
 def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-export`` console script (ticket #32).
 
-    Exports one or more CATIA V5 ``.CATPart`` files (or directories of
-    ``.CATPart`` files; ``.CATProduct`` assembly files are skipped during
-    directory scans) as binary PLY (default), binary STL, ASCII OBJ, or
+    Exports one or more CATIA V5 files (or directories of ``.CATPart`` /
+    ``.CATProduct`` files) as binary PLY (default), binary STL, ASCII OBJ, or
     binary glTF 2.0 (GLB) and prints schema-versioned summary JSON
-    (``export-summary-v1``) to stdout.
+    (``export-summary-v1`` for parts; assembly summary for ``.CATProduct``) to
+    stdout.
 
     Single-file runs (one non-directory path with no ``--recursive`` or
     ``--jobs``) emit the schema-v1 summary object directly (with
@@ -449,14 +407,14 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         prog=prog,
         description=(
             "Export the CATStdCont nested store's decoded geometry of one "
-            "or more CATIA V5 .CATPart files (or directories; directory scans "
-            "target .CATPart files and skip .CATProduct assembly files) as "
+            "or more CATIA V5 .CATPart/.CATProduct files (or directories) as "
             "binary PLY, binary STL, ASCII OBJ, or binary glTF 2.0 (GLB) "
-            "(vertex pool + triangles, G1/G2/G3 decode model) and emit a "
+            "(vertex pool + triangles, G1/G2/G3 decode model; .CATProduct "
+            "files export as structured scene-graph assemblies) and emit a "
             "schema-versioned JSON summary (export-summary-v1) to stdout. "
             "Classified failures (missing-geometry-store, undecoded-variant, "
-            "malformed-*) exit 1 with a machine-readable error_class JSON "
-            "line on stderr."
+            "empty-assembly, malformed-*) exit 1 with a machine-readable "
+            "error_class JSON line on stderr."
         ),
     )
     parser.add_argument(
@@ -464,7 +422,7 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         nargs="+",
         type=Path,
         metavar="file",
-        help="path(s) to .CATPart file(s) or directories (directory scans target .CATPart files)",
+        help="path(s) to .CATPart/.CATProduct file(s) or directories",
     )
     parser.add_argument(
         "-o",
@@ -504,7 +462,7 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         "-r",
         "--recursive",
         action="store_true",
-        help="recursively search directories for .CATPart files",
+        help="recursively search directories for .CATPart/.CATProduct files",
     )
     parser.add_argument(
         "-j",
@@ -572,14 +530,6 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                 json_mode=True,
             )
             return 1
-        if _is_catproduct_path(src):
-            emit_error(
-                parser.prog,
-                _catproduct_export_error_detail(src),
-                error_class=_ERROR_UNSUPPORTED_PRODUCT,
-                json_mode=True,
-            )
-            return 1
         if file_size == 0:
             emit_error(
                 parser.prog,
@@ -628,7 +578,7 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         return 0
 
     try:
-        tasks, skipped_products = _discover_export_tasks(
+        tasks = _discover_export_tasks(
             args.files,
             recursive=args.recursive,
             out_dir=args.output_dir,
@@ -705,13 +655,6 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
             json.dump(item["error"], sys.stderr)
             sys.stderr.write("\n")
             had_error = True
-    if skipped_products:
-        count = len(skipped_products)
-        noun = "file" if count == 1 else "files"
-        sys.stderr.write(
-            f"{parser.prog}: note: skipped {count} .CATProduct assembly {noun} "
-            "(use `cardis assembly` for assembly structure)\n"
-        )
     json.dump(results, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 1 if had_error else 0

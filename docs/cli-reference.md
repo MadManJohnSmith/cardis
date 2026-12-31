@@ -44,11 +44,12 @@ $ cardis inspect part1.CATPart part2.CATPart
 
 ### `cardis export`
 
-Export decoded geometry from one or more `.CATPart` files or directories and print an `export-summary-v1` JSON report to stdout. Classified decode failures exit `1` and print a JSON error line (`{"error_class": ..., "detail": ...}`) to stderr.
+Export decoded geometry from one or more `.CATPart` or `.CATProduct` files (or directories) and print a JSON summary (`export-summary-v1` for parts; assembly summary for `.CATProduct`) to stdout. Classified decode failures exit `1` and print a JSON error line (`{"error_class": ..., "detail": ...}`) to stderr.
 
 ```console
 $ cardis export model.CATPart -o mesh.ply
 $ cardis export model.CATPart -o mesh.glb
+$ cardis export assembly.CATProduct -o assembly.glb
 $ cardis export model.CATPart --format stl -o mesh.stl
 $ cardis export ./parts_dir --recursive --output-dir ./meshes --format obj --jobs 4
 ```
@@ -58,7 +59,7 @@ Key options:
 - `-o OUTPUT`, `--output OUTPUT` — Output mesh path for a single input file (format is inferred from the extension when given; otherwise defaults to `.ply`).
 - `--format {ply,stl,obj,glb}` — Output mesh format (`ply`, `stl`, `obj`, or `glb`).
 - `--output-dir DIR`, `--out-dir DIR` — Destination directory for batch exports (preserves relative paths for directory inputs).
-- `-r`, `--recursive` — Recursively scan directories for `.CATPart` files; `.CATProduct` assembly files are skipped with a note.
+- `-r`, `--recursive` — Recursively scan directories for `.CATPart` and `.CATProduct` files.
 - `-j JOBS`, `--jobs JOBS` — Number of parallel worker processes for batch export (default: `1`).
 
 ### `cardis describe`

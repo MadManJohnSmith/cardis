@@ -163,6 +163,8 @@ def test_canonical_assembly_export_all_formats(tmp_path: Path, capsys) -> None:
     glb_out = tmp_path / "canonical.glb"
     assert main_export([str(product), "-o", str(glb_out)]) == 0
     glb_summary = json.loads(capsys.readouterr().out)
+    assert glb_summary["format"] == "glb"
+    assert glb_summary["output_path"] == str(glb_out)
     assert glb_summary["kind"] == "assembly"
     assert glb_summary["vertex_count"] == 24
     assert glb_summary["triangle_count"] == 36
@@ -170,6 +172,9 @@ def test_canonical_assembly_export_all_formats(tmp_path: Path, capsys) -> None:
     assert glb_summary["skipped_instance_count"] == 0
     assert glb_summary["unique_part_count"] == 3
     assert glb_summary["unresolved_reference_count"] == 0
+    glb_core = {
+        k: v for k, v in glb_summary.items() if k not in ("format", "output_path")
+    }
 
     gltf, bin_chunk = parse_binary_glb(glb_out.read_bytes())
     assert bin_chunk is not None
@@ -192,7 +197,11 @@ def test_canonical_assembly_export_all_formats(tmp_path: Path, capsys) -> None:
     obj_out = tmp_path / "canonical.obj"
     assert main_export([str(product), "--format", "obj", "-o", str(obj_out)]) == 0
     obj_summary = json.loads(capsys.readouterr().out)
-    assert obj_summary == glb_summary
+    assert obj_summary["format"] == "obj"
+    assert obj_summary["output_path"] == str(obj_out)
+    assert {
+        k: v for k, v in obj_summary.items() if k not in ("format", "output_path")
+    } == glb_core
     obj_verts, obj_groups = _parse_grouped_obj(obj_out.read_text(encoding="ascii"))
     assert len(obj_verts) == 24
     assert [g["o"] for g in obj_groups] == sorted(["Base.1", "Arm.1", "Bolt.1"])
@@ -210,7 +219,11 @@ def test_canonical_assembly_export_all_formats(tmp_path: Path, capsys) -> None:
     stl_out = tmp_path / "canonical.stl"
     assert main_export([str(product), "--format", "stl", "-o", str(stl_out)]) == 0
     stl_summary = json.loads(capsys.readouterr().out)
-    assert stl_summary == glb_summary
+    assert stl_summary["format"] == "stl"
+    assert stl_summary["output_path"] == str(stl_out)
+    assert {
+        k: v for k, v in stl_summary.items() if k not in ("format", "output_path")
+    } == glb_core
     _, tri_count, stl_tris = parse_binary_stl(stl_out.read_bytes())
     assert tri_count == 36
     for normal, _v0, _v1, _v2 in stl_tris:
@@ -220,7 +233,11 @@ def test_canonical_assembly_export_all_formats(tmp_path: Path, capsys) -> None:
     ply_out = tmp_path / "canonical.ply"
     assert main_export([str(product), "--format", "ply", "-o", str(ply_out)]) == 0
     ply_summary = json.loads(capsys.readouterr().out)
-    assert ply_summary == glb_summary
+    assert ply_summary["format"] == "ply"
+    assert ply_summary["output_path"] == str(ply_out)
+    assert {
+        k: v for k, v in ply_summary.items() if k not in ("format", "output_path")
+    } == glb_core
     _, ply_verts, ply_faces, _ = parse_ply(ply_out)
     assert len(ply_verts) == 24
     assert len(ply_faces) == 36
