@@ -1817,3 +1817,380 @@ def test_arc_steps_round_before_the_limit_like_the_port() -> None:
     assert e5_planar._arc_segments((limit + 1e-6) * step) is None
     # Finite, but the number of steps is not.
     assert e5_planar._arc_segments(1.7e308) is None
+
+
+def _sphere_payload(
+    radius: float,
+    origin: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> bytes:
+    """Build a 153-byte class-0xcb sphere payload."""
+    values = (
+        *origin,
+        radius,
+        0.0,
+        0.0,
+        0.0,
+        radius,
+        0.0,
+        0.0,
+        0.0,
+        radius,
+        radius,
+        0.0,
+        2.0 * math.pi,
+        -0.5 * math.pi,
+        0.5 * math.pi,
+        radius,
+        0.0,
+    )
+    return b"\x80" + struct.pack("<19d", *values)
+
+
+def _hemisphere_part(
+    *,
+    radius: float = 2.0,
+    sphere_radius: float | None = None,
+    omit_link: bool = False,
+) -> bytes:
+    """Build a 3-face closed hemisphere (2 top-level 0xcb sphere halves + 1 plane cap)."""
+    records: list[bytes] = []
+    next_id = 300
+
+    def alloc() -> int:
+        nonlocal next_id
+        value = next_id
+        next_id += 1
+        return value
+
+    r_geom = radius
+    r_surf = radius if sphere_radius is None else sphere_radius
+
+    sphere_id = alloc()
+    records.append(_record(sphere_id, 0x00CB, _sphere_payload(r_surf)))
+
+    plane_id = alloc()
+    plane_values = (
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        1.0,
+        1.0,
+        -1_000_000.0,
+        1_000_000.0,
+        -1_000_000.0,
+        1_000_000.0,
+    )
+    records.append(
+        _record(plane_id, 0x00C8, b"\x80" + struct.pack("<15d", *plane_values))
+    )
+
+    vertex_a, vertex_b, vertex_pole = alloc(), alloc(), alloc()
+
+    def parameter(
+        curve_id: int, forms: tuple[int, ...], value: float
+    ) -> int:
+        pid = alloc()
+        body = (
+            _refs((curve_id, *forms))
+            + struct.pack("<I", len(forms) + 1)
+            + struct.pack("<dI", value, 1)
+            + b"".join(struct.pack("<dI", value, 1) for _ in forms)
+        )
+        records.append(_record(pid, 0x000E, body))
+        return pid
+
+    def equator_edge(
+        start_v: int, end_v: int, theta0: float, theta1: float
+    ) -> dict[str, int]:
+        plane_arc_id = alloc()
+        sphere_line_id = alloc()
+        curve_id = alloc()
+        edge_id = alloc()
+        u0, u1 = theta0 * r_geom, theta1 * r_geom
+        arc_payload = _refs((plane_id,)) + struct.pack(
+            "<7d",
+            0.0,
+            0.0,
+            0.0,
+            r_geom,
+            u0,
+            u1,
+            1.0,
+        )
+        records.append(_record(plane_arc_id, 0x0097, arc_payload))
+        line_payload = _refs((sphere_id,)) + struct.pack(
+            "<6d", 0.0, 0.0, 1.0, 0.0, u0, u1
+        )
+        records.append(_record(sphere_line_id, 0x0096, line_payload))
+        records.append(
+            _record(
+                curve_id,
+                0x00BF,
+                _refs((plane_arc_id, sphere_line_id)) + b"\x00" * 8,
+            )
+        )
+        p0 = parameter(curve_id, (plane_arc_id, sphere_line_id), u0)
+        p1 = parameter(curve_id, (plane_arc_id, sphere_line_id), u1)
+        records.append(
+            _record(
+                edge_id,
+                0x00FF,
+                _refs((curve_id, start_v, end_v, p0, p1)) + b"\x21",
+            )
+        )
+        return {
+            "plane_pcurve": plane_arc_id,
+            "sphere_pcurve": sphere_line_id,
+            "edge": edge_id,
+        }
+
+    def meridian_edge(
+        start_v: int, end_v: int, theta: float
+    ) -> dict[str, int]:
+        line_id = alloc()
+        curve_id = alloc()
+        edge_id = alloc()
+        v1 = 0.5 * math.pi * r_geom
+        line_payload = _refs((sphere_id,)) + struct.pack(
+            "<6d", theta * r_geom, 0.0, 0.0, 1.0, 0.0, v1
+        )
+        records.append(_record(line_id, 0x0096, line_payload))
+        records.append(_record(curve_id, 0x00C0, _refs((line_id,)) + b"\x00" * 8))
+        p0 = parameter(curve_id, (line_id,), 0.0)
+        p1 = parameter(curve_id, (line_id,), v1)
+        records.append(
+            _record(
+                edge_id,
+                0x00FF,
+                _refs((curve_id, start_v, end_v, p0, p1)) + b"\x21",
+            )
+        )
+        return {"sphere_pcurve": line_id, "edge": edge_id}
+
+    eq_pos = equator_edge(vertex_a, vertex_b, 0.0, math.pi)
+    eq_neg = equator_edge(vertex_b, vertex_a, math.pi, 2.0 * math.pi)
+    mer_0 = meridian_edge(vertex_a, vertex_pole, 0.0)
+    mer_pi = meridian_edge(vertex_b, vertex_pole, math.pi)
+
+    def loop_record(pairs: list[tuple[int, int]], surface_id: int) -> int:
+        loop_id = alloc()
+        refs: list[int] = []
+        for pcurve_id, edge_id in pairs:
+            refs.extend((pcurve_id, edge_id))
+        records.append(
+            _record(
+                loop_id,
+                0x0209,
+                _refs((*refs, surface_id)) + b"\x00" * (9 + 6 * len(pairs)),
+            )
+        )
+        return loop_id
+
+    face_ids = tuple(alloc() for _ in range(3))
+    body_id = alloc()
+    records.append(
+        _record(
+            body_id,
+            0x0008,
+            _refs(face_ids)
+            + bytes((0x80 + len(face_ids),))
+            + b"\x01\x00"
+            + b"\xff\xff" * len(face_ids)
+            + b"\xff\xff",
+        )
+    )
+    if not omit_link:
+        records.append(_record(alloc(), 0x0001, _refs((body_id,))))
+
+    def face_record(face_id: int, surface_id: int, loop_ids: list[int]) -> None:
+        records.append(
+            _record(
+                face_id,
+                0x0000,
+                _refs((surface_id, *loop_ids)) + b"\x01\x00",
+            )
+        )
+
+    face_record(
+        face_ids[0],
+        plane_id,
+        [
+            loop_record(
+                [
+                    (eq_pos["plane_pcurve"], eq_pos["edge"]),
+                    (eq_neg["plane_pcurve"], eq_neg["edge"]),
+                ],
+                plane_id,
+            )
+        ],
+    )
+    face_record(
+        face_ids[1],
+        sphere_id,
+        [
+            loop_record(
+                [
+                    (eq_pos["sphere_pcurve"], eq_pos["edge"]),
+                    (mer_pi["sphere_pcurve"], mer_pi["edge"]),
+                    (mer_0["sphere_pcurve"], mer_0["edge"]),
+                ],
+                sphere_id,
+            )
+        ],
+    )
+    face_record(
+        face_ids[2],
+        sphere_id,
+        [
+            loop_record(
+                [
+                    (eq_neg["sphere_pcurve"], eq_neg["edge"]),
+                    (mer_0["sphere_pcurve"], mer_0["edge"]),
+                    (mer_pi["sphere_pcurve"], mer_pi["edge"]),
+                ],
+                sphere_id,
+            )
+        ],
+    )
+
+    payload = (
+        fixtures_gen.storage_property_block(b"CATPrtCont", b"CATContainer")
+        + b"\x00" * 64
+        + b"".join(records)
+    )
+    return fixtures_gen.build_catpart(
+        header_dword=0x0000_0100,
+        payload=payload,
+        pad_before_table=0x600,
+    )
+
+
+def test_top_level_sphere_three_face_hemisphere_decodes_and_passes_l2(
+    tmp_path: Path,
+) -> None:
+    """Top-level 0xcb sphere faces and <4-face closed bodies decode cleanly."""
+    data = _hemisphere_part(radius=2.0, omit_link=False)
+    decoded = e5_planar.decode(data)
+    assert decoded is not None
+    assert len(decoded.face_ids) == 3
+    stats = mesh.mesh_stats(decoded.triangles)
+    assert stats.closed and stats.manifold and stats.oriented
+    expected_volume = (2.0 / 3.0) * math.pi * (2.0**3)
+    volume = _signed_volume(decoded.vertices, decoded.triangles)
+    assert volume == pytest.approx(expected_volume, rel=0.03)
+
+    part = tmp_path / "hemisphere.CATPart"
+    part.write_bytes(data)
+    summary = build_export(part, tmp_path / "hemisphere.ply")
+    validate(summary, load_schema("export-summary-v1"))
+    assert _score_export(summary)["status"] == L2_PASS
+
+    # Fail closed when edges do not lie on the sphere surface.
+    bad_sphere = _hemisphere_part(radius=2.0, sphere_radius=2.5, omit_link=False)
+    assert e5_planar.decode(bad_sphere) is None
+
+
+def test_unlinked_body_omitting_link_record_decodes_closed_solid(
+    tmp_path: Path,
+) -> None:
+    """Valid closed bodies without a class-1 LINK record still decode cleanly."""
+    data = _hemisphere_part(radius=2.0, omit_link=True)
+    decoded = e5_planar.decode(data)
+    assert decoded is not None
+    assert len(decoded.face_ids) == 3
+    stats = mesh.mesh_stats(decoded.triangles)
+    assert stats.closed and stats.manifold and stats.oriented
+
+    part = tmp_path / "unlinked-hemisphere.CATPart"
+    part.write_bytes(data)
+    summary = build_export(part, tmp_path / "unlinked-hemisphere.ply")
+    validate(summary, load_schema("export-summary-v1"))
+    assert _score_export(summary)["status"] == L2_PASS
+
+
+def test_multiloop_cylinder_face_triangulates_hole_and_fails_closed_outside() -> None:
+    """Multi-loop cylinder faces triangulate outer-minus-hole in (u, v) space."""
+    radius = 5.0
+    cylinder_payload = b"\x80" + struct.pack(
+        "<17d",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        radius,
+        0.0,
+        2.0 * math.pi * radius,
+        0.0,
+        10.0,
+        1.0,
+        1.0,
+        0.0,
+    )
+
+    def cyl_pt(theta: float, z: float) -> tuple[float, float, float]:
+        return (radius * math.cos(theta), radius * math.sin(theta), z)
+
+    def uv_rect_loop(
+        base_v: int,
+        base_e: int,
+        t0: float,
+        t1: float,
+        z0: float,
+        z1: float,
+        n_arc: int,
+        coords: dict[int, tuple[float, float, float]],
+    ) -> e5_planar._Face:
+        v0, v1, v2, v3 = base_v, base_v + 1, base_v + 2, base_v + 3
+        coords[v0] = cyl_pt(t0, z0)
+        coords[v1] = cyl_pt(t1, z0)
+        coords[v2] = cyl_pt(t1, z1)
+        coords[v3] = cyl_pt(t0, z1)
+        bot_mids = tuple(
+            cyl_pt(t0 + (t1 - t0) * i / n_arc, z0) for i in range(1, n_arc)
+        )
+        top_mids = tuple(
+            cyl_pt(t1 + (t0 - t1) * i / n_arc, z1) for i in range(1, n_arc)
+        )
+        edges = (
+            e5_planar._Edge(v0, v1, coords[v0], coords[v1], bot_mids, base_e),
+            e5_planar._Edge(v1, v2, coords[v1], coords[v2], (), base_e + 1),
+            e5_planar._Edge(v2, v3, coords[v2], coords[v3], top_mids, base_e + 2),
+            e5_planar._Edge(v3, v0, coords[v3], coords[v0], (), base_e + 3),
+        )
+        return e5_planar._Face(face_id=1, edges=edges)
+
+    coords: dict[int, tuple[float, float, float]] = {}
+    outer = uv_rect_loop(10, 100, 0.0, math.pi / 3.0, 0.0, 10.0, 8, coords)
+    hole = uv_rect_loop(20, 200, math.pi / 9.0, 2.0 * math.pi / 9.0, 3.0, 7.0, 4, coords)
+
+    triangles = e5_planar._triangulate_cylinder_multiloop(
+        cylinder_payload, (outer, hole), coords, 1e-6
+    )
+    assert triangles is not None
+    # Outer loop has 2*(8+1) = 18 vertices, hole has 2*(4+1) = 10 vertices -> 18 + 10 = 28 triangles.
+    assert len(triangles) == 28
+
+    # Hole outside the outer loop must fail closed.
+    bad_coords: dict[int, tuple[float, float, float]] = {}
+    outer_ok = uv_rect_loop(10, 100, 0.0, math.pi / 3.0, 0.0, 10.0, 8, bad_coords)
+    outside_hole = uv_rect_loop(
+        20, 200, math.pi / 9.0, 2.0 * math.pi / 9.0, 12.0, 15.0, 4, bad_coords
+    )
+    assert (
+        e5_planar._triangulate_cylinder_multiloop(
+            cylinder_payload, (outer_ok, outside_hole), bad_coords, 1e-6
+        )
+        is None
+    )
+
