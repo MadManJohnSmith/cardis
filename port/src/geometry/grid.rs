@@ -340,13 +340,26 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
 
 /// Every ``CATPrtCont`` region's ``(start, end)`` in block order.
 pub fn regions(data: &[u8]) -> Vec<(usize, usize)> {
-    regions_in(data, "CATPrtCont")
+    let blocks = store::valid_blocks(data);
+    regions_with_blocks(data, &blocks)
+}
+
+pub(crate) fn regions_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> Vec<(usize, usize)> {
+    regions_in_with_blocks(data, "CATPrtCont", blocks)
 }
 
 /// [`regions`] of another container: early files keep the B-rep stream in
 /// `CATTTRSCont`, which only the E5 planar index reads.
 pub fn regions_in(data: &[u8], container: &str) -> Vec<(usize, usize)> {
     let blocks = store::valid_blocks(data);
+    regions_in_with_blocks(data, container, &blocks)
+}
+
+pub(crate) fn regions_in_with_blocks(
+    data: &[u8],
+    container: &str,
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let outer = if data.len() >= 12 {
         u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
     } else {
@@ -355,7 +368,7 @@ pub fn regions_in(data: &[u8], container: &str) -> Vec<(usize, usize)> {
     blocks
         .iter()
         .filter(|(_, name)| name == container)
-        .map(|(blk, _)| (*blk, store::probe_region(*blk, &blocks, outer, data.len())))
+        .map(|(blk, _)| (*blk, store::probe_region(*blk, blocks, outer, data.len())))
         .collect()
 }
 
@@ -366,13 +379,30 @@ pub fn regions_in(data: &[u8], container: &str) -> Vec<(usize, usize)> {
 /// the E5-surface route in :mod:`catpart.geometry.surface` consumes the
 /// ``0x00e7`` class records from it.
 pub fn e5_records(data: &[u8]) -> Vec<(usize, usize, u16)> {
-    e5_records_in(data, "CATPrtCont")
+    let blocks = store::valid_blocks(data);
+    e5_records_with_blocks(data, &blocks)
+}
+
+pub(crate) fn e5_records_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize, u16)> {
+    e5_records_in_with_blocks(data, "CATPrtCont", blocks)
 }
 
 /// [`e5_records`] of another container.
 pub fn e5_records_in(data: &[u8], container: &str) -> Vec<(usize, usize, u16)> {
+    let blocks = store::valid_blocks(data);
+    e5_records_in_with_blocks(data, container, &blocks)
+}
+
+pub(crate) fn e5_records_in_with_blocks(
+    data: &[u8],
+    container: &str,
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize, u16)> {
     let mut out = Vec::new();
-    for (block, hi) in regions_in(data, container) {
+    for (block, hi) in regions_in_with_blocks(data, container, blocks) {
         for (_start, payload, end, cls) in records(data, block, hi) {
             out.push((payload, end, cls));
         }
@@ -610,8 +640,13 @@ fn points_at(data: &[u8], start: usize, count: usize) -> Vec<(f64, f64, f64)> {
 
 /// Every 3-divisible point run of the part, in the committed scan order.
 pub fn iter_runs(data: &[u8]) -> Vec<PointRun> {
+    let blocks = store::valid_blocks(data);
+    iter_runs_with_blocks(data, &blocks)
+}
+
+pub(crate) fn iter_runs_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> Vec<PointRun> {
     let mut out: Vec<PointRun> = Vec::new();
-    for (block, hi) in regions(data) {
+    for (block, hi) in regions_with_blocks(data, blocks) {
         for (_start, payload, end, cls) in records(data, block, hi) {
             let (count, start) = numeric_run(data, payload, end);
             if count % 3 != 0 || count < 3 {
@@ -755,7 +790,12 @@ fn relaxed_triangles(points: &[(f64, f64, f64)], shape: GridShape) -> Option<Rel
 /// `geometry-point-grid-stalled` (relaxed arm alone), in Python, Rust and
 /// the fidelity matrix.
 pub fn scan_part(data: &[u8]) -> GridScan {
-    let region_list = regions(data);
+    let blocks = store::valid_blocks(data);
+    scan_part_with_blocks(data, &blocks)
+}
+
+pub(crate) fn scan_part_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> GridScan {
+    let region_list = regions_with_blocks(data, blocks);
     let block = region_list.first().map(|(blk, _)| *blk);
     let mut carriers = 0usize;
     let mut shaped = 0usize;
@@ -771,7 +811,7 @@ pub fn scan_part(data: &[u8]) -> GridScan {
     let mut vertices: Vec<(f64, f64, f64)> = Vec::new();
     let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
     let mut seen: Vec<Vec<(f64, f64, f64)>> = Vec::new();
-    for run in iter_runs(data) {
+    for run in iter_runs_with_blocks(data, blocks) {
         carriers += 1;
         let Some(shape) = run.shape else {
             continue;

@@ -422,26 +422,48 @@ impl<'a> Records<'a> {
 /// :func:`decode`.
 #[must_use]
 pub fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
-    let records = record_index(data)?;
+    let blocks = super::store::valid_blocks(data);
+    decode_with_blocks(data, &blocks)
+}
+
+#[must_use]
+pub(crate) fn decode_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Option<PlanarBodyMesh> {
+    let records = record_index_with_blocks(data, blocks)?;
     decode_records(&records)
 }
 
 /// The E5 record index: `CATPrtCont`, or `CATTTRSCont` when the first has
 /// no record at all (early files keep the B-rep stream there).
+#[cfg(test)]
 fn record_index(data: &[u8]) -> Option<Records<'_>> {
-    let mut records = records_in(data, "CATPrtCont")?;
+    let blocks = super::store::valid_blocks(data);
+    record_index_with_blocks(data, &blocks)
+}
+
+pub(crate) fn record_index_with_blocks<'a>(
+    data: &'a [u8],
+    blocks: &[(usize, String)],
+) -> Option<Records<'a>> {
+    let mut records = records_in_with_blocks(data, "CATPrtCont", blocks)?;
     if records.order.is_empty() {
-        records = records_in(data, "CATTTRSCont")?;
+        records = records_in_with_blocks(data, "CATTTRSCont", blocks)?;
     }
     (!records.order.is_empty()).then_some(records)
 }
 
-fn records_in<'a>(data: &'a [u8], container: &str) -> Option<Records<'a>> {
+pub(crate) fn records_in_with_blocks<'a>(
+    data: &'a [u8],
+    container: &str,
+    blocks: &[(usize, String)],
+) -> Option<Records<'a>> {
     let mut records = Records {
         order: Vec::new(),
         map: HashMap::new(),
     };
-    for (payload, end, record_class) in grid::e5_records_in(data, container) {
+    for (payload, end, record_class) in grid::e5_records_in_with_blocks(data, container, blocks) {
         let start = payload - grid::E5_HEADER_BYTES;
         let record_id = u32_at(data, start + 9);
         if records.map.contains_key(&record_id) {

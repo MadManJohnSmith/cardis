@@ -369,16 +369,18 @@ fn parse_frame(data: &[u8], pos: usize, hi: usize) -> Option<(usize, usize, u8)>
 }
 
 /// The first ``CATPrtCont`` block's ``(start, region_end)``.
-fn surface_block(data: &[u8]) -> Option<(usize, usize)> {
-    let blocks = store::valid_blocks(data);
+pub(crate) fn surface_block_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Option<(usize, usize)> {
     let outer = if data.len() >= 12 {
         u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
     } else {
         0
     };
-    for (blk, name) in &blocks {
+    for (blk, name) in blocks {
         if name == "CATPrtCont" {
-            return Some((*blk, store::probe_region(*blk, &blocks, outer, data.len())));
+            return Some((*blk, store::probe_region(*blk, blocks, outer, data.len())));
         }
     }
     None
@@ -386,7 +388,15 @@ fn surface_block(data: &[u8]) -> Option<(usize, usize)> {
 
 /// Every marker-class ``a5 03 34`` frame ``(start, payload, end)``.
 pub fn candidate_frames(data: &[u8]) -> Vec<(usize, usize, usize)> {
-    let Some((lo, hi)) = surface_block(data) else {
+    let blocks = store::valid_blocks(data);
+    candidate_frames_with_blocks(data, &blocks)
+}
+
+pub(crate) fn candidate_frames_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize, usize)> {
+    let Some((lo, hi)) = surface_block_with_blocks(data, blocks) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -1059,7 +1069,15 @@ pub fn e5_pole_data(data: &[u8], head: &SurfaceHead) -> (PoleMatrix, Option<Weig
 /// The record walk is the grid module's admitted-run law; the surface
 /// class filter is the E5 class table's exact-surface family.
 pub fn e5_surface_frames(data: &[u8]) -> Vec<(usize, usize)> {
-    super::grid::e5_records(data)
+    let blocks = store::valid_blocks(data);
+    e5_surface_frames_with_blocks(data, &blocks)
+}
+
+pub(crate) fn e5_surface_frames_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
+    super::grid::e5_records_with_blocks(data, blocks)
         .into_iter()
         .filter(|&(_, _, cls)| cls == E5_SURFACE_CLASS)
         .map(|(payload, end, _)| (payload, end))
@@ -1430,8 +1448,17 @@ pub fn tessellate(
 
 /// Census one part and merge every tessellatable surface's mesh.
 pub fn scan_part(data: &[u8], tolerance_factor: f64) -> SurfaceScan {
-    let region = surface_block(data);
-    let frames = candidate_frames(data);
+    let blocks = store::valid_blocks(data);
+    scan_part_with_blocks(data, tolerance_factor, &blocks)
+}
+
+pub(crate) fn scan_part_with_blocks(
+    data: &[u8],
+    tolerance_factor: f64,
+    blocks: &[(usize, String)],
+) -> SurfaceScan {
+    let region = surface_block_with_blocks(data, blocks);
+    let frames = candidate_frames_with_blocks(data, blocks);
     let mut decoded = 0;
     let mut evaluable = 0;
     let mut tessellated = 0;
@@ -1491,7 +1518,7 @@ pub fn scan_part(data: &[u8], tolerance_factor: f64) -> SurfaceScan {
     // with nothing tessellated the E5 census rides on the e5_* fields
     // alone and the totals, the mesh and the route decision are exactly
     // what they were before the E5 route existed (the no-regret law).
-    let e5_frames = e5_surface_frames(data);
+    let e5_frames = e5_surface_frames_with_blocks(data, blocks);
     let e5_candidates = e5_frames.len();
     let mut e5_decoded = 0;
     let mut e5_evaluable = 0;
@@ -1884,10 +1911,21 @@ pub fn parse_packed_surface(data: &[u8], payload: usize, end: usize) -> Option<S
 /// Every framed class-``0x34`` record [`candidate_frames`] leaves out, as
 /// ``(start, payload, end)``, one per distinct payload.
 pub fn wide_surface_frames(data: &[u8]) -> Vec<(usize, usize, usize)> {
-    let known: HashSet<usize> = candidate_frames(data).iter().map(|f| f.0).collect();
+    let blocks = store::valid_blocks(data);
+    wide_surface_frames_with_blocks(data, &blocks)
+}
+
+pub(crate) fn wide_surface_frames_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize, usize)> {
+    let known: HashSet<usize> = candidate_frames_with_blocks(data, blocks)
+        .iter()
+        .map(|f| f.0)
+        .collect();
     let mut seen: HashSet<&[u8]> = HashSet::new();
     let mut out = Vec::new();
-    for (low, high) in super::grid::regions(data) {
+    for (low, high) in super::grid::regions_with_blocks(data, blocks) {
         let high = high.min(data.len());
         for start in low..high {
             if start + 2 >= high || data[start + 2] != SURFACE_CLASS {
@@ -1918,8 +1956,9 @@ pub fn wide_surface_frames(data: &[u8]) -> Vec<(usize, usize, usize)> {
 /// net check refuses it (the heads close inside the payload, so a decoded
 /// head never reaches that case).
 pub fn decode_exact_surfaces(data: &[u8]) -> Vec<DecodedBSplineSurface> {
+    let blocks = store::valid_blocks(data);
     let mut decoded = Vec::new();
-    for (start, payload, end) in candidate_frames(data) {
+    for (start, payload, end) in candidate_frames_with_blocks(data, &blocks) {
         let Some(head) = parse_surface_head(data, payload, end) else {
             continue;
         };
@@ -1928,7 +1967,7 @@ pub fn decode_exact_surfaces(data: &[u8]) -> Vec<DecodedBSplineSurface> {
             decoded.push(surface);
         }
     }
-    for (payload, end) in e5_surface_frames(data) {
+    for (payload, end) in e5_surface_frames_with_blocks(data, &blocks) {
         let Some(head) = parse_e5_surface(data, payload, end) else {
             continue;
         };
@@ -1937,7 +1976,7 @@ pub fn decode_exact_surfaces(data: &[u8]) -> Vec<DecodedBSplineSurface> {
             decoded.push(surface);
         }
     }
-    for (start, payload, end) in wide_surface_frames(data) {
+    for (start, payload, end) in wide_surface_frames_with_blocks(data, &blocks) {
         let read = if let Some(head) = parse_packed_surface(data, payload, end) {
             let net = e5_pole_data(data, &head);
             Some((head, net))
