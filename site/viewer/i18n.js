@@ -258,6 +258,7 @@
     [/^Empty mesh — no solid volume or mass available\.$/, "Malla vacía — no hay volumen sólido ni masa disponibles."],
     [/^Zero enclosed volume — center of gravity and mass are withheld\.$/, "Volumen encerrado nulo — el centro de gravedad y la masa se omiten."],
     [/^Ambiguous or overlapping shells — volume, center of gravity, and mass are withheld\.$/, "Cáscaras ambiguas o superpuestas — el volumen, el centro de gravedad y la masa se omiten."],
+    [/^Too many overlapping shells to verify volume safely — volume, center of gravity, and mass are withheld\.$/, "Demasiadas cáscaras superpuestas para verificar el volumen de forma segura — el volumen, el centro de gravedad y la masa se omiten."],
     [/^Not a closed solid — volume, center of gravity, and mass are withheld\.$/, "No es un sólido cerrado — el volumen, el centro de gravedad y la masa se omiten."],
     [/^Geometric & mass properties$/, "Propiedades geométricas y de masa"],
     [/^Assembly mass rollup$/, "Resumen de masa del ensamble"],

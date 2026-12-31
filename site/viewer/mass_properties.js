@@ -157,6 +157,8 @@ export function formatInvalidVolumeNotice(reason) {
       return "Zero enclosed volume — center of gravity and mass are withheld.";
     case "ambiguous-shells":
       return "Ambiguous or overlapping shells — volume, center of gravity, and mass are withheld.";
+    case "shell-complexity-limit":
+      return "Too many overlapping shells to verify volume safely — volume, center of gravity, and mass are withheld.";
     default:
       return "Not a closed solid — volume, center of gravity, and mass are withheld.";
   }

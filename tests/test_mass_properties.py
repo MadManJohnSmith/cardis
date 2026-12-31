@@ -195,3 +195,53 @@ def test_open_shell_and_empty_mesh() -> None:
     assert props_empty["volume_valid"] is False
     assert props_empty["volume_invalid_reason"] == "empty-mesh"
     assert props_empty["surface_area"] == 0.0
+
+
+def _regular_tetrahedron(scale: float, offset: tuple[float, float, float]) -> Mesh:
+    ox, oy, oz = offset
+    vertices = [
+        (ox + scale, oy + scale, oz + scale),
+        (ox + scale, oy - scale, oz - scale),
+        (ox - scale, oy + scale, oz - scale),
+        (ox - scale, oy - scale, oz + scale),
+    ]
+    triangles = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
+    return vertices, triangles
+
+
+def test_three_level_nested_shells_exact_volume_and_centroid() -> None:
+    outer = _box_mesh(0.0, 0.0, 0.0, 10.0, 10.0, 10.0)
+    cavity = _box_mesh(2.0, 2.0, 2.0, 8.0, 8.0, 8.0)
+    island = _box_mesh(4.0, 4.0, 4.0, 6.0, 6.0, 6.0)
+    v, t = _combine([outer, cavity, island])
+    props = _compute(v, t)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    assert math.isclose(props["volume"], 792.0, abs_tol=1e-9)
+    assert all(math.isclose(c, 5.0, abs_tol=1e-9) for c in props["centroid"])
+
+
+def test_many_disjoint_tetrahedra_exact_properties() -> None:
+    count = 1_000
+    v, t = _combine([_regular_tetrahedron(1.0, (m * 10.0, 0.0, 0.0)) for m in range(count)])
+    props = compute_mass_properties_from_flags(v, t, manifold=True, closed=True, oriented=True)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    assert math.isclose(props["volume"], count * (8.0 / 3.0), abs_tol=1e-7)
+    cx, cy, cz = props["centroid"]
+    assert math.isclose(cx, (count - 1) * 5.0, abs_tol=1e-7)
+    assert math.isclose(cy, 0.0, abs_tol=1e-9)
+    assert math.isclose(cz, 0.0, abs_tol=1e-9)
+
+
+def test_concentric_shells_exceeding_pair_budget_fail_closed() -> None:
+    # 100 concentric tetrahedra produce 4,950 > MAX_OVERLAPPING_SHELL_PAIRS (4,096)
+    v, t = _combine(
+        [_regular_tetrahedron(1.0 + 0.05 * m, (0.0, 0.0, 0.0)) for m in range(100)]
+    )
+    props = compute_mass_properties_from_flags(v, t, manifold=True, closed=True, oriented=True)
+    assert props["volume_valid"] is False
+    assert props["volume"] is None
+    assert props["centroid"] is None
+    assert props["volume_invalid_reason"] == "shell-complexity-limit"
+    assert props["surface_area"] > 0.0

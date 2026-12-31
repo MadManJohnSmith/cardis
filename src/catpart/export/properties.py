@@ -11,6 +11,11 @@ from __future__ import annotations
 
 import math
 
+# Parity-matched multi-shell resolution budgets (mirrors port/src/geometry/properties.rs).
+MAX_OVERLAPPING_SHELL_PAIRS = 4_096
+MAX_MULTI_SHELL_WORK = 2_000_000
+SHELL_COMPLEXITY_REASON = "shell-complexity-limit"
+
 
 def _normalize_zero(v: float) -> float:
     return 0.0 if v == 0.0 else v
@@ -383,31 +388,89 @@ def _tri_verts(
     return (vertices[ia], vertices[ib], vertices[ic])
 
 
+def _find_overlapping_component_pairs(
+    comp_data: list[dict],
+    work_used: list[int],
+) -> list[tuple[int, int]] | None:
+    """1D sweep-and-prune broad phase over component AABBs sorted along their
+    widest-spread axis. Returns unordered pairs ``(a, b)`` with ``a < b``
+    whose 3D AABBs overlap, or ``None`` if a budget is exceeded.
+    """
+    k = len(comp_data)
+    g_min = [math.inf, math.inf, math.inf]
+    g_max = [-math.inf, -math.inf, -math.inf]
+    for comp in comp_data:
+        c_min = comp["min"]
+        c_max = comp["max"]
+        for d in range(3):
+            if c_min[d] < g_min[d]:
+                g_min[d] = c_min[d]
+            if c_max[d] > g_max[d]:
+                g_max[d] = c_max[d]
+    spread = [g_max[0] - g_min[0], g_max[1] - g_min[1], g_max[2] - g_min[2]]
+    if spread[0] >= spread[1] and spread[0] >= spread[2]:
+        axis = 0
+    elif spread[1] >= spread[0] and spread[1] >= spread[2]:
+        axis = 1
+    else:
+        axis = 2
+
+    order = list(range(k))
+    order.sort(key=lambda idx: (comp_data[idx]["min"][axis], comp_data[idx]["max"][axis], idx))
+
+    active: list[int] = []
+    pairs: list[tuple[int, int]] = []
+
+    for idx in order:
+        cur_min = comp_data[idx]["min"]
+        cur_max = comp_data[idx]["max"]
+        cur_axis_min = cur_min[axis]
+        active = [prev for prev in active if comp_data[prev]["max"][axis] >= cur_axis_min]
+        for prev in active:
+            work_used[0] += 1
+            if work_used[0] > MAX_MULTI_SHELL_WORK:
+                return None
+            if _aabbs_overlap(comp_data[prev]["min"], comp_data[prev]["max"], cur_min, cur_max):
+                if len(pairs) >= MAX_OVERLAPPING_SHELL_PAIRS:
+                    return None
+                pairs.append((prev, idx) if prev < idx else (idx, prev))
+        active.append(idx)
+
+    return pairs
+
+
 def _components_intersect(
     comp_a: dict,
     comp_b: dict,
     vertices: list[tuple[float, float, float]],
     triangles: list[tuple[int, int, int]],
-) -> bool:
+    work_used: list[int],
+) -> str:
     events: list[tuple[int, bool, list[float], list[float]]] = []
     count_a = 0
     count_b = 0
 
     for tri_idx in comp_a["tri_indices"]:
+        work_used[0] += 1
+        if work_used[0] > MAX_MULTI_SHELL_WORK:
+            return "budget-exceeded"
         tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
         if _aabbs_overlap(tmin, tmax, comp_b["min"], comp_b["max"]):
             events.append((tri_idx, False, tmin, tmax))
             count_a += 1
     if count_a == 0:
-        return False
+        return "disjoint"
 
     for tri_idx in comp_b["tri_indices"]:
+        work_used[0] += 1
+        if work_used[0] > MAX_MULTI_SHELL_WORK:
+            return "budget-exceeded"
         tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
         if _aabbs_overlap(tmin, tmax, comp_a["min"], comp_a["max"]):
             events.append((tri_idx, True, tmin, tmax))
             count_b += 1
     if count_b == 0:
-        return False
+        return "disjoint"
 
     ov_ext = [
         max(0.0, min(comp_a["max"][d], comp_b["max"][d]) - max(comp_a["min"][d], comp_b["min"][d]))
@@ -431,22 +494,28 @@ def _components_intersect(
             active_b = [b for b in active_b if b[3][axis] >= tmin[axis]]
             va = _tri_verts(tri_idx, vertices, triangles)
             for b_idx, _, b_min, b_max in active_b:
+                work_used[0] += 1
+                if work_used[0] > MAX_MULTI_SHELL_WORK:
+                    return "budget-exceeded"
                 if _aabbs_overlap(tmin, tmax, b_min, b_max) and _triangles_intersect_3d(
                     va, _tri_verts(b_idx, vertices, triangles)
                 ):
-                    return True
+                    return "intersecting"
             active_a.append(ev)
         else:
             active_a = [a for a in active_a if a[3][axis] >= tmin[axis]]
             vb = _tri_verts(tri_idx, vertices, triangles)
             for a_idx, _, a_min, a_max in active_a:
+                work_used[0] += 1
+                if work_used[0] > MAX_MULTI_SHELL_WORK:
+                    return "budget-exceeded"
                 if _aabbs_overlap(a_min, a_max, tmin, tmax) and _triangles_intersect_3d(
                     _tri_verts(a_idx, vertices, triangles), vb
                 ):
-                    return True
+                    return "intersecting"
             active_b.append(ev)
 
-    return False
+    return "disjoint"
 
 
 def _classify_point_in_component(
@@ -456,6 +525,7 @@ def _classify_point_in_component(
     comp_tris: list[int],
     comp_min: list[float],
     comp_max: list[float],
+    work_used: list[int],
 ) -> str:
     px, py, pz = p
     if (
@@ -470,6 +540,9 @@ def _classify_point_in_component(
 
     omega_terms: list[float] = []
     for tri_idx in comp_tris:
+        work_used[0] += 1
+        if work_used[0] > MAX_MULTI_SHELL_WORK:
+            return "budget-exceeded"
         ia, ib, ic = triangles[tri_idx]
         vax, vay, vaz = vertices[ia]
         vbx, vby, vbz = vertices[ib]
@@ -668,8 +741,8 @@ def compute_mass_properties_from_flags(
                 "pos_mx": orient_sign * mx_sum,
                 "pos_my": orient_sign * my_sum,
                 "pos_mz": orient_sign * mz_sum,
-                "min": c_min,
-                "max": c_max,
+                "min": [_normalize_zero(v) for v in c_min],
+                "max": [_normalize_zero(v) for v in c_max],
                 "probe_points": probe_points,
             }
         )
@@ -690,63 +763,61 @@ def compute_mass_properties_from_flags(
         }
 
     k = len(comp_data)
-    for i in range(k):
-        for j in range(i + 1, k):
-            if _aabbs_overlap(
-                comp_data[i]["min"],
-                comp_data[i]["max"],
-                comp_data[j]["min"],
-                comp_data[j]["max"],
-            ) and _components_intersect(comp_data[i], comp_data[j], vertices, triangles):
-                return _invalid_mass_properties(surface_area, "ambiguous-shells")
+    work_used = [0]
+    overlapping_pairs = _find_overlapping_component_pairs(comp_data, work_used)
+    if overlapping_pairs is None:
+        return _invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON)
 
-    contains = [[False] * k for _ in range(k)]
-    for i in range(k):
-        for j in range(k):
-            if i == j:
-                continue
-            if not _aabbs_overlap(
-                comp_data[i]["min"],
-                comp_data[i]["max"],
-                comp_data[j]["min"],
-                comp_data[j]["max"],
-            ):
-                continue
-            saw_inside = False
-            saw_outside = False
-            for p in comp_data[i]["probe_points"]:
-                cls = _classify_point_in_component(
-                    p,
-                    vertices,
-                    triangles,
-                    comp_data[j]["tri_indices"],
-                    comp_data[j]["min"],
-                    comp_data[j]["max"],
-                )
-                if cls == "inside":
-                    saw_inside = True
-                elif cls == "outside":
-                    saw_outside = True
-                else:
-                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
-            if saw_inside and saw_outside:
-                return _invalid_mass_properties(surface_area, "ambiguous-shells")
-            if saw_inside:
-                if comp_data[i]["abs_vol"] >= comp_data[j][
-                    "abs_vol"
-                ] or not _aabb_contained_in(
-                    comp_data[i]["min"],
-                    comp_data[i]["max"],
-                    comp_data[j]["min"],
-                    comp_data[j]["max"],
-                ):
-                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
-                contains[j][i] = True
+    for a, b in overlapping_pairs:
+        outcome = _components_intersect(comp_data[a], comp_data[b], vertices, triangles, work_used)
+        if outcome == "intersecting":
+            return _invalid_mass_properties(surface_area, "ambiguous-shells")
+        if outcome == "budget-exceeded":
+            return _invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON)
 
-    for i in range(k):
-        for j in range(i + 1, k):
-            if contains[i][j] and contains[j][i]:
+    depth = [0] * k
+    for a, b in overlapping_pairs:
+        if comp_data[a]["abs_vol"] < comp_data[b]["abs_vol"] and _aabb_contained_in(
+            comp_data[a]["min"],
+            comp_data[a]["max"],
+            comp_data[b]["min"],
+            comp_data[b]["max"],
+        ):
+            inner, outer = a, b
+        elif comp_data[b]["abs_vol"] < comp_data[a]["abs_vol"] and _aabb_contained_in(
+            comp_data[b]["min"],
+            comp_data[b]["max"],
+            comp_data[a]["min"],
+            comp_data[a]["max"],
+        ):
+            inner, outer = b, a
+        else:
+            continue
+
+        saw_inside = False
+        saw_outside = False
+        for p in comp_data[inner]["probe_points"]:
+            cls = _classify_point_in_component(
+                p,
+                vertices,
+                triangles,
+                comp_data[outer]["tri_indices"],
+                comp_data[outer]["min"],
+                comp_data[outer]["max"],
+                work_used,
+            )
+            if cls == "inside":
+                saw_inside = True
+            elif cls == "outside":
+                saw_outside = True
+            elif cls == "budget-exceeded":
+                return _invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON)
+            else:
                 return _invalid_mass_properties(surface_area, "ambiguous-shells")
+        if saw_inside and saw_outside:
+            return _invalid_mass_properties(surface_area, "ambiguous-shells")
+        if saw_inside:
+            depth[inner] += 1
 
     total_vol_terms: list[float] = []
     total_mx_terms: list[float] = []
@@ -754,8 +825,7 @@ def compute_mass_properties_from_flags(
     total_mz_terms: list[float] = []
 
     for i, comp in enumerate(comp_data):
-        depth = sum(1 for j in range(k) if j != i and contains[j][i])
-        nest_sign = 1.0 if depth % 2 == 0 else -1.0
+        nest_sign = 1.0 if depth[i] % 2 == 0 else -1.0
         total_vol_terms.append(nest_sign * comp["abs_vol"])
         total_mx_terms.append(nest_sign * comp["pos_mx"])
         total_my_terms.append(nest_sign * comp["pos_my"])

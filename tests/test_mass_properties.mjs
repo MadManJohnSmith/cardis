@@ -283,6 +283,31 @@ test("formatInvalidVolumeNotice describes ambiguous-shells clearly", () => {
   assert.match(notice, /Ambiguous or overlapping shells/);
 });
 
+test("formatInvalidVolumeNotice describes shell-complexity-limit and preserves anti-masking", () => {
+  const notice = formatInvalidVolumeNotice("shell-complexity-limit");
+  assert.match(notice, /Too many overlapping shells/);
+  const snap = buildMassPropertiesSnapshot({
+    fileName: "concentric.CATPart",
+    bbox: { min: [-10, -10, -10], max: [10, 10, 10] },
+    massProperties: {
+      surface_area: 1234.5,
+      volume: null,
+      centroid: null,
+      volume_valid: false,
+      volume_invalid_reason: "shell-complexity-limit",
+    },
+    unit: "mm",
+    materialId: "aluminum-6061",
+    densityGcm3: 2.7,
+  });
+  assert.equal(snap.surface_area, 1234.5);
+  assert.equal(snap.volume_valid, false);
+  assert.equal(snap.volume_invalid_reason, "shell-complexity-limit");
+  assert.equal(snap.volume, null);
+  assert.equal(snap.center_of_gravity, null);
+  assert.equal(snap.mass_g, null);
+});
+
 test("computeAssemblyMassRollup does not count loaded predecoded meshes without mass_properties as unresolved", () => {
   const pool = new GeometryPool();
   pool.set("LoadedFlatPart", {

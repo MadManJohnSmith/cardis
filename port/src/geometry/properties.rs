@@ -25,6 +25,18 @@ use serde::Serialize;
 use crate::geometry::e5_planar::fsum;
 use crate::geometry::mesh::{MeshStats, edge_key};
 
+/// Maximum number of overlapping component AABB pairs evaluated during
+/// multi-shell resolution before failing closed.
+const MAX_OVERLAPPING_SHELL_PAIRS: usize = 4_096;
+
+/// Maximum combined broad-phase, triangle-pair intersection, and solid-angle
+/// winding evaluations allowed during a single multi-shell resolution call.
+const MAX_MULTI_SHELL_WORK: usize = 2_000_000;
+
+/// Machine-readable reason emitted when a multi-shell mesh exceeds its
+/// broad-phase or pairwise work budget.
+const SHELL_COMPLEXITY_REASON: &str = "shell-complexity-limit";
+
 /// Additive geometric mass properties block emitted on the WASM decode result.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MassProperties {
@@ -127,6 +139,82 @@ enum PointClass {
     Inside,
     Outside,
     Boundary,
+    BudgetExceeded,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IntersectOutcome {
+    Disjoint,
+    Intersecting,
+    BudgetExceeded,
+}
+
+/// 1D sweep-and-prune broad phase over component AABBs sorted along their
+/// widest-spread axis. Returns all unordered pairs ``(a, b)`` with ``a < b``
+/// whose 3D AABBs overlap, failing closed if either the pair cap or work
+/// budget is exceeded.
+fn find_overlapping_component_pairs(
+    comp_data: &[ComponentData],
+    work_used: &mut usize,
+) -> Result<Vec<(usize, usize)>, ()> {
+    let k = comp_data.len();
+    let mut g_min = [f64::INFINITY; 3];
+    let mut g_max = [f64::NEG_INFINITY; 3];
+    for comp in comp_data {
+        for d in 0..3 {
+            if comp.min[d] < g_min[d] {
+                g_min[d] = comp.min[d];
+            }
+            if comp.max[d] > g_max[d] {
+                g_max[d] = comp.max[d];
+            }
+        }
+    }
+    let spread = [
+        g_max[0] - g_min[0],
+        g_max[1] - g_min[1],
+        g_max[2] - g_min[2],
+    ];
+    let axis = if spread[0] >= spread[1] && spread[0] >= spread[2] {
+        0
+    } else if spread[1] >= spread[0] && spread[1] >= spread[2] {
+        1
+    } else {
+        2
+    };
+
+    let mut order: Vec<usize> = (0..k).collect();
+    order.sort_by(|&a, &b| {
+        comp_data[a].min[axis]
+            .total_cmp(&comp_data[b].min[axis])
+            .then_with(|| comp_data[a].max[axis].total_cmp(&comp_data[b].max[axis]))
+            .then_with(|| a.cmp(&b))
+    });
+
+    let mut active: Vec<usize> = Vec::new();
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+
+    for idx in order {
+        let cur_min = comp_data[idx].min;
+        let cur_max = comp_data[idx].max;
+        active.retain(|&prev| comp_data[prev].max[axis] >= cur_min[axis]);
+        for &prev in &active {
+            *work_used += 1;
+            if *work_used > MAX_MULTI_SHELL_WORK {
+                return Err(());
+            }
+            if aabbs_overlap(comp_data[prev].min, comp_data[prev].max, cur_min, cur_max) {
+                if pairs.len() >= MAX_OVERLAPPING_SHELL_PAIRS {
+                    return Err(());
+                }
+                let pair = if prev < idx { (prev, idx) } else { (idx, prev) };
+                pairs.push(pair);
+            }
+        }
+        active.push(idx);
+    }
+
+    Ok(pairs)
 }
 
 fn aabbs_overlap(a_min: [f64; 3], a_max: [f64; 3], b_min: [f64; 3], b_max: [f64; 3]) -> bool {
@@ -415,18 +503,24 @@ fn tri_verts(
 }
 
 /// Tests whether any triangle in ``comp_a`` intersects or touches any triangle
-/// in ``comp_b`` using AABB pre-filtering and a 1D sweep-and-prune pass.
+/// in ``comp_b`` using AABB pre-filtering and a 1D sweep-and-prune pass,
+/// enforcing ``MAX_MULTI_SHELL_WORK``.
 fn components_intersect(
     comp_a: &ComponentData,
     comp_b: &ComponentData,
     vertices: &[(f64, f64, f64)],
     triangles: &[(u32, u32, u32)],
-) -> bool {
+    work_used: &mut usize,
+) -> IntersectOutcome {
     let mut events: Vec<TriBox> = Vec::new();
     let mut count_a = 0usize;
     let mut count_b = 0usize;
 
     for &tri_idx in &comp_a.tri_indices {
+        *work_used += 1;
+        if *work_used > MAX_MULTI_SHELL_WORK {
+            return IntersectOutcome::BudgetExceeded;
+        }
         let (tmin, tmax) = tri_aabb(tri_idx, vertices, triangles);
         if aabbs_overlap(tmin, tmax, comp_b.min, comp_b.max) {
             events.push(TriBox {
@@ -439,10 +533,14 @@ fn components_intersect(
         }
     }
     if count_a == 0 {
-        return false;
+        return IntersectOutcome::Disjoint;
     }
 
     for &tri_idx in &comp_b.tri_indices {
+        *work_used += 1;
+        if *work_used > MAX_MULTI_SHELL_WORK {
+            return IntersectOutcome::BudgetExceeded;
+        }
         let (tmin, tmax) = tri_aabb(tri_idx, vertices, triangles);
         if aabbs_overlap(tmin, tmax, comp_a.min, comp_a.max) {
             events.push(TriBox {
@@ -455,7 +553,7 @@ fn components_intersect(
         }
     }
     if count_b == 0 {
-        return false;
+        return IntersectOutcome::Disjoint;
     }
 
     let ov_ext = [
@@ -486,10 +584,14 @@ fn components_intersect(
             active_b.retain(|b| b.max[axis] >= ev.min[axis]);
             let va = tri_verts(ev.tri_idx, vertices, triangles);
             for b in &active_b {
+                *work_used += 1;
+                if *work_used > MAX_MULTI_SHELL_WORK {
+                    return IntersectOutcome::BudgetExceeded;
+                }
                 if aabbs_overlap(ev.min, ev.max, b.min, b.max)
                     && triangles_intersect_3d(va, tri_verts(b.tri_idx, vertices, triangles))
                 {
-                    return true;
+                    return IntersectOutcome::Intersecting;
                 }
             }
             active_a.push(ev);
@@ -497,26 +599,32 @@ fn components_intersect(
             active_a.retain(|a| a.max[axis] >= ev.min[axis]);
             let vb = tri_verts(ev.tri_idx, vertices, triangles);
             for a in &active_a {
+                *work_used += 1;
+                if *work_used > MAX_MULTI_SHELL_WORK {
+                    return IntersectOutcome::BudgetExceeded;
+                }
                 if aabbs_overlap(a.min, a.max, ev.min, ev.max)
                     && triangles_intersect_3d(tri_verts(a.tri_idx, vertices, triangles), vb)
                 {
-                    return true;
+                    return IntersectOutcome::Intersecting;
                 }
             }
             active_b.push(ev);
         }
     }
 
-    false
+    IntersectOutcome::Disjoint
 }
 
 /// Exact Van Oosterom–Strackee solid-angle winding number classification of
-/// point ``p`` against closed oriented component ``comp``.
+/// point ``p`` against closed oriented component ``comp``, enforcing
+/// ``MAX_MULTI_SHELL_WORK``.
 fn classify_point_in_component(
     p: [f64; 3],
     vertices: &[(f64, f64, f64)],
     triangles: &[(u32, u32, u32)],
     comp: &ComponentData,
+    work_used: &mut usize,
 ) -> PointClass {
     if p[0] < comp.min[0]
         || p[0] > comp.max[0]
@@ -530,6 +638,10 @@ fn classify_point_in_component(
 
     let mut omega_terms: Vec<f64> = Vec::with_capacity(comp.tri_indices.len());
     for &tri_idx in &comp.tri_indices {
+        *work_used += 1;
+        if *work_used > MAX_MULTI_SHELL_WORK {
+            return PointClass::BudgetExceeded;
+        }
         let (ia, ib, ic) = triangles[tri_idx];
         let (vax, vay, vaz) = vertices[ia as usize];
         let (vbx, vby, vbz) = vertices[ib as usize];
@@ -763,8 +875,16 @@ pub fn compute_mass_properties_from_flags(
             pos_mx: orient_sign * mx_sum,
             pos_my: orient_sign * my_sum,
             pos_mz: orient_sign * mz_sum,
-            min,
-            max,
+            min: [
+                normalize_zero(min[0]),
+                normalize_zero(min[1]),
+                normalize_zero(min[2]),
+            ],
+            max: [
+                normalize_zero(max[0]),
+                normalize_zero(max[1]),
+                normalize_zero(max[2]),
+            ],
             probe_points,
         });
     }
@@ -787,73 +907,84 @@ pub fn compute_mass_properties_from_flags(
     }
 
     let k = comp_data.len();
+    let mut work_used = 0usize;
+    let Ok(overlapping_pairs) = find_overlapping_component_pairs(&comp_data, &mut work_used) else {
+        return invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON);
+    };
+
     // First prove every pair of components with overlapping AABBs has disjoint
     // surfaces; any triangle intersection or touch makes the multi-shell
     // volume ambiguous.
-    for i in 0..k {
-        for j in (i + 1)..k {
-            if aabbs_overlap(
-                comp_data[i].min,
-                comp_data[i].max,
-                comp_data[j].min,
-                comp_data[j].max,
-            ) && components_intersect(&comp_data[i], &comp_data[j], vertices, triangles)
-            {
+    for &(a, b) in &overlapping_pairs {
+        match components_intersect(
+            &comp_data[a],
+            &comp_data[b],
+            vertices,
+            triangles,
+            &mut work_used,
+        ) {
+            IntersectOutcome::Disjoint => {}
+            IntersectOutcome::Intersecting => {
                 return invalid_mass_properties(surface_area, "ambiguous-shells");
+            }
+            IntersectOutcome::BudgetExceeded => {
+                return invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON);
             }
         }
     }
 
-    // contains[outer][inner] == true iff inner component is strictly inside outer component.
-    let mut contains = vec![vec![false; k]; k];
-    for i in 0..k {
-        for j in 0..k {
-            if i == j {
-                continue;
-            }
-            if !aabbs_overlap(
-                comp_data[i].min,
-                comp_data[i].max,
-                comp_data[j].min,
-                comp_data[j].max,
+    // Track per-component nesting depth directly in O(k) memory. Checking
+    // containment only when abs_vol(inner) < abs_vol(outer) and AABB(inner) is
+    // contained in AABB(outer) halves winding checks and prevents mutual
+    // containment by construction.
+    let mut depth = vec![0usize; k];
+    for &(a, b) in &overlapping_pairs {
+        let (inner, outer) = if comp_data[a].abs_vol < comp_data[b].abs_vol
+            && aabb_contained_in(
+                comp_data[a].min,
+                comp_data[a].max,
+                comp_data[b].min,
+                comp_data[b].max,
             ) {
-                continue;
-            }
-            let mut saw_inside = false;
-            let mut saw_outside = false;
-            for &p in &comp_data[i].probe_points {
-                match classify_point_in_component(p, vertices, triangles, &comp_data[j]) {
-                    PointClass::Inside => saw_inside = true,
-                    PointClass::Outside => saw_outside = true,
-                    PointClass::Boundary => {
-                        return invalid_mass_properties(surface_area, "ambiguous-shells");
-                    }
-                }
-            }
-            if saw_inside && saw_outside {
-                return invalid_mass_properties(surface_area, "ambiguous-shells");
-            }
-            if saw_inside {
-                if comp_data[i].abs_vol >= comp_data[j].abs_vol
-                    || !aabb_contained_in(
-                        comp_data[i].min,
-                        comp_data[i].max,
-                        comp_data[j].min,
-                        comp_data[j].max,
-                    )
-                {
+            (a, b)
+        } else if comp_data[b].abs_vol < comp_data[a].abs_vol
+            && aabb_contained_in(
+                comp_data[b].min,
+                comp_data[b].max,
+                comp_data[a].min,
+                comp_data[a].max,
+            )
+        {
+            (b, a)
+        } else {
+            continue;
+        };
+
+        let mut saw_inside = false;
+        let mut saw_outside = false;
+        for &p in &comp_data[inner].probe_points {
+            match classify_point_in_component(
+                p,
+                vertices,
+                triangles,
+                &comp_data[outer],
+                &mut work_used,
+            ) {
+                PointClass::Inside => saw_inside = true,
+                PointClass::Outside => saw_outside = true,
+                PointClass::Boundary => {
                     return invalid_mass_properties(surface_area, "ambiguous-shells");
                 }
-                contains[j][i] = true;
+                PointClass::BudgetExceeded => {
+                    return invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON);
+                }
             }
         }
-    }
-
-    for (i, row_i) in contains.iter().enumerate() {
-        for (j, &i_contains_j) in row_i.iter().enumerate().skip(i + 1) {
-            if i_contains_j && contains[j][i] {
-                return invalid_mass_properties(surface_area, "ambiguous-shells");
-            }
+        if saw_inside && saw_outside {
+            return invalid_mass_properties(surface_area, "ambiguous-shells");
+        }
+        if saw_inside {
+            depth[inner] += 1;
         }
     }
 
@@ -863,8 +994,11 @@ pub fn compute_mass_properties_from_flags(
     let mut total_mz_terms: Vec<f64> = Vec::with_capacity(k);
 
     for (i, comp) in comp_data.iter().enumerate() {
-        let depth = (0..k).filter(|&j| j != i && contains[j][i]).count();
-        let nest_sign = if depth % 2 == 0 { 1.0 } else { -1.0 };
+        let nest_sign = if depth[i].is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
         total_vol_terms.push(nest_sign * comp.abs_vol);
         total_mx_terms.push(nest_sign * comp.pos_mx);
         total_my_terms.push(nest_sign * comp.pos_my);
@@ -1236,5 +1370,77 @@ mod tests {
             props.volume_invalid_reason.as_deref(),
             Some("ambiguous-shells")
         );
+    }
+
+    fn regular_tetrahedron(scale: f64, offset: (f64, f64, f64)) -> TestMesh {
+        let (ox, oy, oz) = offset;
+        let vertices = vec![
+            (ox + scale, oy + scale, oz + scale),
+            (ox + scale, oy - scale, oz - scale),
+            (ox - scale, oy + scale, oz - scale),
+            (ox - scale, oy - scale, oz + scale),
+        ];
+        // Outward CCW faces
+        let triangles = vec![(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)];
+        (vertices, triangles)
+    }
+
+    #[test]
+    fn three_level_nested_shells_exact_volume_and_centroid() {
+        // Outer 10x10x10 (vol 1000) - cavity 6x6x6 (vol 216) + inner island 2x2x2 (vol 8) = 792
+        let outer = box_mesh(0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+        let cavity = box_mesh(2.0, 2.0, 2.0, 8.0, 8.0, 8.0);
+        let island = box_mesh(4.0, 4.0, 4.0, 6.0, 6.0, 6.0);
+        let (v, t) = combine_meshes(&[outer, cavity, island]);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(props.volume_valid);
+        assert_eq!(props.volume_invalid_reason, None);
+        assert!((props.volume.unwrap() - 792.0).abs() < 1e-9);
+        let c = props.centroid.unwrap();
+        assert!((c[0] - 5.0).abs() < 1e-9);
+        assert!((c[1] - 5.0).abs() < 1e-9);
+        assert!((c[2] - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn many_disjoint_tetrahedra_exact_properties() {
+        let count = 4_000usize;
+        let meshes: Vec<TestMesh> = (0..count)
+            .map(|m| regular_tetrahedron(1.0, (m as f64 * 10.0, 0.0, 0.0)))
+            .collect();
+        let (v, t) = combine_meshes(&meshes);
+        let props = compute_mass_properties_from_flags(&v, &t, true, true, true);
+        assert!(props.volume_valid);
+        assert_eq!(props.volume_invalid_reason, None);
+        // Volume of regular tetrahedron with vertices (+-1, +-1, +-1) is 8/3
+        let expected_vol = (count as f64) * (8.0 / 3.0);
+        assert!((props.volume.unwrap() - expected_vol).abs() < 1e-7);
+        let c = props.centroid.unwrap();
+        let expected_cx = ((count - 1) as f64 * 10.0) / 2.0;
+        assert!((c[0] - expected_cx).abs() < 1e-7);
+        assert!(c[1].abs() < 1e-9);
+        assert!(c[2].abs() < 1e-9);
+    }
+
+    #[test]
+    fn concentric_shells_exceeding_pair_budget_fail_closed() {
+        // 100 concentric tetrahedra produce 100 * 99 / 2 = 4,950 > MAX_OVERLAPPING_SHELL_PAIRS (4,096)
+        let count = 100usize;
+        let meshes: Vec<TestMesh> = (0..count)
+            .map(|m| regular_tetrahedron(1.0 + 0.05 * (m as f64), (0.0, 0.0, 0.0)))
+            .collect();
+        let (v, t) = combine_meshes(&meshes);
+        let props = compute_mass_properties_from_flags(&v, &t, true, true, true);
+        assert!(!props.volume_valid);
+        assert_eq!(props.volume, None);
+        assert_eq!(props.centroid, None);
+        assert_eq!(
+            props.volume_invalid_reason.as_deref(),
+            Some(SHELL_COMPLEXITY_REASON)
+        );
+        assert!(props.surface_area > 0.0);
     }
 }
