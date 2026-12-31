@@ -2248,9 +2248,167 @@ export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
   return bar;
 }
 
+function formatAssemblyMassRollupMetrics(rollup, unit, densityGcm3) {
+  const hasSolids = Boolean(rollup && rollup.includedSolidCount > 0);
+  return {
+    "surface-area":
+      rollup && rollup.totalSurfaceArea !== null ? formatMassArea(rollup.totalSurfaceArea, unit) : "—",
+    "total-volume": hasSolids ? formatMassVolume(rollup.totalVolume, unit) : "—",
+    "world-cog": hasSolids && rollup.worldCentroid ? formatPoint(rollup.worldCentroid, unit) : "—",
+    "total-mass": hasSolids ? formatMass(computeMassGrams(rollup.totalVolume, densityGcm3)) : "—",
+  };
+}
+
+function formatAssemblyMassExcludedText(rollup) {
+  const excludedParts = [];
+  if (rollup) {
+    if (rollup.excludedUnresolved > 0) excludedParts.push(`${rollup.excludedUnresolved} unresolved`);
+    if (rollup.excludedUndecodable > 0) excludedParts.push(`${rollup.excludedUndecodable} undecodable`);
+    if (rollup.excludedOpenShell > 0) excludedParts.push(`${rollup.excludedOpenShell} open-shell`);
+    if (rollup.excludedUnavailable > 0) excludedParts.push(`${rollup.excludedUnavailable} without mass data`);
+  }
+  return excludedParts.length > 0 ? `Excluded from volume/mass: ${excludedParts.join(", ")}` : null;
+}
+
+function hasClassName(el, cls) {
+  if (!el) return false;
+  if (el.classList && typeof el.classList.contains === "function") {
+    return el.classList.contains(cls);
+  }
+  if (typeof el.className === "string") {
+    return el.className.split(/\s+/).includes(cls);
+  }
+  return false;
+}
+
+function isDescendantOf(node, ancestor) {
+  if (!node || !ancestor) return false;
+  if (typeof ancestor.contains === "function") {
+    return ancestor.contains(node);
+  }
+  let cur = node;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parentNode || cur.parentElement || null;
+  }
+  return false;
+}
+
 /**
- * Creates the Assembly Mass Rollup strip DOM element displayed next to the
- * Summary Bar in Assembly mode.
+ * Updates an existing `.assembly-mass-rollup` element in place so active
+ * controls (`.unit-btn`, `select.assembly-mass-select`) remain attached and
+ * preserve keyboard focus across unit/material changes (WCAG 2.2 SC 2.4.3).
+ *
+ * @param {any} strip - Existing `.assembly-mass-rollup` element
+ * @param {Object} rollup - Result of computeAssemblyMassRollup(...)
+ * @param {Object} [options={}]
+ * @param {string} [options.unit="mm"]
+ * @param {string} [options.materialId="aluminum-6061"]
+ * @param {number} [options.densityGcm3=2.7]
+ * @param {(unit: string) => void} [options.onUnitChange]
+ * @param {(materialId: string, density: number) => void} [options.onMaterialChange]
+ * @param {any} [doc=null]
+ * @returns {any}
+ */
+export function updateAssemblyMassRollupElement(strip, rollup, options = {}, doc = null) {
+  if (!strip) return strip;
+  const d =
+    doc ||
+    strip.ownerDocument ||
+    (typeof document !== "undefined" ? document : createMinimalDocument());
+  const unit = options.unit || DEFAULT_UNIT;
+  const materialId = options.materialId || DEFAULT_MATERIAL_ID;
+  const densityGcm3 =
+    typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3)
+      ? options.densityGcm3
+      : DEFAULT_DENSITY_GCM3;
+
+  if (strip._massRollupHandlers) {
+    if (typeof options.onUnitChange === "function") {
+      strip._massRollupHandlers.onUnitChange = options.onUnitChange;
+    }
+    if (typeof options.onMaterialChange === "function") {
+      strip._massRollupHandlers.onMaterialChange = options.onMaterialChange;
+    }
+  }
+
+  const unitButtons =
+    typeof strip.querySelectorAll === "function" ? strip.querySelectorAll(".unit-btn") : [];
+  for (const btn of unitButtons) {
+    const u = typeof btn.getAttribute === "function" ? btn.getAttribute("data-unit") : null;
+    const isActive = u === unit;
+    btn.className = isActive ? "unit-btn active" : "unit-btn";
+    if (typeof btn.setAttribute === "function") {
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    }
+  }
+
+  const matSelect =
+    typeof strip.querySelector === "function"
+      ? strip.querySelector("select.assembly-mass-select")
+      : null;
+  if (matSelect) {
+    if (matSelect.value !== materialId) {
+      matSelect.value = materialId;
+    }
+    const opts = Array.isArray(matSelect.children)
+      ? matSelect.children
+      : matSelect.options
+        ? Array.from(matSelect.options)
+        : [];
+    for (const opt of opts) {
+      if (opt && "value" in opt) {
+        opt.selected = opt.value === materialId;
+      }
+    }
+  }
+
+  const metrics = formatAssemblyMassRollupMetrics(rollup, unit, densityGcm3);
+  const metricKeys = ["surface-area", "total-volume", "world-cog", "total-mass"];
+  let updatedByKey = 0;
+  if (typeof strip.querySelector === "function") {
+    for (const key of metricKeys) {
+      const dd = strip.querySelector(`[data-mass-metric="${key}"]`);
+      if (dd) {
+        dd.textContent = metrics[key];
+        updatedByKey += 1;
+      }
+    }
+  }
+  if (updatedByKey < metricKeys.length && typeof strip.querySelectorAll === "function") {
+    const dds = strip.querySelectorAll("dd");
+    for (let i = 0; i < metricKeys.length && i < dds.length; i++) {
+      dds[i].textContent = metrics[metricKeys[i]];
+    }
+  }
+
+  const excludedText = formatAssemblyMassExcludedText(rollup);
+  const existingNote =
+    typeof strip.querySelector === "function"
+      ? strip.querySelector(".assembly-mass-excluded")
+      : null;
+  if (excludedText) {
+    if (existingNote) {
+      existingNote.textContent = excludedText;
+    } else {
+      const note = d.createElement("div");
+      note.className = "assembly-mass-excluded";
+      note.textContent = excludedText;
+      strip.appendChild(note);
+    }
+  } else if (existingNote) {
+    if (existingNote.parentNode && typeof existingNote.parentNode.removeChild === "function") {
+      existingNote.parentNode.removeChild(existingNote);
+    } else if (typeof existingNote.remove === "function") {
+      existingNote.remove();
+    }
+  }
+
+  return strip;
+}
+
+/**
+ * Creates the Assembly Mass Rollup DOM strip shown in Assembly Mode.
  *
  * @param {Object} rollup - Result of computeAssemblyMassRollup(...)
  * @param {Object} [options={}]
@@ -2273,6 +2431,10 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
 
   const strip = d.createElement("div");
   strip.className = "assembly-mass-rollup";
+  strip._massRollupHandlers = {
+    onUnitChange: typeof options.onUnitChange === "function" ? options.onUnitChange : null,
+    onMaterialChange: typeof options.onMaterialChange === "function" ? options.onMaterialChange : null,
+  };
 
   const head = d.createElement("div");
   head.className = "assembly-mass-head";
@@ -2296,9 +2458,11 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
     btn.setAttribute("data-unit", u);
     btn.setAttribute("aria-pressed", u === unit ? "true" : "false");
     btn.textContent = u;
-    if (typeof options.onUnitChange === "function") {
-      btn.addEventListener("click", () => options.onUnitChange(u));
-    }
+    btn.addEventListener("click", () => {
+      if (typeof strip._massRollupHandlers?.onUnitChange === "function") {
+        strip._massRollupHandlers.onUnitChange(u);
+      }
+    });
     unitGroup.appendChild(btn);
   }
   controls.appendChild(unitGroup);
@@ -2314,14 +2478,13 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
     if (preset.id === materialId) opt.selected = true;
     matSelect.appendChild(opt);
   }
-  if (typeof options.onMaterialChange === "function") {
-    matSelect.addEventListener("change", (ev) => {
-      const p = getMaterialPreset(ev.target.value);
-      if (p && typeof p.densityGcm3 === "number") {
-        options.onMaterialChange(p.id, p.densityGcm3);
-      }
-    });
-  }
+  matSelect.value = materialId;
+  matSelect.addEventListener("change", (ev) => {
+    const p = getMaterialPreset(ev.target.value);
+    if (p && typeof p.densityGcm3 === "number" && typeof strip._massRollupHandlers?.onMaterialChange === "function") {
+      strip._massRollupHandlers.onMaterialChange(p.id, p.densityGcm3);
+    }
+  });
   controls.appendChild(matSelect);
   head.appendChild(controls);
   strip.appendChild(head);
@@ -2329,49 +2492,31 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   const dl = d.createElement("dl");
   dl.className = "assembly-mass-grid";
 
-  function addMetric(label, value, emphasis = false) {
+  function addMetric(key, label, value, emphasis = false) {
     const row = d.createElement("div");
     row.className = emphasis ? "mass-row mass-row-total" : "mass-row";
     const dt = d.createElement("dt");
     dt.textContent = label;
     const dd = d.createElement("dd");
+    dd.setAttribute("data-mass-metric", key);
     dd.textContent = value;
     row.appendChild(dt);
     row.appendChild(dd);
     dl.appendChild(row);
   }
 
-  const hasSolids = rollup && rollup.includedSolidCount > 0;
-  addMetric(
-    "Surface area",
-    rollup && rollup.totalSurfaceArea !== null ? formatMassArea(rollup.totalSurfaceArea, unit) : "—",
-  );
-  addMetric(
-    "Total volume",
-    hasSolids ? formatMassVolume(rollup.totalVolume, unit) : "—",
-  );
-  addMetric(
-    "World CoG",
-    hasSolids && rollup.worldCentroid ? formatPoint(rollup.worldCentroid, unit) : "—",
-  );
-  addMetric(
-    "Total mass",
-    hasSolids ? formatMass(computeMassGrams(rollup.totalVolume, densityGcm3)) : "—",
-    true,
-  );
+  const metrics = formatAssemblyMassRollupMetrics(rollup, unit, densityGcm3);
+  addMetric("surface-area", "Surface area", metrics["surface-area"]);
+  addMetric("total-volume", "Total volume", metrics["total-volume"]);
+  addMetric("world-cog", "World CoG", metrics["world-cog"]);
+  addMetric("total-mass", "Total mass", metrics["total-mass"], true);
   strip.appendChild(dl);
 
-  const excludedParts = [];
-  if (rollup) {
-    if (rollup.excludedUnresolved > 0) excludedParts.push(`${rollup.excludedUnresolved} unresolved`);
-    if (rollup.excludedUndecodable > 0) excludedParts.push(`${rollup.excludedUndecodable} undecodable`);
-    if (rollup.excludedOpenShell > 0) excludedParts.push(`${rollup.excludedOpenShell} open-shell`);
-    if (rollup.excludedUnavailable > 0) excludedParts.push(`${rollup.excludedUnavailable} without mass data`);
-  }
-  if (excludedParts.length > 0) {
+  const excludedText = formatAssemblyMassExcludedText(rollup);
+  if (excludedText) {
     const note = d.createElement("div");
     note.className = "assembly-mass-excluded";
-    note.textContent = `Excluded from volume/mass: ${excludedParts.join(", ")}`;
+    note.textContent = excludedText;
     strip.appendChild(note);
   }
 
@@ -2786,30 +2931,63 @@ export class AssemblyUI {
     this.lastMassRollup = rollup;
     if (!this.massRollupContainer) return rollup;
 
-    const el = createAssemblyMassRollupElement(
-      rollup,
-      {
-        unit: this.massUnit,
-        materialId: this.massMaterialId,
-        densityGcm3: this.massDensityGcm3,
-        onUnitChange: (nextUnit) => {
-          this.massUnit = nextUnit;
-          this.renderMassRollup();
-          const selected = this.getSelectedInstance();
-          if (selected) this.renderInspector(selected);
-        },
-        onMaterialChange: (nextMatId, nextDensity) => {
-          this.massMaterialId = nextMatId;
-          this.massDensityGcm3 = nextDensity;
-          this.renderMassRollup();
-          const selected = this.getSelectedInstance();
-          if (selected) this.renderInspector(selected);
-        },
+    const rollupOptions = {
+      unit: this.massUnit,
+      materialId: this.massMaterialId,
+      densityGcm3: this.massDensityGcm3,
+      onUnitChange: (nextUnit) => {
+        this.massUnit = nextUnit;
+        this.renderMassRollup();
+        const selected = this.getSelectedInstance();
+        if (selected) this.renderInspector(selected);
       },
-      this.doc,
-    );
+      onMaterialChange: (nextMatId, nextDensity) => {
+        this.massMaterialId = nextMatId;
+        this.massDensityGcm3 = nextDensity;
+        this.renderMassRollup();
+        const selected = this.getSelectedInstance();
+        if (selected) this.renderInspector(selected);
+      },
+    };
+
+    let existing = null;
+    if (typeof this.massRollupContainer.querySelector === "function") {
+      existing = this.massRollupContainer.querySelector(".assembly-mass-rollup");
+    } else if (Array.isArray(this.massRollupContainer.children)) {
+      existing =
+        this.massRollupContainer.children.find((c) => hasClassName(c, "assembly-mass-rollup")) || null;
+    }
+
+    if (
+      existing &&
+      typeof existing.querySelector === "function" &&
+      existing.querySelector(".assembly-mass-grid")
+    ) {
+      updateAssemblyMassRollupElement(existing, rollup, rollupOptions, this.doc);
+      this.massRollupContainer.hidden = false;
+      return rollup;
+    }
+
+    let focusSelector = null;
+    const active = this.doc && this.doc.activeElement ? this.doc.activeElement : null;
+    if (active && isDescendantOf(active, this.massRollupContainer)) {
+      const unitAttr = typeof active.getAttribute === "function" ? active.getAttribute("data-unit") : null;
+      if (unitAttr && hasClassName(active, "unit-btn")) {
+        focusSelector = `.unit-btn[data-unit="${unitAttr}"]`;
+      } else if (hasClassName(active, "assembly-mass-select")) {
+        focusSelector = "select.assembly-mass-select";
+      }
+    }
+
+    const el = createAssemblyMassRollupElement(rollup, rollupOptions, this.doc);
     this.massRollupContainer.hidden = false;
     this.massRollupContainer.replaceChildren(el);
+    if (focusSelector && typeof el.querySelector === "function") {
+      const restored = el.querySelector(focusSelector);
+      if (restored && typeof restored.focus === "function") {
+        restored.focus();
+      }
+    }
     return rollup;
   }
 

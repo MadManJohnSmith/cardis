@@ -2042,6 +2042,98 @@ test("Flat preview manifest and all-origin-identity assemblies hide explode tool
 });
 
 /* -------------------------------------------------------------------------- */
+/* Test 32: A11y — Mass rollup updates preserve keyboard focus (WCAG 2.4.3)   */
+/* -------------------------------------------------------------------------- */
+test("A11y: Mass rollup unit and material changes preserve focus and restore on external replacement", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const massRollupContainer = doc.createElement("div");
+  doc.body.appendChild(treeContainer);
+  doc.body.appendChild(inspectorContainer);
+  doc.body.appendChild(massRollupContainer);
+
+  const pool = {
+    get(partNumber) {
+      if (partNumber === "PartA") {
+        return {
+          summary: {
+            bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+            mass_properties: {
+              surface_area: 18400,
+              volume: 120000,
+              centroid: [10, 50, 30],
+              volume_valid: true,
+              volume_invalid_reason: null,
+            },
+          },
+        };
+      }
+      return null;
+    },
+  };
+
+  const ui = new AssemblyUI({
+    document: doc,
+    scene: { geometryPool: pool },
+    treeContainer,
+    inspectorContainer,
+    massRollupContainer,
+  });
+
+  ui.setAssembly({
+    product_name: "FocusAsm.CATProduct",
+    instances: [
+      {
+        instance_name: "PartA.1",
+        part_number: "PartA",
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+    ],
+  });
+  ui.selectInstance("PartA.1");
+
+  const inBtn = massRollupContainer.querySelector('.unit-btn[data-unit="in"]');
+  const matSelect = massRollupContainer.querySelector("select.assembly-mass-select");
+  assert.ok(inBtn && matSelect, "Mass rollup must render unit buttons and material select");
+
+  // Activate unit button while focused: focus must stay on the same button node
+  inBtn.focus();
+  assert.equal(doc.activeElement, inBtn);
+  inBtn.click();
+  assert.equal(doc.activeElement, inBtn, "Unit change must keep focus on the active .unit-btn");
+  assert.equal(massRollupContainer.querySelector('.unit-btn[data-unit="in"]'), inBtn);
+  assert.equal(inBtn.getAttribute("aria-pressed"), "true");
+  assert.ok(inspectorContainer.innerHTML.includes("in³"), "Inspector must re-render with updated unit");
+
+  // Change material while select is focused: focus must stay on the same select node
+  matSelect.focus();
+  assert.equal(doc.activeElement, matSelect);
+  matSelect.value = "steel-304";
+  matSelect.dispatchEvent({ type: "change" });
+  assert.equal(doc.activeElement, matSelect, "Material change must keep focus on select.assembly-mass-select");
+  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect);
+  assert.ok(inspectorContainer.innerHTML.includes("960.0 g"), "Inspector must re-render with updated material mass");
+
+  // External container replacement fallback: focus is restored to the matching control selector
+  const staleStrip = doc.createElement("div");
+  staleStrip.className = "assembly-mass-rollup";
+  const staleBtn = doc.createElement("button");
+  staleBtn.className = "unit-btn active";
+  staleBtn.setAttribute("data-unit", "in");
+  staleStrip.appendChild(staleBtn);
+  massRollupContainer.replaceChildren(staleStrip);
+  staleBtn.focus();
+  assert.equal(doc.activeElement, staleBtn);
+
+  ui.renderMassRollup();
+  const restoredBtn = massRollupContainer.querySelector('.unit-btn[data-unit="in"]');
+  assert.ok(restoredBtn && restoredBtn !== staleBtn, "Fresh rollup must be mounted when grid is missing");
+  assert.equal(doc.activeElement, restoredBtn, "Focus must be restored to matching .unit-btn selector");
+});
+
+/* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
 async function run() {
