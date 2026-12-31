@@ -461,7 +461,7 @@ def test_empty_part_keeps_the_path_seam_l2_error(tmp_path: Path) -> None:
     report = _run_parts(tmp_path, [("empty-dev", b"")])
 
     reference = runner_mod._measure_l2(
-        tmp_path / "parts" / "empty-dev.CATPart", tmp_path / "empty.ply"
+        tmp_path / "corpus" / "fixture" / "parts" / "empty-dev.CATPart", tmp_path / "empty.ply"
     )
     l2 = {r["path"]: r for r in report["files"]}["parts/empty-dev.CATPart"]["l2"]
     assert reference["error_class"] == runner_mod.L2_EXPORT_CRASH
