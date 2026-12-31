@@ -145,6 +145,24 @@ export function computeParallelClearance(
 }
 
 /**
+ * Compact on-canvas badge label for a stored measurement record.
+ */
+export function formatMeasurementBadge(entry, unit = "mm") {
+  if (!entry) return "";
+  const u = normalizeUnit(unit);
+  if (entry.type === "distance") {
+    return formatLength(entry.distanceMm, u);
+  }
+  if (entry.type === "angle") {
+    return formatAngle(entry.angleDeg);
+  }
+  if (entry.type === "parallel") {
+    return formatLength(entry.distanceMm, u);
+  }
+  return "";
+}
+
+/**
  * Human-readable monospace summary line for a stored measurement record.
  */
 export function formatMeasurementRow(entry, unit = "mm") {
@@ -165,6 +183,85 @@ export function formatMeasurementRow(entry, unit = "mm") {
     return `Parallel faces · ${dist} (clearance)${warn}`;
   }
   return "";
+}
+
+function formatCsvNumber(v, sigFigs = 5) {
+  if (!Number.isFinite(v)) return "0";
+  const rounded = Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(sigFigs));
+  return String(rounded);
+}
+
+function csvEscape(value) {
+  const str = String(value ?? "");
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Plain-text summary of all saved measurements for clipboard copy.
+ */
+export function formatMeasurementsText(entries, unit = "mm") {
+  if (!Array.isArray(entries) || entries.length === 0) return "";
+  const u = normalizeUnit(unit);
+  return entries
+    .map((entry, idx) => `${idx + 1}. ${formatMeasurementRow(entry, u)}`)
+    .filter((line) => line.length > 0)
+    .join("\n");
+}
+
+/**
+ * RFC-4180 CSV table of saved measurements with type, value, unit,
+ * axis deltas, and exploded status.
+ */
+export function formatMeasurementsCsv(entries, unit = "mm") {
+  const u = normalizeUnit(unit);
+  const header = "index,type,value,unit,dx,dy,dz,exploded";
+  if (!Array.isArray(entries) || entries.length === 0) return header;
+  const rows = [header];
+  entries.forEach((entry, idx) => {
+    if (!entry) return;
+    const index = String(idx + 1);
+    const exploded = entry.exploded ? "true" : "false";
+    if (entry.type === "distance") {
+      rows.push(
+        [
+          index,
+          "distance",
+          formatCsvNumber(convertLength(entry.distanceMm, u)),
+          u,
+          formatCsvNumber(convertLength(entry.dxMm, u)),
+          formatCsvNumber(convertLength(entry.dyMm, u)),
+          formatCsvNumber(convertLength(entry.dzMm, u)),
+          exploded,
+        ]
+          .map(csvEscape)
+          .join(","),
+      );
+    } else if (entry.type === "angle") {
+      const deg = Number.isFinite(entry.angleDeg) ? entry.angleDeg.toFixed(1) : "0.0";
+      rows.push(
+        [index, "angle", deg, "deg", "", "", "", exploded].map(csvEscape).join(","),
+      );
+    } else if (entry.type === "parallel") {
+      rows.push(
+        [
+          index,
+          "parallel",
+          formatCsvNumber(convertLength(entry.distanceMm, u)),
+          u,
+          "",
+          "",
+          "",
+          exploded,
+        ]
+          .map(csvEscape)
+          .join(","),
+      );
+    }
+  });
+  return rows.join("\n");
 }
 
 /**

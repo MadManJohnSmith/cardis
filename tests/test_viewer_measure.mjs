@@ -14,7 +14,10 @@ import {
   computeParallelClearance,
   convertLength,
   formatLength,
+  formatMeasurementBadge,
   formatMeasurementRow,
+  formatMeasurementsCsv,
+  formatMeasurementsText,
   formatSizeReadout,
   measurePrompt,
   unitAssumptionNote,
@@ -173,4 +176,102 @@ test("formatMeasurementRow formats all modes across units and preserves exploded
   assert.match(measurePrompt("distance", 0), /first point/);
   assert.match(measurePrompt("angle", 1), /second face/);
   assert.match(measurePrompt("parallel", 1), /parallel face/);
+});
+
+test("formatMeasurementBadge returns compact unit-aware labels for all modes", () => {
+  const dist = { type: "distance", distanceMm: 25.4 };
+  const angle = { type: "angle", angleDeg: 45.26 };
+  const parallel = { type: "parallel", distanceMm: 50.8 };
+
+  assert.equal(formatMeasurementBadge(dist, "mm"), "25.4 mm");
+  assert.equal(formatMeasurementBadge(dist, "cm"), "2.54 cm");
+  assert.equal(formatMeasurementBadge(dist, "in"), "1 in");
+
+  assert.equal(formatMeasurementBadge(angle, "mm"), "45.3°");
+  assert.equal(formatMeasurementBadge(angle, "in"), "45.3°");
+
+  assert.equal(formatMeasurementBadge(parallel, "mm"), "50.8 mm");
+  assert.equal(formatMeasurementBadge(parallel, "cm"), "5.08 cm");
+  assert.equal(formatMeasurementBadge(parallel, "in"), "2 in");
+
+  assert.equal(formatMeasurementBadge(null, "mm"), "");
+  assert.equal(formatMeasurementBadge({ type: "unknown" }, "mm"), "");
+});
+
+test("formatMeasurementsText formats multi-entry summaries across units and empty lists", () => {
+  assert.equal(formatMeasurementsText([], "mm"), "");
+  assert.equal(formatMeasurementsText(null, "mm"), "");
+
+  const entries = [
+    { type: "distance", distanceMm: 25.4, dxMm: 25.4, dyMm: 0, dzMm: 0, exploded: false },
+    { type: "angle", angleDeg: 90, exploded: false },
+    { type: "parallel", distanceMm: 50.8, exploded: true },
+  ];
+
+  const mmText = formatMeasurementsText(entries, "mm");
+  assert.equal(
+    mmText,
+    [
+      "1. Distance · 25.4 mm (dx 25.4 × dy 0 × dz 0)",
+      "2. Face angle · 90.0° (2 faces)",
+      `3. Parallel faces · 50.8 mm (clearance)${EXPLODED_VIEW_WARNING}`,
+    ].join("\n"),
+  );
+
+  const inText = formatMeasurementsText(entries, "in");
+  assert.equal(
+    inText,
+    [
+      "1. Distance · 1 in (dx 1 × dy 0 × dz 0)",
+      "2. Face angle · 90.0° (2 faces)",
+      `3. Parallel faces · 2 in (clearance)${EXPLODED_VIEW_WARNING}`,
+    ].join("\n"),
+  );
+
+  const cmText = formatMeasurementsText(entries, "cm");
+  assert.ok(cmText.includes("1. Distance · 2.54 cm (dx 2.54 × dy 0 × dz 0)"));
+  assert.ok(cmText.includes("3. Parallel faces · 5.08 cm (clearance)"));
+});
+
+test("formatMeasurementsCsv produces CSV table across modes, units, exploded flags, and empty lists", () => {
+  const header = "index,type,value,unit,dx,dy,dz,exploded";
+  assert.equal(formatMeasurementsCsv([], "mm"), header);
+  assert.equal(formatMeasurementsCsv(null, "in"), header);
+
+  const entries = [
+    { type: "distance", distanceMm: 1250, dxMm: 1000, dyMm: 750, dzMm: 0, exploded: false },
+    { type: "angle", angleDeg: 60.0, exploded: false },
+    { type: "parallel", distanceMm: 25.4, exploded: true },
+  ];
+
+  const mmCsv = formatMeasurementsCsv(entries, "mm");
+  assert.equal(
+    mmCsv,
+    [
+      header,
+      "1,distance,1250,mm,1000,750,0,false",
+      "2,angle,60.0,deg,,,,false",
+      "3,parallel,25.4,mm,,,,true",
+    ].join("\n"),
+  );
+
+  const cmCsv = formatMeasurementsCsv(entries, "cm");
+  assert.equal(
+    cmCsv,
+    [
+      header,
+      "1,distance,125,cm,100,75,0,false",
+      "2,angle,60.0,deg,,,,false",
+      "3,parallel,2.54,cm,,,,true",
+    ].join("\n"),
+  );
+
+  const inCsv = formatMeasurementsCsv(entries, "in");
+  const inRows = inCsv.split("\n");
+  assert.equal(inRows.length, 4);
+  assert.equal(inRows[0], header);
+  assert.equal(inRows[1].split(",").length, 8);
+  assert.equal(inRows[1].split(",")[3], "in");
+  assert.equal(inRows[2], "2,angle,60.0,deg,,,,false");
+  assert.equal(inRows[3], "3,parallel,1,in,,,,true");
 });

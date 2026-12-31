@@ -73,7 +73,10 @@ import {
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
+  formatMeasurementBadge,
   formatMeasurementRow,
+  formatMeasurementsCsv,
+  formatMeasurementsText,
   formatSizeReadout as formatMeasureSizeReadout,
   measurePrompt,
   normalizeUnit,
@@ -327,6 +330,7 @@ function renderFrame() {
   const h = renderSize.y;
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
+  updateMeasureLabelScales(camera, h);
   renderer.render(scene, camera);
 
   if (orientationGizmo && w > 0 && h > 0) {
@@ -4141,6 +4145,7 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
     }
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, w, h);
+    updateMeasureLabelScales(camera, h);
     renderer.render(scene, camera);
     return captureFn(w, h);
   } finally {
@@ -4202,6 +4207,7 @@ function captureSnapshotBlob(width, height, transparent) {
       }
       renderer.setScissorTest(false);
       renderer.setViewport(0, 0, w, h);
+      updateMeasureLabelScales(camera, h);
       renderer.render(scene, camera);
       if (typeof els.canvas.toBlob !== "function") {
         restore();
@@ -4459,14 +4465,21 @@ const measureReadout = document.getElementById("measure-readout");
 const measureListBox = document.getElementById("measure-list-box");
 const measureList = document.getElementById("measure-list");
 const measureUnitNote = document.getElementById("measure-unit-note");
+const measureCopyBtn = document.getElementById("measure-copy");
+const measureExportCsvBtn = document.getElementById("measure-export-csv");
 
 function disposeObject3D(obj) {
   if (!obj) return;
   obj.traverse((c) => {
     if (c.geometry) c.geometry.dispose();
     if (Array.isArray(c.material)) {
-      c.material.forEach((m) => m && m.dispose());
+      c.material.forEach((m) => {
+        if (!m) return;
+        if (m.map) m.map.dispose();
+        m.dispose();
+      });
     } else if (c.material) {
+      if (c.material.map) c.material.map.dispose();
       c.material.dispose();
     }
   });
@@ -4618,16 +4631,137 @@ function drawPendingPick() {
   requestRender();
 }
 
+function drawRoundedRect(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(x, y, width, height, r);
+  } else {
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + width, y, x + width, y + height, r);
+    ctx.arcTo(x + width, y + height, x, y + height, r);
+    ctx.arcTo(x, y + height, x, y, r);
+    ctx.arcTo(x, y, x + width, y, r);
+    ctx.closePath();
+  }
+}
+
+function makeMeasureLabelSprite(text, isActive) {
+  if (!text || typeof document === "undefined" || typeof document.createElement !== "function") {
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  if (!canvas || typeof canvas.getContext !== "function") return null;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const dpr = 2;
+  const fontSize = 14 * dpr;
+  const padX = 10 * dpr;
+  const padY = 6 * dpr;
+  const border = 2 * dpr;
+  const fontSpec = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+
+  ctx.font = fontSpec;
+  const measured = ctx.measureText(text);
+  const textW = Math.ceil(measured && Number.isFinite(measured.width) ? measured.width : text.length * fontSize * 0.6);
+  const width = Math.max(textW + padX * 2 + border * 2, 48 * dpr);
+  const height = Math.ceil(fontSize + padY * 2 + border * 2);
+
+  canvas.width = width;
+  canvas.height = height;
+
+  ctx.clearRect(0, 0, width, height);
+  drawRoundedRect(ctx, border / 2, border / 2, width - border, height - border, height / 2);
+  ctx.fillStyle = "rgba(14, 16, 21, 0.88)";
+  ctx.fill();
+  ctx.lineWidth = border;
+  ctx.strokeStyle = isActive ? "#ffc857" : "#ff5a36";
+  ctx.stroke();
+
+  ctx.font = fontSpec;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = isActive ? "#fff4d6" : "#f8fafc";
+  ctx.fillText(text, width / 2, height / 2 + dpr * 0.5);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.renderOrder = 13;
+  sprite.userData = {
+    isMeasureLabel: true,
+    aspect: width / height,
+    pixelHeight: 28,
+  };
+  return sprite;
+}
+
+function updateMeasureLabelScales(activeCamera, viewportHeight) {
+  if (
+    !activeCamera ||
+    !Number.isFinite(viewportHeight) ||
+    viewportHeight <= 0 ||
+    !Array.isArray(measureEntries) ||
+    measureEntries.length === 0
+  ) {
+    return;
+  }
+  const camPos = new THREE.Vector3();
+  const spritePos = new THREE.Vector3();
+  activeCamera.getWorldPosition(camPos);
+  const fitR = Math.max(currentFit().radius, 1e-6);
+  const minH = Math.max(fitR * 1e-4, 1e-5);
+  const maxH = Math.max(fitR * 4, 1000);
+
+  for (const entry of measureEntries) {
+    if (!entry || !entry.group) continue;
+    for (const child of entry.group.children) {
+      if (!child || !child.isSprite || !child.userData || !child.userData.isMeasureLabel) {
+        continue;
+      }
+      const targetPx = child.userData.pixelHeight || 28;
+      const aspect = child.userData.aspect || 1;
+      let worldHeight = 0;
+      if (activeCamera.isOrthographicCamera) {
+        const frustumHeight = Math.abs(activeCamera.top - activeCamera.bottom) / Math.max(activeCamera.zoom || 1, 1e-6);
+        worldHeight = (targetPx / viewportHeight) * frustumHeight;
+      } else {
+        child.getWorldPosition(spritePos);
+        const dist = Math.max(camPos.distanceTo(spritePos), Math.max(activeCamera.near || 0.01, 1e-3));
+        const vFovRad = THREE.MathUtils.degToRad(activeCamera.fov || 50);
+        const visibleHeight = 2 * Math.tan(vFovRad / 2) * dist;
+        worldHeight = (targetPx / viewportHeight) * visibleHeight;
+      }
+      if (!Number.isFinite(worldHeight) || worldHeight <= 0) continue;
+      worldHeight = Math.min(Math.max(worldHeight, minH), maxH);
+      child.scale.set(worldHeight * aspect, worldHeight, 1);
+    }
+  }
+}
+
 function buildEntryOverlay(entry, isActive) {
   const g = new THREE.Group();
   const fitR = Math.max(currentFit().radius, 1e-6);
   const color = isActive ? MEASURE_ACTIVE_COLOR : MEASURE_COLOR;
   const dotR = fitR * (isActive ? 0.016 : 0.012);
+  let labelPos = null;
 
   if (entry.type === "distance") {
     addMarkerDot(g, entry.p1, dotR, color);
     addMarkerDot(g, entry.p2, dotR, color);
     addOverlayLine(g, [entry.p1, entry.p2], color);
+    labelPos = new THREE.Vector3().addVectors(entry.p1, entry.p2).multiplyScalar(0.5);
   } else if (entry.type === "angle") {
     const tickLen = fitR * (isActive ? 0.11 : 0.085);
     addMarkerDot(g, entry.p1, dotR, color);
@@ -4635,6 +4769,7 @@ function buildEntryOverlay(entry, isActive) {
     addOverlayLine(g, [entry.p1, entry.p1.clone().addScaledVector(entry.n1, tickLen)], color);
     addOverlayLine(g, [entry.p2, entry.p2.clone().addScaledVector(entry.n2, tickLen)], color);
     addOverlayLine(g, [entry.p1, entry.p2], color, 0.7);
+    labelPos = new THREE.Vector3().addVectors(entry.p1, entry.p2).multiplyScalar(0.5);
   } else if (entry.type === "parallel") {
     addMarkerDot(g, entry.p1, dotR, color);
     addMarkerDot(g, entry.p2, dotR, color);
@@ -4642,6 +4777,16 @@ function buildEntryOverlay(entry, isActive) {
     if (entry.projectedPoint.distanceTo(entry.p2) > fitR * 1e-4) {
       addMarkerDot(g, entry.projectedPoint, dotR * 0.65, color);
       addOverlayLine(g, [entry.projectedPoint, entry.p2], color, 0.45);
+    }
+    labelPos = new THREE.Vector3().addVectors(entry.p1, entry.projectedPoint).multiplyScalar(0.5);
+  }
+
+  if (labelPos) {
+    const badge = makeMeasureLabelSprite(formatMeasurementBadge(entry, measureUnit), isActive);
+    if (badge) {
+      badge.position.copy(labelPos);
+      badge.renderOrder = 13;
+      g.add(badge);
     }
   }
   return g;
@@ -4757,6 +4902,9 @@ function setMeasureUnit(nextUnit) {
     measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.unit === measureUnit));
     });
+  }
+  for (const entry of measureEntries) {
+    rebuildEntryOverlay(entry);
   }
   updateSizeReadout();
   renderMeasureList();
@@ -4887,6 +5035,44 @@ if (measureBtn) {
 
   if (measureClearBtn) {
     measureClearBtn.addEventListener("click", () => clearMeasure());
+  }
+
+  if (measureCopyBtn) {
+    measureCopyBtn.addEventListener("click", async () => {
+      if (measureEntries.length === 0) return;
+      const text = formatMeasurementsText(measureEntries, measureUnit);
+      if (
+        typeof navigator === "undefined" ||
+        !navigator.clipboard ||
+        typeof navigator.clipboard.writeText !== "function"
+      ) {
+        setMeasureStatus("Clipboard unavailable; use Export CSV.", true);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        setMeasureStatus("Measurements copied to clipboard.", false);
+      } catch {
+        setMeasureStatus("Could not copy measurements; use Export CSV.", true);
+      }
+    });
+  }
+
+  if (measureExportCsvBtn) {
+    measureExportCsvBtn.addEventListener("click", () => {
+      if (measureEntries.length === 0) return;
+      const csv = formatMeasurementsCsv(measureEntries, measureUnit);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "measurements.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMeasureStatus("Measurements exported as measurements.csv.", false);
+    });
   }
 
   let down = null;

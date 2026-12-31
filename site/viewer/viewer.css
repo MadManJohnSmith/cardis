@@ -1768,13 +1768,40 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .measure-list-foot {
   margin-top: 6px;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   font-size: 11.5px;
+}
+.measure-list-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.measure-foot-btn {
+  min-height: 24px;
+  padding: 3px 9px;
+  border: 1px solid var(--card-edge);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1.2 var(--sans);
+  cursor: pointer;
+}
+.measure-foot-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.measure-foot-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 @media (max-width: 720px) {
   .measure-tools { width: 100%; flex-wrap: wrap; }
   .controls .measure-units button,
-  .controls .measure-clear { min-height: 36px; }
+  .controls .measure-clear,
+  .measure-foot-btn { min-height: 36px; }
 }
 
 /* ---- Multi-format Export modal dialog ---- */
