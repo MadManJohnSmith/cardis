@@ -113,3 +113,160 @@ def test_a_curved_record_joins_and_a_flat_one_stays_out() -> None:
     points, records = _store((0.0, 0.0, 1.0))
     triangles, _degenerate, stats = composite._triangulate(points, (), records)
     assert (len(triangles), stats["extended_declined"]) == (4, 1)
+
+
+def test_fold_index_multi_conflict_order_face_ids_rollback_and_inplace_compaction() -> None:
+    base = [*FIRST, (3, 2, 9)]
+    base_faces = [10, 10, 10, 10, 11]
+    base_ref, base_faces_ref = base, base_faces
+    welds: list[tuple[int, int, int]] = []
+    weld_faces: list[int] = []
+    welds_ref, weld_faces_ref = welds, weld_faces
+
+    guard = EdgeGuard.from_triangles(base)
+    index = composite._FoldIndex(2)
+    meshes = [(base, base_faces), (welds, weld_faces)]
+
+    # 1. Failed admit before any tombstoning leaves guard, alive, and dirty unchanged.
+    uses_before = dict(guard.uses)
+    assert composite._without_shared_folds(guard, meshes, [(2, 1, 0), (3, 10, 2)], index) is None
+    assert guard.uses == uses_before
+    assert not index.dirty
+    assert all(index.alive[0])
+
+    # 2. Conflict against base (mesh 0): sliver (0, 1, 2) touches all 3 edges in `full`.
+    rest = composite._without_shared_folds(guard, meshes, SECOND, index)
+    assert rest == SECOND[1:]
+    welds.extend(rest)
+    weld_faces.extend([20] * len(rest))
+    assert index.dirty
+    assert not index.alive[0][0]
+
+    # 3. Append a new curved face into welds (mesh 1) with its own sliver (20, 21, 22).
+    face_a = [(20, 21, 22), (20, 22, 23), (22, 21, 24), (21, 20, 25)]
+    assert guard.admit(face_a)
+    welds.extend(face_a)
+    weld_faces.extend([30] * len(face_a))
+
+    # 4. Failed admit mid-sequence leaves guard and alive unchanged.
+    uses_mid = dict(guard.uses)
+    alive0_mid = list(index.alive[0])
+    assert (
+        composite._without_shared_folds(guard, meshes, [(22, 21, 20), (3, 11, 2)], index)
+        is None
+    )
+    assert guard.uses == uses_mid
+    assert index.alive[0] == alive0_mid
+    assert all(index.alive[1])
+
+    # 5. Conflict against welds (mesh 1) removing (20, 21, 22).
+    face_b = [(22, 21, 20), (20, 26, 22), (21, 27, 20), (22, 28, 21)]
+    rest_b = composite._without_shared_folds(guard, meshes, face_b, index)
+    assert rest_b == face_b[1:]
+    welds.extend(rest_b)
+    weld_faces.extend([40] * len(rest_b))
+
+    # 6. Trailing non-conflicting triangles appended AFTER the last sync.
+    trailing = [(40, 41, 42), (40, 42, 43)]
+    assert guard.admit(trailing)
+    welds.extend(trailing)
+    weld_faces.extend([50, 50])
+
+    # Compact once at loop end and confirm in-place mutation for callers holding references.
+    index.compact(meshes)
+    assert base is base_ref
+    assert base_faces is base_faces_ref
+    assert welds is welds_ref
+    assert weld_faces is weld_faces_ref
+
+    assert base == [*FIRST[1:], (3, 2, 9)]
+    assert base_faces == [10, 10, 10, 11]
+    assert welds == [*SECOND[1:], *face_a[1:], *face_b[1:], *trailing]
+    assert weld_faces == [20, 20, 20, 30, 30, 30, 40, 40, 40, 50, 50]
+
+    uses = edge_uses(base + welds)
+    assert max(uses.values()) == 2
+    assert {edge: n for edge, n in guard.uses.items() if n} == uses
+
+
+def test_triangulate_multi_conflict_preserves_order_and_face_ids() -> None:
+    points = []
+    records = []
+    offset = 0
+    for c in range(3):
+        base_v = c * 9
+        for i in range(9):
+            points.append((0, (float(c * 10 + i % 3), float(i // 3), 0.3 * (i % 2))))
+        for face in (FIRST, SECOND):
+            shifted = tuple(v + base_v for tri in face for v in tri)
+            records.append(
+                composite.ExtendedFacetRecord(offset, 0x47, 4, 0, 0, (), shifted, 0, None)
+            )
+            offset += 1
+    # Trailing non-conflicting curved record appended after the last conflict.
+    t_base = len(points)
+    points.extend([(0, (50.0, 0.0, 0.0)), (0, (51.0, 0.0, 0.0)), (0, (50.0, 1.0, 0.0))])
+    records.append(
+        composite.ExtendedFacetRecord(
+            offset, 0x47, 1, 0, 0, (), (t_base, t_base + 1, t_base + 2), 0, None
+        )
+    )
+
+    triangles, _degenerate, stats = composite._triangulate(
+        points, (), records, track_faces=True
+    )
+    assert stats["extended_declined"] == 0
+    assert len(triangles) == 3 * 6 + 1
+    tri_face_ids = stats["_tri_face_ids"]
+    assert len(tri_face_ids) == len(triangles)
+    expected_tris = []
+    expected_ids = []
+    for c in range(3):
+        base_v = c * 9
+        expected_tris.extend((a + base_v, b + base_v, d + base_v) for a, b, d in FIRST[1:])
+        expected_ids.extend([2 * c] * 3)
+        expected_tris.extend((a + base_v, b + base_v, d + base_v) for a, b, d in SECOND[1:])
+        expected_ids.extend([2 * c + 1] * 3)
+    expected_tris.append((t_base, t_base + 1, t_base + 2))
+    expected_ids.append(6)
+    assert triangles == expected_tris
+    assert tri_face_ids == expected_ids
+    assert max(edge_uses(triangles).values()) <= 2
+
+
+def test_fold_index_scales_linearly_over_many_conflicts() -> None:
+    placed: list[tuple[int, int, int]] = []
+    face_ids: list[int] = []
+    guard = EdgeGuard()
+    index = composite._FoldIndex(1)
+
+    bg_count = 10_000
+    for k in range(bg_count):
+        v = k * 3
+        tri = (v, v + 1, v + 2)
+        placed.append(tri)
+        face_ids.append(0)
+        guard.fold([tri])
+
+    conflicts = 500
+    base_v = bg_count * 3
+    for c in range(conflicts):
+        b = base_v + c * 9
+        first = [(b, b + 1, b + 2), (b, b + 2, b + 3), (b + 2, b + 1, b + 4), (b + 1, b, b + 5)]
+        second = [(b + 2, b + 1, b), (b, b + 6, b + 2), (b + 1, b + 7, b), (b + 2, b + 8, b + 1)]
+        assert guard.admit(first)
+        placed.extend(first)
+        face_ids.extend([2 * c + 1] * len(first))
+        assert not guard.admit(second)
+        rest = composite._without_shared_folds(guard, [(placed, face_ids)], second, index)
+        assert rest == second[1:]
+        placed.extend(rest)
+        face_ids.extend([2 * c + 2] * len(rest))
+
+    placed_ref, faces_ref = placed, face_ids
+    index.compact([(placed, face_ids)])
+    assert placed is placed_ref
+    assert face_ids is faces_ref
+    assert len(placed) == bg_count + conflicts * 6
+    assert len(face_ids) == len(placed)
+    assert max(edge_uses(placed).values()) <= 2

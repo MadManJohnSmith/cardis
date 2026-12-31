@@ -2070,6 +2070,7 @@ def _e0b_dup_pin(
     welded = 0
     refused = 0
     guard = EdgeGuard.from_triangles(triangles)
+    fold_index: _FoldIndex | None = None
     for entry in dropped:
         mk, normal, loop = entry[:3]
         # The record the dropped loop came from (the face id pool of this
@@ -2120,8 +2121,12 @@ def _e0b_dup_pin(
         if not guard.admit(tris):
             rest = None
             if normal is None:
+                if fold_index is None:
+                    fold_index = _FoldIndex(2)
                 welds = (welded_triangles, welded_faces if track_faces else None)
-                rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+                rest = _without_shared_folds(
+                    guard, [(triangles, face_ids), welds], tris, fold_index
+                )
             if rest is None:
                 refused += 1
                 continue
@@ -2131,6 +2136,9 @@ def _e0b_dup_pin(
             welded_faces += [rec_id] * len(tris)
         degenerate += deg
         welded += 1
+    if fold_index is not None:
+        welds = (welded_triangles, welded_faces if track_faces else None)
+        fold_index.compact([(triangles, face_ids), welds])
     result = {
         "triangles": welded_triangles,
         "degenerate": degenerate,
@@ -2162,31 +2170,97 @@ def _pins_on_plane(loop, pin, normal, elements) -> bool:
     return len(on_plane) >= 3
 
 
-def _without_shared_folds(guard, meshes, candidate):
-    """What is left of ``candidate`` when the folds in its way go (#1241).
+class _FoldIndex:
+    """Lazy undirected-edge index over placed triangles for shared-fold removal.
 
-    Two curved faces can both have the flat sliver between three points of the
-    edge that they share, one seen from each side. A triangle and its turned
-    copy are a fold with nothing inside, and they fill the edges that the next
-    face needs. Without them the faces meet along the chord. The folds that
-    touch an edge with too many uses go, in ``candidate`` and in ``meshes``, the
-    lists of triangles placed so far, each with its list of faces or ``None``.
-    That happens only when the rest of ``candidate`` then fits, and it comes
-    back admitted by ``guard``.
+    Mirrors Rust ``FoldIndex``: indexes newly appended triangles incrementally
+    from ``indexed_len[m]`` and tombstones removed folds in ``alive`` instead
+    of shifting lists with ``del column[i]``, deferring in-place compaction to
+    a single linear pass after the enclosing loop completes.
     """
+
+    __slots__ = ("by_edge", "alive", "indexed_len", "dirty")
+
+    def __init__(self, mesh_count: int) -> None:
+        self.by_edge: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        self.alive: list[list[bool]] = [[] for _ in range(mesh_count)]
+        self.indexed_len: list[int] = [0] * mesh_count
+        self.dirty: bool = False
+
+    def sync(self, meshes) -> None:
+        by_edge = self.by_edge
+        for m, (triangles, _faces) in enumerate(meshes):
+            start = self.indexed_len[m]
+            end = len(triangles)
+            if start >= end:
+                continue
+            self.alive[m].extend([True] * (end - start))
+            for i in range(start, end):
+                a, b, c = triangles[i]
+                slot = (m, i)
+                for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
+                    bucket = by_edge.get(edge)
+                    if bucket is None:
+                        by_edge[edge] = [slot]
+                    else:
+                        bucket.append(slot)
+            self.indexed_len[m] = end
+
+    def matching_slots(self, full) -> list[tuple[int, int]]:
+        matched: set[tuple[int, int]] = set()
+        by_edge = self.by_edge
+        alive = self.alive
+        for edge in full:
+            bucket = by_edge.get(edge)
+            if bucket:
+                for slot in bucket:
+                    if alive[slot[0]][slot[1]]:
+                        matched.add(slot)
+        return sorted(matched)
+
+    def remove_slots(self, places: list[tuple[int, int]], meshes) -> None:
+        if not places:
+            return
+        self.dirty = True
+        by_edge = self.by_edge
+        alive = self.alive
+        for m, i in places:
+            alive[m][i] = False
+            a, b, c = meshes[m][0][i]
+            slot = (m, i)
+            for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
+                bucket = by_edge.get(edge)
+                if bucket is not None:
+                    kept = [entry for entry in bucket if entry != slot]
+                    if kept:
+                        by_edge[edge] = kept
+                    else:
+                        del by_edge[edge]
+
+    def compact(self, meshes) -> None:
+        if not self.dirty:
+            return
+        for m, columns in enumerate(meshes):
+            alive = self.alive[m]
+            n_alive = len(alive)
+            for column in columns:
+                if column is not None:
+                    column[:] = [
+                        item
+                        for i, item in enumerate(column)
+                        if i >= n_alive or alive[i]
+                    ]
+        self.dirty = False
+
+
+def _without_shared_folds_indexed(guard, meshes, candidate, index: _FoldIndex):
     full = {
         edge for edge, n in edge_uses(candidate).items() if guard.uses.get(edge, 0) + n > 2
     }
-
-    def touches(a, b, c):
-        return edge_key(a, b) in full or edge_key(b, c) in full or edge_key(c, a) in full
-
-    placed = [
-        (m, i, t)
-        for m, (triangles, _faces) in enumerate(meshes)
-        for i, t in enumerate(triangles)
-        if touches(*t)
-    ]
+    placed = []
+    if full:
+        index.sync(meshes)
+        placed = [(m, i, meshes[m][0][i]) for m, i in index.matching_slots(full)]
     waiting: dict[tuple[int, int, int], list] = {}
     folds = []
     for unit in [(-1, i, t) for i, t in enumerate(candidate)] + placed:
@@ -2200,15 +2274,33 @@ def _without_shared_folds(guard, meshes, candidate):
     rest = [t for i, t in enumerate(candidate) if i not in own]
     if not folds or not rest:
         return None
-    gone = [t for m, _i, t in folds if m >= 0]
+    places = [(m, i) for m, i, _t in folds if m >= 0]
+    gone = [meshes[m][0][i] for m, i in places]
     guard.unfold(gone)
     if not guard.admit(rest):
         guard.fold(gone)
         return None
-    for m, i in sorted(((m, i) for m, i, _t in folds if m >= 0), reverse=True):
-        for column in meshes[m]:
-            if column is not None:
-                del column[i]
+    index.remove_slots(places, meshes)
+    return rest
+
+
+def _without_shared_folds(guard, meshes, candidate, index: _FoldIndex | None = None):
+    """What is left of ``candidate`` when the folds in its way go (#1241).
+
+    Two curved faces can both have the flat sliver between three points of the
+    edge that they share, one seen from each side. A triangle and its turned
+    copy are a fold with nothing inside, and they fill the edges that the next
+    face needs. Without them the faces meet along the chord. The folds that
+    touch an edge with too many uses go, in ``candidate`` and in ``meshes``, the
+    lists of triangles placed so far, each with its list of faces or ``None``.
+    That happens only when the rest of ``candidate`` then fits, and it comes
+    back admitted by ``guard``.
+    """
+    if index is not None:
+        return _without_shared_folds_indexed(guard, meshes, candidate, index)
+    local_index = _FoldIndex(len(meshes))
+    rest = _without_shared_folds_indexed(guard, meshes, candidate, local_index)
+    local_index.compact(meshes)
     return rest
 
 
@@ -2381,6 +2473,7 @@ def _triangulate(
 
     extended_declined = 0
     extended_filtered = 0
+    fold_index: _FoldIndex | None = None
     for rec in extended:
         rec_id = tracker.new_face(rec.marker, rec.offset, rec.normal) if track_faces else None
         rec_triangles = []
@@ -2438,8 +2531,13 @@ def _triangulate(
             extended_filtered += rec_degenerate
             accepted = bool(rec_triangles) and guard.admit(rec_triangles)
         if not accepted and rec.normal is None:
+            if fold_index is None:
+                fold_index = _FoldIndex(1)
             rest = _without_shared_folds(
-                guard, [(triangles, tri_face_ids if track_faces else None)], rec_triangles
+                guard,
+                [(triangles, tri_face_ids if track_faces else None)],
+                rec_triangles,
+                fold_index,
             )
             if rest is not None:
                 rec_triangles, accepted = rest, True
@@ -2454,6 +2552,8 @@ def _triangulate(
         else:
             extended_declined += 1
             loops_curve_entry += len(rec_dropped)
+    if fold_index is not None:
+        fold_index.compact([(triangles, tri_face_ids if track_faces else None)])
 
     # The T3 relaxed families (#61): a SECOND pass over the same records,
     # so the base pass's outcome is bit-identical to the pre-T3 behavior
