@@ -50,6 +50,7 @@ import {
   formatPoint,
   formatVolume as formatMassVolume,
   getMaterialPreset,
+  getUnitConfig,
   transformPointByCatiaTuple,
 } from "./mass_properties.js";
 
@@ -267,19 +268,225 @@ function extractBomTranslation(record) {
 }
 
 /**
- * Builds a structured Bill of Materials (BOM) object from an instance map
- * and optional ProductStructureDocument metadata.
+ * Normalizes near-zero floating-point values (including -0) to canonical 0.
+ *
+ * @param {number} val
+ * @returns {number}
+ */
+function cleanZero(val) {
+  return Math.abs(val) < 1e-12 ? 0 : val;
+}
+
+/**
+ * Extracts cached geometric and mass properties for a single BOM instance row
+ * from a GeometryPool entry while strictly enforcing the anti-masking contract:
+ * - unresolved and undecodable instances ALWAYS emit null for every metric
+ * - open-shell / non-manifold instances emit extents and surface area when
+ *   available, withhold volume, world CoG, and mass as null, and record
+ *   volume_invalid_reason
+ *
+ * @param {Object} rec
+ * @param {string} status
+ * @param {{ get: (pn: string) => any }|null} geometryPool
+ * @param {Object} unitCfg
+ * @param {number} densityGcm3
+ * @returns {Object}
+ */
+function extractBomGeometryAndMass(rec, status, geometryPool, unitCfg, densityGcm3) {
+  const empty = {
+    bbox_extents: null,
+    surface_area: null,
+    volume_valid: null,
+    volume_invalid_reason: null,
+    volume: null,
+    world_center_of_gravity: null,
+    mass_g: null,
+  };
+
+  if (status !== STATUS_PLACED && status !== STATUS_IDENTITY) {
+    return empty;
+  }
+
+  const pn = String(rec.part_number || "");
+  const poolEntry =
+    pn && geometryPool && typeof geometryPool.get === "function"
+      ? geometryPool.get(pn)
+      : null;
+  if (!poolEntry) {
+    return empty;
+  }
+
+  const instSummary = poolEntry.summary || null;
+  const instMassProps =
+    poolEntry.massProperties ||
+    (instSummary && instSummary.mass_properties) ||
+    null;
+  const instMetrics = poolEntry.metrics || null;
+  const instBbox =
+    poolEntry.boundingBox ||
+    (instSummary && instSummary.bounding_box) ||
+    (instMetrics && instMetrics.boundingBox) ||
+    null;
+
+  let bboxExtents = null;
+  if (
+    instBbox &&
+    Array.isArray(instBbox.min) &&
+    Array.isArray(instBbox.max) &&
+    instBbox.min.length >= 3 &&
+    instBbox.max.length >= 3
+  ) {
+    const dx = Math.abs(Number(instBbox.max[0]) - Number(instBbox.min[0])) * unitCfg.lengthFactor;
+    const dy = Math.abs(Number(instBbox.max[1]) - Number(instBbox.min[1])) * unitCfg.lengthFactor;
+    const dz = Math.abs(Number(instBbox.max[2]) - Number(instBbox.min[2])) * unitCfg.lengthFactor;
+    if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
+      bboxExtents = [cleanZero(dx), cleanZero(dy), cleanZero(dz)];
+    }
+  } else if (
+    instMetrics &&
+    Array.isArray(instMetrics.dimensions) &&
+    instMetrics.dimensions.length >= 3 &&
+    (instMetrics.triangleCount === undefined || instMetrics.triangleCount > 0)
+  ) {
+    const dx = Math.abs(Number(instMetrics.dimensions[0])) * unitCfg.lengthFactor;
+    const dy = Math.abs(Number(instMetrics.dimensions[1])) * unitCfg.lengthFactor;
+    const dz = Math.abs(Number(instMetrics.dimensions[2])) * unitCfg.lengthFactor;
+    if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
+      bboxExtents = [cleanZero(dx), cleanZero(dy), cleanZero(dz)];
+    }
+  }
+
+  let surfaceAreaMm2 = null;
+  if (instMassProps && typeof instMassProps.surface_area === "number" && Number.isFinite(instMassProps.surface_area)) {
+    surfaceAreaMm2 = instMassProps.surface_area;
+  } else if (
+    instMetrics &&
+    typeof instMetrics.surfaceArea === "number" &&
+    Number.isFinite(instMetrics.surfaceArea) &&
+    (instMetrics.triangleCount === undefined || instMetrics.triangleCount > 0)
+  ) {
+    surfaceAreaMm2 = instMetrics.surfaceArea;
+  }
+  const surfaceArea =
+    surfaceAreaMm2 !== null ? cleanZero(surfaceAreaMm2 * unitCfg.areaFactor) : null;
+
+  let volumeValid = null;
+  let volumeInvalidReason = null;
+  let volume = null;
+  let worldCenterOfGravity = null;
+  let massG = null;
+
+  if (instMassProps) {
+    const hasValidVolume = Boolean(
+      instMassProps.volume_valid &&
+        typeof instMassProps.volume === "number" &&
+        Number.isFinite(instMassProps.volume) &&
+        instMassProps.volume > 0,
+    );
+    if (hasValidVolume) {
+      volumeValid = true;
+      volumeInvalidReason = null;
+      volume = cleanZero(instMassProps.volume * unitCfg.volumeFactor);
+      const rawMass = computeMassGrams(instMassProps.volume, densityGcm3);
+      massG = rawMass !== null ? cleanZero(rawMass) : null;
+      if (Array.isArray(instMassProps.centroid) && instMassProps.centroid.length >= 3) {
+        const resolvedTransform =
+          status === STATUS_IDENTITY
+            ? [0, 0, 0, 1, 0, 0, 0]
+            : Array.isArray(rec.transform) && rec.transform.length >= 7
+              ? rec.transform
+              : [0, 0, 0, 1, 0, 0, 0];
+        const worldMm = transformPointByCatiaTuple(instMassProps.centroid, resolvedTransform);
+        if (
+          Number.isFinite(worldMm[0]) &&
+          Number.isFinite(worldMm[1]) &&
+          Number.isFinite(worldMm[2])
+        ) {
+          worldCenterOfGravity = [
+            cleanZero(worldMm[0] * unitCfg.lengthFactor),
+            cleanZero(worldMm[1] * unitCfg.lengthFactor),
+            cleanZero(worldMm[2] * unitCfg.lengthFactor),
+          ];
+        }
+      }
+    } else {
+      volumeValid = false;
+      volumeInvalidReason = instMassProps.volume_invalid_reason
+        ? String(instMassProps.volume_invalid_reason)
+        : instMassProps.volume === 0
+          ? "zero-volume"
+          : "invalid";
+    }
+  } else if (instMetrics) {
+    if (
+      instMetrics.closureStatus === "closed-manifold" &&
+      typeof instMetrics.volume === "number" &&
+      Number.isFinite(instMetrics.volume) &&
+      instMetrics.volume > 0
+    ) {
+      volumeValid = true;
+      volumeInvalidReason = null;
+      volume = cleanZero(instMetrics.volume * unitCfg.volumeFactor);
+      const rawMass = computeMassGrams(instMetrics.volume, densityGcm3);
+      massG = rawMass !== null ? cleanZero(rawMass) : null;
+    } else if (instMetrics.closureStatus || instMetrics.volumeUnavailableReason) {
+      volumeValid = false;
+      volumeInvalidReason =
+        instMetrics.closureStatus && instMetrics.closureStatus !== "closed-manifold"
+          ? String(instMetrics.closureStatus)
+          : instMetrics.volumeUnavailableReason
+            ? String(instMetrics.volumeUnavailableReason)
+            : "invalid";
+    }
+  }
+
+  return {
+    bbox_extents: bboxExtents,
+    surface_area: surfaceArea,
+    volume_valid: volumeValid,
+    volume_invalid_reason: volumeInvalidReason,
+    volume,
+    world_center_of_gravity: worldCenterOfGravity,
+    mass_g: massG,
+  };
+}
+
+/**
+ * Builds a structured Bill of Materials (BOM) object from an instance map,
+ * optional ProductStructureDocument metadata, and optional mass/geometry context.
  *
  * @param {Map<string, Object>|Object[]} instanceSource
  * @param {Object|null} [currentDocument=null]
+ * @param {Object} [options={}]
+ * @param {{ get: (pn: string) => any }|null} [options.geometryPool=null]
+ * @param {string} [options.unit=DEFAULT_UNIT]
+ * @param {string} [options.materialId=DEFAULT_MATERIAL_ID]
+ * @param {number} [options.densityGcm3]
+ * @param {boolean} [options.flatPreview]
  * @returns {Object}
  */
-export function buildBomData(instanceSource, currentDocument = null) {
+export function buildBomData(instanceSource, currentDocument = null, options = {}) {
+  const opts = options || {};
   const records = instanceSource instanceof Map
     ? Array.from(instanceSource.values())
     : Array.isArray(instanceSource)
     ? instanceSource
     : [];
+
+  const geometryPool = opts.geometryPool || null;
+  const unitCfg = getUnitConfig(opts.unit || DEFAULT_UNIT);
+  const materialId = opts.materialId || DEFAULT_MATERIAL_ID;
+  const preset = getMaterialPreset(materialId);
+  const densityGcm3 =
+    typeof opts.densityGcm3 === "number" && Number.isFinite(opts.densityGcm3)
+      ? opts.densityGcm3
+      : preset && typeof preset.densityGcm3 === "number" && Number.isFinite(preset.densityGcm3)
+        ? preset.densityGcm3
+        : DEFAULT_DENSITY_GCM3;
+  const isFlatPreview =
+    opts.flatPreview !== undefined
+      ? Boolean(opts.flatPreview)
+      : Boolean(currentDocument && currentDocument.flat_preview);
 
   const partCounts = Object.create(null);
   const counts = {
@@ -304,6 +511,7 @@ export function buildBomData(instanceSource, currentDocument = null) {
     const pn = String(rec.part_number || "");
     const status = normalizeStatus(rec.placement_status);
     const translation = extractBomTranslation(rec);
+    const geomMass = extractBomGeometryAndMass(rec, status, geometryPool, unitCfg, densityGcm3);
     return {
       instance_name: String(rec.instance_name || ""),
       part_number: pn,
@@ -314,12 +522,45 @@ export function buildBomData(instanceSource, currentDocument = null) {
       tx_mm: translation ? translation[0] : null,
       ty_mm: translation ? translation[1] : null,
       tz_mm: translation ? translation[2] : null,
+      ...geomMass,
     };
   });
 
   const cleanPartCounts = {};
   for (const key of Object.keys(partCounts)) {
     cleanPartCounts[key] = partCounts[key];
+  }
+
+  let rollup = null;
+  if (!isFlatPreview) {
+    const rawRollup = computeAssemblyMassRollup(records, geometryPool, densityGcm3);
+    rollup = {
+      total_surface_area:
+        rawRollup.totalSurfaceArea !== null
+          ? cleanZero(rawRollup.totalSurfaceArea * unitCfg.areaFactor)
+          : null,
+      total_volume:
+        rawRollup.totalVolume !== null
+          ? cleanZero(rawRollup.totalVolume * unitCfg.volumeFactor)
+          : null,
+      total_mass_g:
+        rawRollup.totalMassGrams !== null ? cleanZero(rawRollup.totalMassGrams) : null,
+      world_center_of_gravity: Array.isArray(rawRollup.worldCentroid)
+        ? [
+            cleanZero(rawRollup.worldCentroid[0] * unitCfg.lengthFactor),
+            cleanZero(rawRollup.worldCentroid[1] * unitCfg.lengthFactor),
+            cleanZero(rawRollup.worldCentroid[2] * unitCfg.lengthFactor),
+          ]
+        : null,
+      included_surface_count: rawRollup.includedSurfaceCount,
+      included_solid_count: rawRollup.includedSolidCount,
+      excluded_unresolved: rawRollup.excludedUnresolved,
+      excluded_undecodable: rawRollup.excludedUndecodable,
+      excluded_open_shell: rawRollup.excludedOpenShell,
+      excluded_unavailable: rawRollup.excludedUnavailable,
+      excluded_total: rawRollup.excludedTotal,
+      total_instances: rawRollup.totalInstances,
+    };
   }
 
   return {
@@ -331,6 +572,15 @@ export function buildBomData(instanceSource, currentDocument = null) {
       total_instances: counts.total,
       counts,
     },
+    mass_properties: {
+      unit: unitCfg.id,
+      material: {
+        preset: preset ? preset.id : "custom",
+        label: preset ? preset.label : "Custom",
+        density_g_cm3: Number.isFinite(densityGcm3) ? densityGcm3 : null,
+      },
+      rollup,
+    },
     part_counts: cleanPartCounts,
     instances,
   };
@@ -339,14 +589,16 @@ export function buildBomData(instanceSource, currentDocument = null) {
 /**
  * Serializes the assembly BOM to an RFC 4180 compliant CSV string.
  * Undecodable placements (and unresolved placements without finite transforms)
- * emit empty coordinate fields rather than origin zeros.
+ * emit empty coordinate, geometry, and mass fields rather than fabricated zeros.
  *
  * @param {Map<string, Object>|Object[]} instanceSource
  * @param {Object|null} [currentDocument=null]
+ * @param {Object} [options={}]
  * @returns {string}
  */
-export function serializeBomCsv(instanceSource, currentDocument = null) {
-  const bom = buildBomData(instanceSource, currentDocument);
+export function serializeBomCsv(instanceSource, currentDocument = null, options = {}) {
+  const bom = buildBomData(instanceSource, currentDocument, options);
+  const unit = bom.mass_properties.unit;
   const headers = [
     "instance_name",
     "part_number",
@@ -356,6 +608,16 @@ export function serializeBomCsv(instanceSource, currentDocument = null) {
     "tx_mm",
     "ty_mm",
     "tz_mm",
+    `bbox_dx_${unit}`,
+    `bbox_dy_${unit}`,
+    `bbox_dz_${unit}`,
+    `surface_area_${unit}2`,
+    `volume_${unit}3`,
+    `cog_x_${unit}`,
+    `cog_y_${unit}`,
+    `cog_z_${unit}`,
+    "mass_g",
+    "volume_status",
   ];
   const lines = [headers.join(",")];
 
@@ -363,6 +625,21 @@ export function serializeBomCsv(instanceSource, currentDocument = null) {
     const tx = row.tx_mm !== null ? formatCoordinate(row.tx_mm) : "";
     const ty = row.ty_mm !== null ? formatCoordinate(row.ty_mm) : "";
     const tz = row.tz_mm !== null ? formatCoordinate(row.tz_mm) : "";
+    const dx = row.bbox_extents ? formatCoordinate(row.bbox_extents[0]) : "";
+    const dy = row.bbox_extents ? formatCoordinate(row.bbox_extents[1]) : "";
+    const dz = row.bbox_extents ? formatCoordinate(row.bbox_extents[2]) : "";
+    const area = row.surface_area !== null ? formatCoordinate(row.surface_area) : "";
+    const vol = row.volume !== null ? formatCoordinate(row.volume) : "";
+    const cogX = row.world_center_of_gravity ? formatCoordinate(row.world_center_of_gravity[0]) : "";
+    const cogY = row.world_center_of_gravity ? formatCoordinate(row.world_center_of_gravity[1]) : "";
+    const cogZ = row.world_center_of_gravity ? formatCoordinate(row.world_center_of_gravity[2]) : "";
+    const mass = row.mass_g !== null ? formatCoordinate(row.mass_g) : "";
+    const volumeStatus =
+      row.volume_valid === true
+        ? "valid"
+        : row.volume_valid === false
+          ? row.volume_invalid_reason || "invalid"
+          : "";
     lines.push(
       [
         escapeCsvField(row.instance_name),
@@ -373,6 +650,16 @@ export function serializeBomCsv(instanceSource, currentDocument = null) {
         escapeCsvField(tx),
         escapeCsvField(ty),
         escapeCsvField(tz),
+        escapeCsvField(dx),
+        escapeCsvField(dy),
+        escapeCsvField(dz),
+        escapeCsvField(area),
+        escapeCsvField(vol),
+        escapeCsvField(cogX),
+        escapeCsvField(cogY),
+        escapeCsvField(cogZ),
+        escapeCsvField(mass),
+        escapeCsvField(volumeStatus),
       ].join(",")
     );
   }
@@ -382,14 +669,15 @@ export function serializeBomCsv(instanceSource, currentDocument = null) {
 
 /**
  * Serializes the assembly BOM to a formatted JSON string containing assembly
- * metadata, part counts, and instance rows.
+ * metadata, mass properties rollup, part counts, and instance rows.
  *
  * @param {Map<string, Object>|Object[]} instanceSource
  * @param {Object|null} [currentDocument=null]
+ * @param {Object} [options={}]
  * @returns {string}
  */
-export function serializeBomJson(instanceSource, currentDocument = null) {
-  const bom = buildBomData(instanceSource, currentDocument);
+export function serializeBomJson(instanceSource, currentDocument = null, options = {}) {
+  const bom = buildBomData(instanceSource, currentDocument, options);
   return JSON.stringify(bom, null, 2) + "\n";
 }
 
@@ -3467,12 +3755,31 @@ export class AssemblyUI {
   }
 
   /**
+   * Builds the active mass and geometry export options from the current UI state.
+   *
+   * @returns {Object}
+   */
+  _bomExportOptions() {
+    return {
+      geometryPool: (this.scene && this.scene.geometryPool) || null,
+      unit: this.massUnit,
+      materialId: this.massMaterialId,
+      densityGcm3: this.massDensityGcm3,
+      flatPreview: this.isFlatPreview,
+    };
+  }
+
+  /**
    * Serializes `this.instanceMap` to RFC 4180 CSV and triggers a local download.
    *
    * @returns {{ filename: string, mimeType: string, content: string }}
    */
   exportBomCsv() {
-    const content = serializeBomCsv(this.instanceMap, this.currentDocument);
+    const content = serializeBomCsv(
+      this.instanceMap,
+      this.currentDocument,
+      this._bomExportOptions(),
+    );
     const base = bomFilenameBase(this.currentDocument && this.currentDocument.product_name);
     return this._triggerDownload(`${base}-bom.csv`, "text/csv;charset=utf-8", content);
   }
@@ -3483,7 +3790,11 @@ export class AssemblyUI {
    * @returns {{ filename: string, mimeType: string, content: string }}
    */
   exportBomJson() {
-    const content = serializeBomJson(this.instanceMap, this.currentDocument);
+    const content = serializeBomJson(
+      this.instanceMap,
+      this.currentDocument,
+      this._bomExportOptions(),
+    );
     const base = bomFilenameBase(this.currentDocument && this.currentDocument.product_name);
     return this._triggerDownload(`${base}-bom.json`, "application/json;charset=utf-8", content);
   }
