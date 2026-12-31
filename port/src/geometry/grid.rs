@@ -46,7 +46,7 @@
 //! plain ``sqrt`` of the squared-difference sum, never ``hypot``.
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::mesh;
 use super::store;
@@ -743,6 +743,30 @@ fn relaxed_triangles(points: &[(f64, f64, f64)], shape: GridShape) -> Option<Rel
     Some((kept, new_points, triangles))
 }
 
+/// Canonical IEEE 754 bit pattern for a finite coordinate, collapsing
+/// `-0.0` to `+0.0` so hash lookup matches `PartialEq` and Python `set`.
+#[inline]
+fn canonical_f64_bits(value: f64) -> u64 {
+    if value == 0.0 {
+        0.0f64.to_bits()
+    } else {
+        value.to_bits()
+    }
+}
+
+fn canonical_point_bits(points: &[(f64, f64, f64)]) -> Vec<(u64, u64, u64)> {
+    points
+        .iter()
+        .map(|&(x, y, z)| {
+            (
+                canonical_f64_bits(x),
+                canonical_f64_bits(y),
+                canonical_f64_bits(z),
+            )
+        })
+        .collect()
+}
+
 /// Census one part's point runs and merge every admitted grid mesh.
 ///
 /// Kept, not retired (N-622 #908, dyn-819): on the 1,381 Dev parts the
@@ -770,18 +794,17 @@ pub fn scan_part(data: &[u8]) -> GridScan {
     let mut points_count = 0usize;
     let mut vertices: Vec<(f64, f64, f64)> = Vec::new();
     let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
-    let mut seen: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+    let mut seen: HashSet<Vec<(u64, u64, u64)>> = HashSet::new();
     for run in iter_runs(data) {
         carriers += 1;
         let Some(shape) = run.shape else {
             continue;
         };
         shaped += 1;
-        if seen.contains(&run.points) {
+        if !seen.insert(canonical_point_bits(&run.points)) {
             duplicate_grids += 1;
             continue;
         }
-        seen.push(run.points.clone());
         let (cell_triangles, reason, monotone) = admit(&run.points, shape, run.kind);
         let Some(cells) = cell_triangles else {
             refused += 1;
@@ -798,15 +821,11 @@ pub fn scan_part(data: &[u8]) -> GridScan {
                 None
             };
             if let Some((kept_rows, new_points, relaxed_cells)) = relaxed_result {
-                let base = vertices.len() as u32;
-                let mut merged = triangles.clone();
-                merged.extend(
-                    relaxed_cells
-                        .iter()
-                        .map(|&(a, b, c)| (a + base, b + base, c + base)),
-                );
-                let merged_manifold = vertices.is_empty() || mesh::mesh_stats(&merged).manifold;
-                if mesh::mesh_stats(&relaxed_cells).manifold && merged_manifold {
+                // Prior triangles use indices < base and relaxed_cells are
+                // shifted by base = vertices.len(), so undirected edges are
+                // disjoint and local manifoldness implies merged manifoldness.
+                if mesh::mesh_stats(&relaxed_cells).manifold {
+                    let base = vertices.len() as u32;
                     relaxed += 1;
                     station_rows += kept_rows.len();
                     columns += shape.cols;
@@ -1050,5 +1069,96 @@ mod tests {
         assert_eq!(reason, Some(REFUSE_NON_MONOTONE));
         assert!(!monotone);
         assert!(triangles.is_none());
+    }
+
+    fn part_with_records(records_fn: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+        let container = b"CATPrtCont";
+        let mut data = vec![0u8; 32];
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend(std::iter::repeat_n(0u8, 10));
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34");
+        data.push(container.len() as u8);
+        data.extend_from_slice(container);
+        data.extend(std::iter::repeat_n(0u8, 64));
+        records_fn(&mut data);
+        data
+    }
+
+    fn encode_points(points: &[(f64, f64, f64)]) -> Vec<u8> {
+        let mut payload = Vec::with_capacity(points.len() * 24);
+        for &(x, y, z) in points {
+            push_f64(&mut payload, x);
+            push_f64(&mut payload, y);
+            push_f64(&mut payload, z);
+        }
+        payload
+    }
+
+    #[test]
+    fn duplicate_grids_treat_negative_and_positive_zero_as_equal() {
+        let pos_points = grid_points(4, 5);
+        let neg_points: Vec<(f64, f64, f64)> = pos_points
+            .iter()
+            .map(|&(x, y, z)| {
+                (
+                    if x == 0.0 { -0.0 } else { x },
+                    if y == 0.0 { -0.0 } else { y },
+                    if z == 0.0 { -0.0 } else { z },
+                )
+            })
+            .collect();
+        let pos_payload = encode_points(&pos_points);
+        let neg_payload = encode_points(&neg_points);
+        assert_ne!(pos_payload, neg_payload);
+
+        let data = part_with_records(|out| {
+            record(out, 0x00E7, &pos_payload);
+            record(out, 0x00E7, &neg_payload);
+            record(out, 0x0018, &[1, 2, 3, 4]);
+        });
+        let scan = scan_part(&data);
+        assert_eq!(scan.shaped, 2);
+        assert_eq!(scan.duplicate_grids, 1);
+        assert_eq!(scan.meshed, 1);
+        assert_eq!(scan.points, 20);
+        assert_eq!(scan.vertices.len(), 20);
+        assert_eq!(scan.triangles.len(), 24);
+    }
+
+    #[test]
+    fn multi_grid_relaxed_accumulation_stays_manifold_and_scales() {
+        let n_grids = 160usize;
+        let rows = 10usize;
+        let cols = 10usize;
+        let data = part_with_records(|out| {
+            for g in 0..n_grids {
+                let z_off = 100.0 * g as f64;
+                let mut pts = Vec::with_capacity(rows * cols);
+                for i in 0..rows {
+                    let src = if i == rows - 1 { i - 1 } else { i };
+                    for j in 0..cols {
+                        pts.push((10.0 * src as f64, 8.0 * j as f64, z_off + 2.0 * src as f64));
+                    }
+                }
+                let payload = encode_points(&pts);
+                record(out, 0x00E7, &payload);
+            }
+        });
+        let scan = scan_part(&data);
+        assert_eq!(scan.shaped, n_grids);
+        assert_eq!(scan.meshed, 0);
+        assert_eq!(scan.relaxed, n_grids);
+        assert_eq!(scan.duplicate_grids, 0);
+        assert_eq!(
+            scan.refusals.get(REFUSE_STALLED_STATIONS).copied(),
+            Some(n_grids)
+        );
+        assert_eq!(scan.station_rows, n_grids * (rows - 1));
+        assert_eq!(scan.columns, n_grids * cols);
+        assert_eq!(scan.vertices.len(), n_grids * (rows - 1) * cols);
+        assert_eq!(scan.triangles.len(), n_grids * (rows - 2) * (cols - 1) * 2);
+        let stats = mesh::mesh_stats(&scan.triangles);
+        assert!(stats.manifold);
     }
 }
