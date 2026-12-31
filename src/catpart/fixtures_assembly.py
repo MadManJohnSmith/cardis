@@ -1068,6 +1068,10 @@ def parse_129b_frame_records(data: bytes) -> list[dict[str, Any]]:
     return records
 
 
+# Maximum encoded byte length of one run-length float: 1-byte 0xE6 tag + 8-byte IEEE-754 double.
+_RUN_LENGTH_FLOAT_MAX_BYTES = 9
+
+
 def _parse_run_length_floats(stream: bytes, count: int) -> tuple[list[float], int] | None:
     """Decode `count` run-length IEEE-754 values (e8/e7/e9/e6 tags).
 
@@ -1168,7 +1172,10 @@ def parse_position_matrix_records(data: bytes) -> list[dict[str, Any]]:
         else:
             idx = pos + 2
             continue
-        vals = _parse_run_length_floats(data[pos + 2 :], 12)
+        vals = _parse_run_length_floats(
+            data[pos + 2 : pos + 2 + 12 * _RUN_LENGTH_FLOAT_MAX_BYTES],
+            12,
+        )
         if vals is not None:
             values, consumed = vals
             r = [values[0:3], values[3:6], values[6:9]]
