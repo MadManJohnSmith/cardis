@@ -75,6 +75,11 @@ def normalize(v: Vec3, *, label: str = "vector") -> Vec3:
     if not all(math.isfinite(c) for c in v):
         raise ValueError(f"{label} must contain finite numbers, got {v!r}")
     length = _norm(v)
+    if math.isinf(length):
+        # Squaring overflowed: rescale by the largest component first.
+        largest = max(abs(c) for c in v)
+        v = (v[0] / largest, v[1] / largest, v[2] / largest)
+        length = _norm(v)
     if length < 1e-12:
         raise ValueError(f"{label} must be non-zero")
     return (v[0] / length, v[1] / length, v[2] / length)

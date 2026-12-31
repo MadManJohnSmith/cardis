@@ -104,12 +104,12 @@ def _is_catproduct_path(path: Path) -> bool:
     return path.suffix.lower() == _PRODUCT_EXTENSION
 
 
-def _catproduct_export_error_detail(path: Path) -> str:
-    """Return plain-language guidance for direct ``.CATProduct`` export attempts."""
+def _catproduct_export_error_detail(path: Path, verb: str = "export") -> str:
+    """Return plain-language guidance for direct ``.CATProduct`` export/render."""
     return (
         f"{path.name} is a .CATProduct assembly file, which contains assembly "
         "structure rather than part geometry; run `cardis assembly` to inspect "
-        "the assembly or export the referenced .CATPart files instead"
+        f"the assembly or {verb} the referenced .CATPart files instead"
     )
 
 
@@ -307,6 +307,15 @@ def _render_one_worker(
                 "path": input_path_str,
                 "error_class": ERROR_UNREADABLE,
                 "detail": str(exc),
+            },
+        }
+    if _is_catproduct_path(input_path):
+        return {
+            "status": "error",
+            "error": {
+                "path": input_path_str,
+                "error_class": _ERROR_UNSUPPORTED_PRODUCT,
+                "detail": _catproduct_export_error_detail(input_path, "render"),
             },
         }
     if file_size == 0:
@@ -925,8 +934,8 @@ def _background_arg(value: str) -> str:
 def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of ``cardis render`` / ``cardis-render`` / ``catpart-render``.
 
-    Renders one or more CATIA V5 ``.CATPart``/``.CATProduct`` files (or
-    directories) to 2D RGBA PNG images using the stdlib-only software
+    Renders one or more CATIA V5 ``.CATPart`` files (or directories;
+    ``.CATProduct`` assemblies are refused, or skipped in directory scans) to 2D RGBA PNG images using the stdlib-only software
     rasterizer and prints a schema-versioned JSON summary
     (``render-summary-v1``) to stdout.
     """
@@ -934,7 +943,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
         "catpart-render",
         prog=prog,
         description=(
-            "Render decoded CATIA V5 .CATPart/.CATProduct geometry headlessly "
+            "Render decoded CATIA V5 .CATPart geometry headlessly "
             "to 2D RGBA PNG images using the stdlib-only software rasterizer "
             "and emit a schema-versioned JSON summary (render-summary-v1) to "
             "stdout. Classified failures exit 1 with a machine-readable "
@@ -946,7 +955,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
         nargs="+",
         type=Path,
         metavar="file",
-        help="path(s) to .CATPart/.CATProduct file(s) or directories",
+        help="path(s) to .CATPart file(s) or directories",
     )
     parser.add_argument(
         "-o",
@@ -956,7 +965,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
         help=(
             "output PNG path for a single input file (default: the input "
             "file with .png suffix; cannot be combined with multiple input "
-            "files, directories, --output-dir, --recursive, or --jobs)"
+            "files, directories, --output-dir, --recursive, or --jobs > 1)"
         ),
     )
     parser.add_argument(
@@ -975,7 +984,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
         "-r",
         "--recursive",
         action="store_true",
-        help="recursively search directories for .CATPart/.CATProduct files",
+        help="recursively search directories for .CATPart files",
     )
     parser.add_argument(
         "-j",
@@ -1054,13 +1063,13 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
         len(args.files) == 1
         and not args.files[0].is_dir()
         and not args.recursive
-        and args.jobs is None
+        and args.jobs in (None, 1)
     )
 
     if args.output is not None and not is_single_file:
         parser.error(
             "-o/--output cannot be used with multiple input files, directories, "
-            "--output-dir/--out-dir, --recursive, or --jobs"
+            "--output-dir/--out-dir, --recursive, or --jobs > 1"
         )
 
     if args.output is not None and args.output_dir is not None:
@@ -1099,6 +1108,14 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
                 parser.prog,
                 str(exc),
                 error_class=ERROR_UNREADABLE,
+                json_mode=True,
+            )
+            return 1
+        if _is_catproduct_path(src):
+            emit_error(
+                parser.prog,
+                _catproduct_export_error_detail(src, "render"),
+                error_class=_ERROR_UNSUPPORTED_PRODUCT,
                 json_mode=True,
             )
             return 1

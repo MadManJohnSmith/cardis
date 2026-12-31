@@ -34,10 +34,13 @@ from catpart.cli import main_render
 from catpart.render import (
     PNG_SIGNATURE,
     VIEW_NAMES,
+    CameraBasis,
     parse_background,
     parse_resolution,
     parse_vec3,
+    rasterize_mesh,
     render_mesh_to_png,
+    resolve_camera_vectors,
 )
 from catpart.schema import load_schema
 from catpart.schema.validate import validate
@@ -584,3 +587,104 @@ def test_batch_render_recursive_parallel_and_partial_failure(
     assert code_ok == 0
     assert captured_ok.err == ""
     assert len(json.loads(captured_ok.out)) == 2
+
+
+# --- review regressions ----------------------------------------------------
+
+
+@pytest.mark.parametrize("jobs", [[], ["--jobs", "2"]])
+def test_render_refuses_catproduct(tmp_path: Path, capsys, jobs: list[str]) -> None:
+    product = tmp_path / "asm.CATProduct"
+    product.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+
+    assert main_render([str(product), "--resolution", "64x48", *jobs]) == 1
+    err = json.loads(capsys.readouterr().err)
+    assert err["error_class"] == "unsupported-product-file"
+    assert not product.with_suffix(".png").exists()
+
+
+def test_render_jobs_one_is_a_single_file_run(tmp_path: Path, capsys) -> None:
+    part = tmp_path / "box.CATPart"
+    part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+    out = tmp_path / "out.png"
+
+    code = main_render(
+        [str(part), "-o", str(out), "--jobs", "1", "--resolution", "64x48"]
+    )
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["render_mode"] == "triangles"
+
+
+def test_perspective_depth_test_follows_true_occlusion(tmp_path: Path) -> None:
+    camera = CameraBasis(
+        center=(0.0, 0.0, 0.0),
+        direction=(0.0, 0.0, 1.0),
+        right=(1.0, 0.0, 0.0),
+        up=(0.0, 1.0, 0.0),
+        projection="perspective",
+        distance=10.0,
+        tan_half_fovy=1.0,
+        tan_half_fovx=1.0,
+        ortho_half_w=1.0,
+        ortho_half_h=1.0,
+    )
+    # At the image centre the slanted triangle is 3.9 units away and the wall
+    # 10 units; interpolating depth linearly on screen would put it at 51.
+    slanted = [(-1.6, -1.6, 8.0), (-1.6, 1.6, 8.0), (80.0, 0.0, -90.0)]
+    wall = [(-20.0, -20.0, 0.0), (20.0, -20.0, 0.0), (0.0, 20.0, 0.0)]
+    bg = (0, 0, 0, 0)
+    alone, _ = rasterize_mesh(slanted, [(0, 1, 2)], camera, 65, 65, bg)
+    both, _ = rasterize_mesh(
+        slanted + wall, [(0, 1, 2), (3, 4, 5)], camera, 65, 65, bg
+    )
+    assert pixel_at(both, 65, 32, 32) == pixel_at(alone, 65, 32, 32)
+
+
+_CUBE = [(x, y, z) for x in (0.0, 1.0) for y in (0.0, 1.0) for z in (0.0, 1.0)]
+_CUBE_FACES = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1)]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_non_finite_vertices_are_dropped_with_a_warning(
+    tmp_path: Path, bad: float
+) -> None:
+    out = tmp_path / "bad.png"
+    clean = tmp_path / "clean.png"
+    render_mesh_to_png(_CUBE, _CUBE_FACES, clean, width=64, height=48)
+    summary = render_mesh_to_png(
+        [*_CUBE, (bad, 0.0, 0.0)],
+        [*_CUBE_FACES, (0, 1, 8)],
+        out,
+        width=64,
+        height=48,
+    )
+    validate(summary, load_schema("render-summary-v1"))
+    json.dumps(summary, allow_nan=False)
+    assert [w["class"] for w in summary["warnings"]] == ["non-finite-vertex"]
+    assert summary["vertex_count"] == 8
+    assert out.read_bytes() == clean.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("scale", "offset"),
+    [(1e-12, 0.0), (1e160, 0.0), (1e308, 0.0), (1e300, 1e308)],
+)
+def test_extreme_coordinates_render_like_the_unit_cube(
+    tmp_path: Path, scale: float, offset: float
+) -> None:
+    unit = tmp_path / "unit.png"
+    extreme = tmp_path / "extreme.png"
+    render_mesh_to_png(_CUBE, _CUBE_FACES, unit, width=64, height=48)
+    moved = [(offset + x * scale, y * scale, z * scale) for x, y, z in _CUBE]
+    render_mesh_to_png(moved, _CUBE_FACES, extreme, width=64, height=48)
+
+    _, _, a = decode_rgba_png(unit.read_bytes())
+    _, _, b = decode_rgba_png(extreme.read_bytes())
+    differing = sum(a[i : i + 4] != b[i : i + 4] for i in range(0, len(a), 4))
+    assert count_non_bg(b, (17, 18, 20, 255)) > 200
+    assert differing < 40
+
+
+def test_huge_camera_direction_is_accepted() -> None:
+    _, direction, _ = resolve_camera_vectors(camera_direction=(1e308, 1e308, 0.0))
+    assert direction == pytest.approx((0.5**0.5, 0.5**0.5, 0.0))

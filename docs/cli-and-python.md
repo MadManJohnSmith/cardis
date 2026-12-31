@@ -17,6 +17,7 @@ $ cardis --help
 |---|---|
 | `cardis inspect` | Inspect one or more `.CATPart`/`.CATProduct` files and emit schema-v1 JSON |
 | `cardis export` | Export decoded geometry as binary PLY, binary STL, ASCII OBJ, or binary glTF 2.0 (GLB) for a single file or batch directory, and emit an `export-summary-v1` JSON report |
+| `cardis render` | Render decoded geometry to PNG and emit a `render-summary-v1` JSON summary |
 | `cardis describe` | Describe a `.CATPart`/`.CATProduct` as compact prompt text or `describe-v1` JSON |
 | `cardis diff` | Compare two `.CATPart`/`.CATProduct` documents (`version-diff-v1`) |
 | `cardis assembly` | Build the assembly graph of a `.CATProduct` (`assembly-graph-v1`) |
@@ -84,6 +85,31 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
   `"output_path"`, and `"format"` added), continues past individual file
   failures (writing one JSON error line per failure to `stderr`), and exits `1`
   if any file failed.
+
+### `cardis render`
+
+Render the decoded mesh of `.CATPart` files or directories to RGBA PNG images
+and emit a `render-summary-v1` JSON summary (an array in batch runs) to
+`stdout`. The rasterizer is pure Python and needs no extra packages. A
+`.CATProduct` fails with `unsupported-product-file`, and directory scans skip it
+with a note.
+
+```console
+$ cardis render model.CATPart -o model.png
+$ cardis render model.CATPart --view front --projection ortho --resolution 800x600
+$ cardis render ./parts --output-dir thumbs/ -r -j 4 --no-background
+```
+
+| Flag | Description |
+|---|---|
+| `-o`, `--output PATH` | Output PNG for a single input file. Default: the input path with a `.png` extension. |
+| `--output-dir`, `--out-dir DIR` | Directory for the PNGs (preserves relative paths for directory inputs). |
+| `-r`, `--recursive` / `-j`, `--jobs N` | Scan directories recursively / number of worker processes. |
+| `--resolution WxH` | Image size (default `1280x720`, maximum `4096x4096`). |
+| `--view` | `iso` (default), `front`, `back`, `top`, `bottom`, `left`, `right`. |
+| `--camera-direction X,Y,Z`, `--up X,Y,Z` | Custom camera vectors. |
+| `--projection` | `perspective` (default) or `ortho`. |
+| `--background` / `--no-background` | `dark` (default), `light`, `white` or `#rrggbb` / transparent. |
 
 ### `cardis describe`
 

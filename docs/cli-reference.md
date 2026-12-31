@@ -14,7 +14,7 @@ The PyPI package name is `cardis`, and Python code imports it as `catpart`.
 
 ## Invoking the CLI
 
-All five subcommands can be run through the unified `cardis` command or as a Python module:
+All six subcommands can be run through the unified `cardis` command or as a Python module:
 
 ```console
 $ cardis <subcommand> [options] ...
@@ -29,6 +29,7 @@ Use `--help` on any command to see its full options, or `--version` to print the
 |---|---|
 | `cardis inspect` | Read container metadata (magic, version, document name, container table, trailer) as schema-v1 JSON |
 | `cardis export` | Export decoded 3D meshes (`.ply`, `.stl`, `.obj`, `.glb`) and emit a JSON summary report |
+| `cardis render` | Render decoded geometry to a PNG image and emit a JSON summary |
 | `cardis describe` | Produce a structured summary (units, bounding box, area, volume, features, parameters, assembly parts) |
 | `cardis diff` | Compare two versions of a `.CATPart` or `.CATProduct` |
 | `cardis assembly` | Build the assembly graph of a `.CATProduct` (nodes, 4×4 transforms, constraints, unresolved parts) |
@@ -63,6 +64,31 @@ Key options:
 - `--summary` — Print a one-line text summary instead of JSON.
 - `--progress` — Print per-file progress to stderr in batch runs even when stderr is not a terminal.
 - `-q`, `--quiet` — Suppress progress lines (error JSON lines are still printed).
+
+### `cardis render`
+
+Render the decoded mesh of `.CATPart` files or directories to RGBA PNG images
+and emit a `render-summary-v1` JSON summary (an array in batch runs) to
+`stdout`. The rasterizer is pure Python and needs no extra packages. A
+`.CATProduct` fails with `unsupported-product-file`, and directory scans skip it
+with a note.
+
+```console
+$ cardis render model.CATPart -o model.png
+$ cardis render model.CATPart --view front --projection ortho --resolution 800x600
+$ cardis render ./parts --output-dir thumbs/ -r -j 4 --no-background
+```
+
+| Flag | Description |
+|---|---|
+| `-o`, `--output PATH` | Output PNG for a single input file. Default: the input path with a `.png` extension. |
+| `--output-dir`, `--out-dir DIR` | Directory for the PNGs (preserves relative paths for directory inputs). |
+| `-r`, `--recursive` / `-j`, `--jobs N` | Scan directories recursively / number of worker processes. |
+| `--resolution WxH` | Image size (default `1280x720`, maximum `4096x4096`). |
+| `--view` | `iso` (default), `front`, `back`, `top`, `bottom`, `left`, `right`. |
+| `--camera-direction X,Y,Z`, `--up X,Y,Z` | Custom camera vectors. |
+| `--projection` | `perspective` (default) or `ortho`. |
+| `--background` / `--no-background` | `dark` (default), `light`, `white` or `#rrggbb` / transparent. |
 
 ### `cardis describe`
 
@@ -118,8 +144,8 @@ Key options:
 
 The older hyphenated commands remain installed as compatibility aliases:
 
-- `cardis-inspect`, `cardis-export`, `cardis-describe`, `cardis-diff`
-- `catpart-inspect`, `catpart-export`, `catpart-describe`, `catpart-diff`
+- `cardis-inspect`, `cardis-export`, `cardis-render`, `cardis-describe`, `cardis-diff`
+- `catpart-inspect`, `catpart-export`, `catpart-render`, `catpart-describe`, `catpart-diff`
 
 ## Exit codes
 

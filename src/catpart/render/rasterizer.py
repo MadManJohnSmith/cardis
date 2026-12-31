@@ -121,7 +121,8 @@ def _project_vertices(
             ndc_y = yc * inv_d * inv_ty
             sx = (ndc_x + 1.0) * half_w_px
             sy = (1.0 - ndc_y) * half_h_px
-            screen_coords.append((sx, sy, depth))
+            # 1/depth, not depth, is affine in screen space under perspective.
+            screen_coords.append((sx, sy, -inv_d))
 
     return cam_coords, screen_coords
 

@@ -8,6 +8,7 @@ same-directory temp file, and returns a ``render-summary-v1`` dict.
 
 from __future__ import annotations
 
+import math
 import mmap
 import os
 import tempfile
@@ -27,6 +28,7 @@ from catpart.render.rasterizer import rasterize_mesh
 
 RENDER_SCHEMA_VERSION = 1
 WARN_EMPTY_MESH = "empty-mesh"
+WARN_NON_FINITE = "non-finite-vertex"
 
 
 def _write_png_atomically(
@@ -62,6 +64,41 @@ def _write_png_atomically(
                 pass
 
 
+def _drop_non_finite(vertices, triangles):
+    """Remove NaN/infinite vertices and every triangle that references one."""
+    remap: dict[int, int] = {}
+    kept = []
+    for index, vertex in enumerate(vertices):
+        if all(math.isfinite(c) for c in vertex):
+            remap[index] = len(kept)
+            kept.append(vertex)
+    if len(kept) == len(vertices):
+        return vertices, triangles
+    tris = [
+        (remap[a], remap[b], remap[c])
+        for a, b, c in triangles
+        if a in remap and b in remap and c in remap
+    ]
+    return kept, tris
+
+
+def _to_unit_box(vertices):
+    """Recentre and rescale into ``[-1, 1]^3``.
+
+    The camera is refitted to the mesh, so this leaves the picture unchanged
+    while keeping projection, normals and the float32 depth buffer in range
+    for any finite coordinate magnitude.
+    """
+    if not vertices:
+        return vertices
+    lows = [min(axis) for axis in zip(*vertices)]
+    highs = [max(axis) for axis in zip(*vertices)]
+    # Halve before combining so that opposite extremes cannot overflow.
+    center = [lo * 0.5 + hi * 0.5 for lo, hi in zip(lows, highs)]
+    half = max(hi * 0.5 - lo * 0.5 for lo, hi in zip(lows, highs)) or 1.0
+    return [tuple((c - m) / half for c, m in zip(v, center)) for v in vertices]
+
+
 def render_mesh_to_png(
     vertices: list[Vec3] | tuple[Vec3, ...],
     triangles: list[tuple[int, int, int]] | tuple[tuple[int, int, int], ...],
@@ -83,8 +120,14 @@ def render_mesh_to_png(
     Returns a ``render-summary-v1`` summary dict.
     """
     bg_hex, bg_rgba = parse_background(background, transparent=transparent)
+    decoded_count = len(vertices)
+    vertices, triangles = _drop_non_finite(vertices, triangles)
+    dropped = decoded_count - len(vertices)
+    if dropped:
+        bounding_box = None
+    fitted = _to_unit_box(vertices)
     resolved_view, camera = fit_camera(
-        vertices,
+        fitted,
         width,
         height,
         view=view,
@@ -93,7 +136,7 @@ def render_mesh_to_png(
         projection=projection,
     )
     pixels, render_mode = rasterize_mesh(
-        vertices,
+        fitted,
         triangles,
         camera,
         width,
@@ -106,6 +149,13 @@ def render_mesh_to_png(
         raise ExportError("io-error", f"cannot write {out_path}: {exc}") from exc
 
     warnings: list[dict] = list(decode_warnings) if decode_warnings else []
+    if dropped:
+        warnings.append(
+            {
+                "class": WARN_NON_FINITE,
+                "detail": f"dropped {dropped} vertices with NaN or infinite coordinates",
+            }
+        )
     if render_mode == "empty":
         warnings.append(
             {
