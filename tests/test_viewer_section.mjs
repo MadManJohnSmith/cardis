@@ -310,3 +310,24 @@ test("createSectionCapManager renders per-axis stencil passes, clips multi-axis 
   ghostMat.dispose();
 });
 
+test("resetSectionState clears finite world-unit offsets so resolveAxisOffset recomputes from new model bounds", () => {
+  const s = createSectionState();
+  s.open = true;
+  s.showPlanes = false;
+  s.axes.x = { enabled: true, flipped: true, slider: 750, offset: 42.5 };
+  s.axes.y = { enabled: true, flipped: true, slider: 250, offset: -18.25 };
+  s.axes.z = { enabled: true, flipped: false, slider: 900, offset: 99.0 };
+
+  const newFit = { center: { x: 110, y: 210, z: 310 }, radius: 20 };
+  assert.equal(resolveAxisOffset(s.axes.x, "x", newFit), 42.5);
+
+  resetSectionState(s);
+  assert.equal(s.open, true);
+  assert.equal(s.showPlanes, false);
+  assert.equal(s.axes.x.offset, null);
+  assert.equal(s.axes.y.offset, null);
+  assert.equal(s.axes.z.offset, null);
+  assert.equal(resolveAxisOffset(s.axes.x, "x", newFit), 110);
+  assert.equal(resolveAxisOffset(s.axes.y, "y", newFit), 210);
+  assert.equal(resolveAxisOffset(s.axes.z, "z", newFit), 310);
+});
