@@ -60,6 +60,7 @@ import concurrent.futures
 import json
 import mmap
 import sys
+import time
 from pathlib import Path
 
 from catpart._cli_contract import (
@@ -423,6 +424,23 @@ def main_fitness(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _format_export_summary(
+    *,
+    succeeded: int,
+    failed: int,
+    total_triangles: int,
+    elapsed_seconds: float,
+) -> str:
+    """Format a concise human-readable export summary line."""
+    total = succeeded + failed
+    noun = "file" if total == 1 else "files"
+    return (
+        f"Exported {succeeded}/{total} {noun} "
+        f"({failed} failed, {total_triangles} triangles) "
+        f"in {elapsed_seconds:.2f}s"
+    )
+
+
 def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-export`` console script (ticket #32).
 
@@ -430,19 +448,22 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     ``.CATPart`` files; ``.CATProduct`` assembly files are skipped during
     directory scans) as binary PLY (default), binary STL, ASCII OBJ, or
     binary glTF 2.0 (GLB) and prints schema-versioned summary JSON
-    (``export-summary-v1``) to stdout.
+    (``export-summary-v1``) to stdout (or a concise text summary with
+    ``--summary``).
 
     Single-file runs (one non-directory path with no ``--recursive`` or
-    ``--jobs``) emit the schema-v1 summary
-    object directly (unchanged from v1) and exit 1 with one
+    ``--jobs > 1``) emit the schema-v1 summary object directly (with
+    ``format`` and ``output_path`` added) and exit 1 with one
     ``{"error_class": ..., "detail": ...}`` JSON line on stderr on failure.
     Batch runs (multiple paths, directories, or batch flags) run sequentially
     (``--jobs 1``) or in parallel via
-    :class:`concurrent.futures.ProcessPoolExecutor` (``--jobs > 1``), emit a
-    JSON array of per-file summary records (with ``path``, ``output_path``,
-    and ``format`` added), continue past individual file failures (writing one
-    classified error JSON line per failed file on stderr), and exit 1 if any
-    file failed. Usage errors exit 2 via argparse.
+    :class:`concurrent.futures.ProcessPoolExecutor` (``--jobs > 1``), emit
+    optional per-file progress lines on stderr when stderr is a TTY or
+    ``--progress`` is set (suppressed by ``-q``/``--quiet``), emit a
+    deterministically ordered JSON array of per-file summary records (with
+    ``path``, ``output_path``, and ``format`` added), continue past individual
+    file failures (writing one classified error JSON line per failed file on
+    stderr), and exit 1 if any file failed. Usage errors exit 2 via argparse.
     """
     parser = build_parser(
         "catpart-export",
@@ -475,7 +496,7 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
             "output mesh path for a single input file (default: the input "
             "file with the target format suffix; cannot be combined with "
             "multiple input files, directories, --output-dir, --recursive, "
-            "or --jobs)"
+            "or --jobs > 1)"
         ),
     )
     parser.add_argument(
@@ -513,25 +534,53 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         default=None,
         help="number of parallel worker processes for batch export (default: 1)",
     )
+    parser.add_argument(
+        "--progress",
+        action="store_true",
+        help="emit per-file progress lines to stderr even when stderr is not a TTY",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="suppress per-file progress lines on stderr (error JSON lines are still emitted)",
+    )
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="print a concise human-readable summary to stdout instead of JSON",
+    )
     args = parser.parse_args(argv)
 
     is_single_file = (
         len(args.files) == 1
         and not args.files[0].is_dir()
         and not args.recursive
-        and args.jobs is None
+        and args.jobs in (None, 1)
     )
 
     if args.output is not None and not is_single_file:
         parser.error(
             "-o/--output cannot be used with multiple input files, directories, "
-            "--output-dir/--out-dir, --recursive, or --jobs"
+            "--output-dir/--out-dir, --recursive, or --jobs > 1"
         )
 
     if args.output is not None and args.output_dir is not None:
         parser.error("-o/--output and --output-dir cannot be used together")
 
-    resolved_fmt = resolve_export_format(args.format, args.output)
+    if is_single_file and args.output is not None and is_same_path(args.files[0], args.output):
+        emit_error(
+            parser.prog,
+            f"{args.output} is the input file",
+            error_class=ERROR_SAME_PATH,
+            json_mode=True,
+        )
+        return 1
+
+    try:
+        resolved_fmt = resolve_export_format(args.format, args.output)
+    except ValueError as exc:
+        parser.error(str(exc))
     ext = f".{resolved_fmt}"
 
     if is_single_file:
@@ -587,6 +636,7 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                     json_mode=True,
                 )
                 return 1
+        start_time = time.monotonic()
         try:
             summary = export_mesh(src, dst, fmt=resolved_fmt)
         except ExportError as exc:
@@ -597,8 +647,34 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                 json_mode=True,
             )
             return 1
-        json.dump(summary, sys.stdout, indent=2)
-        sys.stdout.write("\n")
+        if args.format is not None and args.output is not None:
+            raw_suffix = args.output.suffix
+            out_suffix = raw_suffix.lower().lstrip(".")
+            if out_suffix in SUPPORTED_FORMATS and out_suffix != resolved_fmt:
+                print(
+                    f"{parser.prog}: warning: --format {resolved_fmt} overrides "
+                    f"output suffix {raw_suffix!r} for {args.output}",
+                    file=sys.stderr,
+                )
+        single_summary = {
+            **summary,
+            "format": resolved_fmt,
+            "output_path": str(dst),
+        }
+        if args.summary:
+            elapsed = time.monotonic() - start_time
+            sys.stdout.write(
+                _format_export_summary(
+                    succeeded=1,
+                    failed=0,
+                    total_triangles=summary["triangle_count"],
+                    elapsed_seconds=elapsed,
+                )
+                + "\n"
+            )
+        else:
+            json.dump(single_summary, sys.stdout, indent=2)
+            sys.stdout.write("\n")
         return 0
 
     try:
@@ -649,36 +725,53 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
 
     jobs = 1 if args.jobs is None else args.jobs
     create_parents = args.output_dir is not None
+    show_progress = not args.quiet and (args.progress or sys.stderr.isatty())
+    total = len(tasks)
+    completed = 0
+    failed_count = 0
+    indexed_records: list[dict | None] = [None] * total
+    start_time = time.monotonic()
+
+    def _handle_result(idx: int, src: Path, item: dict) -> None:
+        nonlocal completed, failed_count
+        completed += 1
+        if item["status"] == "ok":
+            indexed_records[idx] = item["record"]
+            if show_progress:
+                sys.stderr.write(f"[{completed}/{total}] ok {src.name}\n")
+                sys.stderr.flush()
+        else:
+            failed_count += 1
+            if show_progress:
+                sys.stderr.write(f"[{completed}/{total}] error {src.name}\n")
+                sys.stderr.flush()
+            json.dump(item["error"], sys.stderr)
+            sys.stderr.write("\n")
+            sys.stderr.flush()
+
     if jobs == 1:
-        worker_results = [
-            _export_one_worker(str(src), str(dst), resolved_fmt, create_parents)
-            for src, dst in tasks
-        ]
+        for idx, (src, dst) in enumerate(tasks):
+            item = _export_one_worker(str(src), str(dst), resolved_fmt, create_parents)
+            _handle_result(idx, src, item)
     else:
         with concurrent.futures.ProcessPoolExecutor(
-            max_workers=min(jobs, len(tasks))
+            max_workers=min(jobs, total)
         ) as executor:
-            futures = [
+            future_to_task = {
                 executor.submit(
                     _export_one_worker,
                     str(src),
                     str(dst),
                     resolved_fmt,
                     create_parents,
-                )
-                for src, dst in tasks
-            ]
-            worker_results = [future.result() for future in futures]
+                ): (idx, src)
+                for idx, (src, dst) in enumerate(tasks)
+            }
+            for future in concurrent.futures.as_completed(future_to_task):
+                idx, src = future_to_task[future]
+                item = future.result()
+                _handle_result(idx, src, item)
 
-    results: list[dict] = []
-    had_error = False
-    for item in worker_results:
-        if item["status"] == "ok":
-            results.append(item["record"])
-        else:
-            json.dump(item["error"], sys.stderr)
-            sys.stderr.write("\n")
-            had_error = True
     if skipped_products:
         count = len(skipped_products)
         noun = "file" if count == 1 else "files"
@@ -686,9 +779,22 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
             f"{parser.prog}: note: skipped {count} .CATProduct assembly {noun} "
             "(use `cardis assembly` for assembly structure)\n"
         )
-    json.dump(results, sys.stdout, indent=2)
-    sys.stdout.write("\n")
-    return 1 if had_error else 0
+    results = [record for record in indexed_records if record is not None]
+    elapsed = time.monotonic() - start_time
+    if args.summary:
+        sys.stdout.write(
+            _format_export_summary(
+                succeeded=len(results),
+                failed=failed_count,
+                total_triangles=sum(r["triangle_count"] for r in results),
+                elapsed_seconds=elapsed,
+            )
+            + "\n"
+        )
+    else:
+        json.dump(results, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    return 1 if failed_count > 0 else 0
 
 
 def main_rewrite(argv: list[str] | None = None) -> int:
