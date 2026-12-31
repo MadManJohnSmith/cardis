@@ -278,6 +278,13 @@
     [/^Excluded from volume\/mass: /, "Excluidas de volumen/masa: "],
     [/(\d+) open-shell\b/g, "$1 cáscara abierta"],
     [/(\d+) without mass data\b/g, "$1 sin datos de masa"],
+    // Viewport context menu and Bodies panel actions
+    [/^Remove isolation$/, "Quitar aislamiento"],
+    [/^Fit to window$/, "Ajustar a la ventana"],
+    [/^Show all$/, "Mostrar todo"],
+    [/^Isolate$/, "Aislar"],
+    [/^Hide$/, "Ocultar"],
+    [/^Fit$/, "Ajustar"],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

@@ -3131,7 +3131,7 @@ export class AssemblyUI {
    * @param {string} instanceId
    * @returns {Object|null} The selected instance record
    */
-  selectInstance(instanceId) {
+  selectInstance(instanceId, opts = {}) {
     const record = this.instanceMap.get(instanceId);
     if (!record) return null;
 
@@ -3158,6 +3158,11 @@ export class AssemblyUI {
       nextEntry.selBtn.setAttribute("aria-current", "true");
     }
 
+    // Apply non-mutating 3D selection highlight
+    if (this.scene && typeof this.scene.setSelectedInstance === "function") {
+      this.scene.setSelectedInstance(instanceId);
+    }
+
     // Update Inspector panel
     this.renderInspector(record);
 
@@ -3175,7 +3180,7 @@ export class AssemblyUI {
 
     // Callback notification
     if (typeof this.options.onSelectInstance === "function") {
-      this.options.onSelectInstance(record, this.getSelectedNodeElement());
+      this.options.onSelectInstance(record, this.getSelectedNodeElement(), opts);
     }
 
     // Dispatch DOM event
@@ -3188,6 +3193,53 @@ export class AssemblyUI {
     });
 
     return record;
+  }
+
+  /**
+   * Clears the active instance selection, tree row highlight, inspector,
+   * ghosting, and 3D selection material.
+   *
+   * @returns {null}
+   */
+  clearSelection() {
+    const prevSelectedId = this.selectedInstanceId;
+    this.selectedInstanceId = null;
+
+    if (prevSelectedId) {
+      const prevEntry = this.rowCache.get(prevSelectedId);
+      if (prevEntry && prevEntry.row) {
+        prevEntry.row.classList.remove("selected");
+        prevEntry.row.setAttribute("aria-selected", "false");
+      }
+      if (prevEntry && prevEntry.selBtn) {
+        prevEntry.selBtn.removeAttribute("aria-current");
+      }
+    }
+
+    if (this.scene && typeof this.scene.clearSelection === "function") {
+      this.scene.clearSelection();
+    }
+
+    if (this.ghostOthersActive) {
+      this.clearGhostOthers();
+    }
+
+    this.renderInspector(null);
+    this._updateActionBarState();
+
+    if (typeof this.options.onSelectInstance === "function") {
+      this.options.onSelectInstance(null, null, { frame: false });
+    }
+
+    this._dispatchEvent("instance-selected", {
+      instanceId: null,
+      instance: null,
+      transform: null,
+      placementStatus: null,
+      pairingRule: null,
+    });
+
+    return null;
   }
 
   /**
@@ -3959,6 +4011,9 @@ export class AssemblyUI {
     this.ghostOthersActive = false;
     this.explodedScale = 0.0;
 
+    if (this.scene && typeof this.scene.clearSelection === "function") {
+      this.scene.clearSelection();
+    }
     if (this.scene && typeof this.scene.clearGhosting === "function") {
       this.scene.clearGhosting();
     }

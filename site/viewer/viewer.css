@@ -389,14 +389,28 @@ body { --accent: var(--link); }
 }
 .body-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 7px 10px;
   border: 1px solid var(--card-edge);
-  border-left: 2px solid var(--card-edge);
-  border-radius: 6px;
+  border-left: 3px solid var(--card-edge);
+  border-radius: 8px;
   background: var(--tint-soft);
   font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+.body-row:hover {
+  border-color: var(--control-edge);
+}
+.body-row.selected {
+  border-color: color-mix(in srgb, #c84b31 35%, var(--card-edge));
+  border-left: 4px solid #c84b31;
+  background: color-mix(in srgb, #c84b31 10%, var(--bg-soft));
+}
+.body-row.selected .body-name {
+  color: var(--accent);
 }
 .body-row.body-hidden { border-left-style: dashed; }
 .body-row.body-hidden .body-name { color: var(--ink-dim); }
@@ -409,23 +423,39 @@ body { --accent: var(--link); }
 }
 .body-top {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
 }
-.body-row .body-name { font-family: var(--mono); font-weight: 600; }
+.body-row .body-name {
+  font-family: var(--mono);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
 .body-tri-count {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
   white-space: nowrap;
 }
 .body-metrics {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--ink-dim);
   overflow-wrap: anywhere;
 }
+.body-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.body-isolate,
+.body-fit,
 .body-toggle,
 .bodies-show-all {
   display: inline-flex;
@@ -436,14 +466,25 @@ body { --accent: var(--link); }
   background: var(--bg-soft);
   border: 1px solid var(--control-edge);
   color: var(--ink);
-  border-radius: 6px;
-  padding: 2px 9px;
-  font-size: 11.5px;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
 }
+.body-row.selected .body-toggle,
+.body-row.selected .body-isolate,
+.body-row.selected .body-fit {
+  border-color: color-mix(in srgb, #c84b31 45%, var(--control-edge));
+  color: var(--accent);
+}
 .body-toggle:hover,
+.body-isolate:hover,
+.body-fit:hover,
 .bodies-show-all:hover { border-color: var(--accent); }
 .body-toggle:focus-visible,
+.body-isolate:focus-visible,
+.body-fit:focus-visible,
 .bodies-show-all:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -452,6 +493,63 @@ body { --accent: var(--link); }
 .body-toggle[aria-pressed="false"] {
   color: var(--ink-dim);
   border-style: dashed;
+}
+.body-isolate[aria-pressed="true"] {
+  border-color: #c84b31;
+  background: color-mix(in srgb, #c84b31 14%, var(--bg-soft));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---- Viewport right-click context menu --------------------------- */
+.viewport-context-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 184px;
+  padding: 5px 0;
+  border-radius: 8px;
+  border: 1px solid var(--card-edge);
+  background: var(--card, var(--bg-soft));
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 8px 24px rgba(26, 24, 22, 0.16);
+}
+.viewport-context-menu[hidden] {
+  display: none;
+}
+.vcm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background .1s;
+}
+.vcm-item:hover,
+.vcm-item:focus-visible {
+  background: var(--tint-soft);
+  outline: none;
+}
+.vcm-item:focus-visible {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.vcm-shortcut {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+}
+.vcm-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--card-edge);
 }
 
 /* ---- Feature row selection (w22): the highlighted operation ------ */
