@@ -1141,8 +1141,9 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
     badgeCell.appendChild(badgeEl);
   }
   // Inline Browse recovery button for unresolved instances (inside status gridcell)
+  let browseBtn = null;
   if (isUnresolved) {
-    const browseBtn = d.createElement("button");
+    browseBtn = d.createElement("button");
     browseBtn.type = "button";
     browseBtn.className = "inst-browse-btn";
     browseBtn.setAttribute("tabindex", "-1");
@@ -1156,7 +1157,7 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   row.appendChild(badgeCell);
 
   li.appendChild(row);
-  return { row: li, visBtn, isoBtn, selBtn };
+  return { row: li, visBtn, isoBtn, selBtn, browseBtn };
 }
 
 export function createTreeNodeElement(instance, options = {}, doc = null) {
@@ -2009,8 +2010,11 @@ export class AssemblyUI {
     /** @type {Map<string, boolean>} instanceName -> isVisible */
     this.visibilityMap = new Map();
 
-    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any, selBtn: any }>} instanceName -> cached row elements */
+    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any, selBtn: any, browseBtn: any, buttons: any[], index: number }>} instanceName -> cached row elements */
     this.rowCache = new Map();
+
+    /** @type {Array<{ row: any, visBtn: any, isoBtn: any, selBtn: any, browseBtn: any, buttons: any[], index: number }>} Cached rows in DOM order */
+    this._orderedRows = [];
 
     /** @type {string|null} ID of currently isolated instance */
     this.isolatedInstanceId = null;
@@ -2101,6 +2105,7 @@ export class AssemblyUI {
     this.instanceMap.clear();
     this.visibilityMap.clear();
     this.rowCache.clear();
+    this._orderedRows = [];
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
@@ -2381,6 +2386,7 @@ export class AssemblyUI {
 
     this.treeContainer.replaceChildren();
     this.rowCache.clear();
+    this._orderedRows = [];
 
     // 1. Create root product container row, shared status descriptions, and expandable legend
     const rootEl = createRootRowElement(rootInfo, counts, this.doc, options);
@@ -2408,14 +2414,25 @@ export class AssemblyUI {
       const isIso = this.isolatedInstanceId === name;
       const isSel = this.selectedInstanceId === name;
 
-      const { row: li, visBtn, isoBtn, selBtn } = _createTreeNodeParts(inst, {
+      const { row: li, visBtn, isoBtn, selBtn, browseBtn } = _createTreeNodeParts(inst, {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
         flatPreview: Boolean(flatPreview || options.flatPreview),
       }, this.doc);
 
-      this.rowCache.set(name, { row: li, visBtn, isoBtn, selBtn });
+      const buttons = browseBtn ? [visBtn, isoBtn, selBtn, browseBtn] : [visBtn, isoBtn, selBtn];
+      const entry = {
+        row: li,
+        visBtn,
+        isoBtn,
+        selBtn,
+        browseBtn,
+        buttons,
+        index: this._orderedRows.length,
+      };
+      this.rowCache.set(name, entry);
+      this._orderedRows.push(entry);
       ul.appendChild(li);
     }
 
@@ -2444,12 +2461,55 @@ export class AssemblyUI {
    */
   _getRowButtons(row) {
     if (!row) return [];
+    const id = typeof row.getAttribute === "function" ? row.getAttribute("data-instance-id") : null;
+    if (id) {
+      const cached = this.rowCache.get(id);
+      if (cached && cached.row === row && Array.isArray(cached.buttons)) {
+        return cached.buttons;
+      }
+    }
+    if (typeof row.querySelector !== "function") return [];
     return [
       row.querySelector(".inst-vis-toggle"),
       row.querySelector(".inst-isolate-btn"),
       row.querySelector(".node-select-btn"),
       row.querySelector(".inst-browse-btn"),
     ].filter(Boolean);
+  }
+
+  /**
+   * Resolves the cached rowCache entry (if any) and row element for a grid button.
+   *
+   * @private
+   * @param {any} btn
+   * @returns {{ row: any, entry: any }}
+   */
+  _resolveRowForButton(btn) {
+    if (!btn) return { row: null, entry: null };
+    const id = typeof btn.getAttribute === "function" ? btn.getAttribute("data-instance-id") : null;
+    if (id) {
+      const cached = this.rowCache.get(id);
+      if (cached && Array.isArray(cached.buttons) && cached.buttons.includes(btn)) {
+        return { row: cached.row, entry: cached };
+      }
+    }
+    const row = typeof btn.closest === "function" ? btn.closest(".tree-node") : null;
+    return { row, entry: null };
+  }
+
+  /**
+   * Returns whether a child element of treeListEl is a `.tree-node` row.
+   *
+   * @private
+   * @param {any} el
+   * @returns {boolean}
+   */
+  _isTreeNodeRow(el) {
+    if (!el) return false;
+    if (el.classList && typeof el.classList.contains === "function") {
+      return el.classList.contains("tree-node");
+    }
+    return elementMatches(el, ".tree-node");
   }
 
   /**
@@ -2467,39 +2527,50 @@ export class AssemblyUI {
       return null;
     }
 
-    const allRows = Array.from(this.treeListEl.querySelectorAll(".tree-node"));
-    const visibleRows = [];
-    let activeBtn = null;
-
-    for (const row of allRows) {
-      const visible = this._isRowVisible(row);
-      if (visible) visibleRows.push(row);
-      for (const btn of this._getRowButtons(row)) {
-        btn.setAttribute("tabindex", "-1");
-      }
-    }
-
     const isEligible = (btn) => {
       if (!btn || btn.disabled) return false;
-      const row = typeof btn.closest === "function" ? btn.closest(".tree-node") : null;
-      return !!(row && visibleRows.includes(row));
+      const { row } = this._resolveRowForButton(btn);
+      return !!(row && row.parentNode === this.treeListEl && this._isRowVisible(row));
     };
 
+    let activeBtn = null;
     if (isEligible(preferredBtn)) {
       activeBtn = preferredBtn;
     } else if (isEligible(this._activeGridButton)) {
       activeBtn = this._activeGridButton;
-    } else if (visibleRows.length > 0) {
-      for (const row of visibleRows) {
-        const firstEnabled = this._getRowButtons(row).find((b) => !b.disabled);
+    } else {
+      for (let i = 0; i < this._orderedRows.length; i++) {
+        const entry = this._orderedRows[i];
+        const row = entry && entry.row;
+        if (!row || row.parentNode !== this.treeListEl || !this._isRowVisible(row)) continue;
+        const firstEnabled = entry.buttons.find((b) => !b.disabled);
         if (firstEnabled) {
           activeBtn = firstEnabled;
           break;
         }
       }
+      if (!activeBtn && this.treeListEl.children) {
+        const children = this.treeListEl.children;
+        for (let i = 0; i < children.length; i++) {
+          const row = children[i];
+          if (!this._isRowVisible(row) || !this._isTreeNodeRow(row)) continue;
+          const firstEnabled = this._getRowButtons(row).find((b) => !b.disabled);
+          if (firstEnabled) {
+            activeBtn = firstEnabled;
+            break;
+          }
+        }
+      }
     }
 
-    if (activeBtn) {
+    const prevBtn = this._activeGridButton;
+    if (activeBtn && activeBtn === prevBtn && activeBtn.getAttribute("tabindex") === "0") {
+      return activeBtn;
+    }
+    if (prevBtn && prevBtn !== activeBtn && prevBtn.getAttribute("tabindex") !== "-1") {
+      prevBtn.setAttribute("tabindex", "-1");
+    }
+    if (activeBtn && activeBtn.getAttribute("tabindex") !== "0") {
       activeBtn.setAttribute("tabindex", "0");
     }
     this._activeGridButton = activeBtn;
@@ -2529,38 +2600,32 @@ export class AssemblyUI {
     const currentBtn = ev.target && typeof ev.target.closest === "function"
       ? ev.target.closest("button")
       : null;
-    const currentRow = currentBtn && typeof currentBtn.closest === "function"
-      ? currentBtn.closest(".tree-node")
-      : null;
-    if (!currentBtn || !currentRow) return;
+    if (!currentBtn) return;
 
-    const visibleRows = Array.from(this.treeListEl.querySelectorAll(".tree-node")).filter((r) =>
-      this._isRowVisible(r)
-    );
-    const rowIdx = visibleRows.indexOf(currentRow);
-    if (rowIdx === -1) return;
+    const { row: currentRow, entry: cachedEntry } = this._resolveRowForButton(currentBtn);
+    if (!currentRow || currentRow.parentNode !== this.treeListEl || !this._isRowVisible(currentRow)) {
+      return;
+    }
 
-    const rowButtons = this._getRowButtons(currentRow);
+    const rowButtons = cachedEntry ? cachedEntry.buttons : this._getRowButtons(currentRow);
     const colIdx = rowButtons.indexOf(currentBtn);
     if (colIdx === -1) return;
 
-    const pickInRow = (row, preferredCol) => {
-      const btns = this._getRowButtons(row);
+    const pickInButtons = (btns, preferredCol) => {
       if (btns[preferredCol] && !btns[preferredCol].disabled) return btns[preferredCol];
       return btns.find((b) => !b.disabled) || null;
     };
 
+    const pickLastEnabled = (btns) => {
+      for (let c = btns.length - 1; c >= 0; c--) {
+        if (!btns[c].disabled) return btns[c];
+      }
+      return null;
+    };
+
     let targetBtn = null;
 
-    if (key === "ArrowDown") {
-      if (rowIdx + 1 < visibleRows.length) {
-        targetBtn = pickInRow(visibleRows[rowIdx + 1], colIdx);
-      }
-    } else if (key === "ArrowUp") {
-      if (rowIdx - 1 >= 0) {
-        targetBtn = pickInRow(visibleRows[rowIdx - 1], colIdx);
-      }
-    } else if (key === "ArrowRight") {
+    if (key === "ArrowRight") {
       for (let c = colIdx + 1; c < rowButtons.length; c++) {
         if (!rowButtons[c].disabled) {
           targetBtn = rowButtons[c];
@@ -2574,13 +2639,75 @@ export class AssemblyUI {
           break;
         }
       }
-    } else if (key === "Home") {
-      const targetRow = ev.ctrlKey ? visibleRows[0] : currentRow;
-      targetBtn = this._getRowButtons(targetRow).find((b) => !b.disabled) || null;
-    } else if (key === "End") {
-      const targetRow = ev.ctrlKey ? visibleRows[visibleRows.length - 1] : currentRow;
-      const enabled = this._getRowButtons(targetRow).filter((b) => !b.disabled);
-      targetBtn = enabled.length > 0 ? enabled[enabled.length - 1] : null;
+    } else if (key === "Home" && !ev.ctrlKey) {
+      targetBtn = rowButtons.find((b) => !b.disabled) || null;
+    } else if (key === "End" && !ev.ctrlKey) {
+      targetBtn = pickLastEnabled(rowButtons);
+    } else {
+      const hasOrderedEntry = Boolean(
+        cachedEntry &&
+        cachedEntry.row === currentRow &&
+        this._orderedRows[cachedEntry.index] === cachedEntry
+      );
+
+      if (hasOrderedEntry) {
+        const ordered = this._orderedRows;
+        if (key === "ArrowDown") {
+          for (let i = cachedEntry.index + 1; i < ordered.length; i++) {
+            const entry = ordered[i];
+            if (entry.row && entry.row.parentNode === this.treeListEl && this._isRowVisible(entry.row)) {
+              targetBtn = pickInButtons(entry.buttons, colIdx);
+              break;
+            }
+          }
+        } else if (key === "ArrowUp") {
+          for (let i = cachedEntry.index - 1; i >= 0; i--) {
+            const entry = ordered[i];
+            if (entry.row && entry.row.parentNode === this.treeListEl && this._isRowVisible(entry.row)) {
+              targetBtn = pickInButtons(entry.buttons, colIdx);
+              break;
+            }
+          }
+        } else if (key === "Home") {
+          for (let i = 0; i < ordered.length; i++) {
+            const entry = ordered[i];
+            if (entry.row && entry.row.parentNode === this.treeListEl && this._isRowVisible(entry.row)) {
+              targetBtn = entry.buttons.find((b) => !b.disabled) || null;
+              break;
+            }
+          }
+        } else if (key === "End") {
+          for (let i = ordered.length - 1; i >= 0; i--) {
+            const entry = ordered[i];
+            if (entry.row && entry.row.parentNode === this.treeListEl && this._isRowVisible(entry.row)) {
+              targetBtn = pickLastEnabled(entry.buttons);
+              break;
+            }
+          }
+        }
+      } else {
+        // Fallback for uncached .tree-node rows inserted directly into treeListEl
+        const children = this.treeListEl.children || [];
+        const visibleRows = [];
+        for (let i = 0; i < children.length; i++) {
+          const row = children[i];
+          if (this._isRowVisible(row) && this._isTreeNodeRow(row)) {
+            visibleRows.push(row);
+          }
+        }
+        const rowIdx = visibleRows.indexOf(currentRow);
+        if (rowIdx !== -1) {
+          if (key === "ArrowDown" && rowIdx + 1 < visibleRows.length) {
+            targetBtn = pickInButtons(this._getRowButtons(visibleRows[rowIdx + 1]), colIdx);
+          } else if (key === "ArrowUp" && rowIdx - 1 >= 0) {
+            targetBtn = pickInButtons(this._getRowButtons(visibleRows[rowIdx - 1]), colIdx);
+          } else if (key === "Home" && visibleRows.length > 0) {
+            targetBtn = this._getRowButtons(visibleRows[0]).find((b) => !b.disabled) || null;
+          } else if (key === "End" && visibleRows.length > 0) {
+            targetBtn = pickLastEnabled(this._getRowButtons(visibleRows[visibleRows.length - 1]));
+          }
+        }
+      }
     }
 
     if (typeof ev.preventDefault === "function") ev.preventDefault();
@@ -2655,6 +2782,9 @@ export class AssemblyUI {
     ul.addEventListener("focusin", (ev) => {
       const btn = findClosestFromTarget(ev && ev.target, "button");
       if (btn && btn !== ul && !btn.disabled) {
+        if (btn === this._activeGridButton && btn.getAttribute("tabindex") === "0") {
+          return;
+        }
         this.syncRovingTabindex(btn);
       }
     });
@@ -3505,6 +3635,7 @@ export class AssemblyUI {
     this.instanceMap.clear();
     this.visibilityMap.clear();
     this.rowCache.clear();
+    this._orderedRows = [];
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
