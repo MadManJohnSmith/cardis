@@ -168,6 +168,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+          cache: npm
       - name: Install pinned wasm-pack (0.15.1, sha256-verified)
         # The packaging tool, pinned per spec §2.1 and recorded on
         # ticket #43; the digest is the release tarball's sha256
@@ -225,6 +226,12 @@ jobs:
             echo "::error::port/pkg and site/viewer/pkg have diverged. Rebuild with wasm-pack and refresh BOTH copies together, or neither." >&2
             exit 1
           }
+      - name: Install pinned JS linter (npm ci)
+        run: npm ci
+      - name: JavaScript syntax check (node --check)
+        run: npm run check:js:syntax
+      - name: JavaScript lint (eslint)
+        run: npm run lint:js
       - name: Viewer tests under Node (tests/*.mjs)
         run: node --test tests/*.mjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

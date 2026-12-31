@@ -17,8 +17,6 @@ import {
   CatalogEntry,
   normalizePath,
   extractFilename,
-  extractStem,
-  extractExtension,
 } from "./catalog.js";
 
 /**
@@ -727,6 +725,7 @@ export function scanFileInput(inputOrFiles) {
  * @returns {{rootProduct: CatalogEntry|null, candidates: CatalogEntry[]}}
  */
 export function selectRootProduct(products, catalog = null, options = {}) {
+  void catalog;
   if (!products || products.length === 0) {
     return {
       rootProduct: null,
@@ -761,8 +760,6 @@ export function selectRootProduct(products, catalog = null, options = {}) {
   // Check terminal tokens, IsRoot tokens, and common root assembly naming conventions
   const scoreProduct = (entry) => {
     const stemLower = entry.stem.toLowerCase();
-    const nameLower = entry.name.toLowerCase();
-    const pathLower = entry.path.toLowerCase();
     let score = 0;
 
     if (stemLower.includes("isroot")) score += 100;

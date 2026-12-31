@@ -29,7 +29,6 @@ import {
   scanDataTransfer,
   scanFileInput,
   setupDropZone,
-  setupFileInput,
   preventWindowDropDefaults,
 } from "../site/viewer/ingest.js";
 
@@ -669,13 +668,13 @@ test("setupDropZone, setupFileInput, and preventWindowDropDefaults attach listen
   const events = new Map();
   const mockElement = {
     classList: {
-      add: (c) => {},
-      remove: (c) => {},
+      add: () => {},
+      remove: () => {},
     },
     addEventListener(name, handler) {
       events.set(name, handler);
     },
-    removeEventListener(name, handler) {
+    removeEventListener(name) {
       events.delete(name);
     },
   };
@@ -711,7 +710,7 @@ test("setupDropZone, setupFileInput, and preventWindowDropDefaults attach listen
   const winEvents = new Map();
   const mockWin = {
     addEventListener: (n, h) => winEvents.set(n, h),
-    removeEventListener: (n, h) => winEvents.delete(n),
+    removeEventListener: (n) => winEvents.delete(n),
   };
   const cleanupWin = preventWindowDropDefaults(mockWin);
   assert.ok(winEvents.has("dragover"));

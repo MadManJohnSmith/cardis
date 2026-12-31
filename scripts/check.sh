@@ -114,13 +114,22 @@ echo "check: WASM freshness (source digest, pkg sync, JS/TS bindings)"
 echo "check: synthetic Python / Native Rust / WASM geometry parity"
 GEOMETRY_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_geometry_parity.py
 
-# Phase 6 retro (candidate 1): wire Node.js frontend tests.
-if command -v node >/dev/null 2>&1; then
-  echo "check: node --test tests/*.mjs"
-  node --test tests/*.mjs
-else
-  echo "check: SKIP node tests — node not found on PATH."
+# JavaScript syntax, bug-only ESLint, and Node.js frontend tests (mirroring ci.yml's port job).
+if ! command -v node >/dev/null 2>&1; then
+  echo "check: FAIL — node not found on PATH. Install Node 22+ to run JS syntax, ESLint, and viewer tests." >&2
+  exit 1
 fi
+if [ ! -x node_modules/.bin/eslint ]; then
+  echo "check: FAIL — node_modules/.bin/eslint not found." >&2
+  echo "        Install the pinned JS linter first: npm ci" >&2
+  exit 1
+fi
+echo "check: JavaScript syntax (node --check)"
+node scripts/check_js_syntax.mjs
+echo "check: JavaScript lint (eslint)"
+./node_modules/.bin/eslint --max-warnings 0 site scripts tests
+echo "check: node --test tests/*.mjs"
+node --test tests/*.mjs
 
 # Phase 6 retro (candidate 1): wire Playwright acceptance test if installed.
 if "$PY" -c "import playwright" >/dev/null 2>&1; then

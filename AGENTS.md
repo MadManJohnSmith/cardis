@@ -10,7 +10,8 @@ Entry point for agents: `docs/agents/START.md`.
 ## Build VM
 
 - **The GCP build VM is the default for heavy work.** Run `scripts/check.sh`, the `port/` cargo + wasm steps and corpus triage runs (sharded) with `cloud-build run -- '<command>'`, as in the recipes of `docs/agents/cloud-build.md`. This applies even where an older plan or handoff says to run them locally under `MemoryMax`/`CARGO_BUILD_JOBS` caps or the corpus `flock`. Builds, tests and corpus runs only, no agents there.
-- Run locally only: a single test file or a quick `ruff`/`pytest -k`, the quick viewer checks (`diff -q -r port/pkg site/viewer/pkg` and `node --test tests/*.mjs`, which also run in `scripts/check.sh` and CI's `port` job), the Playwright assembly viewer acceptance (the VM has no Playwright, so `check.sh` skips it there), or a fallback after `cloud-build` fails twice in a row. Say in the report which gate ran where.
+- Run locally only: a single test file or a quick `ruff`/`pytest -k`, the quick viewer checks (`diff -q -r port/pkg site/viewer/pkg`, `npm run check:js`, and `node --test tests/*.mjs`, which also run in `scripts/check.sh` and CI's `port` job), the Playwright assembly viewer acceptance (the VM has no Playwright, so `check.sh` skips it there), or a fallback after `cloud-build` fails twice in a row. Say in the report which gate ran where.
+- To install the pinned JavaScript linter and run the exact JS syntax + ESLint checks used by CI and `scripts/check.sh`, run `npm ci` once, then `npm run check:js` (which executes `node scripts/check_js_syntax.mjs` and `./node_modules/.bin/eslint --max-warnings 0 site scripts tests`).
 - To run the strict Rust byte-map parity check locally (matching the CI `port` job alongside `scripts/check.sh`), run `BYTE_MAP_PARITY_REQUIRE=1 python -m pytest -v tests/test_byte_map_rust_parity.py`.
 
 ## Evidence recounts
@@ -32,6 +33,7 @@ git config core.hooksPath scripts/hooks
 - **Binary guard**: runs `scripts/agents/check_catia_binaries.py --staged` to block staged CATIA file suffixes (`.CATPart`, `.CATProduct`, `.CATShape`, `.CATDrawing`, `.CGR`, `.model`) and any staged blob starting with the `V5_CFV2\0` magic bytes.
 - **Python lint**: runs `ruff check` on staged `*.py` files.
 - **Rust formatting**: runs `rustfmt --check --edition 2024` on staged `port/*.rs` files.
+- **JavaScript syntax & lint**: runs `node --check` and pinned `eslint --max-warnings 0` on staged first-party `*.js` and `*.mjs` blobs (excluding `port/pkg/*`, `site/viewer/pkg/*`, and `site/viewer/three.module.min.js`).
 - **Evidence notes**: runs `check_note_figures.py`, `dyn_ids.py --check`, and `check_recount_policy.py --check` when touching `docs/evidence/*.md`, `docs/evidence/dyn-ids.csv`, or `docs/agents/recount-baseline.txt`.
 - **Triage checks registry**: runs `tests/test_checks_registry.py` when touching `scripts/triage/*`.
 - **WASM package sync**: runs `diff -q -r port/pkg site/viewer/pkg` when touching `port/pkg/*` or `site/viewer/pkg/*`.

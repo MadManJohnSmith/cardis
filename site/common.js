@@ -105,9 +105,8 @@
   var main = document.getElementById("main");
   var wants = (navigator.languages || [navigator.language || ""]).some(function (l) { return /^es\b/i.test(l); });
   var seen = false;
-  try { seen = localStorage.getItem("cardis-lang-offer") === "no"; } catch (e) {}
+  try { seen = localStorage.getItem("cardis-lang-offer") === "no"; } catch {}
   if (!es && alt && main && wants && !seen) {
-    var here = location.pathname.replace(/[^/]*$/, "");
     var target = alt.getAttribute("href").replace(/^https?:\/\/[^/]+\/[^/]+\//, "");
     var depth = (document.querySelector('link[rel="stylesheet"][href$="style.css"]') || { getAttribute: function () { return "style.css"; } })
       .getAttribute("href").replace(/style\.css$/, "");
@@ -117,7 +116,7 @@
     box.innerHTML = '¿Prefieres leer en español? <a href="' + depth + (target || "es/") + '">Ver esta página en español</a>' +
       '<button type="button">No, gracias</button>';
     box.querySelector("button").addEventListener("click", function () {
-      try { localStorage.setItem("cardis-lang-offer", "no"); } catch (e) {}
+      try { localStorage.setItem("cardis-lang-offer", "no"); } catch {}
       box.remove();
     });
     main.insertBefore(box, main.firstChild);
@@ -139,7 +138,7 @@
     themeBtn.addEventListener("click", function () {
       var next = current() === "light" ? "dark" : "light";
       document.documentElement.setAttribute("data-theme", next);
-      try { localStorage.setItem("cardis-theme", next); } catch (e) {}
+      try { localStorage.setItem("cardis-theme", next); } catch {}
       label();
       document.dispatchEvent(new CustomEvent("cardis-theme"));
     });

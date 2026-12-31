@@ -264,7 +264,7 @@
     if (!id) return "";
     try {
       return decodeURIComponent(id);
-    } catch (e) {
+    } catch {
       return id;
     }
   }
@@ -274,7 +274,7 @@
     if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
       try {
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "auto";
-      } catch (e) {}
+      } catch {}
     }
     return "smooth";
   }
@@ -311,7 +311,7 @@
       var behavior = preferredScrollBehavior(options);
       try {
         el.scrollIntoView({ behavior: behavior, block: options.block || "start" });
-      } catch (e) {
+      } catch {
         el.scrollIntoView();
       }
     }
@@ -319,7 +319,7 @@
     if (typeof el.focus === "function") {
       try {
         el.focus({ preventScroll: true });
-      } catch (e) {
+      } catch {
         el.focus();
       }
     }
@@ -349,7 +349,7 @@
         if (typeof location === "undefined" || location.hash !== href) {
           try {
             history.pushState(null, "", href || nextHash);
-          } catch (err) {}
+          } catch {}
         }
       }
       focusTarget(dest, {
