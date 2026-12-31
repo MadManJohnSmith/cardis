@@ -143,6 +143,7 @@ def test_pyproject_registers_cardis_render_with_zero_dependencies() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = pyproject["project"]
     assert project["scripts"]["cardis-render"] == "catpart.cli:main_render"
+    assert project["scripts"]["catpart-render"] == "catpart.cli:main_render"
     assert not project.get("dependencies")
 
 

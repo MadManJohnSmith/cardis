@@ -42,6 +42,7 @@ cardis-describe = "catpart.describe.cli:main"
 cardis-diff = "catpart.diff.__main__:main"
 catpart-inspect = "catpart.cli:main_inspect"
 catpart-export = "catpart.cli:main_export"
+catpart-render = "catpart.cli:main_render"
 catpart-describe = "catpart.describe.cli:main"
 catpart-diff = "catpart.diff.__main__:main"
 

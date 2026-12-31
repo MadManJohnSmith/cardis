@@ -757,7 +757,7 @@ def _background_arg(value: str) -> str:
 
 
 def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> int:
-    """Entry point of ``cardis render`` / ``cardis-render``.
+    """Entry point of ``cardis render`` / ``cardis-render`` / ``catpart-render``.
 
     Renders one or more CATIA V5 ``.CATPart``/``.CATProduct`` files (or
     directories) to 2D RGBA PNG images using the stdlib-only software
@@ -765,7 +765,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
     (``render-summary-v1``) to stdout.
     """
     parser = build_parser(
-        "cardis-render",
+        "catpart-render",
         prog=prog,
         description=(
             "Render decoded CATIA V5 .CATPart/.CATProduct geometry headlessly "
