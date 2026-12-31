@@ -47,8 +47,10 @@ $ python -m catpart inspect model.CATPart
 
 ### `cardis export`
 
-Export decoded geometry from one or more `.CATPart`/`.CATProduct` files or
-directories and emit an `export-summary-v1` JSON summary to `stdout`.
+Export decoded geometry from one or more `.CATPart` files or directories and
+emit an `export-summary-v1` JSON summary to `stdout`. A `.CATProduct` holds
+assembly structure, not geometry: naming one fails with
+`unsupported-product-file`, and directory scans skip it with a note.
 
 ```console
 $ cardis export model.CATPart -o mesh.ply
@@ -61,11 +63,11 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
 
 | Flag | Description |
 |---|---|
-| `file [file ...]` | One or more `.CATPart`/`.CATProduct` files or directories |
+| `file [file ...]` | One or more `.CATPart` files or directories |
 | `-o`, `--output PATH` | Output mesh path for a single input file. Default: the input path with the target format extension. Cannot be combined with multiple inputs, directories, `--output-dir`, `-r/--recursive`, or `-j/--jobs`. |
 | `--format {ply,stl,obj,glb}` | Output mesh format: binary `ply`, binary `stl`, ASCII `obj`, or binary glTF 2.0 (`glb`). Default: inferred from `-o/--output` suffix when given, otherwise `ply`. |
 | `--output-dir`, `--out-dir DIR` | Directory where exported meshes are written (created if missing; preserves relative paths for directory inputs). Cannot be combined with `-o/--output`. |
-| `-r`, `--recursive` | Recursively search input directories for `.CATPart` and `.CATProduct` files (case-insensitive). |
+| `-r`, `--recursive` | Recursively search input directories for `.CATPart` files (case-insensitive). |
 | `-j`, `--jobs N` | Number of parallel worker processes for batch export (positive integer; default `1`). |
 
 #### Output and errors
@@ -164,7 +166,7 @@ The `catpart` package exports six curated top-level functions in
 | `build_assembly_graph` | `build_assembly_graph(product_path: str \| Path, *, resolve_parts: bool = True, max_depth: int = 64, resolution: str = "normalised") -> AssemblyGraph` | Schema-validated `AssemblyGraph` object (`.to_json()` for JSON) |
 
 For multi-format export (`ply`, `stl`, `obj`, `glb`) from Python, use
-`catpart.export.export_mesh(path, out_path, fmt=None)`.
+`catpart.export.export_mesh(path, out_path, *, fmt=None)`.
 
 ### Example
 

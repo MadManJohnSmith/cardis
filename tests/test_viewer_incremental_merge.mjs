@@ -949,3 +949,63 @@ test("Incremental resolution inherits active display settings, matches full-load
   explodeScene.dispose();
   cancelScene.dispose();
 });
+
+const TWO_PARTS = [
+  { instance_name: "Housing.1", part_number: "Housing", placement_status: "placed", transform: [0, 0, 0, 1, 0, 0, 0] },
+  { instance_name: "Seal_Ring.1", part_number: "Seal_Ring", placement_status: "placed", transform: [10, 0, 0, 1, 0, 0, 0] },
+];
+
+test("Adding a missing part while another is isolated leaves every resolved part visible", async () => {
+  harness.productDocsByName.clear();
+  harness.productDocsByName.set("ISO_PROD", {
+    schema_version: 1,
+    product_name: "Iso.CATProduct",
+    detected_version: "V5R21",
+    instances: TWO_PARTS,
+  });
+  const scenes = new Set();
+  const originalAdd = AssemblyScene.prototype.addInstance;
+  AssemblyScene.prototype.addInstance = function capture(...args) {
+    scenes.add(this);
+    return originalAdd.apply(this, args);
+  };
+  try {
+    const { win, byId, selectFiles } = await bootViewer();
+    await selectFiles([makeFakeFile("Iso.CATProduct", "ISO_PROD"), makeFakeFile("Housing.CATPart", "HOUSING_DATA")]);
+    byId.get("assembly-tree-container").querySelector(".inst-isolate-btn").click();
+    const [scene] = scenes;
+    assert.equal(scene.isolatedInstanceId, "Housing.1");
+
+    await selectFiles([makeFakeFile("Seal_Ring.CATPart", "SEAL_DATA")]);
+
+    assert.equal(win.viewer.assembly.placedInstances, 2);
+    assert.equal(scene.isolatedInstanceId, null);
+    assert.equal(scene.instances.get("Housing.1").visible, true);
+    assert.equal(scene.instances.get("Seal_Ring.1").visible, true);
+  } finally {
+    AssemblyScene.prototype.addInstance = originalAdd;
+  }
+});
+
+test("An unrelated part opens when the assembly has an undecodable placement but no missing part", async () => {
+  harness.productDocsByName.clear();
+  harness.productDocsByName.set("UNDEC_PROD", {
+    schema_version: 1,
+    product_name: "Undec.CATProduct",
+    detected_version: "V5R21",
+    instances: [TWO_PARTS[0], { ...TWO_PARTS[1], placement_status: "undecodable", transform: null }],
+  });
+  const { win, selectFiles } = await bootViewer();
+  await selectFiles([
+    makeFakeFile("Undec.CATProduct", "UNDEC_PROD"),
+    makeFakeFile("Housing.CATPart", "HOUSING_DATA"),
+    makeFakeFile("Seal_Ring.CATPart", "SEAL_DATA"),
+  ]);
+  assert.equal(win.viewer.assembly.unresolvedInstances, 0);
+  assert.equal(win.viewer.assembly.undecodableInstances, 1);
+
+  await selectFiles([makeFakeFile("Other.CATPart", "OTHER_DATA")]);
+
+  assert.equal(win.viewer.mode, "part");
+  assert.equal(win.viewer.fileName, "Other.CATPart");
+});
