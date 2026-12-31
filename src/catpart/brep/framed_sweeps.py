@@ -91,12 +91,9 @@ class _Sweep:
         for column in columns:
             f0, d0, s0 = self.jets[span][column]
             f1, d1, s1 = self.jets[span + 1][column]
-            b0, b1, b2 = f0, d0 * width, 0.5 * s0 * width * width
-            rise, slope = f1 - b0 - b1 - b2, d1 * width - b1 - 2.0 * b2
-            bend = 0.5 * s1 * width * width - b2
-            b3 = 10.0 * rise - 4.0 * slope + bend
-            b4 = -15.0 * rise + 7.0 * slope - 2.0 * bend
-            b5 = 6.0 * rise - 3.0 * slope + bend
+            b0, b1, b2, b3, b4, b5 = e5_planar._quintic_coeffs(
+                f0, f1, d0, d1, s0, s1, width
+            )
             out.append(
                 (
                     b0 + t * (b1 + t * (b2 + t * (b3 + t * (b4 + t * b5)))),
