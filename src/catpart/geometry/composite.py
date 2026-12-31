@@ -3214,6 +3214,362 @@ def _extent_or_attribute(payload, element_count, poolv):
     return _attribute_table_decode(payload, element_count, poolv)
 
 
+@dataclasses.dataclass(slots=True)
+class _ParsedTableWalk:
+    stage: str
+    elem_decl: int
+    elements: list
+    points: list
+    skip_slots: int
+    write_count: int
+    table_bytes: int
+    node_bytes: int
+    records: list
+    n_hdrs: int
+    extended: list
+    ext_candidates: int
+    skipped_markers: dict[int, int]
+
+
+@dataclasses.dataclass(slots=True)
+class _ParsedRawArray:
+    elem_decl: int
+    elements: list
+    points: list
+    raw_info: dict
+    node_bytes: int
+    records: list
+    n_hdrs: int
+    extended: list
+    ext_candidates: int
+    skipped_markers: dict[int, int]
+
+
+@dataclasses.dataclass(slots=True)
+class _ParsedRep:
+    elements: list
+    records: list
+    extended: list
+
+
+@dataclasses.dataclass(slots=True)
+class _ParsedPerRep:
+    reps: list[_ParsedRep]
+    points: list
+    space_offsets: tuple[int, ...]
+    node_bytes: int
+    reps_decoded: int
+    reps_exported: int
+    reps_unexported: list[str]
+    skipped_markers: dict[int, int]
+    facet_candidates: int
+    facet_records: int
+    ext_records: int
+    write_count: int
+    table_bytes: int
+    element_decl: int
+    curve_entries: int
+
+
+@dataclasses.dataclass(slots=True)
+class _ParsedMixedWrite:
+    reps: list[_ParsedRep]
+    points: list
+    space_offsets: tuple[int, ...]
+    node_bytes: int
+    reps_decoded: int
+    reps_exported: int
+    reps_unexported: list[str]
+    law_counts: dict[str, int]
+    unabsorbed_surplus: int
+    skipped_markers: dict[int, int]
+    facet_candidates: int
+    facet_records: int
+    ext_records: int
+    write_count: int
+    table_bytes: int
+    element_decl: int
+    curve_entries: int
+
+
+def _triangulate_parsed_store(
+    parsed,
+    *,
+    seam_area=None,
+    relist_skip=False,
+    track_faces: bool = False,
+):
+    if isinstance(parsed, _ParsedTableWalk):
+        return _triangulate_table_walk(
+            parsed,
+            seam_area=seam_area,
+            relist_skip=relist_skip,
+            track_faces=track_faces,
+        )
+    if isinstance(parsed, _ParsedRawArray):
+        return _triangulate_raw_array(
+            parsed,
+            seam_area=seam_area,
+            relist_skip=relist_skip,
+            track_faces=track_faces,
+        )
+    if isinstance(parsed, _ParsedPerRep):
+        return _triangulate_per_rep(
+            parsed,
+            seam_area=seam_area,
+            relist_skip=relist_skip,
+            track_faces=track_faces,
+        )
+    return _triangulate_mixedwrite(
+        parsed,
+        seam_area=seam_area,
+        relist_skip=relist_skip,
+        track_faces=track_faces,
+    )
+
+
+def _parse_composite_store(
+    data,
+    span,
+    groups,
+    kinds,
+    allow_unrouted_elements=False,
+):
+    """Parse one composite store span into an intermediate parsed store
+    (decoded elements, short/extended facet records, and subpath metadata)
+    without running triangulation. Called once per store; Pass 1, Pass 2,
+    and Pass 3 re-triangulate the returned structure without re-scanning
+    raw bytes."""
+    lo, hi = span.body_lo, span.body_hi
+    if not allow_unrouted_elements and not any(
+        k == b"\x01\x02" or k[:1] == b"\xff" for k in kinds
+    ):
+        raise ExportError(
+            "undecoded-variant",
+            "composite decode invoked on a store without composite markers",
+        )
+    poolv = [v for g in groups for v in g.vertices]
+    hdrs = [m.start() for m in STRIP_RE.finditer(data, lo, hi)]
+    node_hi = hdrs[0] if hdrs else hi
+    ln = find_list_node(data, lo, node_hi)
+    if ln is None:
+        raise ExportError(
+            "undecoded-variant",
+            "composite store without a token-bearing list node "
+            "(N1: 939/939 composite stores carry one)",
+        )
+    payload, elem_decl, _edge_bound = ln
+    try:
+        elements, region_info = decode_region(payload, elem_decl)
+    except ExportError as exc:
+        # Stage-6 (2026-11-12, #34): the walk-mismatch residue's
+        # raw-array law runs ONLY where the table walk fails with the
+        # census family signature (layout raise, or the probe-semantics
+        # walk not ending at the declared region end).  A store the
+        # table walk handles never reaches this branch; a walk-exact
+        # store with junk coordinates is not the family (its own
+        # failure is re-raised).
+        raw_detail = reps_exc = None
+        raw_cause = None
+        if _walk_mismatch(payload, elem_decl) is not None:
+            try:
+                return _parse_raw_array(data, lo, hi, groups, payload, elem_decl)
+            except ExportError as raw_exc:
+                raw_detail = raw_exc.detail
+                raw_cause = raw_exc
+            # Stage-9 (2026-11-12, #34): the stage-8 mixed-write
+            # composition — the per-rep decomposition over ALL token nodes
+            # on the FULL-body window (the stage-8 locator), each node
+            # under the table/raw/flat laws (the zero-block extent
+            # candidates; the flat law's counts_end-pinned start), runs
+            # before the store fails closed.  The raw path above keeps
+            # the stage-6 behavior (its 28 exports are byte-identical);
+            # this path only sees stores the raw law declines.
+            try:
+                return _parse_mixedwrite(data, lo, hi, groups)
+            except ExportError as mixed_exc:
+                reps_exc = mixed_exc
+        # Stage-8 extent recovery (dyn-30): the committed extent law
+        # (:func:`_table_decode_extents`) already runs on the multiregion
+        # and mixedwrite paths; as the last single-rep second chance it
+        # recovers stores whose zero block overshoots INTO a table that
+        # starts with zero bytes (the shipped greedy skip is a lower
+        # bound, not a terminator).  Runs after raw/mixedwrite so every
+        # store those laws already export keeps its exact emission, and
+        # also on the non-mismatch family (probe-exact but not walk-exact
+        # under the coordinate gate) where no other second chance exists.
+        # The bounded node payload is tried first; when it fails, the
+        # full-body node (the same token node without the first-strip-
+        # header cut) is the second window: on the TR-1700 residue the
+        # first STRIP_RE match sits INSIDE the declared point region, so
+        # the bounded payload cannot carry the region the extent law
+        # recovers.  The full window is still gated by the same unique
+        # walk-exact law, the refs gate and the manifold assembly.
+        recovered = _extent_or_attribute(payload, elem_decl, poolv)
+        if recovered is None and node_hi < hi:
+            full = find_list_node(data, lo, hi)
+            if full is not None and full[1] == elem_decl and full[0] != payload:
+                payload = full[0]
+                recovered = _extent_or_attribute(payload, elem_decl, poolv)
+        if recovered is None:
+            detail = exc.detail
+            if raw_detail is not None:
+                detail += (
+                    f"; the stage-4a raw-array law does not cover the "
+                    f"store either ({raw_detail})"
+                )
+            if reps_exc is not None:
+                detail += (
+                    f"; the stage-8 mixed-write per-rep composition "
+                    f"does not export it either ({reps_exc.detail})"
+                )
+            raise ExportError("undecoded-variant", detail) from (
+                reps_exc or raw_cause
+            )
+        elements, region_info = recovered
+    points = [pt for _v, pt in elements if pt is not None]
+    skip_slots = len(elements) - len(points)
+
+    pool_set = set(poolv)
+    missing = pool_set - set(points)
+    if missing:
+        # Stage-5 per-rep decomposition (stage-4b law): try the
+        # sequence-of-reps reading before failing closed.
+        return _parse_per_rep(data, lo, hi, groups, len(missing), len(pool_set))
+
+    records, n_hdrs = parse_strip_records(
+        data, lo, hi, elem_decl, elements=elements
+    )
+    # Refs are 0-based element indices: every gated family's references
+    # must resolve inside the element space (the exported markers plus
+    # the normal-carrying 0x49, the stage-2c gate set). The extended-header
+    # family (2026-11-18) indexes the same space, so its refs are gated
+    # too.
+    extended, ext_candidates = parse_extended_facet_records(
+        data,
+        lo,
+        hi,
+        elem_decl,
+        elements=elements,
+        shipped_spans=_short_record_spans(data, lo, hi, records),
+    )
+    all_refs = [r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs]
+    all_refs += [r for rec in extended for r in rec.refs]
+    if all_refs:
+        mx = max(all_refs)
+        if mx >= elem_decl:
+            raise ExportError(
+                "undecoded-variant",
+                f"facet references beyond the element space: max ref {mx} "
+                f">= element count {elem_decl} (refs are 0-based element "
+                "indices in region order, M2b identity; G3 open question 2)",
+            )
+
+    skipped_markers: dict[int, int] = {}
+    for _o, mk, _n, _c, _refs, _w in records:
+        if mk not in EXPORTED_SHORT_MARKERS and mk not in RELAXED_SHORT_MARKERS:
+            skipped_markers[mk] = skipped_markers.get(mk, 0) + 1
+
+    return _ParsedTableWalk(
+        stage=region_info.get("stage", "identity-table-walk"),
+        elem_decl=elem_decl,
+        elements=elements,
+        points=points,
+        skip_slots=skip_slots,
+        write_count=region_info["write_count"],
+        table_bytes=region_info["table_bytes"],
+        node_bytes=len(payload),
+        records=records,
+        n_hdrs=n_hdrs,
+        extended=extended,
+        ext_candidates=ext_candidates,
+        skipped_markers=skipped_markers,
+    )
+
+
+def _triangulate_table_walk(
+    parsed: _ParsedTableWalk,
+    *,
+    seam_area=None,
+    relist_skip=False,
+    track_faces: bool = False,
+):
+    triangles, degenerate, loop_stats = _triangulate(
+        parsed.elements,
+        parsed.records,
+        extended=parsed.extended,
+        seam_area=seam_area,
+        relist_skip=relist_skip,
+        track_faces=track_faces,
+    )
+    tri_face_ids = loop_stats.pop("_tri_face_ids", None)
+    face_meta = loop_stats.pop("_face_meta", None)
+    # The dup-pin weld (2026-11-18, per loop): ``_triangulate`` already
+    # evaluated every dropped loop independently (fully pinnable,
+    # battery-supported and mesh-safe).  Merge the welded loops; the
+    # ones the battery or the mesh guard refused stay counted as
+    # dropped.  The old empty-primary-mesh precondition is gone.
+    dup_pin = loop_stats.pop("dup_pin", None)
+    dup_pin_split = loop_stats.pop("dup_pin_split_skips", 0)
+    curve_entry_law = 0
+    if dup_pin is not None and dup_pin["loops"]:
+        triangles = triangles + dup_pin["triangles"]
+        if track_faces:
+            tri_face_ids += dup_pin.get("tri_face_ids", [])
+        degenerate += dup_pin["degenerate"]
+        loop_stats["loops_exported"] += dup_pin["loops"]
+        loop_stats["loops_curve_entry"] -= dup_pin["loops"]
+        curve_entry_law = dup_pin["loops"]
+    if dup_pin_split:
+        loop_stats["curve_entry_split_skips"] = dup_pin_split
+
+    # The extended records' counters ride their own summary keys (the
+    # soup triples are not loops; the declined records are named).
+    ext_triangles = loop_stats.pop("extended_triangles", 0)
+    ext_declined = loop_stats.pop("extended_declined", 0)
+    ext_filtered = loop_stats.pop("extended_members_filtered", 0)
+    kept_tris = loop_stats.pop("kept_loop_tris", None)
+    kept_loops = loop_stats.pop("kept_loop_count", 0)
+    info = {
+        "stage": parsed.stage,
+        "element_decl": parsed.elem_decl,
+        "node_points": len(parsed.points),
+        "curve_entries": parsed.skip_slots,
+        "write_count": parsed.write_count,
+        "table_bytes": parsed.table_bytes,
+        "facet_candidates": parsed.n_hdrs + parsed.ext_candidates,
+        "facet_records": len(parsed.records) + len(parsed.extended),
+        "skipped_markers": dict(parsed.skipped_markers),
+        # stage-5 fold-in (reconciliation note section 5): the list
+        # node's payload byte length — lets big/small form be derived
+        # from summaries/CSVs (big > 4096 B).
+        "node_bytes": parsed.node_bytes,
+        **loop_stats,
+    }
+    if parsed.extended:
+        info["extended_header_records"] = len(parsed.extended)
+        info["extended_header_triangles"] = ext_triangles
+        if ext_declined:
+            info["extended_header_declined"] = ext_declined
+        if ext_filtered:
+            info["extended_members_filtered"] = ext_filtered
+    if curve_entry_law:
+        info["curve_entry_law"] = "e0b-dup-pin"
+        info["loops_curve_entry_exported"] = curve_entry_law
+    # The index spaces this emission indexes (one, on this path): the
+    # stage-15 dedup's keeper rule needs them at the assembled mesh
+    # (:func:`decode_composite_store` pops the key and applies the law
+    # there — the mesh the store actually exports).
+    info["_space_offsets"] = (0,)
+    if track_faces:
+        info["_tri_face_ids"] = tri_face_ids
+        info["_face_meta"] = face_meta
+    if kept_tris:
+        info["_kept_loop_tris"] = kept_tris
+        info["_kept_loop_count"] = kept_loops
+    return list(parsed.points), triangles, degenerate, info
+
+
 def decode_composite_store(
     data,
     span,
@@ -3224,6 +3580,7 @@ def decode_composite_store(
     _seam_area=_SEAM_UNSET,
     _relist_skip=False,
     track_faces: bool = False,
+    _parsed=None,
 ):
     """Decode one composite store span under the identity law (stage 3d;
     per-rep decomposition added 2026-11-12 stage 5, #34).
@@ -3338,58 +3695,81 @@ def decode_composite_store(
     unchanged and the decline named (:func:`decode_composite_store`'s
     fire gate, the dedup law's discipline).
     """
-    if _seam_area is _SEAM_UNSET:
-        # The registry pass: decode with the seam off, measure the
-        # assembled mesh's area, then re-decode with the seam armed.
-        # Deterministic (same input, same walk); the cost is the one
-        # extra triangulation of already-parsed records.
-        try:
-            points, triangles, degenerate, info = decode_composite_store(
+    if _seam_area is not _SEAM_UNSET:
+        parsed = (
+            _parsed
+            if _parsed is not None
+            else _parse_composite_store(
                 data,
                 span,
                 groups,
                 kinds,
                 allow_unrouted_elements=allow_unrouted_elements,
-                _seam_area=None,
-                track_faces=track_faces,
             )
-        except ExportError:
-            # Pool-less multi-region fallback (2026-11-24): stores whose
-            # single-rep walk fails (e.g. no 01 06 pool + multi-node
-            # CATProdCont stores such as BW-Door-Ade-YR, Cover-hatch-carg-trp-up,
-            # MD-case Exhaust manifold-B4) still carry clean per-period
-            # token nodes that _decode_multiregion resolves to closed
-            # manifold solids. The fallback is pool-less by construction:
-            # a store WITH pool groups is governed by the stage-5/8
-            # pool-absorption law, whose fail-closed verdicts (unpinned
-            # 05 08 01 residue) this reading must never override.
-            # Fail-closed: adopted only when no pool groups, non-empty,
-            # manifold, and degenerate-free; otherwise re-raise verbatim.
-            if groups:
-                raise
-            mr_status, mr_result, _mr_failure = _decode_multiregion(
-                data, span.body_lo, span.body_hi, track_faces=track_faces
-            )
-            if mr_status == "ok":
-                mr_points, mr_triangles, mr_degenerate, mr_info, _mr_offsets = mr_result
-                if (
-                    mr_triangles
-                    and mr_degenerate == 0
-                    and mesh.mesh_stats(list(mr_triangles)).manifold
-                ):
-                    mr_info.pop("_space_offsets", None)
-                    return mr_points, mr_triangles, mr_degenerate, mr_info
+        )
+        return _triangulate_parsed_store(
+            parsed,
+            seam_area=_seam_area,
+            relist_skip=_relist_skip,
+            track_faces=track_faces,
+        )
+    # The registry pass: parse once, triangulate with the seam off and
+    # measure the assembled mesh's area; re-triangulate with the seam
+    # armed only when a primary loop was refused.  Deterministic: every
+    # pass reads the same parsed store.
+    try:
+        parsed = _parse_composite_store(
+            data, span, groups, kinds, allow_unrouted_elements=allow_unrouted_elements
+        )
+    except ExportError:
+        # Pool-less multi-region fallback (2026-11-24): stores whose
+        # single-rep walk fails (e.g. no 01 06 pool + multi-node
+        # CATProdCont stores such as BW-Door-Ade-YR, Cover-hatch-carg-trp-up,
+        # MD-case Exhaust manifold-B4) still carry clean per-period
+        # token nodes that _decode_multiregion resolves to closed
+        # manifold solids. The fallback is pool-less by construction:
+        # a store WITH pool groups is governed by the stage-5/8
+        # pool-absorption law, whose fail-closed verdicts (unpinned
+        # 05 08 01 residue) this reading must never override.
+        # Fail-closed: adopted only when no pool groups, non-empty,
+        # manifold, and degenerate-free; otherwise re-raise verbatim.
+        if groups:
             raise
-        base_offsets = info.pop("_space_offsets", ())
+        mr_status, mr_result, _mr_failure = _decode_multiregion(
+            data, span.body_lo, span.body_hi, track_faces=track_faces
+        )
+        if mr_status == "ok":
+            mr_points, mr_triangles, mr_degenerate, mr_info, _mr_offsets = mr_result
+            if (
+                mr_triangles
+                and mr_degenerate == 0
+                and mesh.mesh_stats(list(mr_triangles)).manifold
+            ):
+                mr_info.pop("_space_offsets", None)
+                return mr_points, mr_triangles, mr_degenerate, mr_info
+        raise
+    points, triangles, degenerate, info = _triangulate_parsed_store(
+        parsed,
+        seam_area=None,
+        relist_skip=False,
+        track_faces=track_faces,
+    )
+    base_offsets = info.pop("_space_offsets", ())
+    # When Pass 1 records zero refused primary loops (`primary_loop_kept == 0`),
+    # no loop ever entered the `not guard.admit(tris)` branch where `seam_area`
+    # is consulted, so Pass 2 is guaranteed to produce bit-identical output and
+    # is skipped.
+    if not info.get("primary_loop_kept"):
+        area = None
+        seam_info = {}
+        offsets = base_offsets
+    else:
         area = mesh_area(triangles, points)
         seam_points, seam_triangles, seam_degenerate, seam_info = (
-            decode_composite_store(
-                data,
-                span,
-                groups,
-                kinds,
-                allow_unrouted_elements=allow_unrouted_elements,
-                _seam_area=area,
+            _triangulate_parsed_store(
+                parsed,
+                seam_area=area,
+                relist_skip=False,
                 track_faces=track_faces,
             )
         )
@@ -3413,386 +3793,153 @@ def decode_composite_store(
                 seam_info,
             )
             offsets = seam_offsets
-        # Stage-15 unordered-triangle dedup (see _apply_unordered_dedup):
-        # applied to the mesh the store ACTUALLY exports (the seam's
-        # decision above is unchanged, so its committed surface trade
-        # stands) — fires only on a not-manifold assembled mesh whose
-        # duplicate unordered triples (COORDINATE identity across the
-        # store's disjoint index spaces) resolve it, so a passing
-        # store's mesh is never touched.
-        triangles = _apply_unordered_dedup(triangles, info, points, offsets)
-        # The re-listed-keep skip (Fase 3 L1, #70; the S5 root-cause
-        # investigation): a kept primary loop is the NX->CATIA writer's
-        # re-listed skin — the same facets the surviving mesh already
-        # carries, re-triangulated with the other diagonal (invisible
-        # to the coordinate dedup).  It runs AFTER the dedup (each law
-        # sees the mesh the previous one actually exports; the dedup's
-        # committed outcomes are unchanged) and ONLY on the
-        # still-not-manifold residue: a third decode pass re-runs the
-        # emission with the refused above-sliver loops SKIPPED AT
-        # DECISION TIME (the S5 seam-max world), and its result is
-        # adopted ONLY when the candidate mesh is manifold AND its
-        # boundary-edge count does not grow against the chosen emission
-        # AND every skipped loop's vertex coordinates survive in the
-        # candidate (the skin signature; a unique-surface loop with its
-        # own apex coordinates is declined) AND — L1.1 (#70, 2026-11-21)
-        # — the candidate carries no more degenerate-triangle skips
-        # than the chosen emission: 37 of the 117 parts L1 resolved
-        # landed on ``degenerate-triangles`` because the adopted
-        # candidate's triangulation skips degenerates the kept mesh
-        # never produced, trading a named manifold failure for an L2
-        # gate failure.  The condition returns them to their previous
-        # (not-manifold) class without touching the 80 whose candidates
-        # were degenerate-free.  Any failed condition keeps the previous
-        # emission byte-for-byte — fail-closed,
-        # PRIMARY_LOOP_AREA_REL untouched.  Measured on the submarine's
-        # 357 kept-loop stores: restores manifold on the clean
-        # stratified bucket without opening boundary edges (docs/
-        # evidence/ phase-3 L1 note).  Kept by N-623 (#909, dyn-808):
-        # the pass runs on 0 of the 1,381 Dev parts, so its only measured
-        # population is that external snapshot; pinned by the fixture
-        # ``geometry-composite-law-primary-keep-relist``.
-        chosen_stats = mesh.mesh_stats(list(triangles))
-        if not chosen_stats.manifold and (
-            seam_info.get("primary_loop_kept") or info.get("primary_loop_kept")
-        ):
-            try:
-                rel_points, rel_triangles, rel_degenerate, rel_info = (
-                    decode_composite_store(
-                        data,
-                        span,
-                        groups,
-                        kinds,
-                        allow_unrouted_elements=allow_unrouted_elements,
-                        _seam_area=area,
-                        _relist_skip=True,
-                        track_faces=track_faces,
-                    )
-                )
-            except ExportError:
-                rel_info = None
-            if rel_info is not None and rel_triangles:
-                rel_kept = rel_info.pop("_kept_loop_tris", None)
-                rel_info.pop("_kept_loop_count", None)
-                rel_offsets = rel_info.pop("_space_offsets", ())
-                cand_stats = mesh.mesh_stats(list(rel_triangles))
-                surviving: set = set()
-                for t in rel_triangles:
-                    for i in t:
-                        surviving.add(rel_points[i])
-                covered = all(
-                    rel_points[i] in surviving
-                    for t in (rel_kept or ())
-                    for i in t
-                )
-                adopted = (
-                    cand_stats.manifold
-                    and cand_stats.boundary_edges <= chosen_stats.boundary_edges
-                    and covered
-                    and rel_degenerate == 0
-                )
-                if adopted:
-                    points, triangles, degenerate = (
-                        rel_points,
-                        rel_triangles,
-                        rel_degenerate,
-                    )
-                    info, offsets = rel_info, rel_offsets
-                    info["primary_loop_relist_skips"] = info.pop(
-                        "relist_forced", 0
-                    )
-                    info["primary_loop_relist_boundary"] = (
-                        f"{chosen_stats.boundary_edges}->"
-                        f"{cand_stats.boundary_edges}"
-                    )
-        # The multi-region second chance (W1-B, 2026-11-22): the
-        # still-not-manifold residue of a MULTI-PERIOD body is the
-        # single-rep reading's misresolution (every period after the
-        # first resolved against node 0's region — see
-        # :func:`_decode_multiregion` for the byte evidence).  The route
-        # fires ONLY here (a passing store's decode never reaches it, so
-        # its PLY is byte-identical), re-reads the body per period, and
-        # is adopted ONLY when the merged mesh is manifold, degenerate
-        # and non-empty; any other outcome keeps the emission above
-        # byte-for-byte, with the gap named.
-        # Fires on the not-manifold residue and on a manifold reading
-        # that still skips degenerate members: the unified 5/6-byte
-        # records can leave 2 skipped slivers where the multiregion
-        # reading is clean (MB-Torpedo-rail-Bow-YR), and adoption
-        # already requires a manifold, degenerate-free merge.
-        if triangles and (
-            degenerate or not mesh.mesh_stats(list(triangles)).manifold
-        ):
-            mr_status, mr_result, mr_failure = _decode_multiregion(
-                data, span.body_lo, span.body_hi, track_faces=track_faces
+    # Stage-15 unordered-triangle dedup (see _apply_unordered_dedup):
+    # applied to the mesh the store ACTUALLY exports (the seam's
+    # decision above is unchanged, so its committed surface trade
+    # stands) — fires only on a not-manifold assembled mesh whose
+    # duplicate unordered triples (COORDINATE identity across the
+    # store's disjoint index spaces) resolve it, so a passing
+    # store's mesh is never touched.
+    triangles = _apply_unordered_dedup(triangles, info, points, offsets)
+    # The re-listed-keep skip (Fase 3 L1, #70; the S5 root-cause
+    # investigation): a kept primary loop is the NX->CATIA writer's
+    # re-listed skin — the same facets the surviving mesh already
+    # carries, re-triangulated with the other diagonal (invisible
+    # to the coordinate dedup).  It runs AFTER the dedup (each law
+    # sees the mesh the previous one actually exports; the dedup's
+    # committed outcomes are unchanged) and ONLY on the
+    # still-not-manifold residue: a third decode pass re-runs the
+    # emission with the refused above-sliver loops SKIPPED AT
+    # DECISION TIME (the S5 seam-max world), and its result is
+    # adopted ONLY when the candidate mesh is manifold AND its
+    # boundary-edge count does not grow against the chosen emission
+    # AND every skipped loop's vertex coordinates survive in the
+    # candidate (the skin signature; a unique-surface loop with its
+    # own apex coordinates is declined) AND — L1.1 (#70, 2026-11-21)
+    # — the candidate carries no more degenerate-triangle skips
+    # than the chosen emission: 37 of the 117 parts L1 resolved
+    # landed on ``degenerate-triangles`` because the adopted
+    # candidate's triangulation skips degenerates the kept mesh
+    # never produced, trading a named manifold failure for an L2
+    # gate failure.  The condition returns them to their previous
+    # (not-manifold) class without touching the 80 whose candidates
+    # were degenerate-free.  Any failed condition keeps the previous
+    # emission byte-for-byte — fail-closed,
+    # PRIMARY_LOOP_AREA_REL untouched.  Measured on the submarine's
+    # 357 kept-loop stores: restores manifold on the clean
+    # stratified bucket without opening boundary edges (docs/
+    # evidence/ phase-3 L1 note).  Kept by N-623 (#909, dyn-808):
+    # the pass runs on 0 of the 1,381 Dev parts, so its only measured
+    # population is that external snapshot; pinned by the fixture
+    # ``geometry-composite-law-primary-keep-relist``.
+    chosen_stats = mesh.mesh_stats(list(triangles))
+    if (
+        not chosen_stats.manifold
+        and (seam_info.get("primary_loop_kept") or info.get("primary_loop_kept"))
+        and area is not None
+    ):
+        rel_points, rel_triangles, rel_degenerate, rel_info = (
+            decode_composite_store(
+                data,
+                span,
+                groups,
+                kinds,
+                allow_unrouted_elements=allow_unrouted_elements,
+                _seam_area=area,
+                _relist_skip=True,
+                track_faces=track_faces,
+                _parsed=parsed,
             )
-            if mr_status == "family-declined":
-                info["multiregion_declined"] = mr_failure
-            elif mr_status == "ok":
-                (
+        )
+        if rel_triangles:
+            rel_kept = rel_info.pop("_kept_loop_tris", None)
+            rel_info.pop("_kept_loop_count", None)
+            rel_offsets = rel_info.pop("_space_offsets", ())
+            cand_stats = mesh.mesh_stats(list(rel_triangles))
+            surviving: set = set()
+            for t in rel_triangles:
+                for i in t:
+                    surviving.add(rel_points[i])
+            covered = all(
+                rel_points[i] in surviving
+                for t in (rel_kept or ())
+                for i in t
+            )
+            adopted = (
+                cand_stats.manifold
+                and cand_stats.boundary_edges <= chosen_stats.boundary_edges
+                and covered
+                and rel_degenerate == 0
+            )
+            if adopted:
+                points, triangles, degenerate = (
+                    rel_points,
+                    rel_triangles,
+                    rel_degenerate,
+                )
+                info, offsets = rel_info, rel_offsets
+                info["primary_loop_relist_skips"] = info.pop(
+                    "relist_forced", 0
+                )
+                info["primary_loop_relist_boundary"] = (
+                    f"{chosen_stats.boundary_edges}->"
+                    f"{cand_stats.boundary_edges}"
+                )
+    # The multi-region second chance (W1-B, 2026-11-22): the
+    # still-not-manifold residue of a MULTI-PERIOD body is the
+    # single-rep reading's misresolution (every period after the
+    # first resolved against node 0's region — see
+    # :func:`_decode_multiregion` for the byte evidence).  The route
+    # fires ONLY here (a passing store's decode never reaches it, so
+    # its PLY is byte-identical), re-reads the body per period, and
+    # is adopted ONLY when the merged mesh is manifold, degenerate
+    # and non-empty; any other outcome keeps the emission above
+    # byte-for-byte, with the gap named.
+    # Fires on the not-manifold residue and on a manifold reading
+    # that still skips degenerate members: the unified 5/6-byte
+    # records can leave 2 skipped slivers where the multiregion
+    # reading is clean (MB-Torpedo-rail-Bow-YR), and adoption
+    # already requires a manifold, degenerate-free merge.
+    if triangles and (
+        degenerate or not mesh.mesh_stats(list(triangles)).manifold
+    ):
+        mr_status, mr_result, mr_failure = _decode_multiregion(
+            data, span.body_lo, span.body_hi, track_faces=track_faces
+        )
+        if mr_status == "family-declined":
+            info["multiregion_declined"] = mr_failure
+        elif mr_status == "ok":
+            (
+                mr_points,
+                mr_triangles,
+                mr_degenerate,
+                mr_info,
+                mr_offsets,
+            ) = mr_result
+            mr_stats = mesh.mesh_stats(list(mr_triangles))
+            if (
+                mr_triangles
+                and mr_stats.manifold
+                and mr_degenerate == 0
+            ):
+                # The offsets travel in ``mr_offsets``; the private
+                # key must not reach the export summary (the port's
+                # info has no such field; N-621's fixture found it).
+                mr_info.pop("_space_offsets", None)
+                points, triangles, degenerate = (
                     mr_points,
                     mr_triangles,
                     mr_degenerate,
-                    mr_info,
-                    mr_offsets,
-                ) = mr_result
-                mr_stats = mesh.mesh_stats(list(mr_triangles))
-                if (
-                    mr_triangles
-                    and mr_stats.manifold
-                    and mr_degenerate == 0
-                ):
-                    # The offsets travel in ``mr_offsets``; the private
-                    # key must not reach the export summary (the port's
-                    # info has no such field; N-621's fixture found it).
-                    mr_info.pop("_space_offsets", None)
-                    points, triangles, degenerate = (
-                        mr_points,
-                        mr_triangles,
-                        mr_degenerate,
-                    )
-                    info, offsets = mr_info, mr_offsets
-                else:
-                    info["multiregion_declined"] = (
-                        f"decoded {mr_info.get('multiregion_reps', 0)} "
-                        "reps: the merged mesh is not adopted "
-                        f"(manifold={mr_stats.manifold}, "
-                        f"degenerate={mr_degenerate}, "
-                        f"triangles={len(mr_triangles)})"
-                    )
-        return points, triangles, degenerate, info
-    seam_area = _seam_area
-    lo, hi = span.body_lo, span.body_hi
-    if not allow_unrouted_elements and not any(
-        k == b"\x01\x02" or k[:1] == b"\xff" for k in kinds
-    ):
-        raise ExportError(
-            "undecoded-variant",
-            "composite decode invoked on a store without composite markers",
-        )
-    poolv = [v for g in groups for v in g.vertices]
-    hdrs = [m.start() for m in STRIP_RE.finditer(data, lo, hi)]
-    node_hi = hdrs[0] if hdrs else hi
-    ln = find_list_node(data, lo, node_hi)
-    if ln is None:
-        raise ExportError(
-            "undecoded-variant",
-            "composite store without a token-bearing list node "
-            "(N1: 939/939 composite stores carry one)",
-        )
-    payload, elem_decl, _edge_bound = ln
-    try:
-        elements, region_info = decode_region(payload, elem_decl)
-    except ExportError as exc:
-        # Stage-6 (2026-11-12, #34): the walk-mismatch residue's
-        # raw-array law runs ONLY where the table walk fails with the
-        # census family signature (layout raise, or the probe-semantics
-        # walk not ending at the declared region end).  A store the
-        # table walk handles never reaches this branch; a walk-exact
-        # store with junk coordinates is not the family (its own
-        # failure is re-raised).
-        raw_detail = reps_exc = None
-        raw_cause = None
-        if _walk_mismatch(payload, elem_decl) is not None:
-            try:
-                return _decode_raw_array(
-                    data,
-                    lo,
-                    hi,
-                    groups,
-                    payload,
-                    elem_decl,
-                    seam_area=seam_area,
-                    relist_skip=_relist_skip,
-                    track_faces=track_faces,
                 )
-            except ExportError as raw_exc:
-                raw_detail = raw_exc.detail
-                raw_cause = raw_exc
-            # Stage-9 (2026-11-12, #34): the stage-8 mixed-write
-            # composition — the per-rep decomposition over ALL token nodes
-            # on the FULL-body window (the stage-8 locator), each node
-            # under the table/raw/flat laws (the zero-block extent
-            # candidates; the flat law's counts_end-pinned start), runs
-            # before the store fails closed.  The raw path above keeps
-            # the stage-6 behavior (its 28 exports are byte-identical);
-            # this path only sees stores the raw law declines.
-            try:
-                return _decode_mixedwrite(
-                    data,
-                    lo,
-                    hi,
-                    groups,
-                    seam_area=seam_area,
-                    relist_skip=_relist_skip,
-                    track_faces=track_faces,
+                info, offsets = mr_info, mr_offsets
+            else:
+                info["multiregion_declined"] = (
+                    f"decoded {mr_info.get('multiregion_reps', 0)} "
+                    "reps: the merged mesh is not adopted "
+                    f"(manifold={mr_stats.manifold}, "
+                    f"degenerate={mr_degenerate}, "
+                    f"triangles={len(mr_triangles)})"
                 )
-            except ExportError as mixed_exc:
-                reps_exc = mixed_exc
-        # Stage-8 extent recovery (dyn-30): the committed extent law
-        # (:func:`_table_decode_extents`) already runs on the multiregion
-        # and mixedwrite paths; as the last single-rep second chance it
-        # recovers stores whose zero block overshoots INTO a table that
-        # starts with zero bytes (the shipped greedy skip is a lower
-        # bound, not a terminator).  Runs after raw/mixedwrite so every
-        # store those laws already export keeps its exact emission, and
-        # also on the non-mismatch family (probe-exact but not walk-exact
-        # under the coordinate gate) where no other second chance exists.
-        # The bounded node payload is tried first; when it fails, the
-        # full-body node (the same token node without the first-strip-
-        # header cut) is the second window: on the TR-1700 residue the
-        # first STRIP_RE match sits INSIDE the declared point region, so
-        # the bounded payload cannot carry the region the extent law
-        # recovers.  The full window is still gated by the same unique
-        # walk-exact law, the refs gate and the manifold assembly.
-        recovered = _extent_or_attribute(payload, elem_decl, poolv)
-        if recovered is None and node_hi < hi:
-            full = find_list_node(data, lo, hi)
-            if full is not None and full[1] == elem_decl and full[0] != payload:
-                payload = full[0]
-                recovered = _extent_or_attribute(payload, elem_decl, poolv)
-        if recovered is None:
-            detail = exc.detail
-            if raw_detail is not None:
-                detail += (
-                    f"; the stage-4a raw-array law does not cover the "
-                    f"store either ({raw_detail})"
-                )
-            if reps_exc is not None:
-                detail += (
-                    f"; the stage-8 mixed-write per-rep composition "
-                    f"does not export it either ({reps_exc.detail})"
-                )
-            raise ExportError("undecoded-variant", detail) from (
-                reps_exc or raw_cause
-            )
-        elements, region_info = recovered
-    points = [pt for _v, pt in elements if pt is not None]
-    skip_slots = len(elements) - len(points)
-
-    pool_set = set(poolv)
-    missing = pool_set - set(points)
-    if missing:
-        # Stage-5 per-rep decomposition (stage-4b law): try the
-        # sequence-of-reps reading before failing closed.
-        return _decode_per_rep(
-            data,
-            lo,
-            hi,
-            groups,
-            len(missing),
-            len(pool_set),
-            seam_area=seam_area,
-            relist_skip=_relist_skip,
-            track_faces=track_faces,
-        )
-
-    records, n_hdrs = parse_strip_records(
-        data, lo, hi, elem_decl, elements=elements
-    )
-    # Refs are 0-based element indices: every gated family's references
-    # must resolve inside the element space (the exported markers plus
-    # the normal-carrying 0x49, the stage-2c gate set). The extended-header
-    # family (2026-11-18) indexes the same space, so its refs are gated
-    # too.
-    extended, ext_candidates = parse_extended_facet_records(
-        data,
-        lo,
-        hi,
-        elem_decl,
-        elements=elements,
-        shipped_spans=_short_record_spans(data, lo, hi, records),
-    )
-    all_refs = [r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs]
-    all_refs += [r for rec in extended for r in rec.refs]
-    if all_refs:
-        mx = max(all_refs)
-        if mx >= elem_decl:
-            raise ExportError(
-                "undecoded-variant",
-                f"facet references beyond the element space: max ref {mx} "
-                f">= element count {elem_decl} (refs are 0-based element "
-                "indices in region order, M2b identity; G3 open question 2)",
-            )
-
-    triangles, degenerate, loop_stats = _triangulate(
-        elements,
-        records,
-        extended=extended,
-        seam_area=seam_area,
-        relist_skip=_relist_skip,
-        track_faces=track_faces,
-    )
-    tri_face_ids = loop_stats.pop("_tri_face_ids", None)
-    face_meta = loop_stats.pop("_face_meta", None)
-    # The dup-pin weld (2026-11-18, per loop): ``_triangulate`` already
-    # evaluated every dropped loop independently (fully pinnable,
-    # battery-supported and mesh-safe).  Merge the welded loops; the
-    # ones the battery or the mesh guard refused stay counted as
-    # dropped.  The old empty-primary-mesh precondition is gone.
-    dup_pin = loop_stats.pop("dup_pin", None)
-    dup_pin_split = loop_stats.pop("dup_pin_split_skips", 0)
-    curve_entry_law = 0
-    if dup_pin is not None and dup_pin["loops"]:
-        triangles = triangles + dup_pin["triangles"]
-        if track_faces:
-            tri_face_ids += dup_pin.get("tri_face_ids", [])
-        degenerate += dup_pin["degenerate"]
-        loop_stats["loops_exported"] += dup_pin["loops"]
-        loop_stats["loops_curve_entry"] -= dup_pin["loops"]
-        curve_entry_law = dup_pin["loops"]
-    if dup_pin_split:
-        loop_stats["curve_entry_split_skips"] = dup_pin_split
-
-    skipped_markers: dict[int, int] = {}
-    for _o, mk, _n, _c, _refs, _w in records:
-        if mk not in EXPORTED_SHORT_MARKERS and mk not in RELAXED_SHORT_MARKERS:
-            skipped_markers[mk] = skipped_markers.get(mk, 0) + 1
-
-    # The extended records' counters ride their own summary keys (the
-    # soup triples are not loops; the declined records are named).
-    ext_triangles = loop_stats.pop("extended_triangles", 0)
-    ext_declined = loop_stats.pop("extended_declined", 0)
-    ext_filtered = loop_stats.pop("extended_members_filtered", 0)
-    kept_tris = loop_stats.pop("kept_loop_tris", None)
-    kept_loops = loop_stats.pop("kept_loop_count", 0)
-    info = {
-        "stage": region_info.get("stage", "identity-table-walk"),
-        "element_decl": elem_decl,
-        "node_points": len(points),
-        "curve_entries": skip_slots,
-        "write_count": region_info["write_count"],
-        "table_bytes": region_info["table_bytes"],
-        "facet_candidates": n_hdrs + ext_candidates,
-        "facet_records": len(records) + len(extended),
-        "skipped_markers": skipped_markers,
-        # stage-5 fold-in (reconciliation note section 5): the list
-        # node's payload byte length — lets big/small form be derived
-        # from summaries/CSVs (big > 4096 B).
-        "node_bytes": len(payload),
-        **loop_stats,
-    }
-    if extended:
-        info["extended_header_records"] = len(extended)
-        info["extended_header_triangles"] = ext_triangles
-        if ext_declined:
-            info["extended_header_declined"] = ext_declined
-        if ext_filtered:
-            info["extended_members_filtered"] = ext_filtered
-    if curve_entry_law:
-        info["curve_entry_law"] = "e0b-dup-pin"
-        info["loops_curve_entry_exported"] = curve_entry_law
-    # The index spaces this emission indexes (one, on this path): the
-    # stage-15 dedup's keeper rule needs them at the assembled mesh
-    # (:func:`decode_composite_store` pops the key and applies the law
-    # there — the mesh the store actually exports).
-    info["_space_offsets"] = (0,)
-    if track_faces:
-        info["_tri_face_ids"] = tri_face_ids
-        info["_face_meta"] = face_meta
-    if kept_tris:
-        info["_kept_loop_tris"] = kept_tris
-        info["_kept_loop_count"] = kept_loops
     return points, triangles, degenerate, info
 
 
@@ -4028,17 +4175,14 @@ def _decode_rep_node(payload, element_count, poolv):
     )
 
 
-def _decode_per_rep(
+def _parse_per_rep(
     data,
     lo,
     hi,
     groups,
     n_missing,
     n_pool,
-    seam_area=None,
-    relist_skip=False,
-    track_faces=False,
-):
+) -> _ParsedPerRep:
     """The sequence-of-reps reading (stage-4b per-rep law, stage-5
     integration; pairing/territory corrected 2026-11-18, #50 B3).
 
@@ -4101,11 +4245,6 @@ def _decode_per_rep(
             f"law either: {'; '.join(node_failures[:2]) or 'no nodes'})",
         )
     points: list = []
-    triangles: list = []
-    tri_face_ids: list[int] = []
-    tracker = _FaceTracker() if track_faces else None
-    degenerate = 0
-    loop_stats = {"loops_exported": 0, "loops_curve_entry": 0}
     skipped_markers: dict[int, int] = {}
     facet_candidates = 0
     facet_records = 0
@@ -4117,14 +4256,9 @@ def _decode_per_rep(
     # N1 (2026-11-18 review): the per-rep path exports the extended
     # family too, so its summary must name it like the single-rep path.
     ext_records = 0
-    ext_triangles = 0
-    ext_declined = 0
-    ext_filtered = 0
     reps_unexported = []
-    reps_dup_pin = []
-    reps_kept_tris = []
-    kept_loop_count = 0
     space_offsets = []
+    parsed_reps: list[_ParsedRep] = []
     reps_decoded = 0
     reps_exported = 0
     scanned_positions = [npos for npos, _p, _c1, _c2 in scanned]
@@ -4193,10 +4327,71 @@ def _decode_per_rep(
             continue
         base = len(points)
         space_offsets.append(base)
+        points += d["pts"]
+        ext_records += len(ext_k)
+        facet_candidates += n_hdrs + ext_cands
+        facet_records += len(records) + len(ext_k)
+        write_count += d["write_count"]
+        table_bytes += d["table_bytes"]
+        element_decl += d["elem"]
+        curve_entries += len(d["elements"]) - len(d["pts"])
+        reps_exported += 1
+        for _o, mk, _n, _c, _refs, _w in records:
+            if mk not in EXPORTED_SHORT_MARKERS and mk not in RELAXED_SHORT_MARKERS:
+                skipped_markers[mk] = skipped_markers.get(mk, 0) + 1
+        parsed_reps.append(
+            _ParsedRep(elements=d["elements"], records=records, extended=ext_k)
+        )
+    if not points:
+        raise ExportError(
+            "undecoded-variant",
+            f"node list does not re-list the pool: {n_missing} of "
+            f"{n_pool} pool vertices absent from the decoded point "
+            "region (unabsorbed variant; the per-rep decomposition "
+            f"exports no rep: {'; '.join(reps_unexported) or 'no reps'})",
+        )
+    return _ParsedPerRep(
+        reps=parsed_reps,
+        points=points,
+        space_offsets=tuple(space_offsets),
+        node_bytes=node_bytes,
+        reps_decoded=reps_decoded,
+        reps_exported=reps_exported,
+        reps_unexported=reps_unexported,
+        skipped_markers=skipped_markers,
+        facet_candidates=facet_candidates,
+        facet_records=facet_records,
+        ext_records=ext_records,
+        write_count=write_count,
+        table_bytes=table_bytes,
+        element_decl=element_decl,
+        curve_entries=curve_entries,
+    )
+
+
+def _triangulate_per_rep(
+    parsed: _ParsedPerRep,
+    *,
+    seam_area=None,
+    relist_skip=False,
+    track_faces=False,
+):
+    triangles: list = []
+    tri_face_ids: list[int] = []
+    tracker = _FaceTracker() if track_faces else None
+    degenerate = 0
+    loop_stats = {"loops_exported": 0, "loops_curve_entry": 0}
+    ext_triangles = 0
+    ext_declined = 0
+    ext_filtered = 0
+    reps_dup_pin = []
+    reps_kept_tris = []
+    kept_loop_count = 0
+    for rep, base in zip(parsed.reps, parsed.space_offsets):
         tri_k, deg_k, stats_k = _triangulate(
-            d["elements"],
-            records,
-            extended=ext_k,
+            rep.elements,
+            rep.records,
+            extended=rep.extended,
             seam_area=seam_area,
             relist_skip=relist_skip,
             track_faces=track_faces,
@@ -4216,7 +4411,6 @@ def _decode_per_rep(
             # offset, exactly like the dup-pin weld above.
             reps_kept_tris.append((base, stats_k.pop("kept_loop_tris")))
             kept_loop_count += stats_k.pop("kept_loop_count", 0)
-        points += d["pts"]
         triangles += [(a + base, b + base, c + base) for a, b, c in tri_k]
         if track_faces:
             tri_face_ids += stats_k.pop("_tri_face_ids", [])
@@ -4237,28 +4431,9 @@ def _decode_per_rep(
         ):
             if _key in stats_k:
                 loop_stats[_key] = loop_stats.get(_key, 0) + stats_k.pop(_key)
-        ext_records += len(ext_k)
         ext_triangles += stats_k.pop("extended_triangles", 0)
         ext_declined += stats_k.pop("extended_declined", 0)
         ext_filtered += stats_k.pop("extended_members_filtered", 0)
-        facet_candidates += n_hdrs + ext_cands
-        facet_records += len(records) + len(ext_k)
-        write_count += d["write_count"]
-        table_bytes += d["table_bytes"]
-        element_decl += d["elem"]
-        curve_entries += len(d["elements"]) - len(d["pts"])
-        reps_exported += 1
-        for _o, mk, _n, _c, _refs, _w in records:
-            if mk not in EXPORTED_SHORT_MARKERS and mk not in RELAXED_SHORT_MARKERS:
-                skipped_markers[mk] = skipped_markers.get(mk, 0) + 1
-    if not points:
-        raise ExportError(
-            "undecoded-variant",
-            f"node list does not re-list the pool: {n_missing} of "
-            f"{n_pool} pool vertices absent from the decoded point "
-            "region (unabsorbed variant; the per-rep decomposition "
-            f"exports no rep: {'; '.join(reps_unexported) or 'no reps'})",
-        )
     # The dup-pin weld at the store level (2026-11-18, per loop): every
     # rep's dropped loops were evaluated independently; merge each rep's
     # welded loops with its point offset.  A rep whose loops the battery
@@ -4281,23 +4456,23 @@ def _decode_per_rep(
         loop_stats["curve_entry_split_skips"] = dup_pin_split
     info = {
         "stage": "identity-per-rep",
-        "element_decl": element_decl,
-        "node_points": len(points),
-        "curve_entries": curve_entries,
-        "write_count": write_count,
-        "table_bytes": table_bytes,
-        "facet_candidates": facet_candidates,
-        "facet_records": facet_records,
-        "skipped_markers": skipped_markers,
-        "node_bytes": node_bytes,
-        "reps_decoded": reps_decoded,
-        "reps_exported": reps_exported,
-        "reps_unexported": len(reps_unexported),
-        "rep_reasons": reps_unexported,
+        "element_decl": parsed.element_decl,
+        "node_points": len(parsed.points),
+        "curve_entries": parsed.curve_entries,
+        "write_count": parsed.write_count,
+        "table_bytes": parsed.table_bytes,
+        "facet_candidates": parsed.facet_candidates,
+        "facet_records": parsed.facet_records,
+        "skipped_markers": dict(parsed.skipped_markers),
+        "node_bytes": parsed.node_bytes,
+        "reps_decoded": parsed.reps_decoded,
+        "reps_exported": parsed.reps_exported,
+        "reps_unexported": len(parsed.reps_unexported),
+        "rep_reasons": list(parsed.reps_unexported),
         **loop_stats,
     }
-    if ext_records:
-        info["extended_header_records"] = ext_records
+    if parsed.ext_records:
+        info["extended_header_records"] = parsed.ext_records
         info["extended_header_triangles"] = ext_triangles
         if ext_declined:
             info["extended_header_declined"] = ext_declined
@@ -4312,7 +4487,7 @@ def _decode_per_rep(
     # rep's facet is visible by COORDINATE identity
     # (:func:`decode_composite_store` pops the key and applies the law
     # to the mesh the store actually exports).
-    info["_space_offsets"] = tuple(space_offsets)
+    info["_space_offsets"] = parsed.space_offsets
     if track_faces:
         info["_tri_face_ids"] = tri_face_ids
         info["_face_meta"] = tracker.meta
@@ -4321,7 +4496,27 @@ def _decode_per_rep(
             (a + b, s + b, t + b) for b, tris in reps_kept_tris for a, s, t in tris
         ]
         info["_kept_loop_count"] = kept_loop_count
-    return points, triangles, degenerate, info
+    return list(parsed.points), triangles, degenerate, info
+
+
+def _decode_per_rep(
+    data,
+    lo,
+    hi,
+    groups,
+    n_missing,
+    n_pool,
+    seam_area=None,
+    relist_skip=False,
+    track_faces=False,
+):
+    parsed = _parse_per_rep(data, lo, hi, groups, n_missing, n_pool)
+    return _triangulate_per_rep(
+        parsed,
+        seam_area=seam_area,
+        relist_skip=relist_skip,
+        track_faces=track_faces,
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -4722,22 +4917,19 @@ def decode_raw_array(payload: bytes, elem_decl: int, poolv, *, track_faces: bool
     return points, info
 
 
-def _decode_raw_array(
+def _parse_raw_array(
     data,
     lo,
     hi,
     groups,
     payload,
     elem_decl,
-    seam_area=None,
-    relist_skip=False,
-    track_faces=False,
-):
+) -> _ParsedRawArray:
     """Export path of the raw-array law: decode the array, then the
     committed export ladder on the raw element space — records parsed
     over the store body, the M2b identity refs gate (gated families'
-    references resolve inside the elem_decl element space), strip/polygon
-    triangulation.  Raises :class:`ExportError` (``undecoded-variant``)
+    references resolve inside the elem_decl element space).
+    :func:`_triangulate_raw_array` makes the mesh.  Raises :class:`ExportError` (``undecoded-variant``)
     with the raw gap when the law does not cover the store."""
     poolv = [v for g in groups for v in g.vertices]
     points, raw_info = decode_raw_array(payload, elem_decl, poolv)
@@ -4766,10 +4958,35 @@ def _decode_raw_array(
                 f"max ref {mx} >= element count {elem_decl} (M2b "
                 "identity on the raw array; G3 open question 2)",
             )
-    triangles, degenerate, loop_stats = _triangulate(
-        elements,
-        records,
+    skipped_markers: dict[int, int] = {}
+    for _o, mk, _n, _c, _refs, _w in records:
+        if mk not in EXPORTED_SHORT_MARKERS and mk not in RELAXED_SHORT_MARKERS:
+            skipped_markers[mk] = skipped_markers.get(mk, 0) + 1
+    return _ParsedRawArray(
+        elem_decl=elem_decl,
+        elements=elements,
+        points=points,
+        raw_info=raw_info,
+        node_bytes=len(payload),
+        records=records,
+        n_hdrs=n_hdrs,
         extended=extended,
+        ext_candidates=ext_candidates,
+        skipped_markers=skipped_markers,
+    )
+
+
+def _triangulate_raw_array(
+    parsed: _ParsedRawArray,
+    *,
+    seam_area=None,
+    relist_skip=False,
+    track_faces=False,
+):
+    triangles, degenerate, loop_stats = _triangulate(
+        parsed.elements,
+        parsed.records,
+        extended=parsed.extended,
         seam_area=seam_area,
         relist_skip=relist_skip,
         track_faces=track_faces,
@@ -4786,24 +5003,20 @@ def _decode_raw_array(
     ext_filtered = loop_stats.pop("extended_members_filtered", 0)
     kept_tris = loop_stats.pop("kept_loop_tris", None)
     kept_loops = loop_stats.pop("kept_loop_count", 0)
-    skipped_markers: dict[int, int] = {}
-    for _o, mk, _n, _c, _refs, _w in records:
-        if mk not in EXPORTED_SHORT_MARKERS and mk not in RELAXED_SHORT_MARKERS:
-            skipped_markers[mk] = skipped_markers.get(mk, 0) + 1
     info = {
         "stage": "identity-raw-array",
-        "element_decl": elem_decl,
-        "node_points": len(points),
+        "element_decl": parsed.elem_decl,
+        "node_points": len(parsed.points),
         "curve_entries": 0,
-        "facet_candidates": n_hdrs + ext_candidates,
-        "facet_records": len(records) + len(extended),
-        "skipped_markers": skipped_markers,
-        "node_bytes": len(payload),
-        **raw_info,
+        "facet_candidates": parsed.n_hdrs + parsed.ext_candidates,
+        "facet_records": len(parsed.records) + len(parsed.extended),
+        "skipped_markers": dict(parsed.skipped_markers),
+        "node_bytes": parsed.node_bytes,
+        **parsed.raw_info,
         **loop_stats,
     }
-    if extended:
-        info["extended_header_records"] = len(extended)
+    if parsed.extended:
+        info["extended_header_records"] = len(parsed.extended)
         info["extended_header_triangles"] = ext_triangles
         if ext_declined:
             info["extended_header_declined"] = ext_declined
@@ -4817,7 +5030,7 @@ def _decode_raw_array(
     if kept_tris:
         info["_kept_loop_tris"] = kept_tris
         info["_kept_loop_count"] = kept_loops
-    return points, triangles, degenerate, info
+    return list(parsed.points), triangles, degenerate, info
 
 
 # --- stage-9: the mixed-write stream's locator/predicate artifacts
@@ -5192,9 +5405,9 @@ def _is_forced_surplus(missing_count, distinct_count, elem, pts_count):
     )
 
 
-def _decode_mixedwrite(
-    data, lo: int, hi: int, groups, seam_area=None, relist_skip=False, track_faces=False
-):
+def _parse_mixedwrite(
+    data, lo: int, hi: int, groups
+) -> _ParsedMixedWrite:
     """The stage-8 mixed-write per-rep composition (stage 9, #34): the
     stage-5 per-rep decomposition applied to the walk-mismatch residue
     over the FULL-body window, with the stage-8 locator/predicate laws
@@ -5320,11 +5533,6 @@ def _decode_mixedwrite(
             "export until the sub-node element-index law pins them)",
         )
     points: list = []
-    triangles: list = []
-    tri_face_ids: list[int] = []
-    tracker = _FaceTracker() if track_faces else None
-    degenerate = 0
-    loop_stats = {"loops_exported": 0, "loops_curve_entry": 0}
     skipped_markers: dict[int, int] = {}
     facet_candidates = 0
     facet_records = 0
@@ -5336,14 +5544,9 @@ def _decode_mixedwrite(
     # N1 (2026-11-18 review): the per-rep path exports the extended
     # family too, so its summary must name it like the single-rep path.
     ext_records = 0
-    ext_triangles = 0
-    ext_declined = 0
-    ext_filtered = 0
     reps_unexported = []
-    reps_dup_pin = []
-    reps_kept_tris = []
-    kept_loop_count = 0
     space_offsets = []
+    parsed_reps: list[_ParsedRep] = []
     reps_decoded = 0
     reps_exported = 0
     scanned_positions = [npos for npos, _p, _c1, _c2 in nodes]
@@ -5392,10 +5595,72 @@ def _decode_mixedwrite(
             continue
         base = len(points)
         space_offsets.append(base)
+        points += d["pts"]
+        ext_records += len(ext_k)
+        facet_candidates += n_hdrs + ext_cands
+        facet_records += len(records) + len(ext_k)
+        write_count += d["write_count"]
+        if d["law"] == "table":
+            table_bytes += (d["elem"] + 3) // 4
+        element_decl += d["elem"]
+        curve_entries += len(d["elements"]) - len(d["pts"])
+        reps_exported += 1
+        for _o, mk, _n, _c, _refs, _w in records:
+            if mk not in EXPORTED_SHORT_MARKERS and mk not in RELAXED_SHORT_MARKERS:
+                skipped_markers[mk] = skipped_markers.get(mk, 0) + 1
+        parsed_reps.append(
+            _ParsedRep(elements=d["elements"], records=records, extended=ext_k)
+        )
+    if not points:
+        raise ExportError(
+            "undecoded-variant",
+            f"the stage-8 mixed-write per-rep composition exports no "
+            f"rep: {'; '.join(reps_unexported) or 'no reps'}",
+        )
+    return _ParsedMixedWrite(
+        reps=parsed_reps,
+        points=points,
+        space_offsets=tuple(space_offsets),
+        node_bytes=node_bytes,
+        reps_decoded=reps_decoded,
+        reps_exported=reps_exported,
+        reps_unexported=reps_unexported,
+        law_counts=law_counts,
+        unabsorbed_surplus=unabsorbed_surplus,
+        skipped_markers=skipped_markers,
+        facet_candidates=facet_candidates,
+        facet_records=facet_records,
+        ext_records=ext_records,
+        write_count=write_count,
+        table_bytes=table_bytes,
+        element_decl=element_decl,
+        curve_entries=curve_entries,
+    )
+
+
+def _triangulate_mixedwrite(
+    parsed: _ParsedMixedWrite,
+    *,
+    seam_area=None,
+    relist_skip=False,
+    track_faces=False,
+):
+    triangles: list = []
+    tri_face_ids: list[int] = []
+    tracker = _FaceTracker() if track_faces else None
+    degenerate = 0
+    loop_stats = {"loops_exported": 0, "loops_curve_entry": 0}
+    ext_triangles = 0
+    ext_declined = 0
+    ext_filtered = 0
+    reps_dup_pin = []
+    reps_kept_tris = []
+    kept_loop_count = 0
+    for rep, base in zip(parsed.reps, parsed.space_offsets):
         tri_k, deg_k, stats_k = _triangulate(
-            d["elements"],
-            records,
-            extended=ext_k,
+            rep.elements,
+            rep.records,
+            extended=rep.extended,
             seam_area=seam_area,
             relist_skip=relist_skip,
             track_faces=track_faces,
@@ -5411,7 +5676,6 @@ def _decode_mixedwrite(
             # offset, exactly like the dup-pin weld above.
             reps_kept_tris.append((base, stats_k.pop("kept_loop_tris")))
             kept_loop_count += stats_k.pop("kept_loop_count", 0)
-        points += d["pts"]
         triangles += [(a + base, b + base, c + base) for a, b, c in tri_k]
         if track_faces:
             tri_face_ids += stats_k.pop("_tri_face_ids", [])
@@ -5432,27 +5696,9 @@ def _decode_mixedwrite(
         ):
             if _key in stats_k:
                 loop_stats[_key] = loop_stats.get(_key, 0) + stats_k.pop(_key)
-        ext_records += len(ext_k)
         ext_triangles += stats_k.pop("extended_triangles", 0)
         ext_declined += stats_k.pop("extended_declined", 0)
         ext_filtered += stats_k.pop("extended_members_filtered", 0)
-        facet_candidates += n_hdrs + ext_cands
-        facet_records += len(records) + len(ext_k)
-        write_count += d["write_count"]
-        if d["law"] == "table":
-            table_bytes += (d["elem"] + 3) // 4
-        element_decl += d["elem"]
-        curve_entries += len(d["elements"]) - len(d["pts"])
-        reps_exported += 1
-        for _o, mk, _n, _c, _refs, _w in records:
-            if mk not in EXPORTED_SHORT_MARKERS and mk not in RELAXED_SHORT_MARKERS:
-                skipped_markers[mk] = skipped_markers.get(mk, 0) + 1
-    if not points:
-        raise ExportError(
-            "undecoded-variant",
-            f"the stage-8 mixed-write per-rep composition exports no "
-            f"rep: {'; '.join(reps_unexported) or 'no reps'}",
-        )
     # The dup-pin weld at the store level (see _decode_per_rep).
     curve_entry_law = 0
     dup_pin_split = 0
@@ -5471,24 +5717,24 @@ def _decode_mixedwrite(
         loop_stats["curve_entry_split_skips"] = dup_pin_split
     info = {
         "stage": "identity-mixedwrite-reps",
-        "element_decl": element_decl,
-        "node_points": len(points),
-        "curve_entries": curve_entries,
-        "write_count": write_count,
-        "table_bytes": table_bytes,
-        "facet_candidates": facet_candidates,
-        "facet_records": facet_records,
-        "skipped_markers": skipped_markers,
-        "node_bytes": node_bytes,
-        "reps_decoded": reps_decoded,
-        "reps_exported": reps_exported,
-        "reps_unexported": len(reps_unexported),
-        "rep_reasons": reps_unexported,
-        "rep_laws": law_counts,
+        "element_decl": parsed.element_decl,
+        "node_points": len(parsed.points),
+        "curve_entries": parsed.curve_entries,
+        "write_count": parsed.write_count,
+        "table_bytes": parsed.table_bytes,
+        "facet_candidates": parsed.facet_candidates,
+        "facet_records": parsed.facet_records,
+        "skipped_markers": dict(parsed.skipped_markers),
+        "node_bytes": parsed.node_bytes,
+        "reps_decoded": parsed.reps_decoded,
+        "reps_exported": parsed.reps_exported,
+        "reps_unexported": len(parsed.reps_unexported),
+        "rep_reasons": list(parsed.reps_unexported),
+        "rep_laws": dict(parsed.law_counts),
         **loop_stats,
     }
-    if ext_records:
-        info["extended_header_records"] = ext_records
+    if parsed.ext_records:
+        info["extended_header_records"] = parsed.ext_records
         info["extended_header_triangles"] = ext_triangles
         if ext_declined:
             info["extended_header_declined"] = ext_declined
@@ -5498,8 +5744,8 @@ def _decode_mixedwrite(
         info["curve_entry_law"] = "e0b-dup-pin"
         info["loops_curve_entry_exported"] = curve_entry_law
     # The disjoint per-rep index spaces, in emission order (see the
-    # _decode_per_rep note above).
-    info["_space_offsets"] = tuple(space_offsets)
+    # _triangulate_per_rep note above).
+    info["_space_offsets"] = parsed.space_offsets
     if track_faces:
         info["_tri_face_ids"] = tri_face_ids
         info["_face_meta"] = tracker.meta
@@ -5508,9 +5754,21 @@ def _decode_mixedwrite(
             (a + b, s + b, t + b) for b, tris in reps_kept_tris for a, s, t in tris
         ]
         info["_kept_loop_count"] = kept_loop_count
-    if unabsorbed_surplus:
-        info["pool_vertices_unabsorbed_surplus"] = unabsorbed_surplus
-    return points, triangles, degenerate, info
+    if parsed.unabsorbed_surplus:
+        info["pool_vertices_unabsorbed_surplus"] = parsed.unabsorbed_surplus
+    return list(parsed.points), triangles, degenerate, info
+
+
+def _decode_mixedwrite(
+    data, lo: int, hi: int, groups, seam_area=None, relist_skip=False, track_faces=False
+):
+    parsed = _parse_mixedwrite(data, lo, hi, groups)
+    return _triangulate_mixedwrite(
+        parsed,
+        seam_area=seam_area,
+        relist_skip=relist_skip,
+        track_faces=track_faces,
+    )
 
 
 def _cross_zero(a, b, c):
