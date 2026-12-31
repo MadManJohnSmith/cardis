@@ -38,7 +38,7 @@ import {
 } from "../site/viewer/assembly_ui.js";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
-import { AssemblyScene, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
+import { AssemblyScene, GeometryPool, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
 
 const tests = [];
 function test(name, fn) {
@@ -2039,6 +2039,208 @@ test("Flat preview manifest and all-origin-identity assemblies hide explode tool
   // Loading a normal placed assembly unhides the explode toolbar again
   ui.setAssembly(twoPartProduct(), null);
   assert.equal(toolbarContainer.hidden, false, "Explode toolbar must unhide for placed assemblies");
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test: Assembly mass rollup in-place DOM patching and focus retention       */
+/* -------------------------------------------------------------------------- */
+test("A11y: Assembly mass rollup patches in place and preserves focus across unit and material changes", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const massRollupContainer = doc.createElement("div");
+
+  const pool = new GeometryPool();
+  pool.set("Box", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    inspectorContainer,
+    massRollupContainer,
+    scene: { geometryPool: pool },
+  });
+
+  ui.setAssembly({
+    product_name: "MassFocus.CATProduct",
+    instances: [
+      {
+        instance_name: "Box.1",
+        part_number: "Box",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+      },
+    ],
+  });
+  ui.selectInstance("Box.1");
+
+  const stripBefore = massRollupContainer.querySelector(".assembly-mass-rollup");
+  const unitBtns = massRollupContainer.querySelectorAll("button.unit-btn");
+  const matSelect = massRollupContainer.querySelector("select.assembly-mass-select");
+  const dds = massRollupContainer.querySelectorAll("dd");
+
+  assert.ok(stripBefore, "mass rollup strip must be mounted");
+  assert.equal(unitBtns.length, 3, "must render mm, cm, in buttons");
+  assert.ok(matSelect, "material preset select must be mounted");
+  assert.equal(dds.length, 4, "must render four mass metric dd nodes");
+
+  const [mmBtn, cmBtn, inBtn] = unitBtns;
+
+  // Activate each unit toggle while focused; activeElement must remain the exact button node
+  cmBtn.focus();
+  assert.equal(doc.activeElement, cmBtn);
+  cmBtn.click();
+  assert.equal(doc.activeElement, cmBtn, "clicking cm button must keep focus on the exact same DOM node");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), stripBefore, "strip node must be reused");
+  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect, "select node must be reused");
+  assert.equal(mmBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(mmBtn.className, "unit-btn");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(cmBtn.className, "unit-btn active");
+  assert.equal(inBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(inBtn.className, "unit-btn");
+  assert.equal(dds[0].textContent, "184.00 cm²");
+  assert.equal(dds[1].textContent, "120.00 cm³");
+  assert.match(inspectorContainer.textContent, /184\.00 cm²/, "selected inspector must re-render on unit change");
+
+  inBtn.focus();
+  assert.equal(doc.activeElement, inBtn);
+  inBtn.click();
+  assert.equal(doc.activeElement, inBtn, "clicking in button must keep focus on the exact same DOM node");
+  assert.equal(inBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(inBtn.className, "unit-btn active");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "false");
+  assert.match(dds[0].textContent, /in²/);
+  assert.match(dds[1].textContent, /in³/);
+
+  mmBtn.focus();
+  assert.equal(doc.activeElement, mmBtn);
+  mmBtn.click();
+  assert.equal(doc.activeElement, mmBtn, "clicking mm button must keep focus on the exact same DOM node");
+  assert.equal(mmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(mmBtn.className, "unit-btn active");
+  assert.equal(dds[0].textContent, "18,400.0 mm²");
+  assert.equal(dds[1].textContent, "120,000.0 mm³");
+  assert.equal(dds[3].textContent, "324.0 g");
+
+  // Dispatch change on material select while focused; activeElement must remain the exact select node
+  matSelect.focus();
+  assert.equal(doc.activeElement, matSelect);
+  matSelect.value = "steel-304";
+  matSelect.dispatchEvent({ type: "change", target: matSelect, bubbles: true });
+  assert.equal(doc.activeElement, matSelect, "changing material select must keep focus on the exact same DOM node");
+  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect);
+  assert.equal(matSelect.value, "steel-304");
+  const optionsAfter = matSelect.querySelectorAll("option");
+  const selectedOptions = optionsAfter.filter((opt) => opt.selected);
+  assert.equal(selectedOptions.length, 1);
+  assert.equal(selectedOptions[0].value, "steel-304");
+  assert.equal(dds[3].textContent, "960.0 g", "total mass must update for 304 steel (8.00 g/cm3)");
+  assert.match(inspectorContainer.textContent, /960\.0 g/, "selected inspector must re-render on material change");
+});
+
+test("A11y: Assembly mass rollup toggles excluded note in place and resets cleanly on flat preview, clear, or external reset", () => {
+  const doc = createMinimalDocument();
+  const massRollupContainer = doc.createElement("div");
+
+  const pool = new GeometryPool();
+  pool.set("Box", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const ui = new AssemblyUI({
+    document: doc,
+    massRollupContainer,
+    scene: { geometryPool: pool },
+  });
+
+  const docWithExcluded = {
+    product_name: "ExcludedTest.CATProduct",
+    instances: [
+      { instance_name: "Box.1", part_number: "Box", placement_status: STATUS_IDENTITY, transform: null },
+      { instance_name: "Missing.1", part_number: "None", placement_status: STATUS_UNRESOLVED, transform: null },
+    ],
+  };
+  const docWithoutExcluded = {
+    product_name: "ExcludedTest.CATProduct",
+    instances: [
+      { instance_name: "Box.1", part_number: "Box", placement_status: STATUS_IDENTITY, transform: null },
+    ],
+  };
+
+  ui.setAssembly(docWithExcluded);
+  const strip1 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  const select1 = massRollupContainer.querySelector("select.assembly-mass-select");
+  assert.ok(massRollupContainer.querySelector(".assembly-mass-excluded"), "excluded note must render when parts are excluded");
+  assert.match(massRollupContainer.querySelector(".assembly-mass-excluded").textContent, /1 unresolved/);
+
+  // Transition non-zero -> zero excluded parts without replacing controls or disturbing focus
+  select1.focus();
+  ui.setAssembly(docWithoutExcluded);
+  assert.equal(doc.activeElement, select1, "focus must remain on select when excluded note is removed");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), strip1);
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-excluded"), null, "excluded note must be removed when count reaches 0");
+
+  // Transition zero -> non-zero excluded parts without replacing controls or disturbing focus
+  ui.setAssembly(docWithExcluded);
+  assert.equal(doc.activeElement, select1, "focus must remain on select when excluded note reappears");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), strip1);
+  assert.match(massRollupContainer.querySelector(".assembly-mass-excluded").textContent, /1 unresolved/);
+
+  // Switching to flat preview hides container and resets cached strip
+  ui.setAssembly({
+    product_name: "FlatPreview",
+    flat_preview: true,
+    instances: [{ instance_name: "Mesh.1", part_number: "Mesh", placement_status: STATUS_IDENTITY, transform: null }],
+  });
+  assert.equal(massRollupContainer.hidden, true);
+  assert.equal(massRollupContainer.children.length, 0);
+
+  // Loading a non-flat assembly afterward mounts a fresh working strip
+  ui.setAssembly(docWithoutExcluded);
+  assert.equal(massRollupContainer.hidden, false);
+  const strip2 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip2 && strip2 !== strip1, "must mount fresh strip after flat preview");
+
+  // Calling clear() empties container and resets cache; next non-flat assembly remounts cleanly
+  ui.clear();
+  assert.equal(massRollupContainer.children.length, 0);
+  ui.setAssembly(docWithoutExcluded);
+  const strip3 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip3 && strip3 !== strip2, "must mount fresh strip after clear()");
+
+  // External clearing of massRollupContainer triggers clean remount on next renderMassRollup()
+  massRollupContainer.replaceChildren();
+  ui.renderMassRollup();
+  const strip4 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip4 && strip4 !== strip3, "must remount strip if container was externally cleared");
+  const cmBtn = strip4.querySelector('button[data-unit="cm"]');
+  cmBtn.focus();
+  cmBtn.click();
+  assert.equal(doc.activeElement, cmBtn, "remounted strip controls must remain interactive and preserve focus");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
 });
 
 /* -------------------------------------------------------------------------- */
