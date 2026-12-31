@@ -110,6 +110,7 @@ FORMAT_DOCS_DIRNAME = "docs/format"
 PROJECT_DOCS = (
     "docs/results.md",
     "docs/architecture.md",
+    "docs/cli-and-python.md",
     "docs/ROADMAP.md",
     "docs/exact-step-progress.md",
     "docs/releases/v1.0.md",

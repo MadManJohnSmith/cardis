@@ -174,6 +174,7 @@
   var SITE_DOCS = {
     "docs/results.md": "results.html",
     "docs/architecture.md": "docs.html#architecture",
+    "docs/cli-and-python.md": "docs.html#cli-and-python",
     "docs/ROADMAP.md": "docs.html#roadmap",
     "docs/exact-step-progress.md": "docs.html#exact-step-progress",
     "docs/releases/v1.0.md": "docs.html#release-1.0",
