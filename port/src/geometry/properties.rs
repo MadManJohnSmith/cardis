@@ -467,12 +467,29 @@ fn triangles_intersect_3d(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> bool {
     t1_min <= t2_max + tol_t && t2_min <= t1_max + tol_t
 }
 
+const BVH_LEAF_SIZE: usize = 8;
+
 #[derive(Clone, Copy)]
-struct TriBox {
+struct TriBvhEntry {
     tri_idx: usize,
-    is_b: bool,
     min: [f64; 3],
     max: [f64; 3],
+}
+
+struct BvhNode {
+    min: [f64; 3],
+    max: [f64; 3],
+    /// Leaf: start index into `tris`; internal: left child node index.
+    first: usize,
+    /// Internal: right child node index (unused for leaves).
+    right: usize,
+    /// > 0 for leaf nodes, 0 for internal nodes.
+    count: usize,
+}
+
+struct Bvh {
+    nodes: Vec<BvhNode>,
+    tris: Vec<TriBvhEntry>,
 }
 
 fn tri_aabb(
@@ -502,114 +519,147 @@ fn tri_verts(
     [[ax, ay, az], [bx, by, bz], [cx, cy, cz]]
 }
 
-/// Tests whether any triangle in ``comp_a`` intersects or touches any triangle
-/// in ``comp_b`` using AABB pre-filtering and a 1D sweep-and-prune pass,
-/// enforcing ``MAX_MULTI_SHELL_WORK``.
-fn components_intersect(
-    comp_a: &ComponentData,
-    comp_b: &ComponentData,
-    vertices: &[(f64, f64, f64)],
-    triangles: &[(u32, u32, u32)],
-    work_used: &mut usize,
-) -> IntersectOutcome {
-    let mut events: Vec<TriBox> = Vec::new();
-    let mut count_a = 0usize;
-    let mut count_b = 0usize;
+#[inline]
+fn aabb_extent_sum(min: [f64; 3], max: [f64; 3]) -> f64 {
+    (max[0] - min[0]) + (max[1] - min[1]) + (max[2] - min[2])
+}
 
-    for &tri_idx in &comp_a.tri_indices {
-        *work_used += 1;
-        if *work_used > MAX_MULTI_SHELL_WORK {
-            return IntersectOutcome::BudgetExceeded;
+fn build_bvh_node(
+    nodes: &mut Vec<BvhNode>,
+    tris: &mut [TriBvhEntry],
+    start: usize,
+    end: usize,
+) -> usize {
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    let mut cmin = [f64::INFINITY; 3];
+    let mut cmax = [f64::NEG_INFINITY; 3];
+
+    for t in &tris[start..end] {
+        for d in 0..3 {
+            min[d] = min[d].min(t.min[d]);
+            max[d] = max[d].max(t.max[d]);
+            let c = 0.5 * (t.min[d] + t.max[d]);
+            cmin[d] = cmin[d].min(c);
+            cmax[d] = cmax[d].max(c);
         }
-        let (tmin, tmax) = tri_aabb(tri_idx, vertices, triangles);
-        if aabbs_overlap(tmin, tmax, comp_b.min, comp_b.max) {
-            events.push(TriBox {
-                tri_idx,
-                is_b: false,
-                min: tmin,
-                max: tmax,
-            });
-            count_a += 1;
-        }
-    }
-    if count_a == 0 {
-        return IntersectOutcome::Disjoint;
     }
 
-    for &tri_idx in &comp_b.tri_indices {
-        *work_used += 1;
-        if *work_used > MAX_MULTI_SHELL_WORK {
-            return IntersectOutcome::BudgetExceeded;
-        }
-        let (tmin, tmax) = tri_aabb(tri_idx, vertices, triangles);
-        if aabbs_overlap(tmin, tmax, comp_a.min, comp_a.max) {
-            events.push(TriBox {
-                tri_idx,
-                is_b: true,
-                min: tmin,
-                max: tmax,
-            });
-            count_b += 1;
-        }
-    }
-    if count_b == 0 {
-        return IntersectOutcome::Disjoint;
+    let count = end - start;
+    let node_idx = nodes.len();
+    if count <= BVH_LEAF_SIZE {
+        nodes.push(BvhNode {
+            min,
+            max,
+            first: start,
+            right: 0,
+            count,
+        });
+        return node_idx;
     }
 
-    let ov_ext = [
-        (comp_a.max[0].min(comp_b.max[0]) - comp_a.min[0].max(comp_b.min[0])).max(0.0),
-        (comp_a.max[1].min(comp_b.max[1]) - comp_a.min[1].max(comp_b.min[1])).max(0.0),
-        (comp_a.max[2].min(comp_b.max[2]) - comp_a.min[2].max(comp_b.min[2])).max(0.0),
-    ];
-    let axis = if ov_ext[0] >= ov_ext[1] && ov_ext[0] >= ov_ext[2] {
+    let c_ext = [cmax[0] - cmin[0], cmax[1] - cmin[1], cmax[2] - cmin[2]];
+    let axis = if c_ext[0] >= c_ext[1] && c_ext[0] >= c_ext[2] {
         0
-    } else if ov_ext[1] >= ov_ext[0] && ov_ext[1] >= ov_ext[2] {
+    } else if c_ext[1] >= c_ext[0] && c_ext[1] >= c_ext[2] {
         1
     } else {
         2
     };
+    // Median split: a midpoint split recurses once per triangle on graded spacing.
+    tris[start..end]
+        .sort_by(|a, b| (a.min[axis] + a.max[axis]).total_cmp(&(b.min[axis] + b.max[axis])));
+    let mid = start + count / 2;
 
-    events.sort_by(|x, y| {
-        x.min[axis]
-            .total_cmp(&y.min[axis])
-            .then_with(|| x.is_b.cmp(&y.is_b))
-            .then_with(|| x.tri_idx.cmp(&y.tri_idx))
+    nodes.push(BvhNode {
+        min,
+        max,
+        first: 0,
+        right: 0,
+        count: 0,
     });
+    let left = build_bvh_node(nodes, tris, start, mid);
+    let right = build_bvh_node(nodes, tris, mid, end);
+    nodes[node_idx].first = left;
+    nodes[node_idx].right = right;
+    node_idx
+}
 
-    let mut active_a: Vec<TriBox> = Vec::new();
-    let mut active_b: Vec<TriBox> = Vec::new();
+fn build_bvh(
+    tri_indices: &[usize],
+    vertices: &[(f64, f64, f64)],
+    triangles: &[(u32, u32, u32)],
+) -> Bvh {
+    let mut tris: Vec<TriBvhEntry> = Vec::with_capacity(tri_indices.len());
+    for &tri_idx in tri_indices {
+        let (min, max) = tri_aabb(tri_idx, vertices, triangles);
+        tris.push(TriBvhEntry { tri_idx, min, max });
+    }
+    let mut nodes: Vec<BvhNode> = Vec::with_capacity((tris.len() / BVH_LEAF_SIZE).max(1) * 2);
+    if !tris.is_empty() {
+        let len = tris.len();
+        build_bvh_node(&mut nodes, &mut tris, 0, len);
+    }
+    Bvh { nodes, tris }
+}
 
-    for ev in events {
-        if !ev.is_b {
-            active_b.retain(|b| b.max[axis] >= ev.min[axis]);
-            let va = tri_verts(ev.tri_idx, vertices, triangles);
-            for b in &active_b {
-                *work_used += 1;
-                if *work_used > MAX_MULTI_SHELL_WORK {
-                    return IntersectOutcome::BudgetExceeded;
+/// Tests whether any triangle in ``bvh_a`` intersects or touches any triangle
+/// in ``bvh_b`` using dual-tree 3D AABB BVH traversal, enforcing
+/// ``MAX_MULTI_SHELL_WORK``.
+fn components_intersect(
+    bvh_a: &Bvh,
+    bvh_b: &Bvh,
+    vertices: &[(f64, f64, f64)],
+    triangles: &[(u32, u32, u32)],
+    work_used: &mut usize,
+) -> IntersectOutcome {
+    if bvh_a.nodes.is_empty() || bvh_b.nodes.is_empty() {
+        return IntersectOutcome::Disjoint;
+    }
+
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(64);
+    stack.push((0, 0));
+
+    while let Some((na_idx, nb_idx)) = stack.pop() {
+        *work_used += 1;
+        if *work_used > MAX_MULTI_SHELL_WORK {
+            return IntersectOutcome::BudgetExceeded;
+        }
+        let na = &bvh_a.nodes[na_idx];
+        let nb = &bvh_b.nodes[nb_idx];
+        if !aabbs_overlap(na.min, na.max, nb.min, nb.max) {
+            continue;
+        }
+        if na.count > 0 && nb.count > 0 {
+            for ta in &bvh_a.tris[na.first..na.first + na.count] {
+                if !aabbs_overlap(ta.min, ta.max, nb.min, nb.max) {
+                    continue;
                 }
-                if aabbs_overlap(ev.min, ev.max, b.min, b.max)
-                    && triangles_intersect_3d(va, tri_verts(b.tri_idx, vertices, triangles))
-                {
-                    return IntersectOutcome::Intersecting;
+                let mut va_opt: Option<[[f64; 3]; 3]> = None;
+                for tb in &bvh_b.tris[nb.first..nb.first + nb.count] {
+                    *work_used += 1;
+                    if *work_used > MAX_MULTI_SHELL_WORK {
+                        return IntersectOutcome::BudgetExceeded;
+                    }
+                    if aabbs_overlap(ta.min, ta.max, tb.min, tb.max) {
+                        let va = *va_opt
+                            .get_or_insert_with(|| tri_verts(ta.tri_idx, vertices, triangles));
+                        if triangles_intersect_3d(va, tri_verts(tb.tri_idx, vertices, triangles)) {
+                            return IntersectOutcome::Intersecting;
+                        }
+                    }
                 }
             }
-            active_a.push(ev);
+        } else if na.count > 0 {
+            stack.push((na_idx, nb.right));
+            stack.push((na_idx, nb.first));
+        } else if nb.count > 0 || aabb_extent_sum(na.min, na.max) >= aabb_extent_sum(nb.min, nb.max)
+        {
+            stack.push((na.right, nb_idx));
+            stack.push((na.first, nb_idx));
         } else {
-            active_a.retain(|a| a.max[axis] >= ev.min[axis]);
-            let vb = tri_verts(ev.tri_idx, vertices, triangles);
-            for a in &active_a {
-                *work_used += 1;
-                if *work_used > MAX_MULTI_SHELL_WORK {
-                    return IntersectOutcome::BudgetExceeded;
-                }
-                if aabbs_overlap(a.min, a.max, ev.min, ev.max)
-                    && triangles_intersect_3d(tri_verts(a.tri_idx, vertices, triangles), vb)
-                {
-                    return IntersectOutcome::Intersecting;
-                }
-            }
-            active_b.push(ev);
+            stack.push((na_idx, nb.right));
+            stack.push((na_idx, nb.first));
         }
     }
 
@@ -625,6 +675,7 @@ fn classify_point_in_component(
     triangles: &[(u32, u32, u32)],
     comp: &ComponentData,
     work_used: &mut usize,
+    omega_terms: &mut Vec<f64>,
 ) -> PointClass {
     if p[0] < comp.min[0]
         || p[0] > comp.max[0]
@@ -636,7 +687,7 @@ fn classify_point_in_component(
         return PointClass::Outside;
     }
 
-    let mut omega_terms: Vec<f64> = Vec::with_capacity(comp.tri_indices.len());
+    omega_terms.clear();
     for &tri_idx in &comp.tri_indices {
         *work_used += 1;
         if *work_used > MAX_MULTI_SHELL_WORK {
@@ -676,7 +727,7 @@ fn classify_point_in_component(
         omega_terms.push(2.0 * num.atan2(denom));
     }
 
-    let winding = fsum(&omega_terms) / (4.0 * PI);
+    let winding = fsum(omega_terms) / (4.0 * PI);
     if !winding.is_finite() {
         return PointClass::Boundary;
     }
@@ -914,77 +965,91 @@ pub fn compute_mass_properties_from_flags(
 
     // First prove every pair of components with overlapping AABBs has disjoint
     // surfaces; any triangle intersection or touch makes the multi-shell
-    // volume ambiguous.
+    // volume ambiguous. Build a 3D AABB BVH once per overlapping component.
+    let mut overlaps_any = vec![false; k];
     for &(a, b) in &overlapping_pairs {
-        match components_intersect(
-            &comp_data[a],
-            &comp_data[b],
-            vertices,
-            triangles,
-            &mut work_used,
-        ) {
-            IntersectOutcome::Disjoint => {}
-            IntersectOutcome::Intersecting => {
-                return invalid_mass_properties(surface_area, "ambiguous-shells");
-            }
-            IntersectOutcome::BudgetExceeded => {
-                return invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON);
-            }
-        }
+        overlaps_any[a] = true;
+        overlaps_any[b] = true;
     }
 
-    // Track per-component nesting depth directly in O(k) memory. Checking
-    // containment only when abs_vol(inner) < abs_vol(outer) and AABB(inner) is
-    // contained in AABB(outer) halves winding checks and prevents mutual
-    // containment by construction.
-    let mut depth = vec![0usize; k];
-    for &(a, b) in &overlapping_pairs {
-        let (inner, outer) = if comp_data[a].abs_vol < comp_data[b].abs_vol
-            && aabb_contained_in(
-                comp_data[a].min,
-                comp_data[a].max,
-                comp_data[b].min,
-                comp_data[b].max,
-            ) {
-            (a, b)
-        } else if comp_data[b].abs_vol < comp_data[a].abs_vol
-            && aabb_contained_in(
-                comp_data[b].min,
-                comp_data[b].max,
-                comp_data[a].min,
-                comp_data[a].max,
-            )
-        {
-            (b, a)
-        } else {
-            continue;
-        };
+    let bvhs: Vec<Option<Bvh>> = (0..k)
+        .map(|idx| {
+            if overlaps_any[idx] {
+                Some(build_bvh(&comp_data[idx].tri_indices, vertices, triangles))
+            } else {
+                None
+            }
+        })
+        .collect();
 
-        let mut saw_inside = false;
-        let mut saw_outside = false;
-        for &p in &comp_data[inner].probe_points {
-            match classify_point_in_component(
-                p,
-                vertices,
-                triangles,
-                &comp_data[outer],
-                &mut work_used,
-            ) {
-                PointClass::Inside => saw_inside = true,
-                PointClass::Outside => saw_outside = true,
-                PointClass::Boundary => {
+    for &(a, b) in &overlapping_pairs {
+        if let (Some(bvh_a), Some(bvh_b)) = (&bvhs[a], &bvhs[b]) {
+            match components_intersect(bvh_a, bvh_b, vertices, triangles, &mut work_used) {
+                IntersectOutcome::Disjoint => {}
+                IntersectOutcome::Intersecting => {
                     return invalid_mass_properties(surface_area, "ambiguous-shells");
                 }
-                PointClass::BudgetExceeded => {
+                IntersectOutcome::BudgetExceeded => {
                     return invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON);
                 }
             }
         }
-        if saw_inside && saw_outside {
-            return invalid_mass_properties(surface_area, "ambiguous-shells");
-        }
-        if saw_inside {
-            depth[inner] += 1;
+    }
+
+    // Track per-component nesting depth directly in O(k) memory over the
+    // broad-phase overlapping pairs. Any shell pair where AABB(inner) is
+    // contained in AABB(outer) necessarily has overlapping AABBs.
+    let mut depth = vec![0usize; k];
+    let max_comp_tris = comp_data
+        .iter()
+        .enumerate()
+        .filter(|&(idx, _)| overlaps_any[idx])
+        .map(|(_, c)| c.tri_indices.len())
+        .max()
+        .unwrap_or(0);
+    let mut omega_terms: Vec<f64> = Vec::with_capacity(max_comp_tris);
+
+    for &(a, b) in &overlapping_pairs {
+        for (inner, outer) in [(a, b), (b, a)] {
+            if !aabb_contained_in(
+                comp_data[inner].min,
+                comp_data[inner].max,
+                comp_data[outer].min,
+                comp_data[outer].max,
+            ) {
+                continue;
+            }
+            let mut saw_inside = false;
+            let mut saw_outside = false;
+            for &p in &comp_data[inner].probe_points {
+                match classify_point_in_component(
+                    p,
+                    vertices,
+                    triangles,
+                    &comp_data[outer],
+                    &mut work_used,
+                    &mut omega_terms,
+                ) {
+                    PointClass::Inside => saw_inside = true,
+                    PointClass::Outside => saw_outside = true,
+                    PointClass::Boundary => {
+                        return invalid_mass_properties(surface_area, "ambiguous-shells");
+                    }
+                    PointClass::BudgetExceeded => {
+                        return invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON);
+                    }
+                }
+            }
+            if saw_inside && saw_outside {
+                return invalid_mass_properties(surface_area, "ambiguous-shells");
+            }
+            if saw_inside {
+                // A volume sum that lost its precision cannot order the shells.
+                if comp_data[inner].abs_vol >= comp_data[outer].abs_vol {
+                    return invalid_mass_properties(surface_area, "ambiguous-shells");
+                }
+                depth[inner] += 1;
+            }
         }
     }
 
@@ -1442,5 +1507,327 @@ mod tests {
             Some(SHELL_COMPLEXITY_REASON)
         );
         assert!(props.surface_area > 0.0);
+    }
+
+    fn uv_sphere_mesh(cx: f64, cy: f64, cz: f64, r: f64, stacks: usize, slices: usize) -> TestMesh {
+        let mut verts = Vec::with_capacity(2 + (stacks - 1) * slices);
+        verts.push((cx, cy, cz + r));
+        for i in 1..stacks {
+            let phi = PI * (i as f64) / (stacks as f64);
+            let sp = phi.sin();
+            let cp = phi.cos();
+            for j in 0..slices {
+                let theta = 2.0 * PI * (j as f64) / (slices as f64);
+                verts.push((
+                    cx + r * sp * theta.cos(),
+                    cy + r * sp * theta.sin(),
+                    cz + r * cp,
+                ));
+            }
+        }
+        verts.push((cx, cy, cz - r));
+        let south = (verts.len() - 1) as u32;
+        let mut tris = Vec::new();
+        for j in 0..slices {
+            let jn = (j + 1) % slices;
+            tris.push((0, (1 + j) as u32, (1 + jn) as u32));
+        }
+        for i in 0..(stacks - 2) {
+            let row0 = 1 + i * slices;
+            let row1 = 1 + (i + 1) * slices;
+            for j in 0..slices {
+                let jn = (j + 1) % slices;
+                tris.push(((row0 + j) as u32, (row1 + j) as u32, (row1 + jn) as u32));
+                tris.push(((row0 + j) as u32, (row1 + jn) as u32, (row0 + jn) as u32));
+            }
+        }
+        let last_row = 1 + (stacks - 2) * slices;
+        for j in 0..slices {
+            let jn = (j + 1) % slices;
+            tris.push(((last_row + j) as u32, south, (last_row + jn) as u32));
+        }
+        (verts, tris)
+    }
+
+    fn cylinder_mesh(r: f64, z0: f64, z1: f64, segs: usize) -> TestMesh {
+        let mut verts = Vec::with_capacity(2 + 2 * segs);
+        verts.push((0.0, 0.0, z0));
+        verts.push((0.0, 0.0, z1));
+        for j in 0..segs {
+            let ang = 2.0 * PI * (j as f64) / (segs as f64);
+            let x = r * ang.cos();
+            let y = r * ang.sin();
+            verts.push((x, y, z0));
+            verts.push((x, y, z1));
+        }
+        let mut tris = Vec::with_capacity(4 * segs);
+        for j in 0..segs {
+            let jn = (j + 1) % segs;
+            let b0 = (2 + 2 * j) as u32;
+            let t0 = b0 + 1;
+            let b1 = (2 + 2 * jn) as u32;
+            let t1 = b1 + 1;
+            tris.push((0, b1, b0));
+            tris.push((1, t0, t1));
+            tris.push((b0, b1, t1));
+            tris.push((b0, t1, t0));
+        }
+        (verts, tris)
+    }
+
+    /// Closed manifold U-shaped prism over [0, 10] x [0, 10] x [z0, z1] with
+    /// recess [2, 8] x [2, 10] x [z0, z1]. Cross-section area = 52.
+    fn u_prism_mesh(z0: f64, z1: f64) -> TestMesh {
+        let poly = [
+            (0.0, 0.0),   // 0
+            (10.0, 0.0),  // 1
+            (10.0, 10.0), // 2
+            (8.0, 10.0),  // 3
+            (8.0, 2.0),   // 4
+            (2.0, 2.0),   // 5
+            (2.0, 10.0),  // 6
+            (0.0, 10.0),  // 7
+        ];
+        let n = poly.len();
+        let mut verts = Vec::with_capacity(2 * n);
+        for &(x, y) in &poly {
+            verts.push((x, y, z0));
+        }
+        for &(x, y) in &poly {
+            verts.push((x, y, z1));
+        }
+        // Ear-clipped triangulation of the CCW U-polygon (6 triangles).
+        let cap_tris = [
+            (0u32, 1, 4),
+            (0, 4, 5),
+            (1, 2, 3),
+            (1, 3, 4),
+            (0, 5, 6),
+            (0, 6, 7),
+        ];
+        let mut tris = Vec::new();
+        // Bottom cap (-Z, CW from +Z)
+        for &(a, b, c) in &cap_tris {
+            tris.push((a, c, b));
+        }
+        // Top cap (+Z, CCW from +Z)
+        let off = n as u32;
+        for &(a, b, c) in &cap_tris {
+            tris.push((a + off, b + off, c + off));
+        }
+        // Side walls
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let b0 = i as u32;
+            let b1 = j as u32;
+            let t0 = b0 + off;
+            let t1 = b1 + off;
+            tris.push((b0, b1, t1));
+            tris.push((b0, t1, t0));
+        }
+        (verts, tris)
+    }
+
+    #[test]
+    fn concentric_nested_shells_exact_properties() {
+        // 4 concentric cubes in shuffled order with mixed winding.
+        let s0 = box_mesh(0.0, 0.0, 0.0, 20.0, 20.0, 20.0); // depth 0: +8000
+        let (v1, t1) = box_mesh(2.0, 2.0, 2.0, 18.0, 18.0, 18.0); // depth 1: -4096
+        let s1 = (v1, invert_winding(&t1));
+        let s2 = box_mesh(4.0, 4.0, 4.0, 16.0, 16.0, 16.0); // depth 2: +1728
+        let (v3, t3) = box_mesh(6.0, 6.0, 6.0, 14.0, 14.0, 14.0); // depth 3: -512
+        let s3 = (v3, invert_winding(&t3));
+
+        let (v, t) = combine_meshes(&[s2, s0, s3, s1]);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(props.volume_valid);
+        assert_eq!(props.volume_invalid_reason, None);
+        assert!((props.volume.unwrap() - 5120.0).abs() < 1e-9);
+        let c = props.centroid.unwrap();
+        assert!((c[0] - 10.0).abs() < 1e-9);
+        assert!((c[1] - 10.0).abs() < 1e-9);
+        assert!((c[2] - 10.0).abs() < 1e-9);
+
+        // 5 concentric UV spheres in shuffled order.
+        let radii = [6.0, 10.0, 2.0, 8.0, 4.0];
+        let spheres: Vec<TestMesh> = radii
+            .iter()
+            .map(|&r| uv_sphere_mesh(0.0, 0.0, 0.0, r, 6, 10))
+            .collect();
+        let mut expected_vol = 0.0;
+        for (idx, &r) in [10.0, 8.0, 6.0, 4.0, 2.0].iter().enumerate() {
+            let (sv, st) = uv_sphere_mesh(0.0, 0.0, 0.0, r, 6, 10);
+            let sp = compute_mass_properties(&sv, &st, &mesh_stats(&st));
+            let sign = if idx.is_multiple_of(2) { 1.0 } else { -1.0 };
+            expected_vol += sign * sp.volume.unwrap();
+        }
+        let (sv, st) = combine_meshes(&spheres);
+        let s_stats = mesh_stats(&st);
+        let s_props = compute_mass_properties(&sv, &st, &s_stats);
+        assert!(s_props.volume_valid);
+        assert!((s_props.volume.unwrap() - expected_vol).abs() < 1e-9);
+        let sc = s_props.centroid.unwrap();
+        assert!(sc[0].abs() < 1e-9 && sc[1].abs() < 1e-9 && sc[2].abs() < 1e-9);
+    }
+
+    #[test]
+    fn thin_walled_hollow_cylinder_properties() {
+        let segs = 64usize;
+        let outer = cylinder_mesh(10.0, 0.0, 20.0, segs);
+        let (vi, ti) = cylinder_mesh(9.5, 0.5, 19.5, segs);
+        let inner = (vi, invert_winding(&ti));
+        let (v, t) = combine_meshes(&[outer, inner]);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(props.volume_valid);
+        assert_eq!(props.volume_invalid_reason, None);
+        let poly_factor = 0.5 * (segs as f64) * (2.0 * PI / (segs as f64)).sin();
+        let expected_vol = poly_factor * (10.0 * 10.0 * 20.0 - 9.5 * 9.5 * 19.0);
+        assert!((props.volume.unwrap() - expected_vol).abs() < 1e-9);
+        let c = props.centroid.unwrap();
+        assert!(c[0].abs() < 1e-9 && c[1].abs() < 1e-9);
+        assert!((c[2] - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn multi_void_solid_properties() {
+        let outer = box_mesh(0.0, 0.0, 0.0, 100.0, 100.0, 100.0);
+        let mut meshes: Vec<TestMesh> = Vec::with_capacity(28);
+        let mut idx = 0usize;
+        for ix in 0..3 {
+            for iy in 0..3 {
+                for iz in 0..3 {
+                    let x0 = 15.0 + (ix as f64) * 30.0;
+                    let y0 = 15.0 + (iy as f64) * 30.0;
+                    let z0 = 15.0 + (iz as f64) * 30.0;
+                    let (bv, bt) = box_mesh(x0, y0, z0, x0 + 10.0, y0 + 10.0, z0 + 10.0);
+                    if idx.is_multiple_of(2) {
+                        meshes.push((bv, invert_winding(&bt)));
+                    } else {
+                        meshes.push((bv, bt));
+                    }
+                    idx += 1;
+                }
+            }
+        }
+        // Insert outer shell in the middle to exercise sorting.
+        meshes.insert(13, outer);
+        let (v, t) = combine_meshes(&meshes);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(props.volume_valid);
+        assert_eq!(props.volume_invalid_reason, None);
+        assert!((props.volume.unwrap() - 973_000.0).abs() < 1e-9);
+        let c = props.centroid.unwrap();
+        assert!((c[0] - 50.0).abs() < 1e-9);
+        assert!((c[1] - 50.0).abs() < 1e-9);
+        assert!((c[2] - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn concave_non_containing_aabb_overlap() {
+        // U-shaped prism (vol 208) whose AABB [0,10]x[0,10]x[0,4] encloses a
+        // disjoint cube [3,7]x[3,7]x[1,3] (vol 32) sitting inside the recess.
+        let u_shape = u_prism_mesh(0.0, 4.0);
+        let cube = box_mesh(3.0, 3.0, 1.0, 7.0, 7.0, 3.0);
+
+        // Standalone: both have depth 0 -> total volume = 208 + 32 = 240.
+        let (v1, t1) = combine_meshes(&[u_shape.clone(), cube.clone()]);
+        let stats1 = mesh_stats(&t1);
+        assert!(stats1.manifold && stats1.closed && stats1.oriented);
+        let props1 = compute_mass_properties(&v1, &t1, &stats1);
+        assert!(props1.volume_valid);
+        assert!((props1.volume.unwrap() - 240.0).abs() < 1e-9);
+
+        // Nested inside an outer box [-2,12]x[-2,12]x[-2,6] (vol 1568):
+        // cube must skip U-shape (all probes Outside) and find outer box (depth 1).
+        let outer = box_mesh(-2.0, -2.0, -2.0, 12.0, 12.0, 6.0);
+        let (v2, t2) = combine_meshes(&[outer, u_shape, cube]);
+        let stats2 = mesh_stats(&t2);
+        assert!(stats2.manifold && stats2.closed && stats2.oriented);
+        let props2 = compute_mass_properties(&v2, &t2, &stats2);
+        assert!(props2.volume_valid);
+        assert!((props2.volume.unwrap() - 1328.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn near_touching_ambiguous_shells_mark_invalid() {
+        let outer = box_mesh(0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+
+        // Exactly touching on x = 0 face -> ambiguous-shells.
+        let touching = box_mesh(0.0, 1.0, 1.0, 5.0, 5.0, 5.0);
+        let (v_touch, t_touch) = combine_meshes(&[outer.clone(), touching]);
+        let props_touch = compute_mass_properties(&v_touch, &t_touch, &mesh_stats(&t_touch));
+        assert!(!props_touch.volume_valid);
+        assert_eq!(
+            props_touch.volume_invalid_reason.as_deref(),
+            Some("ambiguous-shells")
+        );
+
+        // Near-touching on z = 1e-13 face -> Boundary probe -> ambiguous-shells.
+        let near_touch = box_mesh(1.0, 1.0, 1e-13, 5.0, 5.0, 5.0);
+        let (v_near, t_near) = combine_meshes(&[outer.clone(), near_touch]);
+        let props_near = compute_mass_properties(&v_near, &t_near, &mesh_stats(&t_near));
+        assert!(!props_near.volume_valid);
+        assert_eq!(
+            props_near.volume_invalid_reason.as_deref(),
+            Some("ambiguous-shells")
+        );
+
+        // Positive control: clearly separated inner cavity -> valid.
+        let separated = box_mesh(1.0, 1.0, 1e-4, 5.0, 5.0, 5.0);
+        let (v_sep, t_sep) = combine_meshes(&[outer, separated]);
+        let props_sep = compute_mass_properties(&v_sep, &t_sep, &mesh_stats(&t_sep));
+        assert!(props_sep.volume_valid);
+        let expected_vol = 1000.0 - 4.0 * 4.0 * (5.0 - 1e-4);
+        assert!((props_sep.volume.unwrap() - expected_vol).abs() < 1e-9);
+    }
+
+    #[test]
+    fn thin_wall_far_from_origin_is_refused() {
+        // At this offset the signed-volume sum cancels and the void computes
+        // as large as its container, so no nesting can be trusted.
+        let (off, wall) = (1.0e6, 0.01);
+        let outer = box_mesh(off, off, off, off + 1.0, off + 1.0, off + 1.0);
+        let (lo, hi) = (off + wall, off + 1.0 - wall);
+        let (vi, ti) = box_mesh(lo, lo, lo, hi, hi, hi);
+        for tris in [invert_winding(&ti), ti] {
+            let (v, t) = combine_meshes(&[outer.clone(), (vi.clone(), tris)]);
+            let props = compute_mass_properties(&v, &t, &mesh_stats(&t));
+            assert_eq!(
+                props.volume_invalid_reason.as_deref(),
+                Some("ambiguous-shells")
+            );
+        }
+    }
+
+    #[test]
+    fn bvh_depth_stays_logarithmic_on_graded_coordinates() {
+        // Each midpoint split of geometric spacing peels off one triangle.
+        let mut vertices = Vec::new();
+        let mut triangles = Vec::new();
+        for i in 0..600u32 {
+            let x = 4.0f64.powi(i as i32 - 300);
+            vertices.extend([(x, 0.0, 0.0), (x, 1.0, 0.0), (x, 0.0, 1.0)]);
+            triangles.push((3 * i, 3 * i + 1, 3 * i + 2));
+        }
+        let bvh = build_bvh(&(0..600).collect::<Vec<_>>(), &vertices, &triangles);
+
+        fn depth(nodes: &[BvhNode], idx: usize) -> usize {
+            let node = &nodes[idx];
+            if node.count > 0 {
+                1
+            } else {
+                1 + depth(nodes, node.first).max(depth(nodes, node.right))
+            }
+        }
+        assert!(depth(&bvh.nodes, 0) <= 8);
     }
 }

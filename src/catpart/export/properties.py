@@ -439,81 +439,166 @@ def _find_overlapping_component_pairs(
     return pairs
 
 
-def _components_intersect(
-    comp_a: dict,
-    comp_b: dict,
-    vertices: list[tuple[float, float, float]],
-    triangles: list[tuple[int, int, int]],
-    work_used: list[int],
-) -> str:
-    events: list[tuple[int, bool, list[float], list[float]]] = []
-    count_a = 0
-    count_b = 0
+_BVH_LEAF_SIZE = 8
 
-    for tri_idx in comp_a["tri_indices"]:
-        work_used[0] += 1
-        if work_used[0] > MAX_MULTI_SHELL_WORK:
-            return "budget-exceeded"
-        tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
-        if _aabbs_overlap(tmin, tmax, comp_b["min"], comp_b["max"]):
-            events.append((tri_idx, False, tmin, tmax))
-            count_a += 1
-    if count_a == 0:
-        return "disjoint"
 
-    for tri_idx in comp_b["tri_indices"]:
-        work_used[0] += 1
-        if work_used[0] > MAX_MULTI_SHELL_WORK:
-            return "budget-exceeded"
-        tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
-        if _aabbs_overlap(tmin, tmax, comp_a["min"], comp_a["max"]):
-            events.append((tri_idx, True, tmin, tmax))
-            count_b += 1
-    if count_b == 0:
-        return "disjoint"
+def _aabb_extent_sum(b_min: list[float], b_max: list[float]) -> float:
+    return (b_max[0] - b_min[0]) + (b_max[1] - b_min[1]) + (b_max[2] - b_min[2])
 
-    ov_ext = [
-        max(0.0, min(comp_a["max"][d], comp_b["max"][d]) - max(comp_a["min"][d], comp_b["min"][d]))
-        for d in range(3)
-    ]
-    if ov_ext[0] >= ov_ext[1] and ov_ext[0] >= ov_ext[2]:
+
+def _build_bvh_node(
+    nodes: list[tuple[list[float], list[float], int, int, int]],
+    tris: list[tuple[int, list[float], list[float]]],
+    start: int,
+    end: int,
+) -> int:
+    b_min0 = math.inf
+    b_min1 = math.inf
+    b_min2 = math.inf
+    b_max0 = -math.inf
+    b_max1 = -math.inf
+    b_max2 = -math.inf
+    c_min0 = math.inf
+    c_min1 = math.inf
+    c_min2 = math.inf
+    c_max0 = -math.inf
+    c_max1 = -math.inf
+    c_max2 = -math.inf
+
+    for idx in range(start, end):
+        _, tmin, tmax = tris[idx]
+        t0, t1, t2 = tmin[0], tmin[1], tmin[2]
+        u0, u1, u2 = tmax[0], tmax[1], tmax[2]
+        if t0 < b_min0:
+            b_min0 = t0
+        if t1 < b_min1:
+            b_min1 = t1
+        if t2 < b_min2:
+            b_min2 = t2
+        if u0 > b_max0:
+            b_max0 = u0
+        if u1 > b_max1:
+            b_max1 = u1
+        if u2 > b_max2:
+            b_max2 = u2
+        c0 = 0.5 * (t0 + u0)
+        c1 = 0.5 * (t1 + u1)
+        c2 = 0.5 * (t2 + u2)
+        if c0 < c_min0:
+            c_min0 = c0
+        if c1 < c_min1:
+            c_min1 = c1
+        if c2 < c_min2:
+            c_min2 = c2
+        if c0 > c_max0:
+            c_max0 = c0
+        if c1 > c_max1:
+            c_max1 = c1
+        if c2 > c_max2:
+            c_max2 = c2
+
+    b_min = [b_min0, b_min1, b_min2]
+    b_max = [b_max0, b_max1, b_max2]
+    count = end - start
+    node_idx = len(nodes)
+    if count <= _BVH_LEAF_SIZE:
+        nodes.append((b_min, b_max, start, 0, count))
+        return node_idx
+
+    ext0 = c_max0 - c_min0
+    ext1 = c_max1 - c_min1
+    ext2 = c_max2 - c_min2
+    if ext0 >= ext1 and ext0 >= ext2:
         axis = 0
-    elif ov_ext[1] >= ov_ext[0] and ov_ext[1] >= ov_ext[2]:
+    elif ext1 >= ext0 and ext1 >= ext2:
         axis = 1
     else:
         axis = 2
 
-    events.sort(key=lambda ev: (ev[2][axis], ev[1], ev[0]))
+    # Median split: a midpoint split recurses once per triangle on graded spacing.
+    tris[start:end] = sorted(tris[start:end], key=lambda t: 0.5 * (t[1][axis] + t[2][axis]))
+    mid = start + count // 2
 
-    active_a: list[tuple[int, bool, list[float], list[float]]] = []
-    active_b: list[tuple[int, bool, list[float], list[float]]] = []
+    nodes.append((b_min, b_max, 0, 0, 0))
+    left = _build_bvh_node(nodes, tris, start, mid)
+    right = _build_bvh_node(nodes, tris, mid, end)
+    nodes[node_idx] = (b_min, b_max, left, right, 0)
+    return node_idx
 
-    for ev in events:
-        tri_idx, is_b, tmin, tmax = ev
-        if not is_b:
-            active_b = [b for b in active_b if b[3][axis] >= tmin[axis]]
-            va = _tri_verts(tri_idx, vertices, triangles)
-            for b_idx, _, b_min, b_max in active_b:
-                work_used[0] += 1
-                if work_used[0] > MAX_MULTI_SHELL_WORK:
-                    return "budget-exceeded"
-                if _aabbs_overlap(tmin, tmax, b_min, b_max) and _triangles_intersect_3d(
-                    va, _tri_verts(b_idx, vertices, triangles)
-                ):
-                    return "intersecting"
-            active_a.append(ev)
+def _build_bvh(
+    tri_indices: list[int],
+    vertices: list[tuple[float, float, float]],
+    triangles: list[tuple[int, int, int]],
+) -> tuple[
+    list[tuple[list[float], list[float], int, int, int]],
+    list[tuple[int, list[float], list[float]]],
+]:
+    tris: list[tuple[int, list[float], list[float]]] = []
+    for tri_idx in tri_indices:
+        tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
+        tris.append((tri_idx, tmin, tmax))
+    nodes: list[tuple[list[float], list[float], int, int, int]] = []
+    if tris:
+        _build_bvh_node(nodes, tris, 0, len(tris))
+    return (nodes, tris)
+
+
+def _components_intersect(
+    bvh_a: tuple[
+        list[tuple[list[float], list[float], int, int, int]],
+        list[tuple[int, list[float], list[float]]],
+    ],
+    bvh_b: tuple[
+        list[tuple[list[float], list[float], int, int, int]],
+        list[tuple[int, list[float], list[float]]],
+    ],
+    vertices: list[tuple[float, float, float]],
+    triangles: list[tuple[int, int, int]],
+    work_used: list[int],
+) -> str:
+    nodes_a, tris_a = bvh_a
+    nodes_b, tris_b = bvh_b
+    if not nodes_a or not nodes_b:
+        return "disjoint"
+
+    stack: list[tuple[int, int]] = [(0, 0)]
+    while stack:
+        na_idx, nb_idx = stack.pop()
+        work_used[0] += 1
+        if work_used[0] > MAX_MULTI_SHELL_WORK:
+            return "budget-exceeded"
+        na_min, na_max, na_first, na_right, na_count = nodes_a[na_idx]
+        nb_min, nb_max, nb_first, nb_right, nb_count = nodes_b[nb_idx]
+        if not _aabbs_overlap(na_min, na_max, nb_min, nb_max):
+            continue
+        if na_count > 0 and nb_count > 0:
+            for ia in range(na_first, na_first + na_count):
+                ta_idx, ta_min, ta_max = tris_a[ia]
+                if not _aabbs_overlap(ta_min, ta_max, nb_min, nb_max):
+                    continue
+                va = None
+                for ib in range(nb_first, nb_first + nb_count):
+                    work_used[0] += 1
+                    if work_used[0] > MAX_MULTI_SHELL_WORK:
+                        return "budget-exceeded"
+                    tb_idx, tb_min, tb_max = tris_b[ib]
+                    if _aabbs_overlap(ta_min, ta_max, tb_min, tb_max):
+                        if va is None:
+                            va = _tri_verts(ta_idx, vertices, triangles)
+                        if _triangles_intersect_3d(va, _tri_verts(tb_idx, vertices, triangles)):
+                            return "intersecting"
+        elif na_count > 0:
+            stack.append((na_idx, nb_right))
+            stack.append((na_idx, nb_first))
+        elif nb_count > 0:
+            stack.append((na_right, nb_idx))
+            stack.append((na_first, nb_idx))
+        elif _aabb_extent_sum(na_min, na_max) >= _aabb_extent_sum(nb_min, nb_max):
+            stack.append((na_right, nb_idx))
+            stack.append((na_first, nb_idx))
         else:
-            active_a = [a for a in active_a if a[3][axis] >= tmin[axis]]
-            vb = _tri_verts(tri_idx, vertices, triangles)
-            for a_idx, _, a_min, a_max in active_a:
-                work_used[0] += 1
-                if work_used[0] > MAX_MULTI_SHELL_WORK:
-                    return "budget-exceeded"
-                if _aabbs_overlap(a_min, a_max, tmin, tmax) and _triangles_intersect_3d(
-                    _tri_verts(a_idx, vertices, triangles), vb
-                ):
-                    return "intersecting"
-            active_b.append(ev)
+            stack.append((na_idx, nb_right))
+            stack.append((na_idx, nb_first))
 
     return "disjoint"
 
@@ -526,6 +611,7 @@ def _classify_point_in_component(
     comp_min: list[float],
     comp_max: list[float],
     work_used: list[int],
+    omega_terms: list[float],
 ) -> str:
     px, py, pz = p
     if (
@@ -538,7 +624,7 @@ def _classify_point_in_component(
     ):
         return "outside"
 
-    omega_terms: list[float] = []
+    omega_terms.clear()
     for tri_idx in comp_tris:
         work_used[0] += 1
         if work_used[0] > MAX_MULTI_SHELL_WORK:
@@ -768,56 +854,70 @@ def compute_mass_properties_from_flags(
     if overlapping_pairs is None:
         return _invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON)
 
+    overlaps_any = [False] * k
     for a, b in overlapping_pairs:
-        outcome = _components_intersect(comp_data[a], comp_data[b], vertices, triangles, work_used)
-        if outcome == "intersecting":
-            return _invalid_mass_properties(surface_area, "ambiguous-shells")
-        if outcome == "budget-exceeded":
-            return _invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON)
+        overlaps_any[a] = True
+        overlaps_any[b] = True
+
+    bvhs = [
+        _build_bvh(comp_data[idx]["tri_indices"], vertices, triangles)
+        if overlaps_any[idx]
+        else None
+        for idx in range(k)
+    ]
+
+    for a, b in overlapping_pairs:
+        bvh_a = bvhs[a]
+        bvh_b = bvhs[b]
+        if bvh_a is not None and bvh_b is not None:
+            outcome = _components_intersect(bvh_a, bvh_b, vertices, triangles, work_used)
+            if outcome == "intersecting":
+                return _invalid_mass_properties(surface_area, "ambiguous-shells")
+            if outcome == "budget-exceeded":
+                return _invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON)
 
     depth = [0] * k
-    for a, b in overlapping_pairs:
-        if comp_data[a]["abs_vol"] < comp_data[b]["abs_vol"] and _aabb_contained_in(
-            comp_data[a]["min"],
-            comp_data[a]["max"],
-            comp_data[b]["min"],
-            comp_data[b]["max"],
-        ):
-            inner, outer = a, b
-        elif comp_data[b]["abs_vol"] < comp_data[a]["abs_vol"] and _aabb_contained_in(
-            comp_data[b]["min"],
-            comp_data[b]["max"],
-            comp_data[a]["min"],
-            comp_data[a]["max"],
-        ):
-            inner, outer = b, a
-        else:
-            continue
+    omega_terms: list[float] = []
 
-        saw_inside = False
-        saw_outside = False
-        for p in comp_data[inner]["probe_points"]:
-            cls = _classify_point_in_component(
-                p,
-                vertices,
-                triangles,
-                comp_data[outer]["tri_indices"],
-                comp_data[outer]["min"],
-                comp_data[outer]["max"],
-                work_used,
-            )
-            if cls == "inside":
-                saw_inside = True
-            elif cls == "outside":
-                saw_outside = True
-            elif cls == "budget-exceeded":
-                return _invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON)
-            else:
+    for a, b in overlapping_pairs:
+        for inner, outer in ((a, b), (b, a)):
+            comp_inner = comp_data[inner]
+            comp_outer = comp_data[outer]
+            if not _aabb_contained_in(
+                comp_inner["min"],
+                comp_inner["max"],
+                comp_outer["min"],
+                comp_outer["max"],
+            ):
+                continue
+            saw_inside = False
+            saw_outside = False
+            for p in comp_inner["probe_points"]:
+                cls = _classify_point_in_component(
+                    p,
+                    vertices,
+                    triangles,
+                    comp_outer["tri_indices"],
+                    comp_outer["min"],
+                    comp_outer["max"],
+                    work_used,
+                    omega_terms,
+                )
+                if cls == "inside":
+                    saw_inside = True
+                elif cls == "outside":
+                    saw_outside = True
+                elif cls == "budget-exceeded":
+                    return _invalid_mass_properties(surface_area, SHELL_COMPLEXITY_REASON)
+                else:
+                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
+            if saw_inside and saw_outside:
                 return _invalid_mass_properties(surface_area, "ambiguous-shells")
-        if saw_inside and saw_outside:
-            return _invalid_mass_properties(surface_area, "ambiguous-shells")
-        if saw_inside:
-            depth[inner] += 1
+            if saw_inside:
+                # A volume sum that lost its precision cannot order the shells.
+                if comp_inner["abs_vol"] >= comp_outer["abs_vol"]:
+                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
+                depth[inner] += 1
 
     total_vol_terms: list[float] = []
     total_mx_terms: list[float] = []
