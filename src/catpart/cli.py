@@ -437,8 +437,8 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     (``export-summary-v1``) to stdout.
 
     Single-file runs (one non-directory path with no ``--recursive`` or
-    ``--jobs``) emit the schema-v1 summary
-    object directly (unchanged from v1) and exit 1 with one
+    ``--jobs``) emit the schema-v1 summary object directly (with
+    ``format`` and ``output_path`` added) and exit 1 with one
     ``{"error_class": ..., "detail": ...}`` JSON line on stderr on failure.
     Batch runs (multiple paths, directories, or batch flags) run sequentially
     (``--jobs 1``) or in parallel via
@@ -535,7 +535,19 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     if args.output is not None and args.output_dir is not None:
         parser.error("-o/--output and --output-dir cannot be used together")
 
-    resolved_fmt = resolve_export_format(args.format, args.output)
+    if is_single_file and args.output is not None and is_same_path(args.files[0], args.output):
+        emit_error(
+            parser.prog,
+            f"{args.output} is the input file",
+            error_class=ERROR_SAME_PATH,
+            json_mode=True,
+        )
+        return 1
+
+    try:
+        resolved_fmt = resolve_export_format(args.format, args.output)
+    except ValueError as exc:
+        parser.error(str(exc))
     ext = f".{resolved_fmt}"
 
     if is_single_file:
@@ -601,7 +613,21 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                 json_mode=True,
             )
             return 1
-        json.dump(summary, sys.stdout, indent=2)
+        if args.format is not None and args.output is not None:
+            raw_suffix = args.output.suffix
+            out_suffix = raw_suffix.lower().lstrip(".")
+            if out_suffix in SUPPORTED_FORMATS and out_suffix != resolved_fmt:
+                print(
+                    f"{parser.prog}: warning: --format {resolved_fmt} overrides "
+                    f"output suffix {raw_suffix!r} for {args.output}",
+                    file=sys.stderr,
+                )
+        single_summary = {
+            **summary,
+            "format": resolved_fmt,
+            "output_path": str(dst),
+        }
+        json.dump(single_summary, sys.stdout, indent=2)
         sys.stdout.write("\n")
         return 0
 
