@@ -772,11 +772,9 @@ fn table_slots(
 /// initial LCP state is the origin (P1i subsumed): partial writes
 /// carry the previous element's coordinates and only the WRITTEN
 /// values are nice-checked.
-// The twin's origin initialization (`x = y = z = 0.0`) is the P1i law:
-// a region opening with partial writes reads the origin state. The
-// lint fires when the first element overwrites before a read — the
-// initialization stays (mirroring the twin), the warning is noise.
-#[allow(unused_assignments)]
+// The P1i origin initialization (`x = y = 0.0`) is read when a region opens
+// with partial writes (shape 1 or 2); every non-zero shape writes `z`, so
+// `z` is bound per iteration.
 fn decode_region(
     payload: &[u8],
     element_count: u32,
@@ -797,7 +795,7 @@ fn decode_region(
     let region_end = region_start + 4 * write_count as usize;
     let mut pos = region_start;
     // the initial LCP state is the origin (P1i subsumed)
-    let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
+    let (mut x, mut y) = (0.0f64, 0.0f64);
     let mut elements = Vec::with_capacity(slots.len());
     for (i, v) in slots.iter().enumerate() {
         let shape = SHAPES[*v as usize];
@@ -818,23 +816,19 @@ fn decode_region(
                 ),
             ));
         }
-        let vals: [f64; 3] = match shape {
+        let z = match shape {
             3 => {
                 x = binread::f32_le_f64(payload, pos);
                 y = binread::f32_le_f64(payload, pos + 4);
-                z = binread::f32_le_f64(payload, pos + 8);
-                [x, y, z]
+                binread::f32_le_f64(payload, pos + 8)
             }
             2 => {
                 y = binread::f32_le_f64(payload, pos);
-                z = binread::f32_le_f64(payload, pos + 4);
-                [x, y, z]
+                binread::f32_le_f64(payload, pos + 4)
             }
-            _ => {
-                z = binread::f32_le_f64(payload, pos);
-                [x, y, z]
-            }
+            _ => binread::f32_le_f64(payload, pos),
         };
+        let vals = [x, y, z];
         // The twin checks only the WRITTEN vals: shape 3 -> (x, y, z),
         // shape 2 -> (y, z), shape 1 -> (z,).
         let written = match shape {
@@ -5217,13 +5211,10 @@ fn token_counts_end(payload: &[u8]) -> Option<usize> {
     Some(np)
 }
 
-/// One walk-exact zero-block extent candidate — the twin's
-/// ``_table_decode_extents`` result tuples ``(e, elements,
-/// region_end_rel, write_count)``.
+/// One walk-exact zero-block extent candidate — the decoded payload
+/// fields ``(elements, region_end_rel, write_count)`` of the twin's
+/// ``_table_decode_extents`` result tuples.
 struct TableExtent {
-    /// The extent (the number of zero groups the table starts after).
-    #[allow(dead_code)]
-    extent: usize,
     /// The decoded element space.
     elements: Vec<Element>,
     /// The payload-relative region end.
@@ -5256,8 +5247,6 @@ struct TableExtent {
 ///
 /// Returns the unique walk-exact extent, ``Err(())`` when several
 /// decode (ambiguous), or ``None``.
-// ``(n + 3) / 4`` is the twin's expression shape (see layout).
-#[allow(clippy::manual_div_ceil, clippy::type_complexity)]
 fn table_decode_extents(
     payload: &[u8],
     element_count: u32,
@@ -5279,7 +5268,6 @@ fn table_decode_extents(
             continue;
         };
         results.push(TableExtent {
-            extent: e,
             elements,
             region_end_rel,
             write_count,
@@ -5318,8 +5306,7 @@ fn walk_table_region(
     let mut pos = region_start;
     let mut elements: Vec<Element> = Vec::with_capacity(element_count as usize);
     // the initial LCP state is the origin (P1i)
-    #[allow(unused_assignments)]
-    let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
+    let (mut x, mut y) = (0.0f64, 0.0f64);
     for i in 0..element_count as usize {
         let v = (payload[table_start + i / 4] >> (2 * (i % 4))) & 3;
         let shape = SHAPES[v as usize];
@@ -5330,20 +5317,18 @@ fn walk_table_region(
         if pos + 4 * shape > region_end {
             return None;
         }
-        match shape {
+        let z = match shape {
             3 => {
                 x = binread::f32_le_f64(payload, pos);
                 y = binread::f32_le_f64(payload, pos + 4);
-                z = binread::f32_le_f64(payload, pos + 8);
+                binread::f32_le_f64(payload, pos + 8)
             }
             2 => {
                 y = binread::f32_le_f64(payload, pos);
-                z = binread::f32_le_f64(payload, pos + 4);
+                binread::f32_le_f64(payload, pos + 4)
             }
-            _ => {
-                z = binread::f32_le_f64(payload, pos);
-            }
-        }
+            _ => binread::f32_le_f64(payload, pos),
+        };
         // the written values only (the twin's vals construction)
         let vals = [x, y, z];
         let written = match shape {
@@ -6287,8 +6272,10 @@ mod tests {
         let extent = table_decode_extents(&payload, point_count as u32, counts_end)
             .unwrap()
             .unwrap();
-        assert_eq!(extent.extent, 1);
+        assert_eq!(extent.write_count, (3 * point_count) as u32);
+        assert_eq!(extent.region_end_rel, payload.len());
         assert_eq!(extent.elements.len(), point_count);
+        assert_eq!(extent.elements[0].1, Some((1.0, 10.0, 20.0)));
         assert!(extent.elements.iter().all(|e| e.1.is_some()));
     }
 
