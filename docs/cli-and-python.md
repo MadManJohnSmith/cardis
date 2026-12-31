@@ -64,20 +64,23 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
 | Flag | Description |
 |---|---|
 | `file [file ...]` | One or more `.CATPart` files or directories |
-| `-o`, `--output PATH` | Output mesh path for a single input file. Default: the input path with the target format extension. Cannot be combined with multiple inputs, directories, `--output-dir`, `-r/--recursive`, or `-j/--jobs`. |
+| `-o`, `--output PATH` | Output mesh path for a single input file. Default: the input path with the target format extension. Cannot be combined with multiple inputs, directories, `--output-dir`, `-r/--recursive`, or `-j/--jobs` above `1`. |
 | `--format {ply,stl,obj,glb}` | Output mesh format: binary `ply`, binary `stl`, ASCII `obj`, or binary glTF 2.0 (`glb`). Default: inferred from `-o/--output` suffix when given, otherwise `ply`. |
 | `--output-dir`, `--out-dir DIR` | Directory where exported meshes are written (created if missing; preserves relative paths for directory inputs). Cannot be combined with `-o/--output`. |
 | `-r`, `--recursive` | Recursively search input directories for `.CATPart` files (case-insensitive). |
 | `-j`, `--jobs N` | Number of parallel worker processes for batch export (positive integer; default `1`). |
+| `--summary` | Print a one-line text summary to `stdout` instead of JSON. |
+| `--progress` | Print per-file progress to `stderr` in batch runs even when it is not a terminal (on by default in a terminal). |
+| `-q`, `--quiet` | Suppress progress lines. Error JSON lines are still printed. |
 
 #### Output and errors
 
-- **Single-file mode** (one non-directory path with no `--recursive` or `--jobs`):
+- **Single-file mode** (one non-directory path with no `--recursive`, and `--jobs` unset or `1`):
   prints the `export-summary-v1` JSON object to `stdout`. On failure, prints one
   machine-readable JSON line (`{"error_class": ..., "detail": ...}`) to `stderr`
   and exits `1`.
 - **Batch mode** (multiple paths, directory inputs, `-r/--recursive`, or
-  `-j/--jobs`): prints a JSON array of per-file summary records (with `"path"`,
+  `-j/--jobs` above `1`): prints a JSON array of per-file summary records (with `"path"`,
   `"output_path"`, and `"format"` added), continues past individual file
   failures (writing one JSON error line per failure to `stderr`), and exits `1`
   if any file failed.

@@ -375,3 +375,41 @@ def test_cli_batch_step_missing_unit_creates_no_output_dir(
     assert not out_dir.exists()
     err = json.loads(captured.err)
     assert err["error_class"] == "unit-undetermined"
+
+
+def test_cli_step_summary_single_and_batch(tmp_path: Path, capsys) -> None:
+    part_a = tmp_path / "a.CATPart"
+    part_b = tmp_path / "b.CATPart"
+    part_a.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+    part_b.write_bytes(build_fixture("part", seed=8, variant="geometry"))
+
+    out_single = tmp_path / "single.step"
+    code_single = main_export(
+        [str(part_a), "-o", str(out_single), "--unit", "mm", "--summary"]
+    )
+    cap_single = capsys.readouterr()
+    assert code_single == 0, cap_single.err
+    assert "1/1 file" in cap_single.out
+    assert "0 failed" in cap_single.out
+    assert "6 faces" in cap_single.out
+
+    out_dir = tmp_path / "batch_out"
+    code_batch = main_export(
+        [
+            str(part_a),
+            str(part_b),
+            "--format",
+            "step",
+            "--unit",
+            "mm",
+            "--output-dir",
+            str(out_dir),
+            "--summary",
+        ]
+    )
+    cap_batch = capsys.readouterr()
+    assert code_batch == 0, cap_batch.err
+    assert "2/2 files" in cap_batch.out
+    assert "0 failed" in cap_batch.out
+    assert "12 faces" in cap_batch.out
+
