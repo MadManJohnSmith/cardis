@@ -21,6 +21,7 @@ import {
   normalizeFlatAssemblyDocument,
   getStatusDescriptionId,
   createBadgeElement,
+  createMissingPartsBannerElement,
   createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
@@ -32,7 +33,7 @@ import {
 } from "../site/viewer/assembly_ui.js";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
-import { AssemblyScene, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
+import { AssemblyScene, GeometryPool, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
 
 const tests = [];
 function test(name, fn) {
@@ -48,38 +49,42 @@ test("The 4 Canonical Classification Badges render with exact classes, labels, a
   const doc = createMinimalDocument();
 
   // 1. Placed (Green #22c55e / var(--color-success))
-  const placedEl = createBadgeElement(STATUS_PLACED, { includeDescription: true }, doc);
-  assert.ok(placedEl.className.includes("badge-placed"), "Placed badge must have class badge-placed");
+  const placedEl = createBadgeElement(STATUS_PLACED, {}, doc);
+  assert.ok(placedEl.classList.contains("badge-placed"), "Placed badge must have class badge-placed");
   assert.ok(placedEl.className.includes("pill good"), "Placed badge must have class pill good");
-  assert.ok(placedEl.textContent.includes("Placed"), "Placed badge must display label 'Placed'");
+  assert.equal(placedEl.textContent, "Placed", "Placed badge must display label 'Placed'");
   assert.ok(placedEl.title.includes("3D position"), "Placed tooltip must explain 3D position");
+  assert.equal(placedEl.getAttribute("data-status"), STATUS_PLACED);
   assert.equal(BADGE_CONFIG[STATUS_PLACED].colorHex, "#22c55e");
   assert.equal(BADGE_CONFIG[STATUS_PLACED].cssVar, "var(--color-success)");
 
   // 2. At origin (Cyan/Blue #06b6d4 / var(--color-info))
-  const identityEl = createBadgeElement(STATUS_IDENTITY, { includeDescription: true }, doc);
-  assert.ok(identityEl.className.includes("badge-identity"), "Identity badge must have class badge-identity");
+  const identityEl = createBadgeElement(STATUS_IDENTITY, {}, doc);
+  assert.ok(identityEl.classList.contains("badge-identity"), "Identity badge must have class badge-identity");
   assert.ok(identityEl.className.includes("pill neutral"), "Identity badge must have class pill neutral");
-  assert.ok(identityEl.textContent.includes("At origin"), "Identity badge must display label 'At origin'");
+  assert.equal(identityEl.textContent, "At origin", "Identity badge must display label 'At origin'");
   assert.ok(identityEl.title.includes("origin"), "Identity tooltip must mention origin");
+  assert.equal(identityEl.getAttribute("data-status"), STATUS_IDENTITY);
   assert.equal(BADGE_CONFIG[STATUS_IDENTITY].colorHex, "#06b6d4");
   assert.equal(BADGE_CONFIG[STATUS_IDENTITY].cssVar, "var(--color-info)");
 
   // 3. Missing part (Amber/Yellow #f59e0b / var(--color-warning))
-  const unresolvedEl = createBadgeElement(STATUS_UNRESOLVED, { includeDescription: true }, doc);
-  assert.ok(unresolvedEl.className.includes("badge-unresolved"), "Unresolved badge must have class badge-unresolved");
+  const unresolvedEl = createBadgeElement(STATUS_UNRESOLVED, {}, doc);
+  assert.ok(unresolvedEl.classList.contains("badge-unresolved"), "Unresolved badge must have class badge-unresolved");
   assert.ok(unresolvedEl.className.includes("pill warn"), "Unresolved badge must have class pill warn");
-  assert.ok(unresolvedEl.textContent.includes("Missing part"), "Unresolved badge must display label 'Missing part'");
+  assert.equal(unresolvedEl.textContent, "Missing part", "Unresolved badge must display label 'Missing part'");
   assert.ok(unresolvedEl.title.includes("not found"), "Unresolved tooltip must mention part file not found");
+  assert.equal(unresolvedEl.getAttribute("data-status"), STATUS_UNRESOLVED);
   assert.equal(BADGE_CONFIG[STATUS_UNRESOLVED].colorHex, "#f59e0b");
   assert.equal(BADGE_CONFIG[STATUS_UNRESOLVED].cssVar, "var(--color-warning)");
 
   // 4. Placement unavailable (Red/Rose #ef4444 / var(--color-danger))
-  const undecodableEl = createBadgeElement(STATUS_UNDECODABLE, { includeDescription: true }, doc);
-  assert.ok(undecodableEl.className.includes("badge-undecodable"), "Undecodable badge must have class badge-undecodable");
+  const undecodableEl = createBadgeElement(STATUS_UNDECODABLE, {}, doc);
+  assert.ok(undecodableEl.classList.contains("badge-undecodable"), "Undecodable badge must have class badge-undecodable");
   assert.ok(undecodableEl.className.includes("pill bad"), "Undecodable badge must have class pill bad");
-  assert.ok(undecodableEl.textContent.includes("Placement unavailable"), "Undecodable badge must display label 'Placement unavailable'");
+  assert.equal(undecodableEl.textContent, "Placement unavailable", "Undecodable badge must display label 'Placement unavailable'");
   assert.ok(undecodableEl.title.includes("hidden instead of placed at the origin"), "Undecodable tooltip must explain anti-masking in plain language");
+  assert.equal(undecodableEl.getAttribute("data-status"), STATUS_UNDECODABLE);
   assert.equal(BADGE_CONFIG[STATUS_UNDECODABLE].colorHex, "#ef4444");
   assert.equal(BADGE_CONFIG[STATUS_UNDECODABLE].cssVar, "var(--color-danger)");
 
@@ -1521,7 +1526,7 @@ test("A11y: aria-current='true' marks only the active .node-select-btn (DOM and 
   assert.equal(selA.hasAttribute("aria-current"), false);
   assert.equal(selB.getAttribute("aria-current"), "true");
 
-  // Initial selected/unselected state in createTreeNodeElement
+  // Initial selected and unselected states in createTreeNodeElement
   const selectedLi = createTreeNodeElement(
     { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
     { selected: true },
@@ -1855,6 +1860,14 @@ test("Missing parts banner shows deduplicated listUnresolved count, fires callba
   assert.equal(addCalls.length, 1, "Add missing files click must invoke onAddMissingFiles");
   assert.equal(folderCalls.length, 1, "Select folder click must invoke onSelectMissingFolder");
 
+  // Singular and empty banner DOM helper checks
+  const singleBanner = createMissingPartsBannerElement(["Seal_Ring"], doc);
+  assert.equal(singleBanner.count, 1);
+  assert.equal(singleBanner.messageEl.textContent, "1 missing part not in catalog");
+  assert.equal(singleBanner.addBtn.textContent, "Add missing files");
+  assert.equal(singleBanner.folderBtn.textContent, "Select folder");
+  assert.equal(createMissingPartsBannerElement([], doc).count, 0);
+
   // Now register the missing parts and reload — banner must hide
   catalog.register({ name: "Seal_Ring.CATPart", bytes: new Uint8Array([4, 5, 6]) });
   catalog.register({ name: "Bracket.CATPart", bytes: new Uint8Array([7, 8, 9]) });
@@ -2003,6 +2016,418 @@ test("Flat preview manifest and all-origin-identity assemblies hide explode tool
   // Loading a normal placed assembly unhides the explode toolbar again
   ui.setAssembly(twoPartProduct(), null);
   assert.equal(toolbarContainer.hidden, false, "Explode toolbar must unhide for placed assemblies");
+});
+
+test("Roving tabindex uses cached row buttons for O(1) DOM ops on ArrowDown, click, filterTree, and uncached fallback", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+
+  const instances = [];
+  for (let i = 0; i < 24; i++) {
+    const isUnresolved = i === 1 || i === 12;
+    instances.push({
+      instance_name: `Part_${String(i).padStart(2, "0")}.1`,
+      part_number: `PN_${i}`,
+      placement_status: isUnresolved ? STATUS_UNRESOLVED : STATUS_PLACED,
+      transform: isUnresolved ? null : [i * 10, 0, 0, 1, 0, 0, 0],
+    });
+  }
+
+  ui.setAssembly({ product_name: "PerfGrid.CATProduct", instances }, null);
+
+  const grid = ui.treeListEl;
+  assert.equal(ui._orderedRows.length, 24, "_orderedRows must track all rendered rows in DOM order");
+  assert.equal(ui.rowCache.get("Part_00.1").browseBtn, null, "resolved row caches null browseBtn");
+  assert.equal(ui.rowCache.get("Part_00.1").buttons.length, 3, "resolved row caches 3 ordered buttons");
+  assert.ok(ui.rowCache.get("Part_01.1").browseBtn, "unresolved row caches browseBtn");
+  assert.equal(ui.rowCache.get("Part_01.1").buttons.length, 4, "unresolved row caches 4 ordered buttons");
+  assert.equal(ui.rowCache.get("Part_05.1").index, 5, "rowCache stores DOM row index");
+
+  // Instrument querySelectorAll, querySelector, setAttribute, and syncRovingTabindex
+  const counts = { qsa: 0, qs: 0, setAttrTabindex: 0, syncCalls: 0 };
+  const wrapSelectors = (el) => {
+    const origQsa = el.querySelectorAll.bind(el);
+    el.querySelectorAll = (...args) => {
+      counts.qsa++;
+      return origQsa(...args);
+    };
+    const origQs = el.querySelector.bind(el);
+    el.querySelector = (...args) => {
+      counts.qs++;
+      return origQs(...args);
+    };
+  };
+  const wrapTabindexAttr = (btn) => {
+    const origSetAttr = btn.setAttribute.bind(btn);
+    btn.setAttribute = (name, val) => {
+      if (String(name).toLowerCase() === "tabindex") counts.setAttrTabindex++;
+      return origSetAttr(name, val);
+    };
+  };
+
+  wrapSelectors(grid);
+  for (const entry of ui._orderedRows) {
+    wrapSelectors(entry.row);
+    for (const btn of entry.buttons) {
+      wrapTabindexAttr(btn);
+    }
+  }
+
+  const origSync = ui.syncRovingTabindex.bind(ui);
+  ui.syncRovingTabindex = (...args) => {
+    counts.syncCalls++;
+    return origSync(...args);
+  };
+
+  const resetCounts = () => {
+    counts.qsa = 0;
+    counts.qs = 0;
+    counts.setAttrTabindex = 0;
+    counts.syncCalls = 0;
+  };
+
+  const tabbableButtons = () => {
+    const out = [];
+    for (const entry of ui._orderedRows) {
+      for (const btn of entry.buttons) {
+        if (btn.getAttribute("tabindex") === "0") out.push(btn);
+      }
+    }
+    return out;
+  };
+
+  const pressKey = (target, key, opts = {}) => {
+    target.focus();
+    resetCounts();
+    grid.dispatchEvent({
+      type: "keydown",
+      key,
+      ctrlKey: !!opts.ctrlKey,
+      target,
+      currentTarget: grid,
+      bubbles: true,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+  };
+
+  // 1. ArrowDown from row 0 (vis) to unresolved row 1 (falls back to selBtn): O(1) DOM ops, no focusin double-fire
+  const row0Vis = ui.rowCache.get("Part_00.1").visBtn;
+  const row1Sel = ui.rowCache.get("Part_01.1").selBtn;
+  const row1Browse = ui.rowCache.get("Part_01.1").browseBtn;
+  const row2Sel = ui.rowCache.get("Part_02.1").selBtn;
+
+  pressKey(row0Vis, "ArrowDown");
+  assert.equal(doc.activeElement, row1Sel);
+  assert.deepEqual(tabbableButtons(), [row1Sel]);
+  assert.equal(counts.qsa, 0, "ArrowDown must run 0 querySelectorAll calls");
+  assert.equal(counts.qs, 0, "ArrowDown must run 0 querySelector calls");
+  assert.equal(counts.setAttrTabindex, 2, "ArrowDown must update only previous and next tabindex");
+  assert.equal(counts.syncCalls, 1, "focusin must not double-fire syncRovingTabindex after ArrowDown");
+
+  // 2. ArrowRight within unresolved row 1 to browseBtn, then ArrowDown to row 2
+  pressKey(row1Sel, "ArrowRight");
+  assert.equal(doc.activeElement, row1Browse);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 2);
+  assert.equal(counts.syncCalls, 1);
+
+  pressKey(row1Sel, "ArrowDown");
+  assert.equal(doc.activeElement, row2Sel);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 2);
+  assert.equal(counts.syncCalls, 1);
+
+  // 3. Button focus + click on another row's button does 0 selector scans and <= 2 tabindex writes
+  const row10Iso = ui.rowCache.get("Part_10.1").isoBtn;
+  resetCounts();
+  row10Iso.focus();
+  row10Iso.click();
+  assert.deepEqual(tabbableButtons(), [row10Iso]);
+  assert.equal(counts.qsa, 0, "click must run 0 querySelectorAll calls");
+  assert.equal(counts.qs, 0, "click must run 0 querySelector calls");
+  assert.equal(counts.setAttrTabindex, 2, "focus+click must update only previous and next tabindex");
+
+  // 4. filterTree-style row hiding when active row remains visible -> 0 selector scans, 0 tabindex writes
+  resetCounts();
+  for (let i = 0; i < 10; i++) {
+    ui._orderedRows[i].row.hidden = true;
+  }
+  ui.syncRovingTabindex();
+  assert.deepEqual(tabbableButtons(), [row10Iso]);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 0, "syncRovingTabindex is a no-op when active button stays visible");
+
+  // 5. filterTree hides the active row -> moves tabindex="0" to first remaining visible row in O(1) writes
+  resetCounts();
+  ui._orderedRows[10].row.hidden = true;
+  const nextActive = ui.syncRovingTabindex();
+  const row11Vis = ui.rowCache.get("Part_11.1").visBtn;
+  assert.equal(nextActive, row11Vis);
+  assert.deepEqual(tabbableButtons(), [row11Vis]);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 2);
+
+  // 6. filterTree hides all rows -> resets active button to "-1" and returns null
+  resetCounts();
+  for (const entry of ui._orderedRows) {
+    entry.row.hidden = true;
+  }
+  const noneActive = ui.syncRovingTabindex();
+  assert.equal(noneActive, null);
+  assert.equal(ui._activeGridButton, null);
+  assert.deepEqual(tabbableButtons(), []);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 1, "hiding all rows clears only the previously active button");
+
+  // 7. Unhiding a row restores tabindex="0" with 0 selector scans and 1 tabindex write
+  resetCounts();
+  ui._orderedRows[5].row.hidden = false;
+  const restored = ui.syncRovingTabindex();
+  const row5Vis = ui.rowCache.get("Part_05.1").visBtn;
+  assert.equal(restored, row5Vis);
+  assert.deepEqual(tabbableButtons(), [row5Vis]);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 1);
+
+  // 8. Uncached .tree-node fallback: externally inserted row still receives focus and supports ArrowUp/Down
+  ui._orderedRows[5].row.hidden = true;
+  const customRow = createTreeNodeElement({
+    instance_name: "External.1",
+    part_number: "EXT",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  }, {}, doc);
+  grid.appendChild(customRow);
+  const customVis = customRow.querySelector(".inst-vis-toggle");
+  const fallbackActive = ui.syncRovingTabindex();
+  assert.equal(fallbackActive, customVis, "syncRovingTabindex falls back to uncached .tree-node children");
+  assert.equal(customVis.getAttribute("tabindex"), "0");
+
+  ui._orderedRows[5].row.hidden = false;
+  customVis.focus();
+  grid.dispatchEvent({
+    type: "keydown",
+    key: "ArrowUp",
+    ctrlKey: false,
+    target: customVis,
+    currentTarget: grid,
+    bubbles: true,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.equal(doc.activeElement, row5Vis, "ArrowUp from uncached row navigates to visible cached row");
+  assert.equal(row5Vis.getAttribute("tabindex"), "0");
+  assert.equal(customVis.getAttribute("tabindex"), "-1");
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test: Assembly mass rollup in-place DOM patching and focus retention       */
+/* -------------------------------------------------------------------------- */
+test("A11y: Assembly mass rollup patches in place and preserves focus across unit and material changes", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const massRollupContainer = doc.createElement("div");
+
+  const pool = new GeometryPool();
+  pool.set("Box", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    inspectorContainer,
+    massRollupContainer,
+    scene: { geometryPool: pool },
+  });
+
+  ui.setAssembly({
+    product_name: "MassFocus.CATProduct",
+    instances: [
+      {
+        instance_name: "Box.1",
+        part_number: "Box",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+      },
+    ],
+  });
+  ui.selectInstance("Box.1");
+
+  const stripBefore = massRollupContainer.querySelector(".assembly-mass-rollup");
+  const unitBtns = massRollupContainer.querySelectorAll("button.unit-btn");
+  const matSelect = massRollupContainer.querySelector("select.assembly-mass-select");
+  const dds = massRollupContainer.querySelectorAll("dd");
+
+  assert.ok(stripBefore, "mass rollup strip must be mounted");
+  assert.equal(unitBtns.length, 3, "must render mm, cm, in buttons");
+  assert.ok(matSelect, "material preset select must be mounted");
+  assert.equal(dds.length, 4, "must render four mass metric dd nodes");
+
+  const [mmBtn, cmBtn, inBtn] = unitBtns;
+
+  // Activate each unit toggle while focused; activeElement must remain the exact button node
+  cmBtn.focus();
+  assert.equal(doc.activeElement, cmBtn);
+  cmBtn.click();
+  assert.equal(doc.activeElement, cmBtn, "clicking cm button must keep focus on the exact same DOM node");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), stripBefore, "strip node must be reused");
+  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect, "select node must be reused");
+  assert.equal(mmBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(mmBtn.className, "unit-btn");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(cmBtn.className, "unit-btn active");
+  assert.equal(inBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(inBtn.className, "unit-btn");
+  assert.equal(dds[0].textContent, "184.00 cm²");
+  assert.equal(dds[1].textContent, "120.00 cm³");
+  assert.match(inspectorContainer.textContent, /184\.00 cm²/, "selected inspector must re-render on unit change");
+
+  inBtn.focus();
+  assert.equal(doc.activeElement, inBtn);
+  inBtn.click();
+  assert.equal(doc.activeElement, inBtn, "clicking in button must keep focus on the exact same DOM node");
+  assert.equal(inBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(inBtn.className, "unit-btn active");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "false");
+  assert.match(dds[0].textContent, /in²/);
+  assert.match(dds[1].textContent, /in³/);
+
+  mmBtn.focus();
+  assert.equal(doc.activeElement, mmBtn);
+  mmBtn.click();
+  assert.equal(doc.activeElement, mmBtn, "clicking mm button must keep focus on the exact same DOM node");
+  assert.equal(mmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(mmBtn.className, "unit-btn active");
+  assert.equal(dds[0].textContent, "18,400.0 mm²");
+  assert.equal(dds[1].textContent, "120,000.0 mm³");
+  assert.equal(dds[3].textContent, "324.0 g");
+
+  // Dispatch change on material select while focused; activeElement must remain the exact select node
+  matSelect.focus();
+  assert.equal(doc.activeElement, matSelect);
+  matSelect.value = "steel-304";
+  matSelect.dispatchEvent({ type: "change", target: matSelect, bubbles: true });
+  assert.equal(doc.activeElement, matSelect, "changing material select must keep focus on the exact same DOM node");
+  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect);
+  assert.equal(matSelect.value, "steel-304");
+  const optionsAfter = matSelect.querySelectorAll("option");
+  const selectedOptions = optionsAfter.filter((opt) => opt.selected);
+  assert.equal(selectedOptions.length, 1);
+  assert.equal(selectedOptions[0].value, "steel-304");
+  assert.equal(dds[3].textContent, "960.0 g", "total mass must update for 304 steel (8.00 g/cm3)");
+  assert.match(inspectorContainer.textContent, /960\.0 g/, "selected inspector must re-render on material change");
+});
+
+test("A11y: Assembly mass rollup toggles excluded note in place and resets cleanly on flat preview, clear, or external reset", () => {
+  const doc = createMinimalDocument();
+  const massRollupContainer = doc.createElement("div");
+
+  const pool = new GeometryPool();
+  pool.set("Box", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const ui = new AssemblyUI({
+    document: doc,
+    massRollupContainer,
+    scene: { geometryPool: pool },
+  });
+
+  const docWithExcluded = {
+    product_name: "ExcludedTest.CATProduct",
+    instances: [
+      { instance_name: "Box.1", part_number: "Box", placement_status: STATUS_IDENTITY, transform: null },
+      { instance_name: "Missing.1", part_number: "None", placement_status: STATUS_UNRESOLVED, transform: null },
+    ],
+  };
+  const docWithoutExcluded = {
+    product_name: "ExcludedTest.CATProduct",
+    instances: [
+      { instance_name: "Box.1", part_number: "Box", placement_status: STATUS_IDENTITY, transform: null },
+    ],
+  };
+
+  ui.setAssembly(docWithExcluded);
+  const strip1 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  const select1 = massRollupContainer.querySelector("select.assembly-mass-select");
+  assert.ok(massRollupContainer.querySelector(".assembly-mass-excluded"), "excluded note must render when parts are excluded");
+  assert.match(massRollupContainer.querySelector(".assembly-mass-excluded").textContent, /1 unresolved/);
+
+  // Transition non-zero -> zero excluded parts without replacing controls or disturbing focus
+  select1.focus();
+  ui.setAssembly(docWithoutExcluded);
+  assert.equal(doc.activeElement, select1, "focus must remain on select when excluded note is removed");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), strip1);
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-excluded"), null, "excluded note must be removed when count reaches 0");
+
+  // Transition zero -> non-zero excluded parts without replacing controls or disturbing focus
+  ui.setAssembly(docWithExcluded);
+  assert.equal(doc.activeElement, select1, "focus must remain on select when excluded note reappears");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), strip1);
+  assert.match(massRollupContainer.querySelector(".assembly-mass-excluded").textContent, /1 unresolved/);
+
+  // Switching to flat preview hides container and resets cached strip
+  ui.setAssembly({
+    product_name: "FlatPreview",
+    flat_preview: true,
+    instances: [{ instance_name: "Mesh.1", part_number: "Mesh", placement_status: STATUS_IDENTITY, transform: null }],
+  });
+  assert.equal(massRollupContainer.hidden, true);
+  assert.equal(massRollupContainer.children.length, 0);
+
+  // Loading a non-flat assembly afterward mounts a fresh working strip
+  ui.setAssembly(docWithoutExcluded);
+  assert.equal(massRollupContainer.hidden, false);
+  const strip2 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip2 && strip2 !== strip1, "must mount fresh strip after flat preview");
+
+  // Calling clear() empties container and resets cache; next non-flat assembly remounts cleanly
+  ui.clear();
+  assert.equal(massRollupContainer.children.length, 0);
+  ui.setAssembly(docWithoutExcluded);
+  const strip3 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip3 && strip3 !== strip2, "must mount fresh strip after clear()");
+
+  // External clearing of massRollupContainer triggers clean remount on next renderMassRollup()
+  massRollupContainer.replaceChildren();
+  ui.renderMassRollup();
+  const strip4 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip4 && strip4 !== strip3, "must remount strip if container was externally cleared");
+  const cmBtn = strip4.querySelector('button[data-unit="cm"]');
+  cmBtn.focus();
+  cmBtn.click();
+  assert.equal(doc.activeElement, cmBtn, "remounted strip controls must remain interactive and preserve focus");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
 });
 
 /* -------------------------------------------------------------------------- */

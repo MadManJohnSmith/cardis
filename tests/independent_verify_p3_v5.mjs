@@ -161,20 +161,17 @@ check("1.3: normalizeStatus robustness across casing, whitespace, null/undefined
   assert.equal(normalizeStatus("UNDECODABLE"), STATUS_UNDECODABLE);
 });
 
-check("1.4: createBadgeElement renders canonical labels, classes, tooltips, and descriptions", () => {
+check("1.4: createBadgeElement produces canonical label, status attribute, tooltip, and classes", () => {
   const doc = createMinimalDocument();
 
   for (const status of [STATUS_PLACED, STATUS_IDENTITY, STATUS_UNRESOLVED, STATUS_UNDECODABLE]) {
     const el = createBadgeElement(status, {}, doc);
-    const descEl = createBadgeElement(status, { includeDescription: true }, doc);
 
     const cfg = BADGE_CONFIG[status];
     assert.equal(el.textContent, cfg.label, `Element must have text ${cfg.label}`);
     assert.equal(el.getAttribute("data-status"), status);
     assert.equal(el.title, cfg.tooltip);
     assert.ok(el.classList.contains(cfg.badgeClass));
-    assert.ok(descEl.textContent.includes(cfg.label), `Descriptive badge must contain ${cfg.label}`);
-    assert.ok(descEl.querySelector(".badge-desc.sr-only").textContent.includes(cfg.tooltip));
   }
 });
 
@@ -344,10 +341,9 @@ check("2.3: Visibility map invariant: setInstanceVisibility rejects making Unres
 // =============================================================================
 console.log("--- Section 3: Anti-Masking Invariant — Undecodable Placements ---");
 
-check("3.1: Undecodable placements NEVER output origin identity coordinates table in HTML or DOM", () => {
+check("3.1: Undecodable placements NEVER output origin identity coordinates table in DOM", () => {
   const doc = createMinimalDocument();
 
-  // Test createInspectorElement
   const undecodableRec = {
     instance_name: "LegacyShaft.1",
     part_number: "Shaft_R15",
@@ -370,12 +366,6 @@ check("3.1: Undecodable placements NEVER output origin identity coordinates tabl
 check("3.2: Contrast test: Resolved & Identity explicitly renders Origin Identity Table", () => {
   const doc = createMinimalDocument();
 
-  const identityTable = createTransformTableElement(null, doc, true);
-  assert.equal(identityTable.getAttribute("aria-label"), "Identity coordinates table", "Must have identity table");
-  assert.ok(identityTable.textContent.includes("0.0000 mm"), "Identity table must render 0.0000 mm");
-  assert.ok(identityTable.textContent.includes("Rotation (deg)"), "Identity table must render Rotation (deg)");
-  assert.ok(identityTable.textContent.includes("0.0°"), "Identity table must render 0.0 deg rotation");
-
   const identityRec = {
     instance_name: "DefaultOrigin.1",
     part_number: "Part_Default",
@@ -391,8 +381,9 @@ check("3.2: Contrast test: Resolved & Identity explicitly renders Origin Identit
   const table = inspectorEl.querySelector("table.transform-table");
   assert.ok(table, "Identity element MUST render transform table");
   assert.equal(table.getAttribute("aria-label"), "Identity coordinates table");
-  assert.ok(table.textContent.includes("0.0000 mm"), "Identity inspector table must render 0.0000 mm");
-  assert.ok(table.textContent.includes("0.0°"), "Identity inspector table must render 0.0 deg rotation");
+  assert.ok(table.textContent.includes("0.0000 mm"), "Identity table must render 0.0000 mm");
+  assert.ok(table.textContent.includes("Rotation (deg)"), "Identity table must render Rotation (deg)");
+  assert.ok(table.textContent.includes("0.0°"), "Identity table must render 0.0 deg rotation");
   const techDetails = inspectorEl.querySelector("details.tech-details");
   assert.ok(techDetails, "Identity inspector must include collapsed Technical details");
   assert.ok(techDetails.innerHTML.includes("Q<sub>w</sub>") && techDetails.innerHTML.includes("1.0000"));
@@ -401,14 +392,6 @@ check("3.2: Contrast test: Resolved & Identity explicitly renders Origin Identit
 check("3.3: Resolved & Placed renders Spatial Coordinates Table with XYZ degrees and collapsed quaternion", () => {
   const doc = createMinimalDocument();
   const transform = [12.34567, -45.6789, 789.0123, 0.70710678, 0.0, 0.70710678, 0.0];
-
-  const placedTable = createTransformTableElement(transform, doc, false);
-  assert.equal(placedTable.getAttribute("aria-label"), "Spatial coordinates table");
-  assert.ok(placedTable.textContent.includes("12.3457 mm"), "X formatted to 4 decimals");
-  assert.ok(placedTable.textContent.includes("-45.6789 mm"), "Y formatted to 4 decimals");
-  assert.ok(placedTable.textContent.includes("789.0123 mm"), "Z formatted to 4 decimals");
-  assert.ok(placedTable.textContent.includes("Rotation (deg)"));
-  assert.ok(placedTable.textContent.includes("90.0°"), "Y rotation formatted in degrees");
 
   const placedRec = {
     instance_name: "SpatialWing.1",
@@ -422,6 +405,11 @@ check("3.3: Resolved & Placed renders Spatial Coordinates Table with XYZ degrees
   const table = inspectorEl.querySelector("table.transform-table");
   assert.ok(table, "Spatial element must render transform table");
   assert.equal(table.getAttribute("aria-label"), "Spatial coordinates table");
+  assert.ok(table.textContent.includes("12.3457 mm"), "X formatted to 4 decimals");
+  assert.ok(table.textContent.includes("-45.6789 mm"), "Y formatted to 4 decimals");
+  assert.ok(table.textContent.includes("789.0123 mm"), "Z formatted to 4 decimals");
+  assert.ok(table.textContent.includes("Rotation (deg)"));
+  assert.ok(table.textContent.includes("90.0°"), "Y rotation formatted in degrees");
   const techDetails = inspectorEl.querySelector("details.tech-details");
   assert.ok(techDetails, "Spatial inspector must include collapsed Technical details");
   assert.ok(techDetails.innerHTML.includes("Q<sub>w</sub>") && techDetails.innerHTML.includes("0.7071"));
@@ -438,11 +426,12 @@ check("4.1: Root product row displays filename, version, count, and pluralizatio
   // Test singular instance
   const singleEl = createRootRowElement({ name: "Single.CATProduct" }, { total: 1, placed: 1, identity: 0, unresolved: 0, undecodable: 0 }, doc);
   assert.ok(singleEl.textContent.includes("1 instance "), "Must render '1 instance' (singular)");
+  assert.equal(singleEl.textContent.includes("1 instances"), false, "Must not pluralize singular count");
   assert.ok(singleEl.textContent.includes("Single.CATProduct"));
 
   // Test plural instances with version
   const pluralEl = createRootRowElement({ name: "Car.CATProduct", detectedVersion: "V5R21" }, { total: 5, placed: 3, identity: 1, unresolved: 1, undecodable: 0 }, doc);
-  assert.ok(pluralEl.textContent.includes("5 instances "), "Must render '5 instances' (plural)");
+  assert.ok(pluralEl.textContent.includes("5 instances"), "Must render '5 instances' (plural)");
   assert.ok(pluralEl.textContent.includes("(V5R21)"), "Must render version tag");
   assert.ok(pluralEl.textContent.includes("(3 placed, 1 identity, 1 unresolved, 0 undecodable)"));
 });
@@ -861,16 +850,16 @@ check("7.1: Malicious strings in instance names and part numbers are fully neutr
     part_number: maliciousPn,
     placement_status: STATUS_PLACED,
   }, {}, doc);
-  assert.equal(treeEl.innerHTML.includes("<script>"), false);
-  assert.equal(treeEl.innerHTML.includes("<img"), false);
+  assert.equal(treeEl.outerHTML.includes("<script>"), false);
+  assert.equal(treeEl.outerHTML.includes("<img"), false);
 
   // In root row DOM rendering
   const rootEl = createRootRowElement({
     name: maliciousName,
     detectedVersion: maliciousVer,
   }, {}, doc);
-  assert.equal(rootEl.innerHTML.includes("<script>"), false);
-  assert.equal(rootEl.innerHTML.includes("<CATIA>"), false);
+  assert.equal(rootEl.outerHTML.includes("<script>"), false);
+  assert.equal(rootEl.outerHTML.includes("<CATIA>"), false);
 });
 
 // =============================================================================
