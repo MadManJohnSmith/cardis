@@ -12,7 +12,13 @@ Entry point for agents: `docs/agents/START.md`.
 - **The GCP build VM is the default for heavy work.** Run `scripts/check.sh`, the `port/` cargo + wasm steps and corpus triage runs (sharded) with `cloud-build run -- '<command>'`, as in the recipes of `docs/agents/cloud-build.md`. This applies even where an older plan or handoff says to run them locally under `MemoryMax`/`CARGO_BUILD_JOBS` caps or the corpus `flock`. Builds, tests and corpus runs only, no agents there.
 - Run locally only: a single test file or a quick `ruff`/`pytest -k`, the quick viewer checks (`diff -q -r port/pkg site/viewer/pkg`, `npm run check:js`, and `node --test tests/*.mjs`, which also run in `scripts/check.sh` and CI's `port` job), the Playwright assembly viewer acceptance (the VM has no Playwright, so `check.sh` skips it there), or a fallback after `cloud-build` fails twice in a row. Say in the report which gate ran where.
 - To install the pinned JavaScript linter and run the exact JS syntax + ESLint checks used by CI and `scripts/check.sh`, run `npm ci` once, then `npm run check:js` (which executes `node scripts/check_js_syntax.mjs` and `./node_modules/.bin/eslint --max-warnings 0 site scripts tests`).
-- To run the strict Rust byte-map parity check locally (matching the CI `port` job alongside `scripts/check.sh`), run `BYTE_MAP_PARITY_REQUIRE=1 python -m pytest -v tests/test_byte_map_rust_parity.py`.
+- `scripts/check.sh` mirrors CI's `port` job: it requires `cargo`, `wasm-pack`, and `node` on `PATH`, and enforces `diff -q -r port/pkg site/viewer/pkg`, `npm run check:js`, `node --test tests/*.mjs`, `python scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check`, and all three strict parity suites (`PRODUCT_PARITY_REQUIRE=1`, `GEOMETRY_PARITY_REQUIRE=1`, and `BYTE_MAP_PARITY_REQUIRE=1`).
+- Standalone WASM and strict parity commands (run on the build VM for heavy cargo/wasm work, or locally for quick targeted checks):
+  - Rebuild and sync `port/pkg/` and `site/viewer/pkg/`: `scripts/rebuild_wasm.sh`
+  - Verify WASM source digest, pkg sync, and JS/TS bindings: `python scripts/check_wasm_freshness.py`
+  - Strict product parity: `PRODUCT_PARITY_REQUIRE=1 python -m pytest -v tests/test_product_parity.py`
+  - Strict geometry parity: `GEOMETRY_PARITY_REQUIRE=1 python -m pytest -v tests/test_geometry_parity.py`
+  - Strict Rust byte-map parity: `BYTE_MAP_PARITY_REQUIRE=1 python -m pytest -v tests/test_byte_map_rust_parity.py`
 
 ## Evidence recounts
 

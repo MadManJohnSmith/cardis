@@ -2017,6 +2017,216 @@ test("Flat preview manifest and all-origin-identity assemblies hide explode tool
   assert.equal(toolbarContainer.hidden, false, "Explode toolbar must unhide for placed assemblies");
 });
 
+test("Roving tabindex uses cached row buttons for O(1) DOM ops on ArrowDown, click, filterTree, and uncached fallback", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+
+  const instances = [];
+  for (let i = 0; i < 24; i++) {
+    const isUnresolved = i === 1 || i === 12;
+    instances.push({
+      instance_name: `Part_${String(i).padStart(2, "0")}.1`,
+      part_number: `PN_${i}`,
+      placement_status: isUnresolved ? STATUS_UNRESOLVED : STATUS_PLACED,
+      transform: isUnresolved ? null : [i * 10, 0, 0, 1, 0, 0, 0],
+    });
+  }
+
+  ui.setAssembly({ product_name: "PerfGrid.CATProduct", instances }, null);
+
+  const grid = ui.treeListEl;
+  assert.equal(ui._orderedRows.length, 24, "_orderedRows must track all rendered rows in DOM order");
+  assert.equal(ui.rowCache.get("Part_00.1").browseBtn, null, "resolved row caches null browseBtn");
+  assert.equal(ui.rowCache.get("Part_00.1").buttons.length, 3, "resolved row caches 3 ordered buttons");
+  assert.ok(ui.rowCache.get("Part_01.1").browseBtn, "unresolved row caches browseBtn");
+  assert.equal(ui.rowCache.get("Part_01.1").buttons.length, 4, "unresolved row caches 4 ordered buttons");
+  assert.equal(ui.rowCache.get("Part_05.1").index, 5, "rowCache stores DOM row index");
+
+  // Instrument querySelectorAll, querySelector, setAttribute, and syncRovingTabindex
+  const counts = { qsa: 0, qs: 0, setAttrTabindex: 0, syncCalls: 0 };
+  const wrapSelectors = (el) => {
+    const origQsa = el.querySelectorAll.bind(el);
+    el.querySelectorAll = (...args) => {
+      counts.qsa++;
+      return origQsa(...args);
+    };
+    const origQs = el.querySelector.bind(el);
+    el.querySelector = (...args) => {
+      counts.qs++;
+      return origQs(...args);
+    };
+  };
+  const wrapTabindexAttr = (btn) => {
+    const origSetAttr = btn.setAttribute.bind(btn);
+    btn.setAttribute = (name, val) => {
+      if (String(name).toLowerCase() === "tabindex") counts.setAttrTabindex++;
+      return origSetAttr(name, val);
+    };
+  };
+
+  wrapSelectors(grid);
+  for (const entry of ui._orderedRows) {
+    wrapSelectors(entry.row);
+    for (const btn of entry.buttons) {
+      wrapTabindexAttr(btn);
+    }
+  }
+
+  const origSync = ui.syncRovingTabindex.bind(ui);
+  ui.syncRovingTabindex = (...args) => {
+    counts.syncCalls++;
+    return origSync(...args);
+  };
+
+  const resetCounts = () => {
+    counts.qsa = 0;
+    counts.qs = 0;
+    counts.setAttrTabindex = 0;
+    counts.syncCalls = 0;
+  };
+
+  const tabbableButtons = () => {
+    const out = [];
+    for (const entry of ui._orderedRows) {
+      for (const btn of entry.buttons) {
+        if (btn.getAttribute("tabindex") === "0") out.push(btn);
+      }
+    }
+    return out;
+  };
+
+  const pressKey = (target, key, opts = {}) => {
+    target.focus();
+    resetCounts();
+    grid.dispatchEvent({
+      type: "keydown",
+      key,
+      ctrlKey: !!opts.ctrlKey,
+      target,
+      currentTarget: grid,
+      bubbles: true,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+  };
+
+  // 1. ArrowDown from row 0 (vis) to unresolved row 1 (falls back to selBtn): O(1) DOM ops, no focusin double-fire
+  const row0Vis = ui.rowCache.get("Part_00.1").visBtn;
+  const row1Sel = ui.rowCache.get("Part_01.1").selBtn;
+  const row1Browse = ui.rowCache.get("Part_01.1").browseBtn;
+  const row2Sel = ui.rowCache.get("Part_02.1").selBtn;
+
+  pressKey(row0Vis, "ArrowDown");
+  assert.equal(doc.activeElement, row1Sel);
+  assert.deepEqual(tabbableButtons(), [row1Sel]);
+  assert.equal(counts.qsa, 0, "ArrowDown must run 0 querySelectorAll calls");
+  assert.equal(counts.qs, 0, "ArrowDown must run 0 querySelector calls");
+  assert.equal(counts.setAttrTabindex, 2, "ArrowDown must update only previous and next tabindex");
+  assert.equal(counts.syncCalls, 1, "focusin must not double-fire syncRovingTabindex after ArrowDown");
+
+  // 2. ArrowRight within unresolved row 1 to browseBtn, then ArrowDown to row 2
+  pressKey(row1Sel, "ArrowRight");
+  assert.equal(doc.activeElement, row1Browse);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 2);
+  assert.equal(counts.syncCalls, 1);
+
+  pressKey(row1Sel, "ArrowDown");
+  assert.equal(doc.activeElement, row2Sel);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 2);
+  assert.equal(counts.syncCalls, 1);
+
+  // 3. Button focus + click on another row's button does 0 selector scans and <= 2 tabindex writes
+  const row10Iso = ui.rowCache.get("Part_10.1").isoBtn;
+  resetCounts();
+  row10Iso.focus();
+  row10Iso.click();
+  assert.deepEqual(tabbableButtons(), [row10Iso]);
+  assert.equal(counts.qsa, 0, "click must run 0 querySelectorAll calls");
+  assert.equal(counts.qs, 0, "click must run 0 querySelector calls");
+  assert.equal(counts.setAttrTabindex, 2, "focus+click must update only previous and next tabindex");
+
+  // 4. filterTree-style row hiding when active row remains visible -> 0 selector scans, 0 tabindex writes
+  resetCounts();
+  for (let i = 0; i < 10; i++) {
+    ui._orderedRows[i].row.hidden = true;
+  }
+  ui.syncRovingTabindex();
+  assert.deepEqual(tabbableButtons(), [row10Iso]);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 0, "syncRovingTabindex is a no-op when active button stays visible");
+
+  // 5. filterTree hides the active row -> moves tabindex="0" to first remaining visible row in O(1) writes
+  resetCounts();
+  ui._orderedRows[10].row.hidden = true;
+  const nextActive = ui.syncRovingTabindex();
+  const row11Vis = ui.rowCache.get("Part_11.1").visBtn;
+  assert.equal(nextActive, row11Vis);
+  assert.deepEqual(tabbableButtons(), [row11Vis]);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 2);
+
+  // 6. filterTree hides all rows -> resets active button to "-1" and returns null
+  resetCounts();
+  for (const entry of ui._orderedRows) {
+    entry.row.hidden = true;
+  }
+  const noneActive = ui.syncRovingTabindex();
+  assert.equal(noneActive, null);
+  assert.equal(ui._activeGridButton, null);
+  assert.deepEqual(tabbableButtons(), []);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 1, "hiding all rows clears only the previously active button");
+
+  // 7. Unhiding a row restores tabindex="0" with 0 selector scans and 1 tabindex write
+  resetCounts();
+  ui._orderedRows[5].row.hidden = false;
+  const restored = ui.syncRovingTabindex();
+  const row5Vis = ui.rowCache.get("Part_05.1").visBtn;
+  assert.equal(restored, row5Vis);
+  assert.deepEqual(tabbableButtons(), [row5Vis]);
+  assert.equal(counts.qsa, 0);
+  assert.equal(counts.qs, 0);
+  assert.equal(counts.setAttrTabindex, 1);
+
+  // 8. Uncached .tree-node fallback: externally inserted row still receives focus and supports ArrowUp/Down
+  ui._orderedRows[5].row.hidden = true;
+  const customRow = createTreeNodeElement({
+    instance_name: "External.1",
+    part_number: "EXT",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  }, {}, doc);
+  grid.appendChild(customRow);
+  const customVis = customRow.querySelector(".inst-vis-toggle");
+  const fallbackActive = ui.syncRovingTabindex();
+  assert.equal(fallbackActive, customVis, "syncRovingTabindex falls back to uncached .tree-node children");
+  assert.equal(customVis.getAttribute("tabindex"), "0");
+
+  ui._orderedRows[5].row.hidden = false;
+  customVis.focus();
+  grid.dispatchEvent({
+    type: "keydown",
+    key: "ArrowUp",
+    ctrlKey: false,
+    target: customVis,
+    currentTarget: grid,
+    bubbles: true,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.equal(doc.activeElement, row5Vis, "ArrowUp from uncached row navigates to visible cached row");
+  assert.equal(row5Vis.getAttribute("tabindex"), "0");
+  assert.equal(customVis.getAttribute("tabindex"), "-1");
+});
+
 /* -------------------------------------------------------------------------- */
 /* Test: Assembly mass rollup in-place DOM patching and focus retention       */
 /* -------------------------------------------------------------------------- */

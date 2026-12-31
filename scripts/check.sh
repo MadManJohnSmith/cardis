@@ -86,6 +86,14 @@ if ! command -v wasm-pack >/dev/null 2>&1; then
   echo "        untar and put wasm-pack on PATH)." >&2
   exit 1
 fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "check: FAIL — node not found. Node.js (v22 in CI) is a required dev" >&2
+  echo "        dependency for wasm-pack test --node, viewer tests, WASM" >&2
+  echo "        freshness, and strict WASM parity checks." >&2
+  echo "        Install Node.js 22 (e.g. via nvm: 'nvm install 22') and put" >&2
+  echo "        node on PATH." >&2
+  exit 1
+fi
 echo "check: wasm-pack build --target web --release (check dir)"
 wasm-pack build --target web --release --out-dir target/wasm-pack-check
 WASM_MAX_BYTES=1050000
@@ -109,16 +117,7 @@ diff -q -r port/pkg site/viewer/pkg || {
   echo "        Rebuild with scripts/rebuild_wasm.sh to refresh BOTH copies together." >&2
   exit 1
 }
-echo "check: WASM freshness (source digest, pkg sync, JS/TS bindings)"
-"$PY" scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
-echo "check: synthetic Python / Native Rust / WASM geometry parity"
-GEOMETRY_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_geometry_parity.py
-
 # JavaScript syntax, bug-only ESLint, and Node.js frontend tests (mirroring ci.yml's port job).
-if ! command -v node >/dev/null 2>&1; then
-  echo "check: FAIL — node not found on PATH. Install Node 22+ to run JS syntax, ESLint, and viewer tests." >&2
-  exit 1
-fi
 if [ ! -x node_modules/.bin/eslint ]; then
   echo "check: FAIL — node_modules/.bin/eslint not found." >&2
   echo "        Install the pinned JS linter first: npm ci" >&2
@@ -130,6 +129,14 @@ echo "check: JavaScript lint (eslint)"
 ./node_modules/.bin/eslint --max-warnings 0 site scripts tests
 echo "check: node --test tests/*.mjs"
 node --test tests/*.mjs
+echo "check: WASM freshness (source digest, pkg sync, JS/TS bindings)"
+"$PY" scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
+echo "check: synthetic Python / Native Rust / WASM product parity"
+PRODUCT_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_product_parity.py
+echo "check: synthetic Python / Native Rust / WASM geometry parity"
+GEOMETRY_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_geometry_parity.py
+echo "check: synthetic Python / Native Rust byte-map parity"
+BYTE_MAP_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_byte_map_rust_parity.py
 
 # Phase 6 retro (candidate 1): wire Playwright acceptance test if installed.
 if "$PY" -c "import playwright" >/dev/null 2>&1; then
