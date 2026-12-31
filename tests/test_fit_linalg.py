@@ -102,18 +102,12 @@ def test_cholesky_and_spd_solvers_with_fallback() -> None:
     for col in range(3):
         assert chol[col] == pytest.approx(gauss[col], abs=1e-12)
 
-    sym = fit_linalg.solve_symmetric(spd, rhs[0])
-    assert sym is not None
-    assert sym == pytest.approx(chol[0], abs=1e-12)
-
-    # Indefinite symmetric matrix: Cholesky returns None, SPD/symmetric fall back to Gauss
+    # Indefinite symmetric matrix: Cholesky returns None, SPD falls back to Gauss
     indefinite = [[1.0, 0.0], [0.0, -2.0]]
     assert fit_linalg.solve_cholesky_multi(indefinite, [[3.0, 4.0]]) is None
     fallback_multi = fit_linalg.solve_spd_multi(indefinite, [[3.0, 4.0]])
     assert fallback_multi is not None and len(fallback_multi) == 1
     assert fallback_multi[0] == pytest.approx([3.0, -2.0], abs=1e-12)
-    fallback_single = fit_linalg.solve_symmetric(indefinite, [3.0, 4.0])
-    assert fallback_single == pytest.approx([3.0, -2.0], abs=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -166,8 +160,6 @@ def test_geometry_and_statistics_helpers() -> None:
 
 def test_module_bindings_and_decoupling() -> None:
     assert surface_fit._jacobi_eigen is fit_linalg.jacobi_eigen
-    assert surface_fit._solve_linear is fit_linalg.solve_linear
-    assert surface_fit._solve_symmetric is fit_linalg.solve_symmetric
     assert surface_fit._perp_basis is fit_linalg.perp_basis
     assert surface_fit._centroid is fit_linalg.centroid
     assert surface_fit._bbox_diagonal is fit_linalg.bbox_diagonal

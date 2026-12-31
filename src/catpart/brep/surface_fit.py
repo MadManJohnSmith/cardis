@@ -77,8 +77,6 @@ from catpart.brep.fit_linalg import (
     perp_basis as _perp_basis,
     position as _position,
     rms as _rms,
-    solve_linear as _solve_linear,
-    solve_symmetric as _solve_symmetric,
     triangle_cross as _triangle_cross,
 )
 from catpart.brep.revolution import (
@@ -527,6 +525,82 @@ def _smallest_eigenvector(matrix: list[list[float]]) -> Point3 | None:
     if not eigenpairs:
         return None
     return _unit(eigenpairs[0][1], eps=0.0)
+
+
+def _solve_linear(matrix: list[list[float]], rhs: list[float]) -> list[float] | None:
+    """Gaussian elimination with partial pivoting (small dense systems)."""
+
+    n = len(rhs)
+    if n == 0 or len(matrix) != n:
+        return None
+    augmented = [list(matrix[i]) + [rhs[i]] for i in range(n)]
+    scale = max(
+        (abs(augmented[i][j]) for i in range(n) for j in range(n)),
+        default=0.0,
+    )
+    floor = 1e-14 * max(scale, 1e-300)
+    for column in range(n):
+        pivot_row = max(range(column, n), key=lambda row: abs(augmented[row][column]))
+        pivot = augmented[pivot_row][column]
+        if abs(pivot) <= floor:
+            return None
+        if pivot_row != column:
+            augmented[column], augmented[pivot_row] = (
+                augmented[pivot_row],
+                augmented[column],
+            )
+        inverse = 1.0 / pivot
+        for j in range(column, n + 1):
+            augmented[column][j] *= inverse
+        for row in range(n):
+            if row == column:
+                continue
+            factor = augmented[row][column]
+            if factor == 0.0:
+                continue
+            for j in range(column, n + 1):
+                augmented[row][j] -= factor * augmented[column][j]
+    return [augmented[i][n] for i in range(n)]
+
+
+def _solve_symmetric(matrix: list[list[float]], rhs: list[float]) -> list[float] | None:
+    """Cholesky solve for a small SPD system (LM normal equations).
+
+    Falls back to :func:`_solve_linear` when the matrix is not strictly
+    positive definite, so callers see exactly the elimination semantics.
+    """
+
+    n = len(rhs)
+    if n == 0 or len(matrix) != n:
+        return None
+    lower = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        row = lower[i]
+        for j in range(i + 1):
+            other = lower[j]
+            acc = matrix[i][j]
+            for k in range(j):
+                acc -= row[k] * other[k]
+            if i == j:
+                if acc <= 0.0:
+                    return _solve_linear(matrix, rhs)
+                row[i] = math.sqrt(acc)
+            else:
+                row[j] = acc / other[j]
+    y = [0.0] * n
+    for i in range(n):
+        row = lower[i]
+        acc = rhs[i]
+        for k in range(i):
+            acc -= row[k] * y[k]
+        y[i] = acc / row[i]
+    x = [0.0] * n
+    for i in range(n - 1, -1, -1):
+        acc = y[i]
+        for k in range(i + 1, n):
+            acc -= lower[k][i] * x[k]
+        x[i] = acc / lower[i][i]
+    return x
 
 
 def _numeric_jacobian_generic(

@@ -24,7 +24,6 @@ __all__ = [
     "solve_gauss_multi",
     "solve_linear",
     "solve_spd_multi",
-    "solve_symmetric",
     "triangle_cross",
 ]
 
@@ -214,15 +213,6 @@ def solve_spd_multi(
     if solution is not None:
         return solution
     return solve_gauss_multi(matrix, rhs)
-
-
-def solve_symmetric(
-    matrix: list[list[float]], rhs: Sequence[float]
-) -> list[float] | None:
-    """Cholesky solve for a single-RHS SPD system with Gaussian fallback."""
-
-    solution = solve_spd_multi(matrix, (rhs,))
-    return None if solution is None else solution[0]
 
 
 # ---------------------------------------------------------------------------
