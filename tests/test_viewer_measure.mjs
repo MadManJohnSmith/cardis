@@ -7,8 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "../site/viewer/three.module.min.js";
 import {
+  CENTER_RETICLE_NDC,
   EXPLODED_VIEW_WARNING,
   PARALLEL_TOLERANCE_DEG,
+  clientToNdc,
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
@@ -17,6 +19,7 @@ import {
   formatMeasurementRow,
   formatSizeReadout,
   measurePrompt,
+  raycastObjectAtNdc,
   unitAssumptionNote,
   worldFaceNormal,
 } from "../site/viewer/measure.js";
@@ -173,4 +176,83 @@ test("formatMeasurementRow formats all modes across units and preserves exploded
   assert.match(measurePrompt("distance", 0), /first point/);
   assert.match(measurePrompt("angle", 1), /second face/);
   assert.match(measurePrompt("parallel", 1), /parallel face/);
+});
+
+test("measurePrompt mentions keyboard activation and Escape cancel across all modes", () => {
+  for (const mode of ["distance", "angle", "parallel"]) {
+    const step0 = measurePrompt(mode, 0);
+    const step1 = measurePrompt(mode, 1);
+    assert.match(step0, /Enter or Space/);
+    assert.match(step1, /Enter or Space/);
+    assert.match(step1, /Esc to cancel/);
+  }
+});
+
+test("clientToNdc maps viewport coordinates and rejects degenerate rects", () => {
+  assert.deepEqual(CENTER_RETICLE_NDC, { x: 0, y: 0 });
+  const rect = { left: 100, top: 50, width: 400, height: 200 };
+  const center = clientToNdc(300, 150, rect);
+  assert.ok(center);
+  assert.ok(Math.abs(center.x - 0) < EPS);
+  assert.ok(Math.abs(center.y - 0) < EPS);
+
+  const topLeft = clientToNdc(100, 50, rect);
+  assert.ok(Math.abs(topLeft.x - -1) < EPS);
+  assert.ok(Math.abs(topLeft.y - 1) < EPS);
+
+  const bottomRight = clientToNdc(500, 250, rect);
+  assert.ok(Math.abs(bottomRight.x - 1) < EPS);
+  assert.ok(Math.abs(bottomRight.y - -1) < EPS);
+
+  assert.equal(clientToNdc(10, 10, { left: 0, top: 0, width: 0, height: 200 }), null);
+  assert.equal(clientToNdc(10, 10, { left: 0, top: 0, width: 200, height: 0 }), null);
+  assert.equal(clientToNdc(10, 10, null), null);
+});
+
+test("raycastObjectAtNdc hits center-reticle target under perspective and orthographic cameras", () => {
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(2, 2, 2),
+    new THREE.MeshBasicMaterial(),
+  );
+  box.updateMatrixWorld(true);
+  const raycaster = new THREE.Raycaster();
+
+  const persp = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+  persp.position.set(0, 0, 10);
+  persp.lookAt(0, 0, 0);
+  persp.updateMatrixWorld(true);
+
+  const perspHits = raycastObjectAtNdc(
+    raycaster,
+    CENTER_RETICLE_NDC.x,
+    CENTER_RETICLE_NDC.y,
+    persp,
+    box,
+  );
+  assert.ok(perspHits.length > 0);
+  assert.ok(Math.abs(perspHits[0].point.x) < EPS);
+  assert.ok(Math.abs(perspHits[0].point.y) < EPS);
+  assert.ok(Math.abs(perspHits[0].point.z - 1) < EPS);
+
+  const ortho = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 100);
+  ortho.position.set(0, 0, 10);
+  ortho.lookAt(0, 0, 0);
+  ortho.updateMatrixWorld(true);
+
+  const orthoHits = raycastObjectAtNdc(
+    raycaster,
+    CENTER_RETICLE_NDC.x,
+    CENTER_RETICLE_NDC.y,
+    ortho,
+    box,
+  );
+  assert.ok(orthoHits.length > 0);
+  assert.ok(Math.abs(orthoHits[0].point.x) < EPS);
+  assert.ok(Math.abs(orthoHits[0].point.y) < EPS);
+  assert.ok(Math.abs(orthoHits[0].point.z - 1) < EPS);
+
+  // Off-target NDC misses the box.
+  const miss = raycastObjectAtNdc(raycaster, 0.95, 0.95, ortho, box);
+  assert.equal(miss.length, 0);
+  assert.deepEqual(raycastObjectAtNdc(raycaster, 0, 0, ortho, null), []);
 });
