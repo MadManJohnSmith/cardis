@@ -77,6 +77,10 @@
       </p>
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
+        <div id="callout-overlay" class="callout-overlay" aria-label="3D callouts" hidden>
+          <svg id="callout-lines" class="callout-lines" aria-hidden="true"></svg>
+          <div id="callout-pins" class="callout-pins"></div>
+        </div>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view"></div>
         <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
           <div class="scene-loader-card">
@@ -163,6 +167,7 @@
         </div>
         <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Export…</button>
           <button id="save-png" type="button" disabled>Save image</button>
+          <button id="review-toggle" type="button" aria-pressed="false" aria-controls="review-panel" disabled>Views &amp; markups</button>
           <button id="section-toggle" type="button" aria-pressed="false" aria-controls="section-panel" disabled>Section cut</button>
           <button id="measure-toggle" type="button" aria-pressed="false" disabled>Measure</button>
           <span id="measure-tools" class="measure-tools" hidden>
@@ -220,6 +225,44 @@
             <button type="button" id="section-flip-z" class="section-flip-btn" aria-pressed="false" aria-label="Flip Z section plane" disabled>Flip</button>
             <input type="range" id="section-slider-z" class="section-slider" min="0" max="1000" value="500" aria-label="Z section plane offset" disabled>
             <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Z section plane numeric offset" disabled>
+          </div>
+        </div>
+      </div>
+      <div id="review-panel" class="review-panel" role="region" aria-label="Views and markups" hidden>
+        <div class="review-panel-head">
+          <h3 class="review-panel-title">Views &amp; markups</h3>
+          <div class="review-panel-actions">
+            <button id="review-export-json" type="button" class="review-btn">Export JSON</button>
+            <button id="review-import-json" type="button" class="review-btn">Import JSON</button>
+            <input type="file" id="review-import-input" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <p id="review-status" class="review-status" role="status" aria-live="polite" hidden></p>
+        <div class="review-grid">
+          <div class="review-section">
+            <div class="review-section-head">
+              <h4 class="review-section-title">Saved views</h4>
+            </div>
+            <div class="review-save-row">
+              <input type="text" id="review-view-name" class="review-input" maxlength="80" placeholder="View name (optional)" aria-label="Saved view name">
+              <button id="review-save-view" type="button" class="review-btn review-btn-accent">Save view</button>
+            </div>
+            <p id="review-views-empty" class="review-empty dim">No saved views yet. Save the current camera, projection, and section cut.</p>
+            <ul id="review-views-list" class="review-list" aria-label="Saved views"></ul>
+          </div>
+          <div class="review-section">
+            <div class="review-section-head">
+              <h4 class="review-section-title">3D callouts</h4>
+              <div class="review-callout-controls">
+                <button id="callout-place-toggle" type="button" class="review-btn" aria-pressed="false">Place callout</button>
+                <label class="review-check" for="callout-show-all">
+                  <input type="checkbox" id="callout-show-all" checked>
+                  <span>Show callouts</span>
+                </label>
+              </div>
+            </div>
+            <p id="review-callouts-empty" class="review-empty dim">No 3D callouts yet. Enable Place callout and click any visible surface.</p>
+            <ul id="review-callouts-list" class="review-list" aria-label="3D callouts list"></ul>
           </div>
         </div>
       </div>
@@ -313,10 +356,14 @@
                 <span>Lock aspect</span>
               </label>
             </div>
-            <div class="snapshot-field">
+            <div class="snapshot-field snapshot-checks-row">
               <label class="snapshot-check" for="snapshot-transparent">
                 <input type="checkbox" id="snapshot-transparent">
                 <span>Transparent background</span>
+              </label>
+              <label class="snapshot-check" for="snapshot-include-markups">
+                <input type="checkbox" id="snapshot-include-markups" checked>
+                <span>Include markups</span>
               </label>
             </div>
             <div class="snapshot-display-bar">
@@ -623,9 +670,10 @@
       </div>
       <div id="share-modal-local" class="share-local-notice" hidden>
         <p class="modal-desc">Local files stay on your device and are never uploaded, so they cannot produce a shareable link or embed.</p>
-        <p class="modal-desc">To share or embed a model, host the file at a public HTTPS URL and open it via <strong>Open from URL</strong>.</p>
+        <p class="modal-desc">You can export your saved views and 3D callouts as a local <code>.cardis-review.json</code> file to share alongside your CAD file, or host the file at a public HTTPS URL and open it via <strong>Open from URL</strong>.</p>
         <div class="modal-actions">
-          <button id="share-open-url-btn" class="modal-btn modal-btn-accent" type="button">Open from URL</button>
+          <button id="share-export-review-btn" class="modal-btn modal-btn-accent" type="button">Export review JSON</button>
+          <button id="share-open-url-btn" class="modal-btn" type="button">Open from URL</button>
           <button id="share-local-close" class="modal-btn" type="button">Close</button>
         </div>
       </div>
