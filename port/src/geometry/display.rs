@@ -61,6 +61,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::bytes::{f32_le_widen, outer_dword8};
+
 use super::{facets, grid, pool, store};
 
 /// The summary block's honesty labels (the twin's ``KIND``/``SURFACE``).
@@ -203,7 +205,7 @@ fn exponent_table_like(data: &[u8], start: usize, triples: usize) -> bool {
     let mut largest = 0.0f64;
     let mut seen = 0usize;
     for index in 0..3 * triples {
-        let value = bagrep_f32(data, start + 4 * index);
+        let value = f32_le_widen(data, start + 4 * index);
         if value == 0.0 {
             continue;
         }
@@ -227,9 +229,9 @@ fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
     let mut ok = vec![0u8; size - 11];
     for (offset, flag) in ok.iter_mut().enumerate() {
         let o = lo + offset;
-        let x = bagrep_f32(data, o);
-        let y = bagrep_f32(data, o + 4);
-        let z = bagrep_f32(data, o + 8);
+        let x = f32_le_widen(data, o);
+        let y = f32_le_widen(data, o + 4);
+        let z = f32_le_widen(data, o + 8);
         *flag = (x.is_finite()
             && y.is_finite()
             && z.is_finite()
@@ -281,11 +283,7 @@ pub(crate) fn raw_block_regions_with_blocks(
     blocks: &[(usize, String)],
 ) -> Vec<(usize, usize)> {
     let size = data.len();
-    let outer = if size >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let outer = outer_dword8(data);
     let mut regions: Vec<(usize, usize)> = blocks
         .iter()
         .filter(|(_, name)| !F32_RUN_SKIP_BLOCKS.contains(&name.as_str()))
@@ -536,11 +534,7 @@ pub(crate) fn located_store_regions_with_blocks(
     data: &[u8],
     blocks: &[(usize, String)],
 ) -> Vec<(usize, usize)> {
-    let d8 = if data.len() >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let d8 = outer_dword8(data);
     let mut out: Vec<(usize, usize)> = Vec::new();
     for container in [
         store::CONTAINER_STDCONT,
@@ -577,11 +571,7 @@ pub(crate) fn bagrep_regions_with_blocks(
     blocks: &[(usize, String)],
 ) -> Vec<(usize, usize)> {
     let size = data.len();
-    let outer = if size >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let outer = outer_dword8(data);
     let mut regions: Vec<(usize, usize)> = blocks
         .iter()
         .filter(|(_, name)| BAGREP_PAYLOAD_BLOCKS.contains(&name.as_str()))
@@ -597,10 +587,6 @@ pub(crate) fn bagrep_regions_with_blocks(
 fn bagrep_clean(value: f64) -> bool {
     value.is_finite()
         && (value == 0.0 || (BAGREP_VALUE_FLOOR <= value.abs() && value.abs() <= BAGREP_VALUE_CEIL))
-}
-
-fn bagrep_f32(data: &[u8], off: usize) -> f64 {
-    f32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) as f64
 }
 
 /// Clean-f32 prefix sums per 4-byte frame (the twin's ``_BagrepClean``).
@@ -622,7 +608,7 @@ impl BagrepClean {
             prefix.push(0);
             let mut total = 0u32;
             for index in 0..count {
-                if bagrep_clean(bagrep_f32(data, lo + shift + 4 * index)) {
+                if bagrep_clean(f32_le_widen(data, lo + shift + 4 * index)) {
                     total += 1;
                 }
                 prefix.push(total);
@@ -651,7 +637,7 @@ impl BagrepClean {
 fn bagrep_nonzero(data: &[u8], start: usize, count: usize) -> f64 {
     let mut nonzero = 0usize;
     for index in 0..count {
-        if bagrep_f32(data, start + 4 * index) != 0.0 {
+        if f32_le_widen(data, start + 4 * index) != 0.0 {
             nonzero += 1;
         }
     }
@@ -661,9 +647,9 @@ fn bagrep_nonzero(data: &[u8], start: usize, count: usize) -> f64 {
 fn bagrep_max_const_run(data: &[u8], start: usize, count: usize) -> usize {
     let mut longest = 1usize;
     let mut run = 1usize;
-    let mut previous = bagrep_f32(data, start);
+    let mut previous = f32_le_widen(data, start);
     for index in 1..count {
-        let value = bagrep_f32(data, start + 4 * index);
+        let value = f32_le_widen(data, start + 4 * index);
         if value == previous {
             run += 1;
             if run > longest {
@@ -694,15 +680,15 @@ fn bagrep_header(data: &[u8], offset: usize, hi: usize) -> (usize, bool) {
             data[offset + 10],
             data[offset + 11],
         ]);
-        let sag = bagrep_f32(data, offset + 12);
+        let sag = f32_le_widen(data, offset + 12);
         if (1..=10_000_000).contains(&faces) && zero == 0 && sag > BAGREP_HEADER_FLOOR && sag <= 1.0
         {
             return (offset + 16, true);
         }
     }
     if offset + 18 <= hi {
-        let sag = bagrep_f32(data, offset + 6);
-        let angle = bagrep_f32(data, offset + 10);
+        let sag = f32_le_widen(data, offset + 6);
+        let angle = f32_le_widen(data, offset + 10);
         if data[offset + 14..offset + 18] == BAGREP_VERTEX_SIGNATURE
             && sag > BAGREP_HEADER_FLOOR
             && sag <= 1.0
@@ -721,9 +707,9 @@ fn bagrep_color_like(data: &[u8], start: usize, count: usize) -> bool {
     let mut equal = true;
     let mut values: Vec<f64> = Vec::with_capacity(3 * (count / 3));
     for index in 0..count / 3 {
-        let x = bagrep_f32(data, start + 12 * index);
-        let y = bagrep_f32(data, start + 12 * index + 4);
-        let z = bagrep_f32(data, start + 12 * index + 8);
+        let x = f32_le_widen(data, start + 12 * index);
+        let y = f32_le_widen(data, start + 12 * index + 4);
+        let z = f32_le_widen(data, start + 12 * index + 8);
         let tolerance = 1e-5 * x.abs().max(y.abs()).max(z.abs()).max(1.0);
         if (x - y).abs() > tolerance || (y - z).abs() > tolerance {
             equal = false;
@@ -851,9 +837,9 @@ pub(crate) fn scan_part_with_blocks(
             for index in 0..(count / 3) {
                 let off = start + 12 * index;
                 let point = (
-                    bagrep_f32(data, off),
-                    bagrep_f32(data, off + 4),
-                    bagrep_f32(data, off + 8),
+                    f32_le_widen(data, off),
+                    f32_le_widen(data, off + 4),
+                    f32_le_widen(data, off + 8),
                 );
                 if append_point(&mut points, point).is_some() {
                     bagrep_points += 1;
@@ -924,9 +910,9 @@ pub(crate) fn scan_part_with_blocks(
                 for index in 0..length {
                     let off = start + 12 * index;
                     let point = (
-                        bagrep_f32(data, off),
-                        bagrep_f32(data, off + 4),
-                        bagrep_f32(data, off + 8),
+                        f32_le_widen(data, off),
+                        f32_le_widen(data, off + 4),
+                        f32_le_widen(data, off + 8),
                     );
                     if append_point(&mut points, point).is_some() {
                         f32_points += 1;
@@ -1501,9 +1487,9 @@ mod tests {
             .map(|index| {
                 let off = 4 + 12 * index;
                 (
-                    bagrep_f32(&data, off),
-                    bagrep_f32(&data, off + 4),
-                    bagrep_f32(&data, off + 8),
+                    f32_le_widen(&data, off),
+                    f32_le_widen(&data, off + 4),
+                    f32_le_widen(&data, off + 8),
                 )
             })
             .collect();
