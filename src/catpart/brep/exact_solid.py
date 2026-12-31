@@ -831,7 +831,7 @@ def _float32_ulp(magnitude: float) -> float:
     return math.ldexp(1.0, math.frexp(magnitude)[1] - 24)
 
 
-def _corner_shift_limit(seed: Point) -> float:
+def _corner_shift_limit() -> float:
     """The pre-registered cp-06 displacement allowance for one corner.
 
     The cp-07c pilot's large-coordinate corners need 2.2-4.2 float32
@@ -896,7 +896,7 @@ def _surface_residuals(
 
 
 def _solve_corner(
-    surfaces: Sequence[FaceSurface], seed: Point, corner: int
+    surfaces: Sequence[FaceSurface], seed: Point
 ) -> _CornerSolve:
     """Solve one corner with the dyn-10 truncated-SVD Gauss-Newton.
 
@@ -904,7 +904,6 @@ def _solve_corner(
     a merely unattained residual, because the acceptance policy needs
     both the candidate and the seed to decide.
     """
-    del corner  # the caller names the vertex in its refusal detail
     try:
         seed_values = _surface_residuals(surfaces, seed)
     except ExactSolidError:
@@ -975,7 +974,6 @@ def _solve_tangent_corner(
     usual: _CornerSolve,
     surfaces: Sequence[FaceSurface],
     seed: Point,
-    corner: int,
     shift_limit: float,
     residual_limit: float,
 ) -> _CornerSolve:
@@ -994,7 +992,7 @@ def _solve_tangent_corner(
             plane = _tangent_line_plane(first, second)
             if plane is None:
                 continue
-            solved = _solve_corner((*surfaces, plane), seed, corner)
+            solved = _solve_corner((*surfaces, plane), seed)
             if solved.failure is not None or solved.shift_mm > shift_limit:
                 continue
             on_line = abs(_signed_distance_gradient(plane, solved.point)[0])
@@ -1045,11 +1043,11 @@ def _refit_corner(
     the accepted point and its largest residual, or raises the specific
     refusal class the renderer would use.
     """
-    solved = _solve_corner(surfaces, seed, corner)
+    solved = _solve_corner(surfaces, seed)
     point, refusal, action = _accept_corner_refit(
         solved,
         seed,
-        _corner_shift_limit(seed),
+        _corner_shift_limit(),
         _corner_residual_limit(surfaces, seed),
     )
     if refusal is not None:
@@ -5462,7 +5460,7 @@ def build_shell_topology(
                     "TOROIDAL_SURFACE",
                 )
         seed = points[corner]
-        shift_limit = _corner_shift_limit(seed)
+        shift_limit = _corner_shift_limit()
         residual_limit = _corner_residual_limit(surfaces, seed)
         if all(surface.entity == "PLANE" for surface in surfaces):
             # cp-06's exact linear 3x3 path stays byte-compatible: the
@@ -5512,10 +5510,9 @@ def build_shell_topology(
             )
         else:
             solved = _solve_tangent_corner(
-                _solve_corner(surfaces, seed, corner),
+                _solve_corner(surfaces, seed),
                 surfaces,
                 seed,
-                corner,
                 shift_limit,
                 residual_limit,
             )
@@ -5579,7 +5576,7 @@ def build_shell_topology(
             solution, refusal, action = _accept_corner_refit(
                 solved,
                 seed,
-                _corner_shift_limit(seed),
+                _corner_shift_limit(),
                 _corner_residual_limit(pair, seed),
             )
             if refusal is not None and not _seed_on_surfaces(
@@ -6243,9 +6240,7 @@ def _emit_edge_curve(
     edge: EdgeTopology,
     curve: EdgeCurveGeometry,
     vertex_refs: Mapping[int, str],
-    point_refs: Mapping[int, str],
 ) -> str:
-    del point_refs  # line geometry now carries its own CARTESIAN_POINT
     geometry_ref = _emit_curve_geometry(writer, curve)
     sense = ".T." if curve.same_sense else ".F."
     return writer.add(
@@ -6390,19 +6385,17 @@ def _emit_shell(
     curves = _rims_through_touching_vertices(topology, curves)
 
     vertex_refs: dict[int, str] = {}
-    point_refs: dict[int, str] = {}
     for corner in sorted(topology.positions):
         if corner not in topology.corners:
             continue
         point_ref = _emit_point(writer, topology.positions[corner])
-        point_refs[corner] = point_ref
         vertex_refs[corner] = writer.add(
             "VERTEX_POINT", f"VERTEX_POINT('',{point_ref})"
         )
     edge_refs: list[str] = []
     for edge, curve in zip(topology.edges, curves):
         edge_refs.append(
-            _emit_edge_curve(writer, edge, curve, vertex_refs, point_refs)
+            _emit_edge_curve(writer, edge, curve, vertex_refs)
         )
 
     face_refs: list[str] = []

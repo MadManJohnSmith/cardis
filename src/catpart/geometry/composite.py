@@ -908,7 +908,7 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
         # closes between two of them. If not, one can be of another store, or
         # read at the wrong width, and the list of the file tells. It tells too
         # when a wider reading of a record ends where another one can start.
-        spans = _short_record_spans(data, lo, hi, out)
+        spans = _short_record_spans(data, hi, out)
         counted = None
         if any(
             RECORD_START_RE.match(data, end, hi) is None
@@ -1354,7 +1354,7 @@ def unread_headers(data, lo: int, hi: int, spans) -> int:
     return sum(not _overlaps_span(reach, o, o + 1) for o in found)
 
 
-def _short_record_spans(data, lo, hi, records):
+def _short_record_spans(data, hi, records):
     """(start, end) spans of the accepted short records.
 
     The #65 exact-tiling exception's overlap guard reads these: an
@@ -2857,7 +2857,7 @@ class _PerRepAccumulator:
             parse_hi,
             elem,
             elements=elements,
-            shipped_spans=_short_record_spans(data, parse_lo, parse_hi, records),
+            shipped_spans=_short_record_spans(data, parse_hi, records),
         )
         all_refs = [
             r
@@ -2923,6 +2923,7 @@ class _PerRepAccumulator:
         *,
         node_bytes: int | None = None,
         extra_info: dict | None = None,
+        after_stats: dict | None = None,
     ) -> tuple[list, list, int, dict]:
         """Merge per-rep dup-pin welds and kept-loop triangles and
         assemble the store-level ``info`` summary dict."""
@@ -2958,6 +2959,8 @@ class _PerRepAccumulator:
         if extra_info:
             info.update(extra_info)
         info.update(self.loop_stats)
+        if after_stats:
+            info.update(after_stats)
         if self.ext_records:
             info["extended_header_records"] = self.ext_records
             info["extended_header_triangles"] = self.ext_triangles
@@ -3135,14 +3138,15 @@ def _decode_multiregion(data, lo: int, hi: int, track_faces=False):
                     f"{c1}); the multi-region reading does not resolve"
                 )
                 return None
-        extra_info: dict = {"multiregion_reps": acc.reps}
+        after_stats: dict = {}
         if extent_reps:
-            extra_info["multiregion_extent_reps"] = extent_reps
+            after_stats["multiregion_extent_reps"] = extent_reps
         if container_reps:
-            extra_info["multiregion_container_reps"] = container_reps
+            after_stats["multiregion_container_reps"] = container_reps
         points, triangles, degenerate, info = acc.finish(
             "identity-multiregion",
-            extra_info=extra_info,
+            extra_info={"multiregion_reps": acc.reps},
+            after_stats=after_stats,
         )
         return (points, triangles, degenerate, info, tuple(acc.space_offsets))
 
@@ -3687,7 +3691,7 @@ def decode_composite_store(
         hi,
         elem_decl,
         elements=elements,
-        shipped_spans=_short_record_spans(data, lo, hi, records),
+        shipped_spans=_short_record_spans(data, hi, records),
     )
     all_refs = [r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs]
     all_refs += [r for rec in extended for r in rec.refs]
@@ -4287,7 +4291,7 @@ def decode_record_sets(data, span, groups=(), *, track_faces=False):
             c1,
             elements=record["elements"],
             shipped_spans=_short_record_spans(
-                data, region_end, territory_end, records
+                data, territory_end, records
             ),
         )
         grefs = [r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs]
@@ -4477,7 +4481,7 @@ def _walk_mismatch(payload: bytes, elem_decl: int):
     return None
 
 
-def decode_raw_array(payload: bytes, elem_decl: int, poolv, *, track_faces: bool = False):
+def decode_raw_array(payload: bytes, elem_decl: int, poolv):
     """The raw-array reading of a walk-mismatch list-node payload
     (stage-4a law, ported from ``classify_residue_family.py --raw`` and
     the committed start rule — not re-derived).
@@ -4599,7 +4603,7 @@ def _decode_raw_array(
         hi,
         elem_decl,
         elements=elements,
-        shipped_spans=_short_record_spans(data, lo, hi, records),
+        shipped_spans=_short_record_spans(data, hi, records),
     )
     all_refs = [
         r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs
@@ -5226,13 +5230,14 @@ def _decode_mixedwrite(
         "rep_reasons": reps_unexported,
         "rep_laws": law_counts,
     }
-    if unabsorbed_surplus:
-        extra_info["pool_vertices_unabsorbed_surplus"] = unabsorbed_surplus
-    return acc.finish(
+    points, triangles, degenerate, info = acc.finish(
         "identity-mixedwrite-reps",
         node_bytes=node_bytes,
         extra_info=extra_info,
     )
+    if unabsorbed_surplus:
+        info["pool_vertices_unabsorbed_surplus"] = unabsorbed_surplus
+    return points, triangles, degenerate, info
 
 
 def _cross_zero(a, b, c):
