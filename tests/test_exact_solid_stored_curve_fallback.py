@@ -261,3 +261,40 @@ def test_with_stored_curves_context_manager() -> None:
     with es.with_stored_curves((stored,)):
         assert es._STORED_CURVES.get() == (stored,)
     assert es._STORED_CURVES.get() == ()
+
+
+@pytest.mark.parametrize("direction", [1.0, -1.0])
+def test_closed_stored_curve_edge_runs_the_way_its_chain_runs(
+    direction: float,
+) -> None:
+    """A closed edge takes its direction from the chain, not from the curve."""
+    cyl, plane, _chain, arc = _cylinder_plane_intersection_fixture()
+
+    def on_ellipse(theta: float) -> tuple[float, float, float]:
+        return (5.0 * math.cos(theta), 5.0 * math.sin(theta), 2.5 * math.cos(theta))
+
+    # The whole ellipse, parameterised counter-clockwise about +Z.
+    control, full_knots = es._interpolate_spline(
+        [on_ellipse(2.0 * math.pi * i / 64.0) for i in range(65)], 3
+    )
+    distinct = sorted(set(full_knots))
+    stored = StoredCurve(
+        degree=arc.degree,
+        knots=tuple(distinct),
+        multiplicities=tuple(full_knots.count(k) for k in distinct),
+        poles=control,
+        used=(distinct[0], distinct[-1]),
+    )
+    # The chain starts away from the curve's own seam and goes once around.
+    chain = [on_ellipse(1.0 + direction * 2.0 * math.pi * i / 8.0) for i in range(9)]
+    vertex = chain[0]
+
+    edge = es._stored_curve_edge(
+        cyl, plane, chain, vertex, vertex, (stored,), tolerance=1e-2
+    )
+
+    assert edge is not None
+    assert edge.closed
+    assert edge.same_sense
+    angles = es._unwrapped_angles([math.atan2(y, x) for x, y, _z in edge.control_points])
+    assert angles[-1] - angles[0] == pytest.approx(direction * 2.0 * math.pi)
