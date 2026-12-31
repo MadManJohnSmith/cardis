@@ -41,6 +41,7 @@ const MOST_BEFORE: i64 = 8;
 const BEFORE_MARK: i32 = i32::MIN;
 const AFTER_MARK: i32 = i32::MAX;
 const MAX_WRAPPER_HOPS: usize = 4;
+const MAX_CURVE_LIMIT_HOPS: usize = 16;
 
 fn e5_class(framed_class: u8) -> Option<u16> {
     Some(match framed_class {
@@ -605,6 +606,13 @@ fn counted_lane(body: &[u8], at: usize) -> Option<CountedLane> {
     Some((degree, knots, counts, end))
 }
 
+/// A lane of a curve, whose first segment is one of its knots. A surface lane
+/// does not use that number, so [`lane`] does not check it.
+fn curve_lane(tail: &[u8], at: usize, by_id: bool) -> Option<Lane> {
+    lane(tail, at, by_id)
+        .filter(|found| usize::try_from(found.3).is_ok_and(|base| base < found.1.len()))
+}
+
 fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
     if !by_id && let Some((degree, knots, counts, end)) = counted_lane(tail, at) {
         let base = if tail[at + 8] != 0 {
@@ -691,7 +699,7 @@ fn tail_spline_form(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     {
         return Some(tail[..(tail.len() / 60) * 60 + 42].to_vec());
     }
-    let (degree, knots, counts, base, end) = lane(tail, 0, by_id)?;
+    let (degree, knots, counts, base, end) = curve_lane(tail, 0, by_id)?;
     let n = knots.len();
     if degree != 5 || counts != usual_mults(5, n) {
         return None;
@@ -742,13 +750,15 @@ fn tail_pole_form(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     } else {
         None
     };
-    let parsed = head_len.and_then(|hl| lane(tail, hl, hl == 1).or_else(|| lane(tail, hl, false)));
+    let parsed = head_len
+        .and_then(|hl| curve_lane(tail, hl, hl == 1).or_else(|| curve_lane(tail, hl, false)));
     let Some((degree, knots, counts, base, end)) = parsed else {
         return if by_id { Some(tail.to_vec()) } else { None };
     };
     let n = knots.len();
-    let mult_sum: usize = counts.iter().map(|&c| c as usize).sum();
-    let pole_count = mult_sum.checked_sub(degree + 1)?;
+    let mult_sum: u128 = counts.iter().map(|&c| c as u128).sum();
+    let mult_sum = usize::try_from(mult_sum).ok()?;
+    let pole_count = mult_sum.checked_sub(degree.checked_add(1)?)?;
     let poles = 16usize.checked_mul(pole_count)?;
     if tail.len() < end.checked_add(poles)? {
         return None;
@@ -781,8 +791,9 @@ fn tail_spline_surface(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
         };
         at = next_at;
         let n = knots.len();
-        let mult_sum: usize = counts.iter().map(|&c| c as usize).sum();
-        size = size.checked_mul(mult_sum.checked_sub(degree + 1)?)?;
+        let mult_sum: u128 = counts.iter().map(|&c| c as u128).sum();
+        let mult_sum = usize::try_from(mult_sum).ok()?;
+        size = size.checked_mul(mult_sum.checked_sub(degree.checked_add(1)?)?)?;
         out.extend_from_slice(&(degree as u32).to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
@@ -806,7 +817,8 @@ fn tail_spline_surface(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
             let begin = at + marker.len();
             let stride = if rational != 0 { 32usize } else { 24usize };
             if let Some(pole_bytes) = stride.checked_mul(size)
-                && let Some(rem) = tail.len().checked_sub(begin + pole_bytes)
+                && let Some(pole_end) = begin.checked_add(pole_bytes)
+                && let Some(rem) = tail.len().checked_sub(pole_end)
                 && ends.contains(&rem)
             {
                 out.extend_from_slice(&rational.to_le_bytes());
@@ -1156,17 +1168,24 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
         let mut found = [0.0f64; 4];
         let mut at = 1usize;
         for lane_idx in 0..2 {
-            if at + 20 > payload.len() {
+            let count_off = at.checked_add(12)?;
+            let first_off = at.checked_add(20)?;
+            let first_end = at.checked_add(28)?;
+            if first_end > payload.len() {
                 return None;
             }
-            let count = u32_le(payload, at + 12) as usize;
-            let last_off = at + 12 + 8 * count;
-            if count < 2 || last_off + 8 > payload.len() {
+            let count = u32_le(payload, count_off) as usize;
+            if count < 2 {
                 return None;
             }
-            found[2 * lane_idx] = f64_le(payload, at + 20);
+            let last_off = count_off.checked_add(count.checked_mul(8)?)?;
+            let last_end = last_off.checked_add(8)?;
+            if last_end > payload.len() {
+                return None;
+            }
+            found[2 * lane_idx] = f64_le(payload, first_off);
             found[2 * lane_idx + 1] = f64_le(payload, last_off);
-            at += 20 + 12 * count;
+            at = first_off.checked_add(count.checked_mul(12)?)?;
         }
         return Some(found);
     }
@@ -1269,17 +1288,31 @@ fn short_line(tail: &[u8], extent: Option<[f64; 4]>) -> Option<Vec<u8>> {
 }
 
 fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> {
-    let (cls, payload) = records.get(place)?;
-    if cls == CURVE {
-        let (forms, end) = e5_tokens::references(payload, TagMode::All)?;
-        if forms.len() == 1 {
-            return curve_limit(records, forms[0], high);
+    let mut current = place;
+    let mut seen = HashSet::new();
+    let (cls, payload) = {
+        let mut resolved = None;
+        for _ in 0..=MAX_CURVE_LIMIT_HOPS {
+            let (cls, payload) = records.get(current)?;
+            if cls == CURVE {
+                let (forms, end) = e5_tokens::references(payload, TagMode::All)?;
+                if forms.len() == 1 {
+                    if !seen.insert(current) {
+                        return None;
+                    }
+                    current = forms[0];
+                    continue;
+                }
+                if payload.len() < end.checked_add(19)? {
+                    return None;
+                }
+                return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
+            }
+            resolved = Some((cls, payload));
+            break;
         }
-        if payload.len() < end.checked_add(19)? {
-            return None;
-        }
-        return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
-    }
+        resolved?
+    };
     if !matches!(cls, 0xA0 | 0x96 | 0x97 | 0x98) {
         return None;
     }
@@ -1295,16 +1328,14 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
     }
     let mut value = f64_le(payload, begin + if high { 8 } else { 0 });
     if cls == 0xA0 {
-        let base_end = named_end.checked_add(20)?;
-        if base_end > payload.len() {
+        let knots_start = named_end.checked_add(20)?;
+        if knots_start > payload.len() {
             return None;
         }
-        let base = i32_le(payload, named_end + 16);
-        let knot_off_i64 = i64::try_from(base_end)
-            .ok()?
-            .checked_add(i64::from(base).checked_mul(8)?)?;
-        let knot_off = usize::try_from(knot_off_i64).ok()?;
-        if knot_off.checked_add(8)? > payload.len() {
+        let base = usize::try_from(i32_le(payload, named_end + 16)).ok()?;
+        let knot_off = base.checked_mul(8)?.checked_add(knots_start)?;
+        let knot_end = knot_off.checked_add(8)?;
+        if knot_end > payload.len() {
             return None;
         }
         value -= f64_le(payload, knot_off);
@@ -1690,6 +1721,238 @@ pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
 mod tests {
     use super::*;
 
+    fn compact(value: u32) -> Vec<u8> {
+        if value < 0x80 {
+            vec![(0x80 + value) as u8]
+        } else if value < 0x100 {
+            vec![0x08, value as u8]
+        } else if value < 0x10000 {
+            let mut out = vec![0x18];
+            out.extend_from_slice(&(value as u16).to_le_bytes());
+            out
+        } else {
+            let mut out = vec![0x78];
+            out.extend_from_slice(&value.to_le_bytes());
+            out
+        }
+    }
+
+    fn in_prt_cont(stream: &[u8]) -> Vec<u8> {
+        let mut data = b"V5_CFV2\x00".to_vec();
+        data.extend_from_slice(&[0u8; 24]);
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend_from_slice(&[0u8; 10]);
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+        data.extend_from_slice(&[0u8; 64]);
+        data.extend_from_slice(stream);
+        data
+    }
+
+    fn frame_record(token: u8, cls: u8, refs: &[u32], tail: &[u8]) -> Vec<u8> {
+        let mut payload = compact(refs.len() as u32);
+        for &r in refs {
+            payload.extend_from_slice(&compact(r));
+        }
+        payload.extend_from_slice(tail);
+        let mut out = vec![0xB2, 0x03, cls, payload.len() as u8, token];
+        out.extend_from_slice(&payload);
+        out
+    }
+
+    fn terminal_curve_payload(low: f64, high: f64) -> Vec<u8> {
+        let mut payload = named(&[100, 101]);
+        payload.extend_from_slice(&[0u8; 3]);
+        payload.extend_from_slice(&low.to_le_bytes());
+        payload.extend_from_slice(&high.to_le_bytes());
+        payload
+    }
+
+    fn e7_lane(count: u32, first: f64, last: f64) -> Vec<u8> {
+        let mut lane = vec![0u8; 20];
+        lane[12..16].copy_from_slice(&count.to_le_bytes());
+        let n = count as usize;
+        for i in 0..n {
+            let v = if i == 0 {
+                first
+            } else if i + 1 == n {
+                last
+            } else {
+                0.5 * (first + last)
+            };
+            lane.extend_from_slice(&v.to_le_bytes());
+        }
+        lane.extend_from_slice(&vec![0u8; 4 * n]);
+        lane
+    }
+
+    #[test]
+    fn surface_extent_e7_valid_returns_limits() {
+        let mut payload = vec![0x80u8];
+        payload.extend_from_slice(&e7_lane(3, 1.0, 5.0));
+        payload.extend_from_slice(&e7_lane(2, -2.0, 4.0));
+        let mut records = OrderedRecords::new();
+        records.insert(1, 0xE7, payload);
+        assert_eq!(surface_extent(&records, 1), Some([1.0, 5.0, -2.0, 4.0]));
+    }
+
+    #[test]
+    fn surface_extent_e7_rejects_overflow_and_bad_counts() {
+        for bad_count in [0u32, 1, 0x1FFF_FFFE, u32::MAX] {
+            let mut payload = vec![0x80u8];
+            payload.extend_from_slice(&[0xFF; 12]);
+            payload.extend_from_slice(&bad_count.to_le_bytes());
+            payload.extend_from_slice(&[0u8; 12]);
+            let mut records = OrderedRecords::new();
+            records.insert(1, 0xE7, payload);
+            assert_eq!(
+                surface_extent(&records, 1),
+                None,
+                "count={bad_count:#x} must return None"
+            );
+        }
+    }
+
+    #[test]
+    fn surface_extent_rejects_truncated_c8_and_e7() {
+        let mut records = OrderedRecords::new();
+        // Truncated 0xC8 (needs >= 105 bytes; includes 80-byte reproducer size).
+        records.insert(1, 0xC8, vec![0x80u8; 80]);
+        assert_eq!(surface_extent(&records, 1), None);
+        records.insert(2, 0xC8, vec![0x80u8; 104]);
+        assert_eq!(surface_extent(&records, 2), None);
+
+        // Truncated 0xE7 before first double (at + 28 > len).
+        records.insert(3, 0xE7, vec![0x80u8; 28]);
+        assert_eq!(surface_extent(&records, 3), None);
+
+        // Truncated 0xE7 in second lane.
+        let mut second_lane_short = vec![0x80u8];
+        second_lane_short.extend_from_slice(&e7_lane(2, 0.0, 1.0));
+        second_lane_short.extend_from_slice(&[0u8; 20]);
+        records.insert(4, 0xE7, second_lane_short);
+        assert_eq!(surface_extent(&records, 4), None);
+    }
+
+    #[test]
+    fn decode_overflowing_e7_stream_returns_none() {
+        let mut tail_e7 = vec![0xFFu8; 12];
+        tail_e7.extend_from_slice(&0x1FFF_FFFEu32.to_le_bytes());
+        tail_e7.extend_from_slice(&[0u8; 12]);
+        let mut rec1 = vec![0xB2, 0x03, 0x34, (1 + tail_e7.len()) as u8, 1, 0x80];
+        rec1.extend_from_slice(&tail_e7);
+
+        let mut rec2 = vec![0xB2, 0x03, 0x18, 11, 2, 0x81, 0x81, 0x04];
+        rec2.extend_from_slice(&[0u8; 8]);
+        let rec3 = vec![0xB2, 0x03, 0x37, 1, 3, 0x80];
+        let rec4 = vec![0xB2, 0x03, 0x37, 1, 4, 0x80];
+
+        let mut data = Vec::new();
+        data.extend_from_slice(&rec1);
+        data.extend_from_slice(&rec2);
+        data.extend_from_slice(&rec3);
+        data.extend_from_slice(&rec4);
+        let data = in_prt_cont(&data);
+
+        assert!(read_framed_records(&data).get(1).is_some());
+        assert!(decode(&data).is_none());
+    }
+
+    #[test]
+    fn curve_limit_rejects_self_cycle_and_multi_hop_cycle() {
+        let mut self_cycle = OrderedRecords::new();
+        self_cycle.insert(1, CURVE, named(&[1]));
+        assert_eq!(curve_limit(&self_cycle, 1, false), None);
+        assert_eq!(curve_limit(&self_cycle, 1, true), None);
+
+        let mut two_cycle = OrderedRecords::new();
+        two_cycle.insert(1, CURVE, named(&[2]));
+        two_cycle.insert(2, CURVE, named(&[1]));
+        assert_eq!(curve_limit(&two_cycle, 1, false), None);
+        assert_eq!(curve_limit(&two_cycle, 1, true), None);
+    }
+
+    #[test]
+    fn curve_limit_enforces_hop_bound() {
+        let mut at_limit = OrderedRecords::new();
+        let hops = MAX_CURVE_LIMIT_HOPS as u32;
+        for id in 1..=hops {
+            at_limit.insert(id, CURVE, named(&[id + 1]));
+        }
+        at_limit.insert(hops + 1, CURVE, terminal_curve_payload(-2.5, 7.25));
+        assert_eq!(curve_limit(&at_limit, 1, false), Some(-2.5));
+        assert_eq!(curve_limit(&at_limit, 1, true), Some(7.25));
+
+        let mut over_limit = OrderedRecords::new();
+        for id in 1..=(hops + 1) {
+            over_limit.insert(id, CURVE, named(&[id + 1]));
+        }
+        over_limit.insert(hops + 2, CURVE, terminal_curve_payload(-2.5, 7.25));
+        assert_eq!(curve_limit(&over_limit, 1, false), None);
+        assert_eq!(curve_limit(&over_limit, 1, true), None);
+    }
+
+    #[test]
+    fn framed_self_referencing_curve_fails_closed_without_stack_overflow() {
+        let mut stream = Vec::new();
+        stream.extend_from_slice(&frame_record(1, 0x23, &[1], &[]));
+        stream.extend_from_slice(&frame_record(2, 0x06, &[1, 1], &[0x14]));
+        stream.extend_from_slice(&frame_record(3, 0x60, &[], &[]));
+        stream.extend_from_slice(&frame_record(4, 0x60, &[], &[]));
+
+        let stream = in_prt_cont(&stream);
+        let records = read_framed_records(&stream);
+        assert!(records.get(1).is_some());
+        assert!(records.get(2).is_none());
+        assert!(decode(&stream).is_none());
+    }
+
+    #[test]
+    fn curve_lane_rejects_out_of_range_base() {
+        let build_counted = |base: i32| {
+            let mut tail = Vec::new();
+            tail.extend_from_slice(&5u32.to_le_bytes());
+            tail.extend_from_slice(&2u32.to_le_bytes());
+            tail.push(0u8);
+            tail.extend_from_slice(&base.to_le_bytes());
+            tail.extend_from_slice(&0.0f64.to_le_bytes());
+            tail.extend_from_slice(&1.0f64.to_le_bytes());
+            tail.push(1u8);
+            tail
+        };
+        assert!(curve_lane(&build_counted(0), 0, false).is_some());
+        assert!(curve_lane(&build_counted(1), 0, false).is_some());
+        assert!(curve_lane(&build_counted(-1), 0, false).is_none());
+        assert!(curve_lane(&build_counted(2), 0, false).is_none());
+        // A surface lane does not use the number, so it does not gate the decode.
+        assert!(lane(&build_counted(2), 0, false).is_some());
+
+        let encode_signed = |v: i64| -> Vec<u8> {
+            let (mag, sign) = if v >= 0 {
+                (v as u64, 0u8)
+            } else {
+                ((-v - 1) as u64, 2u8)
+            };
+            assert!(mag < 64);
+            vec![((mag as u8) << 2) | 1 | sign]
+        };
+        let build_by_id = |base: i64| {
+            let mut tail = Vec::new();
+            for v in [5, 0, 0, 2, base] {
+                tail.extend_from_slice(&encode_signed(v));
+            }
+            tail.extend_from_slice(&0.0f64.to_le_bytes());
+            tail.extend_from_slice(&1.0f64.to_le_bytes());
+            tail.extend_from_slice(&encode_signed(6));
+            tail.extend_from_slice(&encode_signed(6));
+            tail
+        };
+        assert!(curve_lane(&build_by_id(0), 0, true).is_some());
+        assert!(curve_lane(&build_by_id(-4), 0, true).is_none());
+        assert!(curve_lane(&build_by_id(2), 0, true).is_none());
+        assert!(lane(&build_by_id(2), 0, true).is_some());
+    }
+
     fn make_a0_payload(refs: &[u32], base: i32, knots: &[f64], low: f64, high: f64) -> Vec<u8> {
         let mut payload = named(refs);
         payload.extend_from_slice(&[0u8; 16]);
@@ -1842,5 +2105,72 @@ mod tests {
         let mut empty_refs_8 = vec![0x80];
         empty_refs_8.extend_from_slice(&[0u8; 8]);
         assert!(decode(&minimal_framed_line_part(&empty_refs_8)).is_none());
+    }
+
+    #[test]
+    fn surface_extent_e7_rejects_overflow_and_short_payloads() {
+        let mut records = OrderedRecords::new();
+
+        // 21-byte 0xE7 payload with count = 0x20000000 (wraps 8 * count on 32-bit wasm32).
+        let mut wrap_e7 = vec![0x80];
+        wrap_e7.extend_from_slice(&[0u8; 12]);
+        wrap_e7.extend_from_slice(&0x2000_0000u32.to_le_bytes());
+        wrap_e7.extend_from_slice(&[0u8; 4]);
+        assert_eq!(wrap_e7.len(), 21);
+        records.insert(1, 0xE7, wrap_e7);
+        assert_eq!(surface_extent(&records, 1), None);
+
+        // Short payload with enough room for count (at + 20) but not first double (at + 28).
+        let mut short_first = vec![0x80];
+        short_first.extend_from_slice(&[0u8; 12]);
+        short_first.extend_from_slice(&2u32.to_le_bytes());
+        short_first.extend_from_slice(&[0u8; 8]);
+        assert_eq!(short_first.len(), 25);
+        records.insert(2, 0xE7, short_first);
+        assert_eq!(surface_extent(&records, 2), None);
+
+        // count < 2 is rejected even when payload has plenty of room.
+        let mut count_one = vec![0x80];
+        count_one.extend_from_slice(&[0u8; 12]);
+        count_one.extend_from_slice(&1u32.to_le_bytes());
+        count_one.extend_from_slice(&[0u8; 64]);
+        records.insert(3, 0xE7, count_one);
+        assert_eq!(surface_extent(&records, 3), None);
+
+        // Valid two-lane 0xE7 payload still succeeds.
+        let mut valid_e7 = vec![0x80];
+        for (low, high) in [(1.5f64, 4.5f64), (-2.0f64, 8.0f64)] {
+            valid_e7.extend_from_slice(&[0u8; 12]);
+            valid_e7.extend_from_slice(&2u32.to_le_bytes());
+            valid_e7.extend_from_slice(&[0u8; 4]);
+            valid_e7.extend_from_slice(&low.to_le_bytes());
+            valid_e7.extend_from_slice(&high.to_le_bytes());
+            valid_e7.extend_from_slice(&[0u8; 8]); // two u32 multiplicities
+        }
+        records.insert(4, 0xE7, valid_e7);
+        assert_eq!(surface_extent(&records, 4), Some([1.5, 4.5, -2.0, 8.0]));
+    }
+
+    #[test]
+    fn decode_fails_closed_on_e7_count_overflow_stream() {
+        let mut tail_e7 = vec![0u8; 12];
+        tail_e7.extend_from_slice(&0x2000_0000u32.to_le_bytes());
+        tail_e7.extend_from_slice(&[0u8; 4]);
+
+        let mut data = Vec::new();
+        data.extend_from_slice(b"V5_CFV2\x00");
+        data.extend_from_slice(&[0u8; 24]);
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend_from_slice(&[0u8; 10]);
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+        data.extend_from_slice(&[0u8; 64]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x34, (1 + tail_e7.len()) as u8, 1, 0x80]);
+        data.extend_from_slice(&tail_e7);
+        data.extend_from_slice(&[0xB2, 0x03, 0x18, 3, 2, 0x81, 0x81, 0x04]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x5F, 1, 3, 0x80]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x5F, 1, 4, 0x80]);
+
+        assert!(decode(&data).is_none());
     }
 }
