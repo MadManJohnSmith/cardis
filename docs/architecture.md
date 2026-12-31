@@ -10,7 +10,7 @@ parity.
 
 | Path | Contents |
 |---|---|
-| `src/catpart/` | Python reference implementation and the `catpart-*` command-line tools |
+| `src/catpart/` | Python reference implementation and the unified `cardis` CLI |
 | `port/` | Rust → WASM port powering the browser viewer (toolchain pinned in `port/rust-toolchain.toml`) |
 | `site/` | Project site, evidence pages and the browser viewer, published to the `gh-pages` branch |
 | `docs/` | Format docs, ROADMAP, ADRs, specs, dated evidence notes |

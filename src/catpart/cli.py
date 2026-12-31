@@ -735,7 +735,10 @@ def main_rewrite(argv: list[str] | None = None) -> int:
 
 _PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
     ("inspect", "Inspect a .CATPart/.CATProduct file and emit schema-v1 JSON"),
-    ("export", "Export decoded geometry as a binary PLY and emit a JSON summary"),
+    (
+        "export",
+        "Export decoded geometry as binary PLY, STL, OBJ, or GLB (single file or batch directory) and emit a JSON summary",
+    ),
     ("describe", "Describe a .CATPart/.CATProduct as prompt text or describe-v1 JSON"),
     ("diff", "Compare two .CATPart/.CATProduct documents"),
     ("assembly", "Build the assembly graph of a .CATProduct"),
