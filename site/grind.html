@@ -75,7 +75,25 @@
     <summary>Technical details<span class="tech-sub">Internal milestone shorthand and run IDs</span></summary>
     <p class="lede">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80% on 2026-11-13. Latest run ID: <code>20261226T015858Z-7b6820</code> vs <code>20261212T020324Z-9a461f</code>.</p>
   </details>
+  <div class="tl-toolbar" id="tl-toolbar">
+    <div class="tl-chips" id="tl-chips" role="group" aria-label="Filter working log by category"></div>
+    <div class="tl-controls">
+      <div class="tl-search-wrap">
+        <svg class="tl-search-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clip-rule="evenodd"/></svg>
+        <input class="tl-search" id="tl-search" type="search" placeholder="Search log entries..." aria-label="Search working log entries" autocomplete="off">
+        <button class="tl-search-clear" id="tl-search-clear" type="button" hidden aria-label="Clear search">Clear</button>
+      </div>
+      <button class="tl-sort" id="tl-sort" type="button" aria-pressed="false">
+        <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M2.24 6.8a.75.75 0 0 0 1.06-.04l1.95-2.1v8.59a.75.75 0 0 0 1.5 0V4.66l1.95 2.1a.75.75 0 1 0 1.1-1.02l-3.25-3.5a.75.75 0 0 0-1.1 0L2.2 5.74a.75.75 0 0 0 .04 1.06Zm8 6.4a.75.75 0 0 0-.04 1.06l3.25 3.5a.75.75 0 0 0 1.1 0l3.25-3.5a.75.75 0 1 0-1.1-1.02l-1.95 2.1V6.75a.75.75 0 0 0-1.5 0v8.59l-1.95-2.1a.75.75 0 0 0-1.06-.04Z" clip-rule="evenodd"/></svg>
+        <span id="tl-sort-label">Newest first</span>
+      </button>
+    </div>
+  </div>
+  <p class="tl-summary" id="tl-summary" aria-live="polite"></p>
   <div class="tl" id="tl"></div>
+  <div class="tl-more-wrap" id="tl-more-wrap" hidden>
+    <button class="tl-more" id="tl-more" type="button">Show more entries</button>
+  </div>
 
   <h2 class="section">Where the remaining failures are</h2>
   <p class="section-sub" id="cls-sub"></p>
@@ -95,26 +113,182 @@
 <script>
 (function () {
   var D = window.GRIND_DATA || { timeline: [], classes: {} };
+  var KIND_ORDER = ["all", "row", "law", "census", "work", "todo"];
   var KIND_LABEL = {
-    law: { t: "decoder update", c: "var(--accent-ink)" },
-    row: { t: "measurement accepted", c: "var(--good)" },
-    census: { t: "analysis / ruled out", c: "var(--warn)" },
-    work: { t: "tooling update", c: "var(--ink)" },
-    todo: { t: "queued", c: "var(--ink-faint)" },
+    all: { chip: "All", t: "all" },
+    row: { chip: "Measurement accepted", t: "measurement accepted" },
+    law: { chip: "Decoder update", t: "decoder update" },
+    census: { chip: "Analysis / ruled out", t: "analysis / ruled out" },
+    work: { chip: "Tooling update", t: "tooling update" },
+    todo: { chip: "Queued", t: "queued" },
   };
-  document.getElementById("tl").innerHTML = D.timeline.map(function (e) {
+  var PAGE_SIZE = 12;
+  var state = { kind: "all", query: "", newestFirst: true, limit: PAGE_SIZE };
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  var tlEl = document.getElementById("tl");
+  var chipsEl = document.getElementById("tl-chips");
+  var searchEl = document.getElementById("tl-search");
+  var clearEl = document.getElementById("tl-search-clear");
+  var sortEl = document.getElementById("tl-sort");
+  var sortLabelEl = document.getElementById("tl-sort-label");
+  var summaryEl = document.getElementById("tl-summary");
+  var moreWrapEl = document.getElementById("tl-more-wrap");
+  var moreEl = document.getElementById("tl-more");
+
+  var rawTimeline = Array.isArray(D.timeline) ? D.timeline.slice() : [];
+
+  function matchesQuery(entry, q) {
+    if (!q) return true;
+    var k = KIND_LABEL[entry.kind] || KIND_LABEL.law;
+    var hay = [entry.date, entry.stage, entry.text, entry.run, entry.commit, k.t, k.chip]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  function renderChips(q) {
+    if (!chipsEl) return;
+    var counts = { all: 0, row: 0, law: 0, census: 0, work: 0, todo: 0 };
+    rawTimeline.forEach(function (e) {
+      if (!matchesQuery(e, q)) return;
+      counts.all += 1;
+      if (Object.prototype.hasOwnProperty.call(counts, e.kind)) counts[e.kind] += 1;
+    });
+    chipsEl.innerHTML = KIND_ORDER.map(function (kind) {
+      var active = state.kind === kind;
+      return '<button type="button" class="tl-chip" data-kind="' + kind + '" aria-pressed="' + (active ? "true" : "false") + '">' +
+        esc(KIND_LABEL[kind].chip) + " (" + counts[kind] + ")</button>";
+    }).join("");
+  }
+
+  function renderEntry(e) {
     var k = KIND_LABEL[e.kind] || KIND_LABEL.law;
     var ref = [];
-    if (e.run) ref.push("run " + e.run);
-    if (e.commit) ref.push('<a href="https://github.com/MadManJohnSmith/cardis/commit/' + e.commit + '">' + e.commit + "</a>");
-    return '<div class="tl-entry kind-' + e.kind + '">' +
-      '<div class="tl-head"><span class="tl-date">' + e.date + '</span>' +
-      '<span class="tl-stage">' + e.stage + '</span>' +
-      '<span style="font-size:12px;color:' + k.c + '">' + k.t + "</span></div>" +
-      '<div class="tl-text">' + e.text + "</div>" +
-      (ref.length ? '<div class="tl-ref">' + ref.join(" · ") + "</div>" : "") +
-      "</div>";
-  }).join("");
+    if (e.run) ref.push("run " + esc(e.run));
+    if (e.commit) ref.push('<a href="https://github.com/MadManJohnSmith/cardis/commit/' + encodeURIComponent(e.commit) + '">' + esc(e.commit) + "</a>");
+    return '<article class="tl-entry kind-' + esc(e.kind) + '">' +
+      '<div class="tl-head">' +
+        '<div class="tl-head-main">' +
+          '<time class="tl-date">' + esc(e.date) + '</time>' +
+          '<span class="tl-stage">' + esc(e.stage) + '</span>' +
+        '</div>' +
+        '<span class="tl-kind kind-' + esc(e.kind) + '">' + esc(k.t) + '</span>' +
+      '</div>' +
+      '<div class="tl-text">' + esc(e.text) + '</div>' +
+      (ref.length ? '<div class="tl-ref">' + ref.join(" · ") + '</div>' : '') +
+      '</article>';
+  }
+
+  function renderTimeline() {
+    var q = state.query.trim().toLowerCase();
+    renderChips(q);
+    var ordered = state.newestFirst ? rawTimeline.slice().reverse() : rawTimeline.slice();
+    var filtered = ordered.filter(function (e) {
+      if (state.kind !== "all" && e.kind !== state.kind) return false;
+      return matchesQuery(e, q);
+    });
+    var total = filtered.length;
+    var shown = Math.min(state.limit, total);
+
+    if (summaryEl) {
+      summaryEl.textContent = "Showing " + shown + " of " + total + (total === 1 ? " entry" : " entries");
+    }
+    if (clearEl) {
+      clearEl.hidden = !state.query;
+    }
+    if (sortEl) {
+      sortEl.setAttribute("aria-pressed", state.newestFirst ? "false" : "true");
+    }
+    if (sortLabelEl) {
+      sortLabelEl.textContent = state.newestFirst ? "Newest first" : "Oldest first";
+    }
+    if (tlEl) {
+      if (!total) {
+        var detail = q ? ' for "' + esc(state.query.trim()) + '"' : "";
+        tlEl.innerHTML =
+          '<div class="tl-empty" role="status">' +
+            '<p>No working log entries match the current filters' + detail + '.</p>' +
+            '<button type="button" class="tl-reset" id="tl-reset">Reset filters</button>' +
+          '</div>';
+      } else {
+        tlEl.innerHTML = filtered.slice(0, shown).map(renderEntry).join("");
+      }
+    }
+    if (moreWrapEl && moreEl) {
+      var remaining = total - shown;
+      moreWrapEl.hidden = remaining <= 0;
+      if (remaining > 0) {
+        moreEl.textContent = "Show more entries (" + remaining + " remaining)";
+      }
+    }
+  }
+
+  function resetFilters() {
+    state.kind = "all";
+    state.query = "";
+    state.limit = PAGE_SIZE;
+    if (searchEl) searchEl.value = "";
+    renderTimeline();
+    if (searchEl && typeof searchEl.focus === "function") searchEl.focus();
+  }
+
+  if (chipsEl && typeof chipsEl.addEventListener === "function") {
+    chipsEl.addEventListener("click", function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-kind]") : null;
+      if (!btn) return;
+      state.kind = btn.getAttribute("data-kind") || "all";
+      state.limit = PAGE_SIZE;
+      renderTimeline();
+    });
+  }
+  if (searchEl && typeof searchEl.addEventListener === "function") {
+    searchEl.addEventListener("input", function () {
+      state.query = searchEl.value || "";
+      state.limit = PAGE_SIZE;
+      renderTimeline();
+    });
+  }
+  if (clearEl && typeof clearEl.addEventListener === "function") {
+    clearEl.addEventListener("click", function () {
+      state.query = "";
+      state.limit = PAGE_SIZE;
+      if (searchEl) {
+        searchEl.value = "";
+        if (typeof searchEl.focus === "function") searchEl.focus();
+      }
+      renderTimeline();
+    });
+  }
+  if (sortEl && typeof sortEl.addEventListener === "function") {
+    sortEl.addEventListener("click", function () {
+      state.newestFirst = !state.newestFirst;
+      state.limit = PAGE_SIZE;
+      renderTimeline();
+    });
+  }
+  if (moreEl && typeof moreEl.addEventListener === "function") {
+    moreEl.addEventListener("click", function () {
+      state.limit += PAGE_SIZE;
+      renderTimeline();
+    });
+  }
+  if (tlEl && typeof tlEl.addEventListener === "function") {
+    tlEl.addEventListener("click", function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest("#tl-reset") : null;
+      if (btn) resetFilters();
+    });
+  }
+
+  renderTimeline();
 
   var c = D.classes;
   var lr = c.latest_row;
@@ -183,66 +357,366 @@
 (function () {
   var doc = window.FITNESS_HISTORY;
   var runs = doc && doc.runs ? doc.runs : [];
-  var l2 = runs.filter(function (r) { return r.l2; });
-  var last = runs.length ? runs[runs.length - 1] : null;
-
-  var W = 900, H = 320, PAD_L = 46, PAD_R = 18, PAD_T = 18, PAD_B = 34;
+  var l2 = runs.filter(function (r) { return r && r.l2 && r.l2.dev; });
   var el = document.getElementById("chart");
   if (!el) return;
+
   if (l2.length < 2) {
-    el.innerHTML = '<p class="status" style="padding:18px 4px">Trend pending: publish with' +
-      ' <code>scripts/publish_fitness.py</code> to embed the accepted-run history.</p>';
+    el.innerHTML = '<p class="chart-empty">Accepted run history is not loaded in this preview. When published, this chart plots Dev and Held-out mesh pass rates across accepted L2 runs.</p>';
     return;
   }
-  var xs = l2.map(function (r, i) { return PAD_L + (W - PAD_L - PAD_R) * i / (l2.length - 1); });
-  var xy = function (pct, i) {
-    return [xs[i], PAD_T + (H - PAD_T - PAD_B) * (1 - pct / 100)];
-  };
-  var path = function (key) {
-    return l2.map(function (r, i) {
-      var p = xy(key === "ho" ? r.l2["held-out"].pct : r.l2.dev.pct, i);
-      return (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1);
-    }).join(" ");
-  };
-  var grid = [0, 20, 40, 60, 80, 100].map(function (g) {
-    var y = PAD_T + (H - PAD_T - PAD_B) * (1 - g / 100);
-    var lbl = '<text x="' + (PAD_L - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" style="fill:var(--ink-faint)">' + g + '</text>';
-    if (g === 80) {
-      return '<line x1="' + PAD_L + '" y1="' + y + '" x2="' + (W - PAD_R) + '" y2="' + y + '" style="stroke:var(--warn)" stroke-width="1.4" stroke-dasharray="7 6" opacity=".75"/>' + lbl;
-    }
-    return '<line x1="' + PAD_L + '" y1="' + y + '" x2="' + (W - PAD_R) + '" y2="' + y + '" style="stroke:var(--card-edge)" stroke-width="1"/>' + lbl;
-  }).join("") + (function () {
-    var y = PAD_T + (H - PAD_T - PAD_B) * (1 - 74.8 / 100);
-    return '<line x1="' + PAD_L + '" y1="' + y + '" x2="' + (W - PAD_R) + '" y2="' + y + '" style="stroke:var(--ink-faint)" stroke-width="1.2" stroke-dasharray="3 4" opacity=".75"/>';
-  })();
 
-  var dots = function (key, color) {
-    return l2.map(function (r, i) {
-      var p = xy(key === "ho" ? r.l2["held-out"].pct : r.l2.dev.pct, i);
-      return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.4" style="fill:var(--card);stroke:' + color + '" stroke-width="2"/>';
-    }).join("");
+  var W = 900, H = 320, PAD_L = 56, PAD_R = 28, PAD_T = 22, PAD_B = 38;
+  var plotW = W - PAD_L - PAD_R;
+  var plotH = H - PAD_T - PAD_B;
+  var n = l2.length;
+
+  function fmtInt(v) {
+    return Number(v).toLocaleString("en-US");
+  }
+
+  var xs = l2.map(function (r, i) { return PAD_L + plotW * i / (n - 1); });
+  var xy = function (pct, i) {
+    return [xs[i], PAD_T + plotH * (1 - pct / 100)];
   };
-  var labels = l2.map(function (r, i) {
-    return '<text x="' + xs[i] + '" y="' + (H - 10) + '" text-anchor="middle" font-size="11" style="fill:var(--ink-faint)">' + r.timestamp.slice(5, 10) + '</text>';
+  var devPts = l2.map(function (r, i) { return xy(r.l2.dev.pct, i); });
+  var hoPts = l2.map(function (r, i) {
+    var ho = r.l2["held-out"];
+    return ho ? xy(ho.pct, i) : null;
+  });
+
+  function segIntersectsRect(x1, y1, x2, y2, rx, ry, rw, rh) {
+    var minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
+    var minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
+    if (maxX < rx || minX > rx + rw || maxY < ry || minY > ry + rh) return false;
+    var steps = Math.max(8, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 4));
+    for (var s = 0; s <= steps; s++) {
+      var t = s / steps;
+      var px = x1 + (x2 - x1) * t;
+      var py = y1 + (y2 - y1) * t;
+      if (px >= rx && px <= rx + rw && py >= ry && py <= ry + rh) return true;
+    }
+    return false;
+  }
+
+  function rectClearOfCurves(rx, ry, rw, rh) {
+    var pad = 5;
+    var x = rx - pad, y = ry - pad, w = rw + pad * 2, h = rh + pad * 2;
+    if (rx < PAD_L - 8 || rx + rw > W - 4 || ry < 4 || ry + rh > H - PAD_B + 4) return false;
+    var series = [devPts, hoPts];
+    for (var s = 0; s < series.length; s++) {
+      var pts = series[s];
+      for (var i = 0; i < pts.length; i++) {
+        var p = pts[i];
+        if (!p) continue;
+        if (p[0] >= x && p[0] <= x + w && p[1] >= y && p[1] <= y + h) return false;
+        if (i > 0 && pts[i - 1]) {
+          if (segIntersectsRect(pts[i - 1][0], pts[i - 1][1], p[0], p[1], x, y, w, h)) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function pickBadgeRect(candidates, fallback) {
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      if (rectClearOfCurves(c.x, c.y, c.w, c.h)) return c;
+    }
+    return fallback;
+  }
+
+  function computeTickIndices(containerW) {
+    var effW = Math.max(containerW || 900, 240);
+    // Require generous spacing in both SVG units and rendered CSS pixels so MM-DD never overlaps.
+    var minGapSvg = Math.max(66, (68 / effW) * W);
+    var maxTicks = Math.max(2, Math.min(7, Math.floor(plotW / minGapSvg) + 1));
+    if (n <= 2) return [0, n - 1];
+    var ticks = [0];
+    var step = (n - 1) / (maxTicks - 1);
+    var lastX = xs[0];
+    var endX = xs[n - 1];
+    for (var k = 1; k < maxTicks - 1; k++) {
+      var idx = Math.round(k * step);
+      if (idx <= ticks[ticks.length - 1] || idx >= n - 1) continue;
+      if (xs[idx] - lastX >= minGapSvg && endX - xs[idx] >= minGapSvg) {
+        ticks.push(idx);
+        lastX = xs[idx];
+      }
+    }
+    ticks.push(n - 1);
+    return ticks;
+  }
+
+  var pathD = function (pts) {
+    var d = [];
+    for (var i = 0; i < pts.length; i++) {
+      if (!pts[i]) continue;
+      d.push((d.length ? "L" : "M") + pts[i][0].toFixed(1) + " " + pts[i][1].toFixed(1));
+    }
+    return d.join(" ");
+  };
+
+  var grid = [0, 25, 50, 75, 100].map(function (g) {
+    var y = PAD_T + plotH * (1 - g / 100);
+    var cls = g === 0 ? "chart-axis-line" : "chart-grid-line";
+    return '<line class="' + cls + '" x1="' + PAD_L + '" y1="' + y.toFixed(1) + '" x2="' + (W - PAD_R) + '" y2="' + y.toFixed(1) + '"/>' +
+      '<text class="chart-axis-label" x="' + (PAD_L - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end">' + g + '%</text>';
   }).join("");
 
-  var lastP = xy(l2[l2.length - 1].l2.dev.pct, l2.length - 1);
-  var firstP = xy(l2[0].l2.dev.pct, 0);
-  var notes =
-    '<text x="' + (lastP[0] - 10) + '" y="' + (lastP[1] - 12) + '" text-anchor="end" font-size="12.5" font-weight="700" style="fill:var(--link)">' +
-      l2[l2.length - 1].l2.dev.pct.toFixed(2) + '%</text>' +
-    '<text x="' + (firstP[0] + 8) + '" y="' + (firstP[1] + 18) + '" font-size="12" style="fill:var(--ink-dim)">baseline ' +
-      l2[0].l2.dev.pct.toFixed(2) + '%</text>';
+  var y80 = PAD_T + plotH * (1 - 80 / 100);
+  var y748 = PAD_T + plotH * (1 - 74.8 / 100);
+  var targets =
+    '<line class="chart-target-80" x1="' + PAD_L + '" y1="' + y80.toFixed(1) + '" x2="' + (W - PAD_R) + '" y2="' + y80.toFixed(1) + '"/>' +
+    '<line class="chart-target-748" x1="' + PAD_L + '" y1="' + y748.toFixed(1) + '" x2="' + (W - PAD_R) + '" y2="' + y748.toFixed(1) + '"/>';
+
+  // Non-colliding pill badges for latest Dev rate and baseline rate.
+  var firstP = devPts[0];
+  var lastP = devPts[n - 1];
+  var baseText = "baseline " + l2[0].l2.dev.pct.toFixed(2) + "%";
+  var baseW = 104, baseH = 22;
+  var baseCandidates = [
+    { x: firstP[0] + 10, y: firstP[1] - 32, w: baseW, h: baseH },
+    { x: firstP[0] + 54, y: firstP[1] - 20, w: baseW, h: baseH },
+    { x: firstP[0] + 58, y: PAD_T + plotH - baseH - 8, w: baseW, h: baseH },
+    { x: firstP[0] + 84, y: PAD_T + plotH - baseH - 8, w: baseW, h: baseH },
+    { x: PAD_L + 12, y: PAD_T + 8, w: baseW, h: baseH },
+  ];
+  var baseRect = pickBadgeRect(baseCandidates, { x: firstP[0] + 58, y: PAD_T + plotH - baseH - 8, w: baseW, h: baseH });
+
+  var latestText = l2[n - 1].l2.dev.pct.toFixed(2) + "%";
+  var latestW = 58, latestH = 22;
+  var latestCandidates = [
+    { x: lastP[0] - latestW, y: lastP[1] + 14, w: latestW, h: latestH },
+    { x: lastP[0] - latestW - 8, y: lastP[1] + 16, w: latestW, h: latestH },
+    { x: lastP[0] - latestW, y: lastP[1] - latestH - 12, w: latestW, h: latestH },
+    { x: lastP[0] - latestW - 14, y: lastP[1] + 28, w: latestW, h: latestH },
+  ];
+  var latestRect = pickBadgeRect(latestCandidates, { x: lastP[0] - latestW, y: lastP[1] + 14, w: latestW, h: latestH });
+
+  var badges =
+    '<g class="chart-badge chart-badge-base" data-badge="baseline">' +
+      '<rect class="chart-badge-base-bg" x="' + baseRect.x.toFixed(1) + '" y="' + baseRect.y.toFixed(1) + '" width="' + baseRect.w + '" height="' + baseRect.h + '" rx="11"/>' +
+      '<text class="chart-badge-base-text" x="' + (baseRect.x + baseRect.w / 2).toFixed(1) + '" y="' + (baseRect.y + 14.5).toFixed(1) + '" text-anchor="middle">' + baseText + '</text>' +
+    '</g>' +
+    '<g class="chart-badge chart-badge-latest" data-badge="latest">' +
+      '<rect class="chart-badge-latest-bg" x="' + latestRect.x.toFixed(1) + '" y="' + latestRect.y.toFixed(1) + '" width="' + latestRect.w + '" height="' + latestRect.h + '" rx="11"/>' +
+      '<text class="chart-badge-latest-text" x="' + (latestRect.x + latestRect.w / 2).toFixed(1) + '" y="' + (latestRect.y + 14.5).toFixed(1) + '" text-anchor="middle">' + latestText + '</text>' +
+    '</g>';
+
+  var hoDots = hoPts.map(function (p, i) {
+    if (!p) return "";
+    return '<circle class="chart-dot-ho" data-ho-index="' + i + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.2"/>';
+  }).join("");
+
+  var pointGroups = l2.map(function (r, i) {
+    var p = devPts[i];
+    var dateStr = String(r.timestamp || "").slice(0, 10);
+    var dev = r.l2.dev;
+    var ho = r.l2["held-out"];
+    var label = dateStr + ": Dev " + fmtInt(dev.pass) + " of " + fmtInt(dev.total) + " (" + dev.pct.toFixed(2) + "%)";
+    if (ho) {
+      label += ", Held-out " + fmtInt(ho.pass) + " of " + fmtInt(ho.total) + " (" + ho.pct.toFixed(2) + "%)";
+    }
+    return '<g class="chart-pt" tabindex="0" role="button" data-index="' + i + '" aria-label="' + label + '">' +
+      '<circle class="chart-pt-hit" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="10"/>' +
+      '<circle class="chart-dot-dev" data-dev-index="' + i + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.6"/>' +
+    '</g>';
+  }).join("");
+
+  var firstDate = String(l2[0].timestamp || "").slice(0, 10);
+  var lastDate = String(l2[n - 1].timestamp || "").slice(0, 10);
 
   el.innerHTML =
-    '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Share of Dev parts turned into a mesh across accepted fitness runs, from ' +
-      l2[0].l2.dev.pct.toFixed(2) + '% to ' + l2[l2.length - 1].l2.dev.pct.toFixed(2) + '%">' +
-    grid +
-    '<path d="' + path("ho") + '" fill="none" style="stroke:var(--ink)" stroke-width="2.2" stroke-linejoin="round" opacity=".9"/>' +
-    '<path d="' + path("dev") + '" fill="none" style="stroke:var(--accent)" stroke-width="2.6" stroke-linejoin="round"/>' +
-    dots("ho", "var(--ink)") + dots("dev", "var(--accent)") +
-    labels + notes +
-    "</svg>";
+    '<div class="chart-wrap">' +
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Share of Dev parts turned into a mesh across ' + n + ' accepted fitness runs from ' +
+        firstDate + ' (' + l2[0].l2.dev.pct.toFixed(2) + '%) to ' + lastDate + ' (' + l2[n - 1].l2.dev.pct.toFixed(2) + '%)">' +
+        grid + targets +
+        '<line class="chart-crosshair" id="chart-crosshair" x1="' + PAD_L + '" y1="' + PAD_T + '" x2="' + PAD_L + '" y2="' + (H - PAD_B) + '"/>' +
+        '<path class="chart-line-ho" d="' + pathD(hoPts) + '"/>' +
+        '<path class="chart-line-dev" d="' + pathD(devPts) + '"/>' +
+        hoDots +
+        '<circle class="chart-halo" id="chart-halo" cx="0" cy="0" r="8.5"/>' +
+        pointGroups +
+        badges +
+        '<g class="chart-x-ticks" id="chart-x-ticks"></g>' +
+      '</svg>' +
+      '<div class="chart-tooltip" id="chart-tooltip" role="status" aria-live="polite"></div>' +
+    '</div>';
+
+  var wrap = el.querySelector(".chart-wrap");
+  var svg = el.querySelector("svg");
+  var ticksGroup = el.querySelector("#chart-x-ticks");
+  var crosshair = el.querySelector("#chart-crosshair");
+  var halo = el.querySelector("#chart-halo");
+  var tooltip = el.querySelector("#chart-tooltip");
+  var ptEls = Array.prototype.slice.call(el.querySelectorAll(".chart-pt"));
+  var activeIndex = -1;
+
+  function renderTicks() {
+    if (!ticksGroup) return;
+    var cw = (wrap && wrap.getBoundingClientRect) ? wrap.getBoundingClientRect().width : 0;
+    var indices = computeTickIndices(cw || W);
+    ticksGroup.innerHTML = indices.map(function (idx) {
+      var dateShort = String(l2[idx].timestamp || "").slice(5, 10);
+      var cls = "chart-axis-label" + (idx === activeIndex ? " is-active" : "");
+      return '<text class="' + cls + '" data-tick-index="' + idx + '" x="' + xs[idx].toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle">' + dateShort + '</text>';
+    }).join("");
+  }
+
+  function showPoint(idx) {
+    if (idx < 0 || idx >= n) return;
+    activeIndex = idx;
+    var r = l2[idx];
+    var p = devPts[idx];
+    if (crosshair) {
+      crosshair.setAttribute("x1", p[0].toFixed(1));
+      crosshair.setAttribute("x2", p[0].toFixed(1));
+      crosshair.classList.add("is-visible");
+    }
+    if (halo) {
+      halo.setAttribute("cx", p[0].toFixed(1));
+      halo.setAttribute("cy", p[1].toFixed(1));
+      halo.classList.add("is-visible");
+    }
+    ptEls.forEach(function (g, i) {
+      g.classList.toggle("is-active", i === idx);
+      var dot = g.querySelector(".chart-dot-dev");
+      if (dot) dot.setAttribute("r", i === idx ? "4.8" : "3.6");
+    });
+    if (ticksGroup) {
+      Array.prototype.forEach.call(ticksGroup.querySelectorAll("text[data-tick-index]"), function (t) {
+        t.classList.toggle("is-active", Number(t.getAttribute("data-tick-index")) === idx);
+      });
+    }
+    if (tooltip && wrap) {
+      var dateStr = String(r.timestamp || "").slice(0, 10);
+      var dev = r.l2.dev;
+      var ho = r.l2["held-out"];
+      tooltip.innerHTML =
+        '<div class="chart-tooltip-date">' + dateStr + '</div>' +
+        '<div class="chart-tooltip-row"><span class="chart-tooltip-dot dev"></span><span>Dev: <strong>' +
+          fmtInt(dev.pass) + ' / ' + fmtInt(dev.total) + '</strong> (' + dev.pct.toFixed(2) + '%)</span></div>' +
+        (ho
+          ? '<div class="chart-tooltip-row"><span class="chart-tooltip-dot ho"></span><span>Held-out: <strong>' +
+              fmtInt(ho.pass) + ' / ' + fmtInt(ho.total) + '</strong> (' + ho.pct.toFixed(2) + '%)</span></div>'
+          : '');
+      tooltip.classList.add("is-visible");
+
+      var wrapRect = wrap.getBoundingClientRect ? wrap.getBoundingClientRect() : { width: W, height: H };
+      var cw = wrapRect.width || W;
+      var ch = wrapRect.height || H;
+      var tipW = tooltip.offsetWidth || 215;
+      var tipH = tooltip.offsetHeight || 72;
+      var pxX = (p[0] / W) * cw;
+      var pxY = (p[1] / H) * ch;
+      var left = pxX + 14;
+      if (left + tipW > cw - 8) left = pxX - tipW - 14;
+      left = Math.max(8, Math.min(cw - tipW - 8, left));
+      var top = pxY + 14;
+      var badgeLeftPx = (latestRect.x / W) * cw;
+      var badgeBottomPx = ((latestRect.y + latestRect.h) / H) * ch;
+      if (left + tipW > badgeLeftPx - 6 && top < badgeBottomPx + 8 && pxY < badgeBottomPx + 12) {
+        if (badgeBottomPx + 10 + tipH <= ch - 8) {
+          top = badgeBottomPx + 10;
+        } else {
+          left = Math.max(8, badgeLeftPx - tipW - 10);
+        }
+      }
+      if (top + tipH > ch - 8) top = pxY - tipH - 14;
+      top = Math.max(8, Math.min(ch - tipH - 8, top));
+      tooltip.style.left = Math.round(left) + "px";
+      tooltip.style.top = Math.round(top) + "px";
+    }
+  }
+
+  function hidePoint() {
+    activeIndex = -1;
+    if (crosshair) crosshair.classList.remove("is-visible");
+    if (halo) halo.classList.remove("is-visible");
+    if (tooltip) tooltip.classList.remove("is-visible");
+    ptEls.forEach(function (g) {
+      g.classList.remove("is-active");
+      var dot = g.querySelector(".chart-dot-dev");
+      if (dot) dot.setAttribute("r", "3.6");
+    });
+    if (ticksGroup) {
+      Array.prototype.forEach.call(ticksGroup.querySelectorAll("text[data-tick-index]"), function (t) {
+        t.classList.remove("is-active");
+      });
+    }
+  }
+
+  ptEls.forEach(function (g, i) {
+    g.addEventListener("pointerenter", function () { showPoint(i); });
+    g.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      showPoint(i);
+    });
+    g.addEventListener("focus", function () { showPoint(i); });
+    g.addEventListener("blur", function (ev) {
+      if (!wrap || !ev.relatedTarget || !wrap.contains(ev.relatedTarget)) hidePoint();
+    });
+    g.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+        var next = Math.min(n - 1, i + 1);
+        ptEls[next].focus();
+        showPoint(next);
+      } else if (ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        var prev = Math.max(0, i - 1);
+        ptEls[prev].focus();
+        showPoint(prev);
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        hidePoint();
+      }
+    });
+  });
+
+  if (svg && typeof svg.addEventListener === "function") {
+    svg.addEventListener("pointermove", function (ev) {
+      if (!svg.getBoundingClientRect) return;
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var svgX = ((ev.clientX - rect.left) / rect.width) * W;
+      if (svgX < PAD_L - 12 || svgX > W - PAD_R + 12) return;
+      var best = 0;
+      var bestDist = Infinity;
+      for (var i = 0; i < n; i++) {
+        var d = Math.abs(xs[i] - svgX);
+        if (d < bestDist) {
+          bestDist = d;
+          best = i;
+        }
+      }
+      showPoint(best);
+    });
+    svg.addEventListener("pointerleave", function () {
+      if (!wrap || !wrap.contains(document.activeElement)) hidePoint();
+    });
+  }
+
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("click", function (ev) {
+      if (wrap && !wrap.contains(ev.target)) hidePoint();
+    });
+  }
+
+  renderTicks();
+  if (typeof ResizeObserver === "function" && wrap) {
+    var ro = new ResizeObserver(function () {
+      renderTicks();
+      if (activeIndex >= 0) showPoint(activeIndex);
+    });
+    ro.observe(wrap);
+  } else if (typeof window.addEventListener === "function") {
+    window.addEventListener("resize", function () {
+      renderTicks();
+      if (activeIndex >= 0) showPoint(activeIndex);
+    });
+  }
 })();
 </script>
 </body>
