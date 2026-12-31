@@ -6,6 +6,8 @@
 //! same. A count from the file is checked against the data before it is used.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::bytes::read_p1g_strict;
+
 use super::composite::{nice, triangulate_loop};
 use super::face_record::{FLAG_CURVED, FLAG_PLANAR, FaceBody, read_body, unit_normal};
 use super::mesh::{self, EdgeGuard};
@@ -60,13 +62,6 @@ fn bytes<const N: usize>(data: &[u8], at: usize) -> Option<[u8; N]> {
     data.get(at..)?.first_chunk().copied()
 }
 
-fn read_p1g(data: &[u8], p: usize) -> Option<(usize, usize)> {
-    match *data.get(p)? {
-        0xff => Some((u32::from_le_bytes(bytes(data, p + 1)?) as usize, p + 5)),
-        value => Some((value as usize, p + 1)),
-    }
-}
-
 /// One loop's triangles under the strip/fan semantics — twin:
 /// ``composite._loop_triangles`` (repeated coordinates always skipped;
 /// strips also skip the exactly-zero cross product, fans do not).
@@ -108,8 +103,10 @@ fn head_at(data: &[u8], start: usize) -> Option<Head> {
         [0xff, 0xff, 0, _] => p + 3,
         _ => return None,
     };
-    let (n_floats, p) = read_p1g(data, p)?;
-    let (n_faces, p) = read_p1g(data, p)?;
+    let (n_floats, p) = read_p1g_strict(data, p)?;
+    let (n_faces, p) = read_p1g_strict(data, p)?;
+    let n_floats = n_floats as usize;
+    let n_faces = n_faces as usize;
     if n_floats == 0
         || n_floats > 3 * MAX_VERTS
         || !n_floats.is_multiple_of(3)
@@ -252,7 +249,8 @@ fn after_normals(data: &[u8], p: usize, n_verts: usize) -> Option<[Option<usize>
         2 => p + 8 * n_verts,
         _ => return None,
     };
-    let (count, p) = read_p1g(data, p + 1)?;
+    let (count, p) = read_p1g_strict(data, p + 1)?;
+    let count = count as usize;
     if count == 0 {
         return Some([Some(p), None]);
     }
@@ -260,7 +258,8 @@ fn after_normals(data: &[u8], p: usize, n_verts: usize) -> Option<[Option<usize>
     if !count.is_multiple_of(3) || n > n_verts {
         return None;
     }
-    let (n_values, values_at) = read_p1g(data, p)?;
+    let (n_values, values_at) = read_p1g_strict(data, p)?;
+    let n_values = n_values as usize;
     // 32-bit usize: a count from the file must not wrap.
     let table_at = n_values.saturating_mul(2).saturating_add(values_at);
     let after = table_at.saturating_add(n.div_ceil(2));
@@ -350,10 +349,16 @@ fn face_head(data: &[u8], start: usize) -> Option<(Option<[i16; 3]>, usize, [u32
     if *data.get(p)? != 0 {
         return None;
     }
-    let (kind, p) = read_p1g(data, p + 1)?;
-    let (n_tris, p) = read_p1g(data, p)?;
-    let (n_strips, p) = read_p1g(data, p)?;
-    let (n_fans, p) = read_p1g(data, p)?;
+    let (kind, p) = read_p1g_strict(data, p + 1)?;
+    let (n_tris, p) = read_p1g_strict(data, p)?;
+    let (n_strips, p) = read_p1g_strict(data, p)?;
+    let (n_fans, p) = read_p1g_strict(data, p)?;
+    let (kind, n_tris, n_strips, n_fans) = (
+        kind as usize,
+        n_tris as usize,
+        n_strips as usize,
+        n_fans as usize,
+    );
     let planar = flag == FLAG_PLANAR;
     if (kind, *data.get(p + 1)?) != if planar { (3, 4) } else { (0, 0) } {
         return None;

@@ -126,6 +126,7 @@
 //!   runs under Node via the wasm-bindgen tests (§7).
 
 pub mod byte_map;
+pub(crate) mod bytes;
 pub mod containers;
 pub mod geometry;
 pub mod header;
