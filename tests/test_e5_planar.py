@@ -1817,3 +1817,210 @@ def test_arc_steps_round_before_the_limit_like_the_port() -> None:
     assert e5_planar._arc_segments((limit + 1e-6) * step) is None
     # Finite, but the number of steps is not.
     assert e5_planar._arc_segments(1.7e308) is None
+
+
+def _c_ring_polygon(n: int) -> tuple[list[tuple[float, float]], list[int]]:
+    """Build an N-vertex thin C-ring with half its vertices reflex."""
+    half = n // 2
+    points: list[tuple[float, float]] = []
+    for i in range(half):
+        ang = 0.1 + (2.0 * math.pi - 0.2) * i / (half - 1)
+        points.append((10.0 * math.cos(ang), 10.0 * math.sin(ang)))
+    for i in range(half - 1, -1, -1):
+        ang = 0.1 + (2.0 * math.pi - 0.2) * i / (half - 1)
+        points.append((9.5 * math.cos(ang), 9.5 * math.sin(ang)))
+    return points, list(range(len(points)))
+
+
+def _triangle_area_sum(
+    points: list[tuple[float, float]],
+    triangles: list[tuple[int, int, int]],
+) -> float:
+    return math.fsum(
+        0.5 * e5_planar._orientation(points[a], points[b], points[c])
+        for a, b, c in triangles
+    )
+
+
+def test_indexed_ear_clip_once_handles_thin_c_rings_up_to_512() -> None:
+    for n in (64, 128, 256, 512):
+        points, ids = _c_ring_polygon(n)
+        triangles = e5_planar._ear_clip_once(points, ids)
+        assert triangles is not None
+        assert len(triangles) == n - 2
+        expected_area = e5_planar._signed_area(points)
+        assert _triangle_area_sum(points, triangles) == pytest.approx(
+            expected_area, rel=1e-9, abs=1e-9
+        )
+        assert all(
+            e5_planar._orientation(points[a], points[b], points[c]) > 0.0
+            for a, b, c in triangles
+        )
+
+
+def test_ear_clip_handles_unavoidable_and_recoverable_slivers() -> None:
+    # Unavoidable micro-edge sliver (AABB max orientation <= epsilon): returns
+    # immediately without retrying all N - 1 rotations.
+    n = 65
+    unavoidable: list[tuple[float, float]] = [
+        (math.cos(2.0 * math.pi * i / (n - 1)), math.sin(2.0 * math.pi * i / (n - 1)))
+        for i in range(n - 1)
+    ]
+    unavoidable.insert(
+        1,
+        (
+            unavoidable[0][0] + 1e-11 * (unavoidable[1][0] - unavoidable[0][0]),
+            unavoidable[0][1] + 1e-11 * (unavoidable[1][1] - unavoidable[0][1]),
+        ),
+    )
+    ids = list(range(len(unavoidable)))
+    tris_unavoidable = e5_planar._ear_clip(unavoidable, ids)
+    assert tris_unavoidable is not None
+    assert len(tris_unavoidable) == n - 2
+
+    # 1e-8 micro-edge on a 65-gon: still finishes cleanly and preserves area.
+    micro = list(unavoidable)
+    micro[1] = (
+        micro[0][0] + 1e-8 * (micro[2][0] - micro[0][0]),
+        micro[0][1] + 1e-8 * (micro[2][1] - micro[0][1]),
+    )
+    tris_micro = e5_planar._ear_clip(micro, ids)
+    assert tris_micro is not None
+    assert len(tris_micro) == n - 2
+    assert _triangle_area_sum(micro, tris_micro) == pytest.approx(
+        e5_planar._signed_area(micro), rel=1e-9, abs=1e-9
+    )
+
+    # Recoverable collinear-tail sliver: rotation 0 leaves three collinear
+    # vertices as the last triangle, while a rotated start produces all clean
+    # triangles (> epsilon).
+    recoverable = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (2.0, 0.0),
+        (2.0, 1.0),
+        (0.0, 1.0),
+    ]
+    rec_ids = list(range(len(recoverable)))
+    tris_rec = e5_planar._ear_clip(recoverable, rec_ids)
+    assert tris_rec is not None
+    assert len(tris_rec) == 3
+    scale = max(1.0, *(abs(v) for p in recoverable for v in p))
+    eps = 1e-9 * scale * scale
+    assert all(
+        e5_planar._orientation(recoverable[a], recoverable[b], recoverable[c]) > eps
+        for a, b, c in tris_rec
+    )
+
+
+def test_triangulate_loops_visible_bridges_multiple_holes_with_coincident_vertices() -> (
+    None
+):
+    def make_hole(
+        cx: float, cy: float, radius: float, sides: int, base: int
+    ) -> tuple[list[int], list[tuple[float, float]], float]:
+        pts = [
+            (
+                cx + radius * math.cos(2.0 * math.pi * i / sides),
+                cy + radius * math.sin(2.0 * math.pi * i / sides),
+            )
+            for i in range(sides)
+        ]
+        return list(range(base, base + sides)), pts, abs(e5_planar._signed_area(pts))
+
+    outer_pts = [(-30.0, -30.0), (30.0, -30.0), (30.0, 30.0), (-30.0, 30.0)]
+    ordered = [
+        (list(range(4)), outer_pts, abs(e5_planar._signed_area(outer_pts))),
+        make_hole(-15.0, -10.0, 3.0, 6, 100),
+        make_hole(12.0, -12.0, 3.5, 5, 200),
+        make_hole(10.0, 14.0, 2.5, 6, 300),
+        make_hole(-12.0, 12.0, 4.0, 5, 400),
+    ]
+    triangles = e5_planar._triangulate_loops_visible(ordered)
+    assert triangles is not None
+    # Outer (4) + 4 holes (22) + 2 bridge edges per hole => N + 2H - 2 = 4 + 22 + 8 - 2 = 32
+    assert len(triangles) == 32
+
+
+def test_ear_clip_narrow_handles_c_ring_and_collinear_diagonal_guard() -> None:
+    points, _ = _c_ring_polygon(256)
+    triangles = e5_planar._ear_clip_narrow(points)
+    assert triangles is not None
+    assert len(triangles) == 254
+    assert _triangle_area_sum(points, triangles) == pytest.approx(
+        e5_planar._signed_area(points), rel=1e-9, abs=1e-9
+    )
+
+    # Strip with collinear vertices along the bottom rim: narrow-first clipping
+    # must not skip collinear vertices on the diagonal and must stay valid.
+    strip = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (2.0, 0.0),
+        (3.0, 0.0),
+        (3.0, 2.0),
+        (2.0, 2.0),
+        (1.0, 2.0),
+        (0.0, 2.0),
+    ]
+    strip_tris = e5_planar._ear_clip_narrow(strip)
+    assert strip_tris is not None
+    assert len(strip_tris) == len(strip) - 2
+    assert _triangle_area_sum(strip, strip_tris) == pytest.approx(6.0, abs=1e-9)
+
+
+def test_triangulate_cylinder_polygon_fifo_flips_stay_within_arc_limit() -> None:
+    # Build a stepped cylinder wall loop spanning 90 degrees (6 arc steps)
+    # with a taller middle section so it is not a simple strip and triggers
+    # ear_clip_narrow + FIFO edge-flip refinement.
+    radius = 10.0
+    cylinder_payload = b"\x80" + struct.pack(
+        "<16d",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        radius,
+        0.0,
+        2.0 * math.pi * radius,
+        -10.0,
+        20.0,
+        1.0,
+        1.0,
+    )
+    steps = 12
+    angles = [0.5 * math.pi * i / steps for i in range(steps + 1)]
+    bottom = [(radius * math.cos(a), radius * math.sin(a), 0.0) for a in angles]
+    top = [
+        (
+            radius * math.cos(a),
+            radius * math.sin(a),
+            6.0 + (4.0 if 3 <= i <= 9 else 0.0),
+        )
+        for i, a in reversed(list(enumerate(angles)))
+    ]
+    ring_pts = bottom + top
+    coords = {i + 1: pt for i, pt in enumerate(ring_pts)}
+    edges = tuple(
+        e5_planar._Edge(
+            v0=i + 1,
+            v1=((i + 1) % len(ring_pts)) + 1,
+            p0=ring_pts[i],
+            p1=ring_pts[(i + 1) % len(ring_pts)],
+            edge_id=100 + i,
+        )
+        for i in range(len(ring_pts))
+    )
+    loop = e5_planar._Face(face_id=1, edges=edges)
+    tris = e5_planar._triangulate_cylinder_polygon(
+        cylinder_payload, loop, coords, tolerance=1e-4
+    )
+    assert tris is not None
+    assert len(tris) == len(ring_pts) - 2
+    assert not e5_planar._crosses_bore(cylinder_payload, tris, coords, {})
+
