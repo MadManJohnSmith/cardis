@@ -60,12 +60,12 @@ import {
   DEFAULT_UNIT,
   buildMassPropertiesSnapshot,
   computeMassGrams,
-  formatArea as formatMassArea,
+  formatArea,
   formatExtents,
   formatInvalidVolumeNotice,
   formatMass,
   formatPoint,
-  formatVolume as formatMassVolume,
+  formatVolume,
   getMaterialPreset,
 } from "./mass_properties.js";
 import {
@@ -74,7 +74,7 @@ import {
   computeFaceAngle,
   computeParallelClearance,
   formatMeasurementRow,
-  formatSizeReadout as formatMeasureSizeReadout,
+  formatSizeReadout,
   measurePrompt,
   normalizeUnit,
   unitAssumptionNote,
@@ -113,14 +113,7 @@ import {
   sanitizeHexColor,
   saveDisplaySettings,
 } from "./display_snapshot.js";
-import {
-  computeComponentMetrics,
-  computeGeometryMetrics,
-  formatArea,
-  formatClosureLabel,
-  formatDimensions,
-  formatVolume,
-} from "./geometry_metrics.js";
+import { computeComponentMetrics } from "./geometry_metrics.js";
 import {
   buildDirectLink,
   buildEmbedSnippet,
@@ -171,8 +164,6 @@ const els = {
   massNotice: document.getElementById("mass-notice"),
   cogToggle: document.getElementById("cog-toggle"),
   massCopyJson: document.getElementById("mass-copy-json"),
-  geometryPanel: document.getElementById("geometry-panel"),
-  geometryProps: document.getElementById("geometry-props"),
   featurePanel: document.getElementById("feature-panel"),
   featureTree: document.getElementById("feature-tree"),
   featureDetail: document.getElementById("feature-detail"),
@@ -422,7 +413,6 @@ let bodiesDom = null; // cached DOM nodes patched in place per decoded part
 let bodiesEpoch = 0; // guards the async body labeling across reloads
 let loadEpoch = 0; // monotonic counter guarding overlapping async model loads
 let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
-let metricsEpoch = 0; // guards the async geometric properties calculation across reloads
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 let cogMarkerGroup = null; // 3D Center of Gravity crosshair pin in Part mode
 let showCogMarker = false;
@@ -568,7 +558,6 @@ function setUIMode(mode) {
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
     if (els.explodedToolbar) els.explodedToolbar.hidden = false;
     if (els.massPanel) els.massPanel.hidden = true;
-    if (els.geometryPanel) els.geometryPanel.hidden = true;
     if (els.gatePanel) els.gatePanel.hidden = true;
     if (els.featurePanel) els.featurePanel.hidden = true;
     if (els.metaPanel) els.metaPanel.hidden = true;
@@ -672,10 +661,10 @@ function renderMassProperties(summary) {
 
   if (els.massPanel) els.massPanel.hidden = false;
   if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, massUnit);
-  if (els.massArea) els.massArea.textContent = formatMassArea(mp.surface_area, massUnit);
+  if (els.massArea) els.massArea.textContent = formatArea(mp.surface_area, massUnit);
 
   const massGrams = valid ? computeMassGrams(mp.volume, massDensityGcm3) : null;
-  if (els.massVolume) els.massVolume.textContent = valid ? formatMassVolume(mp.volume, massUnit) : "—";
+  if (els.massVolume) els.massVolume.textContent = valid ? formatVolume(mp.volume, massUnit) : "—";
   if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, massUnit) : "—";
   if (els.massWeight) els.massWeight.textContent = valid ? formatMass(massGrams) : "—";
 
@@ -791,13 +780,8 @@ function clearScene() {
   bodiesDom = null;
   sceneBounds = null;
   bodiesEpoch += 1;
-  metricsEpoch += 1;
   assemblyScene.clear();
   if (assemblyUI) assemblyUI.clear();
-  if (els.geometryPanel && els.geometryProps) {
-    els.geometryPanel.hidden = true;
-    els.geometryProps.innerHTML = "";
-  }
   if (els.bodiesPanel) {
     els.bodiesPanel.hidden = true;
     els.bodiesList.innerHTML = "";
@@ -1107,6 +1091,7 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices
         mesh,
         triangles: range.triangles,
         visible: true,
+        boundingBox: cm ? cm.boundingBox : null,
         dimensions: cm ? cm.dimensions : null,
         surfaceArea: cm ? cm.surfaceArea : null,
       };
@@ -1188,10 +1173,11 @@ function renderBodiesPanel() {
 
       infoEl.appendChild(topEl);
 
-      if (comp.dimensions && Number.isFinite(comp.surfaceArea)) {
+      if ((comp.boundingBox || comp.dimensions) && Number.isFinite(comp.surfaceArea)) {
         const metricsEl = document.createElement("div");
         metricsEl.className = "body-metrics";
-        metricsEl.textContent = `${formatDimensions(comp.dimensions, false)} · ${formatArea(comp.surfaceArea)}`;
+        const bbox = comp.boundingBox || { min: [0, 0, 0], max: comp.dimensions };
+        metricsEl.textContent = `${formatExtents(bbox)} · ${formatArea(comp.surfaceArea)}`;
         infoEl.appendChild(metricsEl);
       }
 
@@ -1220,63 +1206,6 @@ function renderBodiesPanel() {
   bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
 
-/* ---- Geometric Properties panel (Part Mode) ---- */
-
-function renderGeometryPropertiesPanel(metrics, loading = false) {
-  if (!els.geometryPanel || !els.geometryProps) return;
-  if (loading) {
-    els.geometryPanel.hidden = false;
-    els.geometryProps.innerHTML = `<p class="dim">Computing geometric properties…</p>`;
-    return;
-  }
-  if (!metrics || metrics.triangleCount === 0) {
-    els.geometryPanel.hidden = true;
-    els.geometryProps.innerHTML = "";
-    return;
-  }
-  els.geometryPanel.hidden = false;
-  const dims = formatDimensions(metrics.dimensions, true);
-  const area = formatArea(metrics.surfaceArea);
-  const volText = formatVolume(metrics);
-  const volClass = metrics.volume === null ? "geom-unavailable" : "";
-  const closureText = formatClosureLabel(metrics.closureStatus);
-  els.geometryProps.innerHTML = `
-    <dl class="geom-dl">
-      <div class="geom-row">
-        <dt>Dimensions (X × Y × Z)</dt>
-        <dd>${esc(dims)}</dd>
-      </div>
-      <div class="geom-row">
-        <dt>Surface area</dt>
-        <dd>${esc(area)}</dd>
-      </div>
-      <div class="geom-row">
-        <dt>Enclosed volume</dt>
-        <dd class="${volClass}">${esc(volText)}</dd>
-      </div>
-      <div class="geom-row">
-        <dt>Closure</dt>
-        <dd>${esc(closureText)}</dd>
-      </div>
-    </dl>
-    <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
-  `;
-}
-
-async function computePartGeometryMetrics(vertices, triangles, summary) {
-  const epoch = ++metricsEpoch;
-  renderGeometryPropertiesPanel(null, true);
-  const meshMeta = summary && summary.mesh ? summary.mesh : null;
-  const metrics = await computeGeometryMetrics(vertices, triangles, {
-    manifold: meshMeta ? meshMeta.manifold : undefined,
-    closed: meshMeta ? meshMeta.closed : undefined,
-  });
-  if (epoch !== metricsEpoch || viewerState.mode !== "part") return;
-  viewerState.geometryMetrics = metrics;
-  renderGeometryPropertiesPanel(metrics, false);
-  publishState();
-}
-
 function updateAssemblySizeReadout() {
   if (!els.sizeReadout) return;
   const box = assemblyScene.catiaBoundingBox;
@@ -1285,7 +1214,7 @@ function updateAssemblySizeReadout() {
     return;
   }
   const b = bboxFromBox3(box);
-  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -1382,7 +1311,7 @@ function updateSizeReadout() {
   if (!els.sizeReadout) return;
   const b = (lastExport && lastExport.bbox) ||
     (viewerState.mode === "assembly" ? bboxFromBox3(assemblyScene.catiaBoundingBox) : null);
-  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
 }
 
 function collectCurrentExport(scope = "entire") {
@@ -1942,7 +1871,6 @@ const viewerState = {
   resolvedBackground,
   view: null, // the CAD-view pose readout (cadviews.js)
   bodies: null, // the visual components (never decoded body boundaries)
-  geometryMetrics: null, // client-side Part Mode geometric properties
   featureSelection: null, // the highlighted feature-census row
   display: null,
   render: null, // the uploaded buffers' readout (publishRenderReadout)
@@ -2032,7 +1960,6 @@ function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } 
   viewerState.render = null;
   viewerState.assembly = null;
   viewerState.bodies = null;
-  viewerState.geometryMetrics = null;
   viewerState.featureSelection = null;
   publishState();
 }
@@ -2487,7 +2414,6 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
         triColors: decoded.triColors || null,
         bbox: summary && summary.bounding_box ? summary.bounding_box : null,
       });
-      computePartGeometryMetrics(decoded.vertices, decoded.triangles, summary);
     }
     buildCurves(decoded.curves);
   }

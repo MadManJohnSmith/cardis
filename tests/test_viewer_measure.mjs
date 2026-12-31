@@ -9,6 +9,7 @@ import * as THREE from "../site/viewer/three.module.min.js";
 import {
   EXPLODED_VIEW_WARNING,
   PARALLEL_TOLERANCE_DEG,
+  UNITS,
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
@@ -20,10 +21,16 @@ import {
   unitAssumptionNote,
   worldFaceNormal,
 } from "../site/viewer/measure.js";
+import { UNIT_CONFIG } from "../site/viewer/mass_properties.js";
 
 const EPS = 1e-6;
 
 test("unit conversions from assumed millimetres", () => {
+  for (const unit of ["mm", "cm", "in"]) {
+    assert.equal(UNITS[unit].id, UNIT_CONFIG[unit].id);
+    assert.equal(UNITS[unit].label, UNIT_CONFIG[unit].label);
+    assert.equal(UNITS[unit].factorFromMm, UNIT_CONFIG[unit].lengthFactor);
+  }
   assert.ok(Math.abs(convertLength(25.4, "mm") - 25.4) < EPS);
   assert.ok(Math.abs(convertLength(25.4, "cm") - 2.54) < EPS);
   assert.ok(Math.abs(convertLength(25.4, "in") - 1.0) < EPS);

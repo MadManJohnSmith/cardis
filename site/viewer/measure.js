@@ -9,14 +9,16 @@
    from assumed millimetre file units and label the assumption explicitly. */
 
 import * as THREE from "./three.module.min.js";
+import { UNIT_CONFIG } from "./mass_properties.js";
 
 export const MEASURE_MODES = ["distance", "angle", "parallel"];
 
-export const UNITS = {
-  mm: { id: "mm", label: "mm", factorFromMm: 1 },
-  cm: { id: "cm", label: "cm", factorFromMm: 0.1 },
-  in: { id: "in", label: "in", factorFromMm: 1 / 25.4 },
-};
+export const UNITS = Object.fromEntries(
+  Object.entries(UNIT_CONFIG).map(([id, cfg]) => [
+    id,
+    { id: cfg.id, label: cfg.label, factorFromMm: cfg.lengthFactor },
+  ]),
+);
 
 export const PARALLEL_TOLERANCE_DEG = 2.0;
 
