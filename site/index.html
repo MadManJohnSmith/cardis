@@ -116,7 +116,7 @@
     <div class="cards">
       <div class="card"><h3>You received a CATIA file and don't have CATIA</h3><p>See the part in 3D, check its name, units and size, or export a mesh for another program.</p><a class="go" href="viewer/viewer.html">Drop it in the viewer &rarr;</a></div>
       <div class="card"><h3>You keep old CATIA files</h3><p>Check what is inside an archive without opening each file in CATIA, and compare two versions of a file.</p><a class="go" href="#try">Use the command-line tools &rarr;</a></div>
-      <div class="card"><h3>You build software that reads CATIA files</h3><p>Use the Python library or the command-line tools in your own pipeline.</p><a class="go" href="docs.html#architecture">See how it's built &rarr;</a></div>
+      <div class="card"><h3>You build software that reads CATIA files</h3><p>Use the Python library or the command-line tools in your own pipeline.</p><a class="go" href="docs.html#cli-and-python">Read the CLI &amp; Python reference &rarr;</a></div>
     </div>
   </section>
 
@@ -172,8 +172,8 @@
         <p class="section-sub">The <a href="viewer/viewer.html">viewer</a> needs no install. The tools need Python 3.11 or newer. The <a href="https://github.com/MadManJohnSmith/cardis">source code</a> is on GitHub.</p>
         <div class="codebox"><button class="copy" type="button">Copy</button><pre class="code" tabindex="0" role="region" aria-label="Command-line usage example"><span class="p">$ </span><span class="cmd">pip install cardis</span>
 <span class="p">$ </span><span class="cmd">cardis inspect model.CATPart</span>           <span class="c"># file details</span>
-<span class="p">$ </span><span class="cmd">cardis export model.CATPart -o a.glb</span>   <span class="c"># PLY/STL/OBJ/GLB</span>
-<span class="p">$ </span><span class="cmd">cardis export parts/ --format stl --out-dir out/ -r -j 4</span>
+<span class="p">$ </span><span class="cmd">cardis export model.CATPart -o m.glb</span>   <span class="c"># PLY/STL/OBJ/GLB</span>
+<span class="p">$ </span><span class="cmd">cardis export ./parts -r --output-dir out/</span>
 <span class="p">$ </span><span class="cmd">cardis describe model.CATPart</span>          <span class="c"># summary</span>
 <span class="p">$ </span><span class="cmd">cardis diff A.CATPart B.CATPart --json</span> <span class="c"># what changed</span>
 <span class="p">$ </span><span class="cmd">cardis assembly model.CATProduct</span>       <span class="c"># assembly graph</span></pre></div>
@@ -185,10 +185,10 @@
           <tbody>
             <tr><td class="us"><a href="viewer/viewer.html">Browser viewer</a></td><td>A part or an assembly in 3D</td></tr>
             <tr><td class="us"><code>cardis inspect</code></td><td>The file's details as JSON</td></tr>
-            <tr><td class="us"><code>cardis export</code></td><td>A 3D mesh (PLY, STL, OBJ, or GLB) from one file or a batch directory, plus a JSON report of anything skipped or guessed</td></tr>
+            <tr><td class="us"><code>cardis export</code></td><td>A 3D mesh (PLY, STL, OBJ, or GLB), single file or batch directory, plus an export report</td></tr>
             <tr><td class="us"><code>cardis describe</code></td><td>Units, size, features, parameters and assembly parts</td></tr>
             <tr><td class="us"><code>cardis diff</code></td><td>What changed between two versions of a file</td></tr>
-            <tr><td class="us"><code>cardis assembly</code></td><td>The assembly graph of a <code>.CATProduct</code>: nodes, transforms, constraints and unresolved parts</td></tr>
+            <tr><td class="us"><code>cardis assembly</code></td><td>Assembly graph: nodes, transforms, constraints and unresolved parts</td></tr>
           </tbody>
         </table>
       </div>
@@ -255,7 +255,7 @@
 </main>
 
   <!-- chrome:footer -->
-<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#viewer-manual">User guide</a></li><li><a href="docs.html#supported-formats">Supported formats</a></li><li><a href="docs.html#troubleshooting">Troubleshooting</a></li><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
 </div>
