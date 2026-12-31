@@ -265,7 +265,12 @@ def build_export_with_faces(path, out_path):
 
 
 def build_export(path, out_path) -> dict:
-    """Export ``path``'s nested-store geometry to the PLY ``out_path``.
+    """Export ``path``'s nested-store geometry to binary little-endian PLY at ``out_path``.
+
+    Always writes binary PLY bytes regardless of ``out_path``'s suffix.
+    Callers that want multi-format export (PLY, STL, OBJ, GLB) with
+    suffix validation and atomic file replacement should use
+    :func:`catpart.export_mesh` instead.
 
     Returns the summary dict (schema ``export-summary-v1``). Raises
     :class:`ExportError` on every classified failure; the PLY is written
