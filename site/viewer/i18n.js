@@ -74,6 +74,8 @@
     [/^(.+): (\d+) feature record\(s\) in this part \(name list only, not 3D geometry\)\.$/, "$1: $2 registro(s) de operación en esta pieza (solo lista de nombres, no geometría 3D)."],
     [/^failed check$/, "prueba fallida"], [/^vertices$/, "vértices"], [/^triangles$/, "triángulos"],
     [/^degenerate$/, "degenerados"], [/^bounding box$/, "caja envolvente"], [/^warnings$/, "advertencias"],
+    [/^Bounding box \((.+)\): (.+) (mm|cm|in)$/, "Caja envolvente ($1): $2 $3"],
+    [/^Bounding box: (.+) (mm|cm|in)$/, "Caja envolvente: $1 $2"],
     [/^no file loaded$/, "sin archivo cargado"],
     [/^Select a part in the tree to view its position and orientation\.$/, "Elige una pieza del árbol para ver su posición y orientación."],
     [/^Restore all instances$/, "Mostrar todas las instancias"],

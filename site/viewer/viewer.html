@@ -156,6 +156,7 @@
           <button id="projection-toggle" type="button" aria-pressed="false" title="Toggle orthographic projection (O)" disabled>Ortho</button>
         </div>
         <button id="axes-toggle" type="button" aria-pressed="false">Origin axes</button>
+        <button id="bbox-toggle" type="button" aria-pressed="false" disabled>Bounding box</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Explode</label>
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
@@ -184,6 +185,7 @@
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
+          <span id="bbox-readout" class="dim size-readout bbox-readout" aria-live="polite" hidden></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
           <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)</span>

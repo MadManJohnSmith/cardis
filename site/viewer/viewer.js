@@ -73,6 +73,7 @@ import {
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
+  convertLength,
   formatMeasurementRow,
   formatSizeReadout as formatMeasureSizeReadout,
   measurePrompt,
@@ -189,6 +190,7 @@ const els = {
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
   axesBtn: document.getElementById("axes-toggle"),
+  bboxBtn: document.getElementById("bbox-toggle"),
   exportBtn: document.getElementById("export-open"),
   exportModal: document.getElementById("export-modal"),
   savePngBtn: document.getElementById("save-png"),
@@ -198,6 +200,7 @@ const els = {
   searchInput: document.getElementById("assembly-search"),
   searchCount: document.getElementById("assembly-search-count"),
   sizeReadout: document.getElementById("size-readout"),
+  bboxReadout: document.getElementById("bbox-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
     front: document.getElementById("view-front"),
@@ -285,6 +288,9 @@ camera.add(key.target);
 const orientationGizmo = createOrientationGizmo({ mode: "part" });
 let showOriginAxes = false;
 let originAxesGroup = null;
+const bboxOverlayScene = new THREE.Scene();
+let showBoundingBox = false;
+let bboxOverlayGroup = null;
 const renderSize = new THREE.Vector2();
 
 function disposeObjectTree(obj) {
@@ -317,6 +323,125 @@ function refreshOriginAxes(radiusOverride = null) {
 }
 refreshOriginAxes(10);
 
+function disposeBoundingBoxOverlay() {
+  if (!bboxOverlayGroup) return;
+  bboxOverlayScene.remove(bboxOverlayGroup);
+  disposeObjectTree(bboxOverlayGroup);
+  bboxOverlayGroup = null;
+}
+
+function clearBoundingBoxReadout() {
+  if (!els.bboxReadout) return;
+  els.bboxReadout.textContent = "";
+  els.bboxReadout.hidden = true;
+}
+
+function formatBoundingBoxReadout(size, unit = "mm", instanceLabel = null) {
+  const u = normalizeUnit(unit);
+  const fmt = (v) => Number(convertLength(v, u).toPrecision(4));
+  const dims = `${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)}`;
+  return instanceLabel
+    ? `Bounding box (${instanceLabel}): ${dims} ${u}`
+    : `Bounding box: ${dims} ${u}`;
+}
+
+function syncBoundingBoxOverlay() {
+  disposeBoundingBoxOverlay();
+  if (els.bboxBtn) {
+    els.bboxBtn.setAttribute("aria-pressed", showBoundingBox ? "true" : "false");
+  }
+  if (!showBoundingBox) {
+    clearBoundingBoxReadout();
+    requestRender();
+    return;
+  }
+
+  let box = null;
+  let worldMatrix = null;
+  let instanceLabel = null;
+
+  if (viewerState.mode === "assembly") {
+    const selectedId = assemblyUI ? assemblyUI.selectedInstanceId : null;
+    if (selectedId) {
+      box = assemblyScene.computeInstanceBoundingBox(selectedId, "catia");
+      instanceLabel = selectedId;
+    } else {
+      box = assemblyScene.computeBoundingBox("catia");
+    }
+    worldMatrix = assemblyScene.root.matrix;
+  } else {
+    const target = meshObject || displayGroup;
+    if (target) {
+      box = new THREE.Box3().setFromObject(target);
+    }
+  }
+
+  if (!box || box.isEmpty()) {
+    clearBoundingBoxReadout();
+    requestRender();
+    return;
+  }
+
+  const size = box.getSize(new THREE.Vector3());
+  if (
+    !Number.isFinite(size.x) ||
+    !Number.isFinite(size.y) ||
+    !Number.isFinite(size.z) ||
+    size.x <= 0 ||
+    size.y <= 0 ||
+    size.z <= 0
+  ) {
+    clearBoundingBoxReadout();
+    requestRender();
+    return;
+  }
+
+  const center = box.getCenter(new THREE.Vector3());
+  const boxGeom = new THREE.BoxGeometry(size.x, size.y, size.z);
+  const edgesGeom = new THREE.EdgesGeometry(boxGeom);
+  boxGeom.dispose();
+
+  const wireMat = new THREE.LineBasicMaterial({
+    color: 0x0ea5e9,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+  });
+  const wireframe = new THREE.LineSegments(edgesGeom, wireMat);
+  wireframe.name = "bounding-box-wireframe";
+  wireframe.position.copy(center);
+
+  const group = new THREE.Group();
+  group.name = "bounding-box-overlay";
+  group.add(wireframe);
+  if (worldMatrix) {
+    group.matrixAutoUpdate = false;
+    group.matrix.copy(worldMatrix);
+    group.matrixWorldNeedsUpdate = true;
+  }
+  bboxOverlayGroup = group;
+  bboxOverlayScene.add(bboxOverlayGroup);
+
+  if (els.bboxReadout) {
+    els.bboxReadout.textContent = formatBoundingBoxReadout(size, measureUnit, instanceLabel);
+    els.bboxReadout.hidden = false;
+  }
+  requestRender();
+}
+
+function renderBoundingBoxOverlay(w, h) {
+  if (!bboxOverlayGroup || !showBoundingBox || w <= 0 || h <= 0) return;
+  const savedClipping = renderer.clippingPlanes;
+  const savedAutoClear = renderer.autoClear;
+  renderer.clippingPlanes = [];
+  renderer.autoClear = false;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
+  renderer.render(bboxOverlayScene, camera);
+  renderer.autoClear = savedAutoClear;
+  renderer.clippingPlanes = savedClipping;
+}
+
 function renderFrame() {
   if (contextLost) return;
   if (els.gizmoOverlay) els.gizmoOverlay.hidden = els.canvas.hidden;
@@ -328,6 +453,7 @@ function renderFrame() {
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
   renderer.render(scene, camera);
+  renderBoundingBoxOverlay(w, h);
 
   if (orientationGizmo && w > 0 && h > 0) {
     const savedClipping = renderer.clippingPlanes;
@@ -474,20 +600,25 @@ const assemblyUI = new AssemblyUI({
     }
   },
   onExplodeChange: () => {
+    syncBoundingBoxOverlay();
     requestRender();
   },
   onSelectInstance: (rec) => {
     if (rec && rec.instance_name) {
       assemblyScene.frameInstance(rec.instance_name, orbit);
     }
+    syncBoundingBoxOverlay();
   },
   onToggleVisibility: () => {
+    syncBoundingBoxOverlay();
     requestRender();
   },
   onIsolateInstance: () => {
+    syncBoundingBoxOverlay();
     requestRender();
   },
   onShowAll: () => {
+    syncBoundingBoxOverlay();
     requestRender();
   },
   onGhostChange: () => {
@@ -740,6 +871,7 @@ function setModelControlsEnabled(enabled) {
     els.materialBtn,
     ...Object.values(els.viewButtons),
     els.projectionBtn,
+    els.bboxBtn,
     els.savePngBtn,
     els.sectionBtn,
     els.measureBtn,
@@ -774,6 +906,8 @@ function clearScene() {
   hideSceneLoader();
   setExport(null);
   clearMassProperties();
+  disposeBoundingBoxOverlay();
+  clearBoundingBoxReadout();
   setModelControlsEnabled(false);
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
     if (!obj) continue;
@@ -1050,6 +1184,7 @@ function buildMesh(vertices, triangles, triColors = null) {
     radius: sceneBounds.radius,
   });
   labelBodies(geometry, (vertices.length / 3) | 0, triangles, vertices);
+  syncBoundingBoxOverlay();
   requestRender();
 }
 
@@ -1335,6 +1470,7 @@ function buildDisplayCarriers(points, curveSegments) {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
   });
+  syncBoundingBoxOverlay();
   requestRender();
 }
 
@@ -1954,6 +2090,7 @@ function publishState() {
   viewerState.curvesVisible = showCurves;
   viewerState.wireframe = showWireframe;
   viewerState.edgesVisible = showEdges;
+  viewerState.boundingBoxVisible = showBoundingBox;
   viewerState.evenShading = showEvenShading;
   viewerState.shading = showEvenShading ? "flat" : "smooth";
   viewerState.materialPreset = materialPreset;
@@ -2041,6 +2178,7 @@ function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "is
   const sphereData = assemblyScene.computeBoundingSphere("world");
   refreshOriginAxes(Math.max(sphereData.radius, 1e-6));
   updateAssemblySizeReadout();
+  syncBoundingBoxOverlay();
   orbit.setPreset(preset, {
     center: sphereData.center,
     radius: Math.max(sphereData.radius, 1e-6),
@@ -3338,6 +3476,15 @@ if (els.axesBtn) {
   });
 }
 
+if (els.bboxBtn) {
+  els.bboxBtn.addEventListener("click", () => {
+    if (els.bboxBtn.disabled) return;
+    showBoundingBox = !showBoundingBox;
+    syncBoundingBoxOverlay();
+    publishState();
+  });
+}
+
 if (els.gizmoOverlay) {
   const gizmoNdc = (ev) => {
     const rect = els.gizmoOverlay.getBoundingClientRect();
@@ -4142,6 +4289,7 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, w, h);
     renderer.render(scene, camera);
+    renderBoundingBoxOverlay(w, h);
     return captureFn(w, h);
   } finally {
     renderer.setClearColor(resolvedBackground, 1);
@@ -4203,6 +4351,7 @@ function captureSnapshotBlob(width, height, transparent) {
       renderer.setScissorTest(false);
       renderer.setViewport(0, 0, w, h);
       renderer.render(scene, camera);
+      renderBoundingBoxOverlay(w, h);
       if (typeof els.canvas.toBlob !== "function") {
         restore();
         resolve(null);
@@ -4759,6 +4908,7 @@ function setMeasureUnit(nextUnit) {
     });
   }
   updateSizeReadout();
+  syncBoundingBoxOverlay();
   renderMeasureList();
   if (measuring && activeMeasureId !== null && !pendingPick) {
     const active = measureEntries.find((e) => e.id === activeMeasureId);

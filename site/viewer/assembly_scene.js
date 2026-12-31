@@ -1418,6 +1418,37 @@ export class AssemblyScene {
   }
 
   /**
+   * Computes the bounding box of a single instance in CATIA or world space.
+   * Returns an empty THREE.Box3 if the instance is missing or has no mesh geometry.
+   *
+   * @param {string} instanceId
+   * @param {"catia"|"world"} [space="world"]
+   * @returns {THREE.Box3}
+   */
+  computeInstanceBoundingBox(instanceId, space = "world") {
+    const box = new THREE.Box3();
+    const inst = this.getInstance(instanceId);
+    if (!inst) return box;
+
+    inst.traverse((child) => {
+      if (child.isMesh && child.geometry) {
+        if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+        if (child.geometry.boundingBox) {
+          box.union(child.geometry.boundingBox);
+        }
+      }
+    });
+
+    if (box.isEmpty()) return box;
+
+    box.applyMatrix4(inst.matrix);
+    if (space !== "catia") {
+      box.applyMatrix4(this.root.matrix);
+    }
+    return box;
+  }
+
+  /**
    * Computes the aggregate bounding sphere.
    *
    * @param {"catia"|"world"} [space="world"]
@@ -1476,23 +1507,9 @@ export class AssemblyScene {
    * @returns {THREE.Sphere|null}
    */
   frameInstance(instanceId, orbit, camera = null) {
-    const inst = this.getInstance(instanceId);
-    if (!inst) return null;
-
-    const box = new THREE.Box3();
-    inst.traverse((child) => {
-      if (child.isMesh && child.geometry) {
-        if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
-        if (child.geometry.boundingBox) {
-          box.union(child.geometry.boundingBox);
-        }
-      }
-    });
-
+    const box = this.computeInstanceBoundingBox(instanceId, "world");
     if (box.isEmpty()) return null;
 
-    // Transform by instance local matrix and AssemblyRoot matrix to reach world space
-    box.applyMatrix4(inst.matrix).applyMatrix4(this.root.matrix);
     const sphere = new THREE.Sphere();
     box.getBoundingSphere(sphere);
     const safeRadius = Math.max(sphere.radius, 1e-4);
