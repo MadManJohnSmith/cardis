@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::binread;
+use crate::bytes::{f64_le, i16_le, i32_le, u32_le};
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
 use crate::geometry::grid;
 
@@ -353,7 +353,7 @@ fn tail_shell(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
         }
         let mut s = Vec::with_capacity(count);
         for i in 0..count {
-            s.push(binread::i16_le(rest, side_end + 2 * i));
+            s.push(i16_le(rest, side_end + 2 * i));
         }
         (i16::try_from(side).ok()?, s)
     } else {
@@ -400,10 +400,10 @@ fn tail_loop(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     let senses: Vec<i16>;
     if by_id {
         if rest.len() >= 2 + 6 * edges && (rest[..2] == [0x01, 0x00] || rest[..2] == [0xFF, 0xFF]) {
-            let w = binread::i16_le(rest, 0);
+            let w = i16_le(rest, 0);
             let mut uses = Vec::with_capacity(edges);
             for i in 0..edges {
-                let s2 = binread::i16_le(rest, 2 + 2 * (3 * i + 2));
+                let s2 = i16_le(rest, 2 + 2 * (3 * i + 2));
                 uses.push(w.checked_mul(s2)?);
             }
             return Some(loop_uses(edges, &uses));
@@ -421,7 +421,7 @@ fn tail_loop(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
         }
         let mut s = Vec::with_capacity(3 * edges);
         for i in 0..(3 * edges) {
-            s.push(binread::i16_le(rest, at + 2 * i));
+            s.push(i16_le(rest, at + 2 * i));
         }
         senses = s;
     } else {
@@ -525,9 +525,9 @@ fn tail_line_form(tail: &[u8]) -> Option<Vec<u8>> {
     }
     Some(pack_line(
         kind,
-        binread::f64_le(body, 0),
-        binread::f64_le(body, 8),
-        binread::f64_le(body, 16),
+        f64_le(body, 0),
+        f64_le(body, 8),
+        f64_le(body, 16),
     ))
 }
 
@@ -555,7 +555,7 @@ fn short_conic(tail: &[u8], count: usize) -> Option<Vec<u8>> {
             head.extend_from_slice(&tail[end + 1..]);
             return Some(head);
         }
-        if rest == 16 && (binread::f64_le(tail, end) - 1.0).abs() <= 1e-9 {
+        if rest == 16 && (f64_le(tail, end) - 1.0).abs() <= 1e-9 {
             head.extend_from_slice(&tail[end..]);
             return Some(head);
         }
@@ -595,8 +595,8 @@ fn counted_lane(body: &[u8], at: usize) -> Option<CountedLane> {
     if at + 9 > body.len() {
         return None;
     }
-    let degree = binread::u32_le(body, at) as usize;
-    let count = binread::u32_le(body, at + 4) as usize;
+    let degree = u32_le(body, at) as usize;
+    let count = u32_le(body, at + 4) as usize;
     let begin = match body[at + 8] {
         4 => at + 9,
         0 => at + 13,
@@ -608,7 +608,7 @@ fn counted_lane(body: &[u8], at: usize) -> Option<CountedLane> {
     }
     let mut knots = Vec::with_capacity(count);
     for i in 0..count {
-        let k = binread::f64_le(body, begin + 8 * i);
+        let k = f64_le(body, begin + 8 * i);
         if !k.is_finite() {
             return None;
         }
@@ -625,7 +625,7 @@ fn counted_lane(body: &[u8], at: usize) -> Option<CountedLane> {
             }
             let mut c = Vec::with_capacity(count);
             for i in 0..count {
-                c.push(binread::u32_le(body, end + 4 * i));
+                c.push(u32_le(body, end + 4 * i));
             }
             end += 4 * count;
             Some(c)
@@ -641,7 +641,7 @@ fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
         let base = if tail[at + 8] != 0 {
             0
         } else {
-            binread::i32_le(tail, at + 9)
+            i32_le(tail, at + 9)
         };
         let mults = counts.unwrap_or_else(|| usual_mults(degree, knots.len()));
         return Some((degree, knots, mults, base, end));
@@ -684,7 +684,7 @@ fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
     }
     let mut knots = Vec::with_capacity(count);
     for i in 0..count {
-        knots.push(binread::f64_le(tail, at + 8 * i));
+        knots.push(f64_le(tail, at + 8 * i));
     }
     at += 8 * count;
     if knots
@@ -853,7 +853,7 @@ fn framed_plane(payload: &[u8]) -> Option<[f64; 9]> {
     let values: [f64; 9] = if payload.len() == 121 && payload[0] == 0x80 {
         let mut v = [0.0; 9];
         for (i, slot) in v.iter_mut().enumerate() {
-            *slot = binread::f64_le(payload, 1 + 8 * i);
+            *slot = f64_le(payload, 1 + 8 * i);
         }
         v
     } else if payload.len() >= 25 && (payload[24] & 0x40) != 0 {
@@ -864,15 +864,15 @@ fn framed_plane(payload: &[u8]) -> Option<[f64; 9]> {
             return None;
         }
         let mut v = [0.0; 9];
-        v[0] = binread::f64_le(payload, 0);
-        v[1] = binread::f64_le(payload, 8);
-        v[2] = binread::f64_le(payload, 16);
+        v[0] = f64_le(payload, 0);
+        v[1] = f64_le(payload, 8);
+        v[2] = f64_le(payload, 16);
         let mut cursor = 25;
         for bit in 0..6 {
             if (absent >> bit) & 1 != 0 {
                 v[3 + bit] = 0.0;
             } else {
-                v[3 + bit] = binread::f64_le(payload, cursor);
+                v[3 + bit] = f64_le(payload, cursor);
                 cursor += 8;
             }
         }
@@ -911,7 +911,7 @@ fn masked_plane(tail: &[u8]) -> Option<Vec<u8>> {
     let n_doubles = (tail.len() - at) / 8;
     let mut left: Vec<f64> = (0..n_doubles)
         .rev()
-        .map(|i| binread::f64_le(tail, at + 8 * i))
+        .map(|i| f64_le(tail, at + 8 * i))
         .collect();
     let mut numbers = Vec::with_capacity(9);
     let specs = [
@@ -976,10 +976,10 @@ fn tail_plane(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
                 &tail[tail.len() - 32..]
             };
             [
-                binread::f64_le(rest, 0),
-                binread::f64_le(rest, 8),
-                binread::f64_le(rest, 16),
-                binread::f64_le(rest, 24),
+                f64_le(rest, 0),
+                f64_le(rest, 8),
+                f64_le(rest, 16),
+                f64_le(rest, 24),
             ]
         };
         let mut out = Vec::with_capacity(120);
@@ -1018,15 +1018,15 @@ fn tail_cylinder(tail: &[u8]) -> Option<Vec<u8>> {
         if (absent >> bit) & 1 != 0 {
             *slot = 0.0;
         } else {
-            *slot = binread::f64_le(tail, cursor);
+            *slot = f64_le(tail, cursor);
             cursor += 8;
         }
     }
-    let radius = binread::f64_le(tail, cursor);
+    let radius = f64_le(tail, cursor);
     cursor += 8;
     let mut limits = [0.0f64; 4];
     for slot in &mut limits {
-        *slot = binread::f64_le(tail, cursor);
+        *slot = f64_le(tail, cursor);
         cursor += 8;
     }
     let flags = tail[end];
@@ -1037,7 +1037,7 @@ fn tail_cylinder(tail: &[u8]) -> Option<Vec<u8>> {
         if (flags >> bit) & 1 != 0 {
             extras[bit] = defaults[bit];
         } else {
-            extras[bit] = binread::f64_le(tail, m_cursor);
+            extras[bit] = f64_le(tail, m_cursor);
             m_cursor += 8;
         }
     }
@@ -1140,18 +1140,18 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
     let (cls, payload) = rec;
     if cls == 0xC8 && payload.len() >= 105 {
         return Some([
-            binread::f64_le(payload, 73),
-            binread::f64_le(payload, 81),
-            binread::f64_le(payload, 89),
-            binread::f64_le(payload, 97),
+            f64_le(payload, 73),
+            f64_le(payload, 81),
+            f64_le(payload, 89),
+            f64_le(payload, 97),
         ]);
     }
     if cls == 0xC9 && payload.len() >= 113 {
         return Some([
-            binread::f64_le(payload, 81),
-            binread::f64_le(payload, 89),
-            binread::f64_le(payload, 97),
-            binread::f64_le(payload, 105),
+            f64_le(payload, 81),
+            f64_le(payload, 89),
+            f64_le(payload, 97),
+            f64_le(payload, 105),
         ]);
     }
     let round_spec: Option<(usize, [usize; 4], [Option<usize>; 4])> = match cls {
@@ -1174,9 +1174,9 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
         }
         let mut out = [0.0f64; 4];
         for i in 0..4 {
-            let val = binread::f64_le(payload, 1 + 8 * angles[i]);
+            let val = f64_le(payload, 1 + 8 * angles[i]);
             let scale = match scales[i] {
-                Some(si) => binread::f64_le(payload, 1 + 8 * si),
+                Some(si) => f64_le(payload, 1 + 8 * si),
                 None => 1.0,
             };
             out[i] = val * scale;
@@ -1190,13 +1190,13 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
             if at + 20 > payload.len() {
                 return None;
             }
-            let count = binread::u32_le(payload, at + 12) as usize;
+            let count = u32_le(payload, at + 12) as usize;
             let last_off = at + 12 + 8 * count;
             if count < 2 || last_off + 8 > payload.len() {
                 return None;
             }
-            found[2 * lane_idx] = binread::f64_le(payload, at + 20);
-            found[2 * lane_idx + 1] = binread::f64_le(payload, last_off);
+            found[2 * lane_idx] = f64_le(payload, at + 20);
+            found[2 * lane_idx + 1] = f64_le(payload, last_off);
             at += 20 + 12 * count;
         }
         return Some(found);
@@ -1213,7 +1213,7 @@ fn short_line(tail: &[u8], extent: Option<[f64; 4]>) -> Option<Vec<u8>> {
     let n_doubles = (tail.len() - 1) / 8;
     let mut left: Vec<f64> = (0..n_doubles)
         .rev()
-        .map(|i| binread::f64_le(tail, 1 + 8 * i))
+        .map(|i| f64_le(tail, 1 + 8 * i))
         .collect();
     if kind == 3 || ((flags & if kind == 0 { 4 } else { 0x1C }) != 0 && extent.is_none()) {
         return None;
@@ -1309,7 +1309,7 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
         if payload.len() < end.checked_add(19)? {
             return None;
         }
-        return Some(binread::f64_le(payload, end + 3 + if high { 8 } else { 0 }));
+        return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
     }
     if !matches!(cls, 0xA0 | 0x96 | 0x97 | 0x98) {
         return None;
@@ -1324,13 +1324,13 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
     if begin.checked_add(16)? > payload.len() {
         return None;
     }
-    let mut value = binread::f64_le(payload, begin + if high { 8 } else { 0 });
+    let mut value = f64_le(payload, begin + if high { 8 } else { 0 });
     if cls == 0xA0 {
         let base_end = named_end.checked_add(20)?;
         if base_end > payload.len() {
             return None;
         }
-        let base = binread::i32_le(payload, named_end + 16);
+        let base = i32_le(payload, named_end + 16);
         let knot_off_i64 = i64::try_from(base_end)
             .ok()?
             .checked_add(i64::from(base).checked_mul(8)?)?;
@@ -1338,7 +1338,7 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
         if knot_off.checked_add(8)? > payload.len() {
             return None;
         }
-        value -= binread::f64_le(payload, knot_off);
+        value -= f64_le(payload, knot_off);
     }
     Some(value)
 }
@@ -1393,7 +1393,7 @@ fn short_parameter(records: &OrderedRecords, ids: &[u32], tail: &[u8]) -> Option
             if at + 8 > tail.len() {
                 return None;
             }
-            let value = binread::f64_le(tail, at);
+            let value = f64_le(tail, at);
             at += 8;
             let mut mark = 1i32;
             if marked.contains(&index) {
@@ -1436,8 +1436,8 @@ fn place_on_curve(records: &OrderedRecords, record_id: u32) -> Option<(u32, (i32
     if refs.is_empty() || end + 16 > payload.len() {
         return None;
     }
-    let offset = binread::f64_le(payload, end + 4);
-    let segment = binread::i32_le(payload, end + 12);
+    let offset = f64_le(payload, end + 4);
+    let segment = i32_le(payload, end + 12);
     Some((refs[0], (segment, offset)))
 }
 
@@ -1498,7 +1498,7 @@ fn close_parameter(records: &mut OrderedRecords, place: u32, ids: &[u32]) {
     if at + 12 > payload.len() {
         return;
     }
-    let mark = binread::i32_le(payload, at + 8);
+    let mark = i32_le(payload, at + 8);
     if (mark == BEFORE_MARK || mark == AFTER_MARK)
         && let Some(limit) = curve_limit(records, ids[0], mark == AFTER_MARK)
     {

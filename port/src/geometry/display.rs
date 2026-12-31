@@ -61,7 +61,9 @@
 
 use std::collections::BTreeMap;
 
-use super::{binread, facets, grid, pool, store};
+use crate::bytes::{f32_be_widen, f32_le_widen, outer_dword8};
+
+use super::{facets, grid, pool, store};
 
 /// The summary block's honesty labels (the twin's ``KIND``/``SURFACE``).
 pub const KIND: &str = "decoded-carriers";
@@ -203,7 +205,7 @@ fn exponent_table_like(data: &[u8], start: usize, triples: usize) -> bool {
     let mut largest = 0.0f64;
     let mut seen = 0usize;
     for index in 0..3 * triples {
-        let value = binread::f32_le_f64(data, start + 4 * index);
+        let value = f32_le_widen(data, start + 4 * index);
         if value == 0.0 {
             continue;
         }
@@ -227,9 +229,9 @@ fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
     let mut ok = vec![0u8; size - 11];
     for (offset, flag) in ok.iter_mut().enumerate() {
         let o = lo + offset;
-        let x = binread::f32_le_f64(data, o);
-        let y = binread::f32_le_f64(data, o + 4);
-        let z = binread::f32_le_f64(data, o + 8);
+        let x = f32_le_widen(data, o);
+        let y = f32_le_widen(data, o + 4);
+        let z = f32_le_widen(data, o + 8);
         *flag = (x.is_finite()
             && y.is_finite()
             && z.is_finite()
@@ -272,11 +274,7 @@ fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
 /// set, but every valid block still bounds its neighbours' regions.
 fn raw_block_regions(data: &[u8]) -> Vec<(usize, usize)> {
     let size = data.len();
-    let outer = if size >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let outer = outer_dword8(data);
     let blocks = store::valid_blocks(data);
     let mut regions: Vec<(usize, usize)> = blocks
         .iter()
@@ -521,11 +519,7 @@ fn region_list(data: &[u8], spans: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// the twin's `_located_store_regions`): CATStdCont, CATXDocLinkCont,
 /// CATSeeBodyCont, then any other block.  Failures contribute nothing.
 fn located_store_regions(data: &[u8]) -> Vec<(usize, usize)> {
-    let d8 = if data.len() >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let d8 = outer_dword8(data);
     let blocks = store::valid_blocks(data);
     let mut out: Vec<(usize, usize)> = Vec::new();
     for container in [
@@ -556,11 +550,7 @@ fn located_store_regions(data: &[u8]) -> Vec<(usize, usize)> {
 /// twin's ``_bagrep_regions``).
 fn bagrep_regions(data: &[u8]) -> Vec<(usize, usize)> {
     let size = data.len();
-    let outer = if size >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let outer = outer_dword8(data);
     let blocks = store::valid_blocks(data);
     let mut regions: Vec<(usize, usize)> = blocks
         .iter()
@@ -598,7 +588,7 @@ impl BagrepClean {
             prefix.push(0);
             let mut total = 0u32;
             for index in 0..count {
-                if bagrep_clean(binread::f32_le_f64(data, lo + shift + 4 * index)) {
+                if bagrep_clean(f32_le_widen(data, lo + shift + 4 * index)) {
                     total += 1;
                 }
                 prefix.push(total);
@@ -627,7 +617,7 @@ impl BagrepClean {
 fn bagrep_nonzero(data: &[u8], start: usize, count: usize) -> f64 {
     let mut nonzero = 0usize;
     for index in 0..count {
-        if binread::f32_le_f64(data, start + 4 * index) != 0.0 {
+        if f32_le_widen(data, start + 4 * index) != 0.0 {
             nonzero += 1;
         }
     }
@@ -637,9 +627,9 @@ fn bagrep_nonzero(data: &[u8], start: usize, count: usize) -> f64 {
 fn bagrep_max_const_run(data: &[u8], start: usize, count: usize) -> usize {
     let mut longest = 1usize;
     let mut run = 1usize;
-    let mut previous = binread::f32_le_f64(data, start);
+    let mut previous = f32_le_widen(data, start);
     for index in 1..count {
-        let value = binread::f32_le_f64(data, start + 4 * index);
+        let value = f32_le_widen(data, start + 4 * index);
         if value == previous {
             run += 1;
             if run > longest {
@@ -670,15 +660,15 @@ fn bagrep_header(data: &[u8], offset: usize, hi: usize) -> (usize, bool) {
             data[offset + 10],
             data[offset + 11],
         ]);
-        let sag = binread::f32_le_f64(data, offset + 12);
+        let sag = f32_le_widen(data, offset + 12);
         if (1..=10_000_000).contains(&faces) && zero == 0 && sag > BAGREP_HEADER_FLOOR && sag <= 1.0
         {
             return (offset + 16, true);
         }
     }
     if offset + 18 <= hi {
-        let sag = binread::f32_le_f64(data, offset + 6);
-        let angle = binread::f32_le_f64(data, offset + 10);
+        let sag = f32_le_widen(data, offset + 6);
+        let angle = f32_le_widen(data, offset + 10);
         if data[offset + 14..offset + 18] == BAGREP_VERTEX_SIGNATURE
             && sag > BAGREP_HEADER_FLOOR
             && sag <= 1.0
@@ -697,9 +687,9 @@ fn bagrep_color_like(data: &[u8], start: usize, count: usize) -> bool {
     let mut equal = true;
     let mut values: Vec<f64> = Vec::with_capacity(3 * (count / 3));
     for index in 0..count / 3 {
-        let x = binread::f32_le_f64(data, start + 12 * index);
-        let y = binread::f32_le_f64(data, start + 12 * index + 4);
-        let z = binread::f32_le_f64(data, start + 12 * index + 8);
+        let x = f32_le_widen(data, start + 12 * index);
+        let y = f32_le_widen(data, start + 12 * index + 4);
+        let z = f32_le_widen(data, start + 12 * index + 8);
         let tolerance = 1e-5 * x.abs().max(y.abs()).max(z.abs()).max(1.0);
         if (x - y).abs() > tolerance || (y - z).abs() > tolerance {
             equal = false;
@@ -817,9 +807,9 @@ pub fn scan_part(
             for index in 0..(count / 3) {
                 let off = start + 12 * index;
                 let point = (
-                    binread::f32_le_f64(data, off),
-                    binread::f32_le_f64(data, off + 4),
-                    binread::f32_le_f64(data, off + 8),
+                    f32_le_widen(data, off),
+                    f32_le_widen(data, off + 4),
+                    f32_le_widen(data, off + 8),
                 );
                 if append_point(&mut points, point).is_some() {
                     bagrep_points += 1;
@@ -890,9 +880,9 @@ pub fn scan_part(
                 for index in 0..length {
                     let off = start + 12 * index;
                     let point = (
-                        binread::f32_le_f64(data, off),
-                        binread::f32_le_f64(data, off + 4),
-                        binread::f32_le_f64(data, off + 8),
+                        f32_le_widen(data, off),
+                        f32_le_widen(data, off + 4),
+                        f32_le_widen(data, off + 8),
                     );
                     if append_point(&mut points, point).is_some() {
                         f32_points += 1;
@@ -1217,10 +1207,10 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v = [
-                binread::f32_be_f64(data, payload),
-                binread::f32_be_f64(data, payload + 4),
-                binread::f32_be_f64(data, payload + 8),
-                binread::f32_be_f64(data, payload + 12),
+                f32_be_widen(data, payload),
+                f32_be_widen(data, payload + 4),
+                f32_be_widen(data, payload + 8),
+                f32_be_widen(data, payload + 12),
             ];
             if !v.iter().all(|value| value.is_finite()) || v[3] == 0.0 {
                 return None;
@@ -1233,7 +1223,7 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v: Vec<f64> = (0..6)
-                .map(|index| binread::f32_be_f64(data, payload + 4 * index))
+                .map(|index| f32_be_widen(data, payload + 4 * index))
                 .collect();
             if !v
                 .iter()
@@ -1258,7 +1248,7 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v: Vec<f64> = (0..7)
-                .map(|index| binread::f32_be_f64(data, payload + 4 * index))
+                .map(|index| f32_be_widen(data, payload + 4 * index))
                 .collect();
             if !v
                 .iter()
@@ -1463,9 +1453,9 @@ mod tests {
             .map(|index| {
                 let off = 4 + 12 * index;
                 (
-                    binread::f32_le_f64(&data, off),
-                    binread::f32_le_f64(&data, off + 4),
-                    binread::f32_le_f64(&data, off + 8),
+                    f32_le_widen(&data, off),
+                    f32_le_widen(&data, off + 4),
+                    f32_le_widen(&data, off + 8),
                 )
             })
             .collect();

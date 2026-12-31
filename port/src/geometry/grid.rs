@@ -48,7 +48,8 @@
 
 use std::collections::BTreeMap;
 
-use super::binread;
+use crate::bytes::{f64_le, outer_dword8, u16_le, u32_be, u32_le};
+
 use super::mesh;
 use super::store;
 
@@ -176,7 +177,7 @@ fn numeric_run(data: &[u8], lo: usize, hi: usize) -> (usize, usize) {
         let mut current = 0usize;
         let mut start = pos;
         while pos + 8 <= hi {
-            if plausible(binread::f64_le(data, pos)) {
+            if plausible(f64_le(data, pos)) {
                 if current == 0 {
                     start = pos;
                 }
@@ -202,7 +203,7 @@ fn leading_run(data: &[u8], lo: usize, hi: usize) -> (usize, usize) {
         let mut pos = lo + phase;
         let mut count = 0usize;
         while pos + 8 <= hi {
-            if !plausible(binread::f64_le(data, pos)) {
+            if !plausible(f64_le(data, pos)) {
                 break;
             }
             count += 1;
@@ -224,17 +225,12 @@ fn parse_record(data: &[u8], pos: usize, hi: usize) -> Option<(usize, usize, usi
     if data[pos] != E5_MARKER[0] || data[pos + 1] != E5_MARKER[1] {
         return None;
     }
-    let length = binread::u32_le(data, pos + 5) as usize;
+    let length = u32_le(data, pos + 5) as usize;
     let end = pos + E5_HEADER_BYTES + length;
     if length > E5_MAX_PAYLOAD || end > hi {
         return None;
     }
-    Some((
-        pos,
-        pos + E5_HEADER_BYTES,
-        end,
-        binread::u16_le(data, pos + 3),
-    ))
+    Some((pos, pos + E5_HEADER_BYTES, end, u16_le(data, pos + 3)))
 }
 
 /// Every record of every admitted run in ``[lo, hi)`` (the record law).
@@ -275,8 +271,8 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
         if start + 12 > hi {
             break;
         }
-        let total = binread::u32_be(data, start) as usize;
-        let count = binread::u32_be(data, start + 8);
+        let total = u32_be(data, start) as usize;
+        let count = u32_be(data, start + 8);
         if !(32..=(1 << 20)).contains(&total) || !(1..=128).contains(&count) {
             continue;
         }
@@ -292,9 +288,9 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
                 ok = false;
                 break;
             }
-            let size = binread::u32_be(data, pos) as usize;
+            let size = u32_be(data, pos) as usize;
             let value_type = u16::from_be_bytes([data[pos + 8], data[pos + 9]]);
-            let value_bytes = binread::u32_be(data, pos + 10) as usize;
+            let value_bytes = u32_be(data, pos + 10) as usize;
             if size != 14 + value_bytes || pos + size > end {
                 ok = false;
                 break;
@@ -328,11 +324,7 @@ pub fn regions(data: &[u8]) -> Vec<(usize, usize)> {
 /// `CATTTRSCont`, which only the E5 planar index reads.
 pub fn regions_in(data: &[u8], container: &str) -> Vec<(usize, usize)> {
     let blocks = store::valid_blocks(data);
-    let outer = if data.len() >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let outer = outer_dword8(data);
     blocks
         .iter()
         .filter(|(_, name)| name == container)
@@ -581,9 +573,9 @@ fn points_at(data: &[u8], start: usize, count: usize) -> Vec<(f64, f64, f64)> {
         .map(|i| {
             let base = start + 24 * i;
             (
-                binread::f64_le(data, base),
-                binread::f64_le(data, base + 8),
-                binread::f64_le(data, base + 16),
+                f64_le(data, base),
+                f64_le(data, base + 8),
+                f64_le(data, base + 16),
             )
         })
         .collect()

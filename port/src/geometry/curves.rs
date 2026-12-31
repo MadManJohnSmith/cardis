@@ -34,7 +34,8 @@ pub const PLANE_TOL: f64 = 2e-3;
 /// cross-check (f32 rounding; twin: ``curves.R_TOL``).
 pub const R_TOL: f64 = 5e-3;
 
-use super::binread;
+use crate::bytes::f32_be;
+
 use super::composite::Element;
 
 /// An f64 coordinate triple (the port's element-space point shape).
@@ -70,7 +71,7 @@ pub fn parse_curve_records(data: &[u8], lo: usize, hi: usize) -> Vec<CurveRecord
                 if matches!(fam, 0x33 | 0x37 | 0x38) {
                     let nbe = ((ln - 2) / 4).min(4);
                     for i in 0..nbe {
-                        let v = binread::f32_be(&pay, i * 4);
+                        let v = f32_be(&pay, i * 4);
                         ok &= v.is_finite() && v.abs() < 1e7;
                     }
                 }
@@ -105,16 +106,16 @@ pub fn circle_of(rec: &CurveRecord) -> Option<(f32, f32, f32, f32)> {
         0x33 if nbe < 6 => None,
         0x37 if nbe < 4 => None,
         0x33 => Some((
-            binread::f32_be(&rec.payload, 0),
-            binread::f32_be(&rec.payload, 4),
-            binread::f32_be(&rec.payload, 8),
-            binread::f32_be(&rec.payload, 20),
+            f32_be(&rec.payload, 0),
+            f32_be(&rec.payload, 4),
+            f32_be(&rec.payload, 8),
+            f32_be(&rec.payload, 20),
         )),
         _ => Some((
-            binread::f32_be(&rec.payload, 0),
-            binread::f32_be(&rec.payload, 4),
-            binread::f32_be(&rec.payload, 8),
-            binread::f32_be(&rec.payload, 12),
+            f32_be(&rec.payload, 0),
+            f32_be(&rec.payload, 4),
+            f32_be(&rec.payload, 8),
+            f32_be(&rec.payload, 12),
         )),
     }
 }
