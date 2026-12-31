@@ -365,6 +365,85 @@ def test_a_record_that_cannot_be_read_is_a_refusal(monkeypatch) -> None:
     assert export.step_text == ""
 
 
+@pytest.mark.parametrize("bad_count", [0, 1, 0x1FFF_FFFE, 0xFFFF_FFFF])
+def test_extent_e7_rejects_bad_or_overflowing_count(bad_count: int) -> None:
+    payload = b"\x80" + b"\xff" * 12 + struct.pack("<I", bad_count) + b"\x00" * 12
+    assert fs._extent({1: (0xE7, payload)}, 1) is None
+
+
+def test_extent_rejects_truncated_c8_and_e7_and_bad_wrapper() -> None:
+    # Truncated 0xC8 (needs >= 105 bytes; includes 80-byte reproducer size).
+    assert fs._extent({1: (0xC8, b"\x80" * 80)}, 1) is None
+    assert fs._extent({1: (0xC8, b"\x80" * 104)}, 1) is None
+    # Truncated 0xE7 (needs at + 28 <= len(payload)).
+    assert fs._extent({1: (0xE7, b"\x80" * 28)}, 1) is None
+    # Truncated 0xE7 in second lane.
+    lane0 = (
+        b"\x00" * 12
+        + struct.pack("<I", 2)
+        + b"\x00" * 4
+        + struct.pack("<2d", 1.0, 2.0)
+        + b"\x00" * 8
+    )
+    assert fs._extent({1: (0xE7, b"\x80" + lane0 + b"\x00" * 20)}, 1) is None
+    # Wrapper surface with empty or malformed references.
+    assert fs._extent({1: (0xD4, b"\x80")}, 1) is None
+    assert fs._extent({1: (0xD4, b"")}, 1) is None
+
+
+def test_short_line_and_edge_helpers_handle_malformed_records() -> None:
+    # Empty or 8-byte malformed tail does not raise struct.error / IndexError.
+    assert fs._short_line(b"", None) is None
+    assert fs._short_line(b"\x01" + b"\x00" * 7, None) is None
+    # _place_on_curve with short PARAMETER payload returns None.
+    assert fs._place_on_curve({1: (fs.PARAMETER, b"\x81\x81\x00\x00")}, 1) is None
+    # _close with empty ids or short/malformed PARAMETER payload does not raise.
+    recs = {1: (fs.PARAMETER, b"\x81\x81\x00\x00"), 2: (fs.PARAMETER, b"")}
+    fs._close(recs, 1, [])
+    # A record long enough to reach the first id, so that no ids is what stops it.
+    open_end = b"\x81\x81" + b"\0" * 4 + struct.pack("<di", *fs._AFTER)
+    closing = {1: (fs.PARAMETER, open_end)}
+    fs._close(closing, 1, [])
+    assert closing == {1: (fs.PARAMETER, open_end)}
+    fs._close(recs, 1, [99])
+    fs._close(recs, 2, [99])
+    # _edges with malformed or wrong-arity EDGE references does not raise.
+    edge_recs = {1: (fs.EDGE, b""), 2: (fs.EDGE, b"\x82\x81\x82")}
+    fs._edges(edge_recs)
+
+
+def test_curve_lane_rejects_out_of_range_base() -> None:
+    def counted(base: int) -> bytes:
+        return struct.pack("<2IBi2dB", 5, 2, 0, base, 0.0, 1.0, 1)
+
+    assert fs._curve_lane(counted(0), 0, False) is not None
+    assert fs._curve_lane(counted(1), 0, False) is not None
+    assert fs._curve_lane(counted(-1), 0, False) is None
+    assert fs._curve_lane(counted(2), 0, False) is None
+    # A surface lane does not use the number, so it does not gate the decode.
+    assert fs._lane(counted(2), 0, False) is not None
+
+    def by_id(base: int) -> bytes:
+        return (
+            b"".join(signed(v) for v in (5, 0, 0, 2, base))
+            + struct.pack("<2d", 0.0, 1.0)
+            + signed(6)
+            + signed(6)
+        )
+
+    assert fs._curve_lane(by_id(0), 0, True) is not None
+    assert fs._curve_lane(by_id(-4), 0, True) is None
+    assert fs._curve_lane(by_id(2), 0, True) is None
+    assert fs._lane(by_id(2), 0, True) is not None
+
+
+def test_limit_a0_rejects_negative_base_in_header() -> None:
+    # base = -1 would index into named_end + 12 if not explicitly rejected.
+    records = {1: (0xA0, _a0_payload((1,), -1, (2.5, 4.0), 10.0, 20.0))}
+    assert fs._limit(records, 1, False) is None
+    assert fs._limit(records, 1, True) is None
+
+
 def _a0_payload(refs: tuple[int, ...], base: int, knots: tuple[float, ...], low: float, high: float) -> bytes:
     head = bytes((0x80 + len(refs), *(0x80 + r for r in refs)))
     return (
@@ -393,6 +472,63 @@ def test_limit_a0_valid_and_malformed_offsets() -> None:
     assert fs._limit({1: (0xA0, _a0_payload((1,), 5, (), 0.0, 1.0))}, 1, True) is None
     assert fs._limit({1: (0xA0, b"\x00" + bytes(32))}, 1, True) is None
     assert fs._limit({1: (fs._CURVE, b"\x00")}, 1, True) is None
+
+
+def test_extent_guards_short_e7_c8_and_made_surfaces_refs() -> None:
+    # Short 0xE7 with overflowing count = 0x20000000 (21-byte payload).
+    tail_e7 = b"\x00" * 12 + struct.pack("<I", 0x20000000) + b"\x00" * 4
+    assert fs._extent({1: (0xE7, b"\x80" + tail_e7)}, 1) is None
+
+    # Short 0xE7 missing first double and count < 2.
+    assert fs._extent({1: (0xE7, b"\x80" + b"\x00" * 12 + struct.pack("<I", 2) + b"\x00" * 8)}, 1) is None
+    assert fs._extent({1: (0xE7, b"\x80" + b"\x00" * 12 + struct.pack("<I", 1) + b"\x00" * 64)}, 1) is None
+
+    # Valid two-lane 0xE7 payload.
+    valid_e7 = bytearray(b"\x80")
+    for low, high in ((1.5, 4.5), (-2.0, 8.0)):
+        valid_e7 += b"\x00" * 12 + struct.pack("<I", 2) + b"\x00" * 4
+        valid_e7 += struct.pack("<2d", low, high) + b"\x00" * 8
+    assert fs._extent({1: (0xE7, bytes(valid_e7))}, 1) == (1.5, 4.5, -2.0, 8.0)
+
+    # Short 0xC8 payload (< 105 bytes) vs valid 0xC8 payload (105 bytes).
+    assert fs._extent({1: (0xC8, b"\x80" + b"\x00" * 103)}, 1) is None
+    valid_c8 = b"\x80" + b"\x00" * 72 + struct.pack("<4d", 0.0, 10.0, -5.0, 5.0)
+    assert len(valid_c8) == 105
+    assert fs._extent({1: (0xC8, valid_c8)}, 1) == (0.0, 10.0, -5.0, 5.0)
+
+    # MADE_SURFACES wrapper with malformed reference header (None) or empty reference list.
+    wrapper_class = next(iter(fs.MADE_SURFACES))
+    assert fs._extent({1: (wrapper_class, b"")}, 1) is None
+    assert fs._extent({1: (wrapper_class, b"\x00")}, 1) is None
+    assert fs._extent({1: (wrapper_class, b"\x80")}, 1) is None
+    assert fs._extent({1: (wrapper_class, b"\x81\x82"), 2: (0xC8, valid_c8)}, 1) == (
+        0.0,
+        10.0,
+        -5.0,
+        5.0,
+    )
+
+
+def test_read_framed_records_fails_closed_on_e7_count_overflow() -> None:
+    tail_e7 = b"\x00" * 12 + struct.pack("<I", 0x20000000) + b"\x00" * 4
+    data = bytearray(b"V5_CFV2\x00" + b"\x00" * 24)
+    data += b"\x34\x12CATStorageProperty" + b"\x00" * 10 + b"CATUnicodeString"
+    data += b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont" + b"\x00" * 64
+    data += bytes([0xB2, 0x03, 0x34, 1 + len(tail_e7), 1]) + b"\x80" + tail_e7
+    data += bytes([0xB2, 0x03, 0x18, 3, 2]) + b"\x81\x81\x04"
+    data += bytes([0xB2, 0x03, 0x5F, 1, 3]) + b"\x80"
+    data += bytes([0xB2, 0x03, 0x5F, 1, 4]) + b"\x80"
+    records = fs.read_framed_records(bytes(data))
+    assert 1 in records and 2 not in records
+
+
+@pytest.mark.parametrize("builder", ["_pole_form", "_spline_surface"])
+def test_multiplicities_below_the_degree_are_refused(monkeypatch, builder) -> None:
+    lane = (5, (0.0, 1.0), (1, 1), 0, 0)
+    monkeypatch.setattr(fs, "_lane", lambda tail, at, by_id: lane)
+    # For the surface, two negative lanes multiply to 16 poles that fit this tail.
+    tail = b"\x01" + b"\0" * 200 if builder == "_pole_form" else b"\0" * (2 + 24 * 16 + 152)
+    assert getattr(fs, builder)(0, tail, False) is None
 
 
 @pytest.mark.parametrize("by_id", [True, False])
