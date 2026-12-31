@@ -85,8 +85,9 @@ Every figure, how it is measured and its evidence: [Full results](docs/results.m
 | `cardis describe` | A readable summary: units, size, features, parameters, assembly parts |
 | `cardis diff` | What changed between two versions of a file |
 | `cardis assembly` | The assembly graph of a `.CATProduct`: nodes, transforms, constraints, unresolved parts |
+| `cardis properties` | Guarded mass properties (surface area, volume, centroid) matching the browser viewer |
 
-All five subcommands also run via `python -m catpart <subcommand>`. The
+All six subcommands also run via `python -m catpart <subcommand>`. The
 previous `cardis-*` and `catpart-*` commands (`cardis-inspect`,
 `catpart-inspect`, and so on) remain installed as compatibility aliases.
 The Python package is `cardis`, and code imports it as `catpart`.
@@ -108,6 +109,7 @@ $ cardis export model.CATPart -o mesh.ply   # 3D mesh + report
 $ cardis describe model.CATPart             # readable summary
 $ cardis diff A.CATPart B.CATPart --json    # what changed
 $ cardis assembly model.CATProduct          # assembly graph
+$ cardis properties model.CATPart           # guarded mass properties
 ```
 
 To work on the code: [Contributing](CONTRIBUTING.md).
