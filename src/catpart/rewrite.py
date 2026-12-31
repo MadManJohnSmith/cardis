@@ -759,6 +759,75 @@ def _write(plan: RewritePlan, data, fh):
     return digest
 
 
+def _hash_plan(plan: RewritePlan, data) -> "hashlib._Hash":
+    """Hash the rewritten byte stream without writing to disk."""
+    digest = hashlib.sha256()
+    for span in plan.spans:
+        if span.payload is not None:
+            digest.update(span.payload)
+            continue
+        position = span.start
+        while position < span.end:
+            piece = data[position : min(span.end, position + _CHUNK)]
+            digest.update(piece)
+            position += len(piece)
+    return digest
+
+
+def rewrite_buffer(
+    data,
+    output: Path | None,
+    *,
+    source: Path | str = "<memory>",
+) -> dict:
+    """Rewrite an already-mapped byte buffer ``data`` and return ``rewrite-summary-v0``.
+
+    When ``output`` is ``None`` the rewritten byte stream is hashed in memory
+    without opening an output file (used by the fitness round-trip check).
+    Preserves every :class:`RewriteError` contract of :func:`rewrite_file`.
+    """
+    if len(data) == 0:
+        raise RewriteError(ERROR_NOT_CATIA, STRUCT_HEADER, "empty file")
+    try:
+        plan = plan_rewrite(data)
+        if plan.gaps:
+            first = plan.gaps[0]
+            raise RewriteError(
+                ERROR_UNCOVERED,
+                first.structure,
+                f"{plan.summary()['uncovered_bytes']} bytes in {len(plan.gaps)} gaps; "
+                f"first [{first.start}, {first.end})",
+                summary=plan.summary(),
+            )
+        input_digest = hashlib.sha256(data).hexdigest()
+        if output is None:
+            output_digest = _hash_plan(plan, data).hexdigest()
+        else:
+            with open(output, "wb") as out:
+                output_digest = _write(plan, data, out).hexdigest()
+        differing = first_difference(plan, data)
+    except OSError as exc:
+        raise RewriteError(ERROR_IO, None, str(exc)) from exc
+    summary = {
+        "schema_version": REWRITE_SCHEMA_VERSION,
+        "input": str(source),
+        "output": "" if output is None else str(output),
+        "input_sha256": input_digest,
+        "output_sha256": output_digest,
+        "identical": input_digest == output_digest,
+        **plan.summary(),
+    }
+    if input_digest != output_digest:
+        where = differing.to_json() if differing is not None else None
+        raise RewriteError(
+            ERROR_MISMATCH,
+            differing.structure if differing is not None else None,
+            f"output sha256 differs; first differing span: {where}",
+            summary=summary,
+        )
+    return summary
+
+
 def rewrite_file(source: Path, output: Path) -> dict:
     """Rewrite ``source`` to ``output`` and return the ``rewrite-summary-v0`` dict.
 
@@ -780,40 +849,9 @@ def rewrite_file(source: Path, output: Path) -> dict:
         raise RewriteError(ERROR_NOT_CATIA, STRUCT_HEADER, "empty file")
     try:
         with open(source, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            plan = plan_rewrite(data)
-            if plan.gaps:
-                first = plan.gaps[0]
-                raise RewriteError(
-                    ERROR_UNCOVERED,
-                    first.structure,
-                    f"{plan.summary()['uncovered_bytes']} bytes in {len(plan.gaps)} gaps; "
-                    f"first [{first.start}, {first.end})",
-                    summary=plan.summary(),
-                )
-            input_digest = hashlib.sha256(data).hexdigest()
-            with open(output, "wb") as out:
-                output_digest = _write(plan, data, out).hexdigest()
-            differing = first_difference(plan, data)
+            return rewrite_buffer(data, output, source=source)
     except OSError as exc:
         raise RewriteError(ERROR_IO, None, str(exc)) from exc
-    summary = {
-        "schema_version": REWRITE_SCHEMA_VERSION,
-        "input": str(source),
-        "output": str(output),
-        "input_sha256": input_digest,
-        "output_sha256": output_digest,
-        "identical": input_digest == output_digest,
-        **plan.summary(),
-    }
-    if input_digest != output_digest:
-        where = differing.to_json() if differing is not None else None
-        raise RewriteError(
-            ERROR_MISMATCH,
-            differing.structure if differing is not None else None,
-            f"output sha256 differs; first differing span: {where}",
-            summary=summary,
-        )
-    return summary
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised via python -m catpart.rewrite

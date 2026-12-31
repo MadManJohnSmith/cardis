@@ -1,0 +1,340 @@
+"""Tests for single-pass mmap and mesh-decode reuse in ``catpart.fitness.runner``.
+
+Verifies:
+- float32-quantized in-memory coverage matches ``measure_ply`` bit-for-bit
+  (including rounding and non-finite guards);
+- end-to-end equivalence between the single-pass ``python`` engine path and
+  the baseline multi-pass fallback path on L1 classifications, L2 verdicts,
+  coverage metrics, round-trip records, and exact-STEP text/batch payloads;
+- regression guards ensuring each on-disk corpus file maps once, each part
+  decodes at most once, ``export_mesh_with_faces`` is skipped when exact-STEP
+  is inactive, and ``read_export_ply`` is never called on the ``python`` engine;
+- error isolation boundaries (0-byte file, unreadable file, in-loop emitter crash).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+from pathlib import Path
+
+from catpart.fitness import runner as runner_mod
+from catpart.fitness.coverage import measure_ply, measure_quantized_mesh
+from catpart.fitness.runner import run_fitness
+from catpart.geometry import ply
+from catpart.schema import load_schema
+from catpart.schema.validate import validate
+from fixtures_gen import build_e5_filleted_box, build_fixture
+from test_fitness_exact_step import fake_tools
+from test_fitness_runner import clean_bytes, manifest_row, write_manifest
+
+REPORT_SCHEMA = load_schema("fitness-report-v0")
+
+
+def _write_corpus(root: Path, build_catpart) -> Path:
+    """Build a diverse synthetic corpus exercising parts, products, and failures."""
+    filleted = build_e5_filleted_box()
+    golden_dev = build_fixture("part", seed=11, variant="geometry")
+    golden_ho = build_fixture("part", seed=12, variant="geometry")
+    product = clean_bytes(build_catpart, records=(("CATProdCont", "CATFeatCont"),))
+    short_bad = b"V5_CFV2"  # < 32 bytes -> not-catia-container
+
+    entries = [
+        ("filleted-dev", "dev", "part", filleted, True),
+        ("golden-dev", "dev", "part", golden_dev, True),
+        ("prod-dev", "dev", "product", product, True),
+        ("short-dev", "dev", "part", short_bad, True),
+        ("missing-dev", "dev", "part", b"absent-dev-fixture-bytes", False),
+        ("golden-ho", "held-out", "part", golden_ho, True),
+    ]
+    rows = []
+    for name, split, kind, data, on_disk in entries:
+        row = manifest_row(name, split, data, kind=kind)
+        rows.append(row)
+        if on_disk:
+            target = root / row["local_path"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    return write_manifest(root, rows)
+
+
+def _capturing_validator(captured_batches: list[list[dict]], captured_steps: list[str]):
+    """A fake ``subprocess.run`` that captures exact-STEP batch items and STEP text."""
+
+    def fake_run(command, **kwargs):
+        batch_path = Path(command[command.index("--batch-jsonl") + 1])
+        out_path = Path(command[command.index("--out-jsonl") + 1])
+        items = [
+            json.loads(line)
+            for line in batch_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        captured_batches.append(items)
+        out_rows = []
+        for item in items:
+            step_text = Path(item["step"]).read_text(encoding="utf-8")
+            captured_steps.append(step_text)
+            out_rows.append(
+                {
+                    "id": item["id"],
+                    "ok": True,
+                    "n_solids": 1,
+                    "by_surface": {"PLANE": 6},
+                    "by_provenance": {"decoded": 6},
+                    "refusal": None,
+                }
+            )
+        out_path.write_text(
+            "\n".join(json.dumps(row) for row in out_rows) + "\n", encoding="utf-8"
+        )
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    return fake_run
+
+
+# --- float32 quantization parity --------------------------------------------
+
+
+def test_measure_quantized_mesh_matches_measure_ply_bit_for_bit(tmp_path: Path) -> None:
+    # Non-dyadic float64 coordinates that change when quantized to IEEE-754 float32.
+    vertices = [
+        (0.0, 0.0, 0.0),
+        (1.0 / 3.0, math.pi, 0.1),
+        (math.sqrt(2.0), -0.7, 1e-5),
+        (123.4567890123, -98.7654321098, 42.123456789),
+    ]
+    triangles = [(0, 1, 2), (1, 2, 3)]
+    ply_path = tmp_path / "mesh.ply"
+    with ply_path.open("wb") as fh:
+        ply.write_binary_little_endian_ply(fh, vertices, triangles)
+
+    assert measure_quantized_mesh(vertices, triangles) == measure_ply(ply_path)
+
+
+def test_measure_quantized_mesh_guards_non_finite_and_overflow() -> None:
+    assert measure_quantized_mesh([(float("nan"), 0.0, 0.0)], []) is None
+    assert measure_quantized_mesh([(float("inf"), 0.0, 0.0)], []) is None
+    assert measure_quantized_mesh([(1e300, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)], [(0, 1, 2)]) is None
+
+
+# --- end-to-end equivalence vs baseline path --------------------------------
+
+
+def test_single_pass_matches_baseline_path_bit_for_bit(
+    tmp_path: Path, build_catpart, monkeypatch
+) -> None:
+    single_root = tmp_path / "single"
+    base_root = tmp_path / "baseline"
+    single_manifest = _write_corpus(single_root, build_catpart)
+    base_manifest = _write_corpus(base_root, build_catpart)
+    occ, script = fake_tools(tmp_path)
+
+    # 1. Run the new single-pass path (no seam monkeypatches except validator subprocess).
+    single_batches: list[list[dict]] = []
+    single_steps: list[str] = []
+    monkeypatch.setattr(
+        "catpart.fitness.runner.subprocess.run",
+        _capturing_validator(single_batches, single_steps),
+    )
+    single_row = run_fitness(single_manifest, occ_python=occ, validator_script=script)
+    single_report = json.loads(
+        (single_root / "fitness" / single_row["report"]).read_text(encoding="utf-8")
+    )
+    validate(single_report, REPORT_SCHEMA)
+
+    # 2. Force the baseline multi-pass fallback path by wrapping each seam in a
+    #    pass-through function (triggers the monkeypatch fallback cleanly).
+    orig_classify = runner_mod._ORIG_CLASSIFY_FILE
+    orig_measure_l2 = runner_mod._ORIG_MEASURE_L2
+    orig_roundtrip = runner_mod._ORIG_MEASURE_ROUNDTRIP
+    orig_exact_export = runner_mod._ORIG_EXACT_STEP_EXPORT
+
+    monkeypatch.setattr(
+        "catpart.fitness.runner._classify_file", lambda p: orig_classify(p)
+    )
+    monkeypatch.setattr(
+        "catpart.fitness.runner._measure_l2", lambda p, out: orig_measure_l2(p, out)
+    )
+    monkeypatch.setattr(
+        "catpart.fitness.runner.measure_roundtrip", lambda p: orig_roundtrip(p)
+    )
+    monkeypatch.setattr(
+        "catpart.fitness.runner._exact_step_export", lambda p: orig_exact_export(p)
+    )
+
+    base_batches: list[list[dict]] = []
+    base_steps: list[str] = []
+    monkeypatch.setattr(
+        "catpart.fitness.runner.subprocess.run",
+        _capturing_validator(base_batches, base_steps),
+    )
+    base_row = run_fitness(base_manifest, occ_python=occ, validator_script=script)
+    base_report = json.loads(
+        (base_root / "fitness" / base_row["report"]).read_text(encoding="utf-8")
+    )
+    validate(base_report, REPORT_SCHEMA)
+
+    # Compare every deterministic report section bit-for-bit.
+    for key in (
+        "splits",
+        "totals",
+        "scalars",
+        "adjusted",
+        "accepted",
+        "no_regret",
+        "exact_step",
+        "files",
+    ):
+        assert single_report[key] == base_report[key], f"mismatch in report[{key!r}]"
+
+    # Exact-STEP emitted STEP texts and validator payloads must match identically.
+    assert len(single_batches) == 1 and len(base_batches) == 1
+    assert single_steps == base_steps and len(single_steps) >= 2
+    assert [
+        (item["id"], item["vertices"], item["triangles"]) for item in single_batches[0]
+    ] == [
+        (item["id"], item["vertices"], item["triangles"]) for item in base_batches[0]
+    ]
+
+
+# --- regression guards: single map, single decode, zero PLY reads -----------
+
+
+def test_single_pass_decodes_once_maps_once_and_never_reads_ply(
+    tmp_path: Path, build_catpart, monkeypatch
+) -> None:
+    manifest = _write_corpus(tmp_path, build_catpart)
+    occ, script = fake_tools(tmp_path)
+
+    counts = {
+        "open_mapped": 0,
+        "export_with_faces": 0,
+        "export_data": 0,
+        "read_ply": 0,
+    }
+    orig_open_mapped = runner_mod._open_mapped
+    orig_export_with_faces = runner_mod.export_mesh_with_faces
+    orig_export_data = runner_mod._export_data
+
+    def counted_open(path):
+        counts["open_mapped"] += 1
+        return orig_open_mapped(path)
+
+    def counted_export_with_faces(data):
+        counts["export_with_faces"] += 1
+        return orig_export_with_faces(data)
+
+    def counted_export_data(data, **kwargs):
+        counts["export_data"] += 1
+        return orig_export_data(data, **kwargs)
+
+    def forbidden_read_ply(path):  # pragma: no cover - must never run
+        counts["read_ply"] += 1
+        raise AssertionError("python engine must not read a scratch PLY")
+
+    monkeypatch.setattr("catpart.fitness.runner._open_mapped", counted_open)
+    monkeypatch.setattr(
+        "catpart.fitness.runner.export_mesh_with_faces", counted_export_with_faces
+    )
+    monkeypatch.setattr("catpart.fitness.runner._export_data", counted_export_data)
+    monkeypatch.setattr("catpart.fitness.coverage.read_export_ply", forbidden_read_ply)
+    monkeypatch.setattr(
+        "catpart.fitness.runner.subprocess.run",
+        _capturing_validator([], []),
+    )
+
+    # Active exact-STEP: 5 on-disk files (4 parts + 1 product), 4 parts decoded once each.
+    run_fitness(manifest, engine="python", occ_python=occ, validator_script=script)
+    assert counts["open_mapped"] == 5
+    assert counts["export_with_faces"] == 4
+    assert counts["export_data"] == 0
+    assert counts["read_ply"] == 0
+
+    # Inactive exact-STEP: skips export_mesh_with_faces and uses _export_data once per part.
+    for key in counts:
+        counts[key] = 0
+    run_fitness(
+        manifest,
+        engine="python",
+        include_exact_step=False,
+        occ_python=occ,
+        validator_script=script,
+    )
+    assert counts["open_mapped"] == 5
+    assert counts["export_with_faces"] == 0
+    assert counts["export_data"] == 4
+    assert counts["read_ply"] == 0
+
+
+# --- error boundaries in single-pass mode -----------------------------------
+
+
+def test_single_pass_handles_empty_unreadable_and_emit_crash(
+    tmp_path: Path, build_catpart, monkeypatch
+) -> None:
+    empty_data = b""
+    unreadable_data = build_fixture("part", seed=21, variant="geometry")
+    good_dev = build_fixture("part", seed=22, variant="geometry")
+    good_ho = build_fixture("part", seed=23, variant="geometry")
+
+    entries = [
+        ("empty-dev", "dev", "part", empty_data),
+        ("unreadable-dev", "dev", "part", unreadable_data),
+        ("good-dev", "dev", "part", good_dev),
+        ("good-ho", "held-out", "part", good_ho),
+    ]
+    rows = []
+    for name, split, kind, data in entries:
+        row = manifest_row(name, split, data, kind=kind)
+        rows.append(row)
+        target = tmp_path / row["local_path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    manifest = write_manifest(tmp_path, rows)
+    occ, script = fake_tools(tmp_path)
+
+    orig_open_mapped = runner_mod._open_mapped
+
+    def flaky_open(path: Path):
+        if path.name == "unreadable-dev.CATPart":
+            raise PermissionError("simulated EACCES")
+        return orig_open_mapped(path)
+
+    orig_emit = runner_mod._emit_exact_step_from_mesh
+    emit_calls = {"n": 0}
+
+    def flaky_emit(vertices, groups):
+        emit_calls["n"] += 1
+        if emit_calls["n"] == 1:
+            raise RuntimeError("simulated single-pass emitter crash")
+        return orig_emit(vertices, groups)
+
+    monkeypatch.setattr("catpart.fitness.runner._open_mapped", flaky_open)
+    monkeypatch.setattr("catpart.fitness.runner._emit_exact_step_from_mesh", flaky_emit)
+    monkeypatch.setattr(
+        "catpart.fitness.runner.subprocess.run",
+        _capturing_validator([], []),
+    )
+
+    row = run_fitness(manifest, occ_python=occ, validator_script=script)
+    report = json.loads((tmp_path / "fitness" / row["report"]).read_text(encoding="utf-8"))
+    validate(report, REPORT_SCHEMA)
+
+    by_path = {record["path"]: record for record in report["files"]}
+    assert by_path["parts/empty-dev.CATPart"]["classification"] == "not-catia-container"
+    assert by_path["parts/empty-dev.CATPart"]["l2"]["error_class"] == "missing-geometry-store"
+    assert by_path["parts/empty-dev.CATPart"]["roundtrip"]["status"] == "refused"
+
+    assert by_path["parts/unreadable-dev.CATPart"]["classification"] == "crash"
+    assert by_path["parts/unreadable-dev.CATPart"]["l2"]["error_class"] == "unreadable-file"
+    assert by_path["parts/unreadable-dev.CATPart"]["l2"]["coverage"] is None
+    assert by_path["parts/unreadable-dev.CATPart"]["roundtrip"]["error_class"] == "io-error"
+
+    assert by_path["parts/good-dev.CATPart"]["l2"]["status"] == "pass"
+    assert by_path["parts/good-ho.CATPart"]["l2"]["status"] == "pass"
+
+    block = report["exact_step"]
+    assert block["parts_eligible"] == 2
+    assert block["parts_exact"] == 1
+    assert block["refusals"] == {"emit-crash:RuntimeError": 1}
