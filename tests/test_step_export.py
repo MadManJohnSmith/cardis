@@ -50,7 +50,8 @@ def test_resolve_export_format_step_and_mesh_separation() -> None:
     # Default (mesh-only) keeps STEP rejected so export_mesh stays unchanged.
     with pytest.raises(ValueError, match="unsupported export format"):
         resolve_export_format("step", Path("part.step"))
-    assert resolve_export_format(None, Path("part.step")) == "ply"
+    with pytest.raises(ValueError, match="unsupported export suffix"):
+        resolve_export_format(None, Path("part.step"))
 
     # CLI mode (allow_step=True) accepts --format step and .step/.stp suffixes.
     assert resolve_export_format("step", None, allow_step=True) == "step"
@@ -58,7 +59,9 @@ def test_resolve_export_format_step_and_mesh_separation() -> None:
     assert resolve_export_format(None, Path("out.step"), allow_step=True) == "step"
     assert resolve_export_format(None, Path("out.STP"), allow_step=True) == "step"
     assert resolve_export_format(None, Path("out.stl"), allow_step=True) == "stl"
-    assert resolve_export_format(None, Path("out.unknown"), allow_step=True) == "ply"
+    assert resolve_export_format(None, Path("out_no_ext"), allow_step=True) == "ply"
+    with pytest.raises(ValueError, match="unsupported export suffix"):
+        resolve_export_format(None, Path("out.unknown"), allow_step=True)
 
 
 # --- Python API: export_step & unit fail-closed guards ---------------------
@@ -194,6 +197,7 @@ def test_cli_single_file_step_explicit_format_and_suffix_inference(
     summary = json.loads(captured.out)
     assert summary["schema_version"] == 1
     assert summary["format"] == "step"
+    assert summary["output_path"] == str(out_step)
     assert summary["length_unit"] == "mm"
     assert summary["length_unit_source"] == "caller-supplied"
     assert summary["shell_count"] == 1
@@ -207,7 +211,7 @@ def test_cli_single_file_step_explicit_format_and_suffix_inference(
     captured = capsys.readouterr()
     assert code == 0, captured.err
     assert inferred_step.is_file()
-    assert json.loads(captured.out) == summary
+    assert json.loads(captured.out) == {**summary, "output_path": str(inferred_step)}
     assert "ISO-10303-21;" in inferred_step.read_text(encoding="utf-8")
 
     # 3. Inferred from -o out.stp with case-insensitive --unit MM
@@ -216,7 +220,7 @@ def test_cli_single_file_step_explicit_format_and_suffix_inference(
     captured = capsys.readouterr()
     assert code == 0, captured.err
     assert inferred_stp.is_file()
-    assert json.loads(captured.out) == summary
+    assert json.loads(captured.out) == {**summary, "output_path": str(inferred_stp)}
     assert "ISO-10303-21;" in inferred_stp.read_text(encoding="utf-8")
 
     # 4. Explicit --format step with default output path (<stem>.step)
