@@ -449,499 +449,6 @@ export function getStatusDescriptionId(status) {
   return `assembly-status-desc-${normalizeStatus(status)}`;
 }
 
-/**
- * Renders an HTML string for one of the 4 canonical classification badges.
- *
- * @param {string} status - "placed" | "identity" | "unresolved" | "undecodable"
- * @param {Object} [options={}]
- * @param {string} [options.customTooltip]
- * @param {string} [options.extraClass]
- * @param {boolean} [options.includeDescription=true]
- * @returns {string}
- */
-export function renderBadgeHtml(status, options = {}) {
-  const norm = normalizeStatus(status);
-  const cfg = BADGE_CONFIG[norm] || BADGE_CONFIG[STATUS_PLACED];
-  const tooltip = options.customTooltip || cfg.tooltip;
-  const extraClass = options.extraClass ? ` ${options.extraClass}` : "";
-  const classes = `status-badge ${cfg.badgeClass} ${cfg.pillClass}${extraClass}`;
-  const descHtml =
-    options.includeDescription === false
-      ? escapeHtml(cfg.label)
-      : `<span class="badge-label">${escapeHtml(cfg.label)}</span><span class="sr-only">: </span><span class="badge-desc sr-only">${escapeHtml(tooltip)}</span>`;
-
-  return `<span class="${classes}" title="${escapeHtml(tooltip)}" data-status="${norm}">${descHtml}</span>`;
-}
-
-/**
- * Generates HTML string for the Coordinate Transform Table.
- *
- * Enforces the Anti-Masking Invariant:
- * Undecodable placements NEVER display origin identity coordinates!
- *
- * @param {number[]|null} transform - 7-tuple [tx, ty, tz, qw, qx, qy, qz]
- * @param {string} status - Canonical classification status
- * @param {Object} [options={}]
- * @param {string} [options.detail] - Optional classification refusal explanation
- * @returns {string}
- */
-function renderQuaternionTableHtml(transform) {
-  const t = Array.isArray(transform) && transform.length >= 7
-    ? transform
-    : [0, 0, 0, 1, 0, 0, 0];
-  return `
-    <table class="transform-table" aria-label="Quaternion orientation table">
-      <thead>
-        <tr>
-          <th colspan="4">Quaternion (w-first)</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Q<sub>w</sub></td><td><code>${formatCoordinate(t[3])}</code></td>
-          <td>Q<sub>x</sub></td><td><code>${formatCoordinate(t[4])}</code></td>
-        </tr>
-        <tr>
-          <td>Q<sub>y</sub></td><td><code>${formatCoordinate(t[5])}</code></td>
-          <td>Q<sub>z</sub></td><td><code>${formatCoordinate(t[6])}</code></td>
-        </tr>
-      </tbody>
-    </table>
-  `;
-}
-
-export function renderTransformTableHtml(transform, status, options = {}) {
-  const norm = normalizeStatus(status);
-  const detail = options.detail || "";
-
-  if (norm === STATUS_UNDECODABLE) {
-    return `
-      <div class="inspector-notice bad">
-        <div class="notice-title"><strong>Placement unavailable</strong></div>
-        <p>The position of this part could not be read from the file. It is hidden from the 3D view rather than placed at the origin.</p>
-        <details class="tech-details">
-          <summary>Technical details</summary>
-          <p class="dim">Transform unresolvable from binary records. Anti-masking invariant strictly enforced.</p>
-          ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
-        </details>
-      </div>
-    `;
-  }
-
-  if (norm === STATUS_UNRESOLVED) {
-    return `
-      <div class="inspector-notice warn">
-        <div class="notice-title"><strong>Missing part file</strong></div>
-        <p>The .CATPart file for this component was not included. It remains listed in the assembly tree, but its 3D shape is not available.</p>
-        ${detail ? `<details class="tech-details"><summary>Technical details</summary><p class="notice-detail dim">${escapeHtml(detail)}</p></details>` : ""}
-      </div>
-    `;
-  }
-
-  if (norm === STATUS_IDENTITY) {
-    const euler = computeEulerDegrees([1, 0, 0, 0]);
-    return `
-      <div class="inspector-notice info">
-        <div class="notice-title"><strong>Placed at origin</strong></div>
-        <p>No separate position was stored for this part, so it is placed at the assembly origin (0, 0, 0).</p>
-        <details class="tech-details">
-          <summary>Technical details</summary>
-          <p class="dim">No <code>_Position</code> transform declared in CATProduct pool. Placed at canonical identity origin.</p>
-        </details>
-      </div>
-      <table class="transform-table" aria-label="Identity coordinates table">
-        <caption class="sr">Identity coordinates</caption>
-        <thead>
-          <tr>
-            <th colspan="2" scope="colgroup">Translation (mm)</th>
-            <th colspan="2" scope="colgroup">Rotation (deg)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row">X</th><td><code>0.0000 mm</code></td>
-            <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
-          </tr>
-          <tr>
-            <th scope="row">Y</th><td><code>0.0000 mm</code></td>
-            <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
-          </tr>
-          <tr>
-            <th scope="row">Z</th><td><code>0.0000 mm</code></td>
-            <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
-          </tr>
-        </tbody>
-      </table>
-    `;
-  }
-
-  // STATUS_PLACED
-  const t = Array.isArray(transform) && transform.length >= 7
-    ? transform
-    : [0, 0, 0, 1, 0, 0, 0];
-
-  const tx = t[0];
-  const ty = t[1];
-  const tz = t[2];
-  const euler = computeEulerDegrees([t[3], t[4], t[5], t[6]]);
-
-  return `
-    <table class="transform-table" aria-label="Spatial coordinates table">
-      <caption class="sr">Spatial coordinates</caption>
-      <thead>
-        <tr>
-          <th colspan="2" scope="colgroup">Translation (mm)</th>
-          <th colspan="2" scope="colgroup">Rotation (deg)</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <th scope="row">X</th><td><code>${formatCoordinate(tx)} mm</code></td>
-          <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
-        </tr>
-        <tr>
-          <th scope="row">Y</th><td><code>${formatCoordinate(ty)} mm</code></td>
-          <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
-        </tr>
-        <tr>
-          <th scope="row">Z</th><td><code>${formatCoordinate(tz)} mm</code></td>
-          <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
-        </tr>
-      </tbody>
-    </table>
-  `;
-}
-
-/**
- * Generates HTML string for the Summary Bar counters.
- *
- * @param {Object} counts
- * @returns {string}
- */
-export function renderSummaryBarHtml(counts = {}, options = {}) {
-  const total = Number(counts.total || 0);
-  if (counts.flatPreview || options.flatPreview) {
-    return `
-    <div class="summary-chip summary-flat-preview" title="Flat mesh preview (world-space geometry)">
-      <span class="chip-val">${total}</span>
-      <span class="chip-label">part${total === 1 ? "" : "s"} · Flat mesh preview</span>
-    </div>
-  `;
-  }
-  const placed = Number(counts.placed || 0);
-  const identity = Number(counts.identity || 0);
-  const unresolved = Number(counts.unresolved || 0);
-  const undecodable = Number(counts.undecodable || 0);
-
-  return `
-    <div class="summary-chip summary-total" title="Total declared instances">
-      <span class="chip-label">Total</span>
-      <span class="chip-val">${total}</span>
-      <span class="sr-only"> — </span>
-      <span class="chip-desc sr-only">Total declared instances</span>
-    </div>
-    <div class="summary-chip summary-placed pill good badge-placed" title="Parts placed with a 3D position">
-      <span class="chip-label">Placed</span>
-      <span class="chip-val">${placed}</span>
-      <span class="sr-only"> — </span>
-      <span class="chip-desc sr-only">Parts placed with a 3D position</span>
-    </div>
-    <div class="summary-chip summary-identity pill neutral badge-identity" title="Parts placed at the assembly origin">
-      <span class="chip-label">Identity</span>
-      <span class="chip-val">${identity}</span>
-      <span class="sr-only"> — </span>
-      <span class="chip-desc sr-only">Parts placed at the assembly origin</span>
-    </div>
-    <div class="summary-chip summary-unresolved pill warn badge-unresolved" title="Part files missing from the loaded files">
-      <span class="chip-label">Unresolved</span>
-      <span class="chip-val">${unresolved}</span>
-      <span class="sr-only"> — </span>
-      <span class="chip-desc sr-only">Part files missing from the loaded files</span>
-    </div>
-    <div class="summary-chip summary-undecodable pill bad badge-undecodable" title="Parts whose position could not be read (hidden instead of placed at origin)">
-      <span class="chip-label">Undecodable</span>
-      <span class="chip-val">${undecodable}</span>
-      <span class="sr-only"> — </span>
-      <span class="chip-desc sr-only">Parts whose position could not be read (hidden instead of placed at origin)</span>
-    </div>
-  `;
-}
-
-/**
- * Generates HTML string for the inline Missing parts recovery banner.
- *
- * @param {string[]|number} missingPartNames - Deduplicated list of missing part names (or count)
- * @returns {string}
- */
-export function renderMissingPartsBannerHtml(missingPartNames = []) {
-  const count = Array.isArray(missingPartNames)
-    ? missingPartNames.length
-    : Math.max(0, Number(missingPartNames) || 0);
-  if (count <= 0) return "";
-  const label = `${count} missing part${count === 1 ? "" : "s"} not in catalog`;
-  return `
-    <p class="missing-parts-msg">${escapeHtml(label)}</p>
-    <div class="missing-parts-actions">
-      <button class="missing-parts-add-btn" type="button">Add missing files</button>
-      <button class="missing-parts-folder-btn" type="button">Select folder</button>
-    </div>
-  `;
-}
-
-/**
- * Generates HTML string for the Root Product Row.
- *
- * @param {Object} rootInfo
- * @param {Object} [counts={}]
- * @param {Object} [options={}]
- * @returns {string}
- */
-export function renderRootRowHtml(rootInfo = {}, counts = {}, options = {}) {
-  const name = rootInfo.name || "Assembly Root";
-  const ver = rootInfo.detectedVersion ? ` (${escapeHtml(rootInfo.detectedVersion)})` : "";
-  const total = Number(counts.total || 0);
-  const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview || options.flatPreview);
-  if (flatPreview) {
-    return `
-    <div class="tree-root-row" data-root-name="${escapeHtml(name)}">
-      <div class="root-info">
-        <div class="root-title">
-          <span class="root-icon">${SVG_ICONS.assembly}</span>
-          <strong class="root-name">${escapeHtml(name)}</strong>
-        </div>
-        <div class="root-counts dim">
-          <span>${total} part${total === 1 ? "" : "s"} · Flat mesh preview</span>
-        </div>
-      </div>
-    </div>
-  `;
-  }
-  const placed = Number(counts.placed || 0);
-  const identity = Number(counts.identity || 0);
-  const unresolved = Number(counts.unresolved || 0);
-  const undecodable = Number(counts.undecodable || 0);
-  const breakdown = options.flatPreview
-    ? `(${identity} identity)`
-    : `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
-
-  return `
-    <div class="tree-root-row" data-root-name="${escapeHtml(name)}">
-      <div class="root-info">
-        <div class="root-title">
-          <span class="root-icon">${SVG_ICONS.assembly}</span>
-          <strong class="root-name">${escapeHtml(name)}</strong>
-          <span class="root-ver dim">${ver}</span>
-        </div>
-        <div class="root-counts dim">
-          <span>${total} instance${total === 1 ? "" : "s"}</span>
-          <span class="count-breakdown">${breakdown}</span>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-/**
- * Generates HTML string for an individual tree node list item.
- *
- * @param {Object} instance - ProductInstanceRecord
- * @param {Object} [options={}]
- * @returns {string}
- */
-export function renderTreeNodeHtml(instance, options = {}) {
-  if (!instance || !instance.instance_name) return "";
-
-  const name = String(instance.instance_name);
-  const pn = String(instance.part_number || "");
-  const normStatus = normalizeStatus(instance.placement_status);
-  const isUnresolved = normStatus === STATUS_UNRESOLVED;
-
-  const isVisible = options.visible !== false && !isUnresolved;
-  const isIsolated = !!options.isolated;
-  const isSelected = !!options.selected;
-
-  const disabledAttr = isUnresolved ? " disabled" : "";
-  const visIcon = isVisible ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
-  const visTitle = isUnresolved
-    ? "Part missing from catalog"
-    : isVisible
-    ? "Hide instance"
-    : "Show instance";
-
-  const isolateTitle = isUnresolved
-    ? "Part missing from catalog"
-    : isIsolated
-    ? "Restore all instances"
-    : "Isolate instance";
-
-  const selectedClass = isSelected ? " selected" : "";
-  const isolatedClass = isIsolated ? " is-isolated" : "";
-  const hiddenClass = !isVisible && !isUnresolved ? " is-hidden" : "";
-  const selectedAttr = isSelected ? "true" : "false";
-  const visPressedAttr = isVisible ? "true" : "false";
-  const isoPressedAttr = isIsolated ? "true" : "false";
-  const browseHtml = isUnresolved
-    ? `<button class="inst-browse-btn" type="button" tabindex="-1" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" aria-label="Browse for missing part ${escapeHtml(pn || name)}" title="Browse for missing .CATPart file">Browse</button>`
-    : "";
-  const flatPreview = Boolean(options.flatPreview || instance.flat_preview || instance.is_flat_preview);
-  const showPartNumber = !flatPreview || (pn && pn !== name);
-  const badgeHtml = flatPreview && !isUnresolved
-    ? `<span class="status-badge badge-mesh pill" title="Flat world-space mesh preview" data-status="mesh">Mesh</span>`
-    : renderBadgeHtml(normStatus);
-  const currentAttr = isSelected ? ' aria-current="true"' : "";
-  const statusDescId = getStatusDescriptionId(normStatus);
-
-  return `
-    <li class="tree-node status-${normStatus}${selectedClass}" role="row" aria-selected="${selectedAttr}" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" data-status="${normStatus}">
-      <div class="node-row" role="presentation">
-        <span class="node-cell node-cell-vis" role="gridcell">
-          <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} aria-pressed="${visPressedAttr}" tabindex="-1" title="${visTitle}" aria-label="Toggle visibility for ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
-            ${visIcon}
-          </button>
-        </span>
-        <span class="node-cell node-cell-iso" role="gridcell">
-          <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} aria-pressed="${isoPressedAttr}" tabindex="-1" title="${isolateTitle}" aria-label="Isolate ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
-            ${SVG_ICONS.crosshair}
-          </button>
-        </span>
-        <span class="node-cell node-cell-select" role="gridcell">
-          <button class="node-select-btn" type="button"${currentAttr} aria-describedby="${statusDescId}" tabindex="-1" data-instance-id="${escapeHtml(name)}">
-            <span class="inst-name">${escapeHtml(name)}</span>
-            ${showPartNumber ? `<span class="part-number dim">(${escapeHtml(pn)})</span>` : ""}
-          </button>
-        </span>
-        <span class="node-cell node-cell-status" role="gridcell">
-          ${badgeHtml}
-          ${browseHtml}
-        </span>
-      </div>
-    </li>
-  `;
-}
-
-/**
- * Generates HTML string for the Instance Inspector sidebar panel.
- *
- * @param {Object} instance - ProductInstanceRecord
- * @param {Object} [options={}]
- * @returns {string}
- */
-export function renderInspectorHtml(instance, options = {}) {
-  if (!instance) {
-    return `
-      <div class="inspector-empty">
-        <p class="dim">Select a part in the tree to view its position and orientation.</p>
-      </div>
-    `;
-  }
-
-  const name = instance.instance_name || "Unknown Instance";
-  const pn = instance.part_number || "—";
-  const normStatus = normalizeStatus(instance.placement_status);
-  const flatPreview = Boolean(options.flatPreview || instance.flat_preview || instance.is_flat_preview);
-  const hasVertices = Number.isFinite(instance.vertex_count);
-  const hasTriangles = Number.isFinite(instance.triangle_count);
-
-  if (flatPreview) {
-    const hasCounts = hasVertices && hasTriangles;
-    const geomText = hasCounts
-      ? `${Number(instance.vertex_count).toLocaleString("en-US")} vertices · ${Number(instance.triangle_count).toLocaleString("en-US")} triangles`
-      : null;
-    const note = instance.preview_note || options.previewNote || DEFAULT_FLAT_PREVIEW_NOTE;
-    return `
-    <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
-      <div class="inspector-header">
-        <h3 class="inspector-title">${escapeHtml(name)}</h3>
-        <span class="status-badge badge-mesh pill" title="Flat world-space mesh preview" data-status="mesh">Mesh</span>
-      </div>
-      <div class="inspector-kv">
-        <div class="kv-row">
-          <span class="kv-key">Part Number</span>
-          <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-key">Mode</span>
-          <span class="kv-val">Flat mesh preview (world-space geometry)</span>
-        </div>
-        ${geomText ? `
-        <div class="kv-row">
-          <span class="kv-key">Geometry</span>
-          <span class="kv-val"><code>${escapeHtml(geomText)}</code></span>
-        </div>` : ""}
-      </div>
-      <div class="inspector-notice flat-preview-notice">
-        <p>${escapeHtml(note)}</p>
-      </div>
-    </div>
-  `;
-  }
-  const statusLabel = (BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).label;
-  const rule = instance.pairing_rule || "triple";
-  const tag = instance.object_tag !== undefined && instance.object_tag !== null
-    ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
-    : null;
-  const detail = instance.classification_detail || options.classificationDetail || "";
-  const quatHtml = normStatus === STATUS_PLACED
-    ? renderQuaternionTableHtml(instance.transform)
-    : normStatus === STATUS_IDENTITY
-      ? renderQuaternionTableHtml([0, 0, 0, 1, 0, 0, 0])
-      : "";
-
-  return `
-    <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
-      <div class="inspector-header">
-        <h3 class="inspector-title">${escapeHtml(name)}</h3>
-        ${renderBadgeHtml(normStatus)}
-      </div>
-      <div class="inspector-kv">
-        <div class="kv-row">
-          <span class="kv-key">Part Number</span>
-          <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
-        </div>
-        ${hasVertices ? `
-        <div class="kv-row">
-          <span class="kv-key">Mesh Vertices</span>
-          <span class="kv-val"><code>${escapeHtml(instance.vertex_count.toLocaleString("en-US"))}</code></span>
-        </div>` : ""}
-        ${hasTriangles ? `
-        <div class="kv-row">
-          <span class="kv-key">Mesh Triangles</span>
-          <span class="kv-val"><code>${escapeHtml(instance.triangle_count.toLocaleString("en-US"))}</code></span>
-        </div>` : ""}
-        <div class="kv-row">
-          <span class="kv-key">Placement</span>
-          <span class="kv-val">${escapeHtml(statusLabel)}</span>
-        </div>
-      </div>
-      <div class="inspector-section">
-        <div class="section-title">Position &amp; orientation</div>
-        ${renderTransformTableHtml(instance.transform, normStatus, { detail })}
-      </div>
-      <details class="tech-details">
-        <summary>Technical details</summary>
-        <div class="tech-details-body">
-          <div class="inspector-kv">
-            <div class="kv-row">
-              <span class="kv-key">Pairing Rule</span>
-              <span class="kv-val"><code>${escapeHtml(rule)}</code></span>
-            </div>
-            <div class="kv-row">
-              <span class="kv-key">Classification</span>
-              <span class="kv-val"><code>${escapeHtml(normStatus)}</code></span>
-            </div>
-            ${tag ? `
-            <div class="kv-row">
-              <span class="kv-key">Object Tag</span>
-              <span class="kv-val"><code>${escapeHtml(tag)}</code></span>
-            </div>` : ""}
-          </div>
-          ${quatHtml}
-        </div>
-      </details>
-    </div>
-  `;
-}
-
 // --- 4. Lightweight Headless DOM Fallback for Testing ------------------------
 
 /**
@@ -1629,8 +1136,9 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
     badgeCell.appendChild(badgeEl);
   }
   // Inline Browse recovery button for unresolved instances (inside status gridcell)
+  let browseBtn = null;
   if (isUnresolved) {
-    const browseBtn = d.createElement("button");
+    browseBtn = d.createElement("button");
     browseBtn.type = "button";
     browseBtn.className = "inst-browse-btn";
     browseBtn.setAttribute("tabindex", "-1");
@@ -1644,7 +1152,7 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   row.appendChild(badgeCell);
 
   li.appendChild(row);
-  return { row: li, visBtn, isoBtn, selBtn };
+  return { row: li, visBtn, isoBtn, selBtn, browseBtn };
 }
 
 export function createTreeNodeElement(instance, options = {}, doc = null) {
@@ -2139,21 +1647,52 @@ export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
 }
 
 /**
- * Creates the Assembly Mass Rollup strip DOM element displayed next to the
- * Summary Bar in Assembly mode.
+ * Formats display values and optional exclusion notice for the assembly mass
+ * rollup strip.
  *
- * @param {Object} rollup - Result of computeAssemblyMassRollup(...)
- * @param {Object} [options={}]
- * @param {string} [options.unit="mm"]
- * @param {string} [options.materialId="aluminum-6061"]
- * @param {number} [options.densityGcm3=2.7]
- * @param {(unit: string) => void} [options.onUnitChange]
- * @param {(materialId: string, density: number) => void} [options.onMaterialChange]
- * @param {any} [doc=null]
- * @returns {any}
+ * @param {Object|null|undefined} rollup
+ * @param {string} unit
+ * @param {number} densityGcm3
+ * @returns {{ surfaceArea: string, totalVolume: string, worldCog: string, totalMass: string, excludedText: string|null }}
  */
-export function createAssemblyMassRollupElement(rollup, options = {}, doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+function formatMassRollupValues(rollup, unit, densityGcm3) {
+  const hasSolids = Boolean(rollup && rollup.includedSolidCount > 0);
+  const hasValidDensity =
+    typeof densityGcm3 === "number" && Number.isFinite(densityGcm3) && densityGcm3 > 0;
+  const canShowCog = Boolean(
+    hasSolids && rollup && Array.isArray(rollup.worldCentroid) && rollup.worldCentroid.length >= 3,
+  );
+  const excludedParts = [];
+  if (rollup) {
+    if (rollup.excludedUnresolved > 0) excludedParts.push(`${rollup.excludedUnresolved} unresolved`);
+    if (rollup.excludedUndecodable > 0) excludedParts.push(`${rollup.excludedUndecodable} undecodable`);
+    if (rollup.excludedOpenShell > 0) excludedParts.push(`${rollup.excludedOpenShell} open-shell`);
+    if (rollup.excludedUnavailable > 0) excludedParts.push(`${rollup.excludedUnavailable} without mass data`);
+  }
+  return {
+    surfaceArea:
+      rollup && rollup.totalSurfaceArea !== null ? formatMassArea(rollup.totalSurfaceArea, unit) : "—",
+    totalVolume: hasSolids ? formatMassVolume(rollup.totalVolume, unit) : "—",
+    worldCog: canShowCog ? formatPoint(rollup.worldCentroid, unit) : "—",
+    totalMass:
+      hasSolids && hasValidDensity
+        ? formatMass(computeMassGrams(rollup.totalVolume, densityGcm3), unit)
+        : "—",
+    excludedText:
+      excludedParts.length > 0 ? `Excluded from volume/mass: ${excludedParts.join(", ")}` : null,
+  };
+}
+
+/**
+ * Patches an existing Assembly Mass Rollup DOM structure in place so focused
+ * controls (unit buttons, material select, density input, action buttons)
+ * remain mounted across updates.
+ *
+ * @param {Object} dom
+ * @param {Object|null|undefined} rollup
+ * @param {Object} [options={}]
+ */
+function patchAssemblyMassRollupDom(dom, rollup, options = {}) {
   const unit = options.unit || DEFAULT_UNIT;
   const materialId = options.materialId || DEFAULT_MATERIAL_ID;
   const densityGcm3 =
@@ -2166,6 +1705,81 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   const cogMarkerVisible = Boolean(options.cogMarkerVisible);
   const hasSolids = Boolean(rollup && rollup.includedSolidCount > 0);
   const canShowCog = Boolean(hasSolids && rollup && Array.isArray(rollup.worldCentroid) && rollup.worldCentroid.length >= 3);
+
+  dom.state.rollup = rollup;
+  dom.state.unit = unit;
+  dom.state.materialId = materialId;
+  dom.state.densityGcm3 = densityGcm3;
+  if (options.productName !== undefined) {
+    dom.state.productName = options.productName || null;
+  }
+  if (options.copyText !== undefined) {
+    dom.state.copyText = options.copyText;
+  }
+
+  for (const entry of dom.unitButtons) {
+    const isActive = entry.unit === unit;
+    entry.btn.className = isActive ? "unit-btn active" : "unit-btn";
+    entry.btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  }
+
+  dom.materialSelect.value = materialId;
+  for (const entry of dom.materialOptions) {
+    entry.opt.selected = entry.id === materialId;
+  }
+
+  const nextDensityText =
+    options.densityInputValue !== undefined
+      ? String(options.densityInputValue)
+      : densityGcm3 !== null
+        ? densityGcm3.toFixed(2)
+        : "";
+  if (dom.densityInput.value !== nextDensityText) {
+    dom.densityInput.value = nextDensityText;
+  }
+  dom.densityWrap.className = densityInvalid ? "mass-density-wrap is-invalid" : "mass-density-wrap";
+  if (densityInvalid) {
+    dom.densityInput.setAttribute("aria-invalid", "true");
+  } else {
+    dom.densityInput.removeAttribute("aria-invalid");
+  }
+  dom.densityError.hidden = !densityInvalid;
+
+  const values = formatMassRollupValues(rollup, unit, densityGcm3);
+  dom.metrics.surfaceAreaDd.textContent = values.surfaceArea;
+  dom.metrics.totalVolumeDd.textContent = values.totalVolume;
+  dom.metrics.worldCogDd.textContent = values.worldCog;
+  dom.metrics.totalMassDd.textContent = values.totalMass;
+
+  dom.cogBtn.disabled = !canShowCog;
+  dom.cogBtn.setAttribute("aria-pressed", cogMarkerVisible && canShowCog ? "true" : "false");
+
+  if (values.excludedText) {
+    if (!dom.excludedNote) {
+      const note = dom.doc.createElement("div");
+      note.className = "assembly-mass-excluded";
+      dom.excludedNote = note;
+    }
+    dom.excludedNote.textContent = values.excludedText;
+    if (dom.excludedNote.parentNode !== dom.strip) {
+      dom.strip.appendChild(dom.excludedNote);
+    }
+  } else if (dom.excludedNote && dom.excludedNote.parentNode === dom.strip) {
+    dom.strip.removeChild(dom.excludedNote);
+  }
+}
+
+/**
+ * Builds the Assembly Mass Rollup strip and returns both the root element and
+ * cached node references for subsequent in-place patching.
+ *
+ * @param {Object} rollup
+ * @param {Object} [options={}]
+ * @param {any} [doc=null]
+ * @returns {Object}
+ */
+function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
+  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
 
   const strip = d.createElement("div");
   strip.className = "assembly-mass-rollup";
@@ -2185,17 +1799,17 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   unitGroup.className = "unit-toggle unit-toggle-compact";
   unitGroup.setAttribute("role", "group");
   unitGroup.setAttribute("aria-label", "Assembly mass unit");
+  const unitButtons = [];
   for (const u of ["mm", "cm", "in"]) {
     const btn = d.createElement("button");
     btn.type = "button";
-    btn.className = u === unit ? "unit-btn active" : "unit-btn";
     btn.setAttribute("data-unit", u);
-    btn.setAttribute("aria-pressed", u === unit ? "true" : "false");
     btn.textContent = u;
     if (typeof options.onUnitChange === "function") {
       btn.addEventListener("click", () => options.onUnitChange(u));
     }
     unitGroup.appendChild(btn);
+    unitButtons.push({ unit: u, btn });
   }
   controls.appendChild(unitGroup);
   head.appendChild(controls);
@@ -2207,6 +1821,7 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   const matSelect = d.createElement("select");
   matSelect.className = "assembly-mass-select";
   matSelect.setAttribute("aria-label", "Assembly material preset");
+  const materialOptions = [];
   for (const preset of MATERIAL_PRESETS) {
     const opt = d.createElement("option");
     opt.value = preset.id;
@@ -2214,12 +1829,12 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
       typeof preset.densityGcm3 === "number"
         ? `${preset.label} (${preset.densityGcm3.toFixed(2)} g/cm³)`
         : preset.label;
-    if (preset.id === materialId) opt.selected = true;
     matSelect.appendChild(opt);
+    materialOptions.push({ id: preset.id, opt });
   }
 
   const densityWrap = d.createElement("div");
-  densityWrap.className = densityInvalid ? "mass-density-wrap is-invalid" : "mass-density-wrap";
+  densityWrap.className = "mass-density-wrap";
 
   const densityInput = d.createElement("input");
   densityInput.className = "mass-density-input assembly-mass-density";
@@ -2227,15 +1842,6 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   densityInput.setAttribute("step", "0.01");
   densityInput.setAttribute("min", "0.01");
   densityInput.setAttribute("aria-label", "Assembly material density in g/cm3");
-  densityInput.value =
-    options.densityInputValue !== undefined
-      ? String(options.densityInputValue)
-      : densityGcm3 !== null
-        ? densityGcm3.toFixed(2)
-        : "";
-  if (densityInvalid) {
-    densityInput.setAttribute("aria-invalid", "true");
-  }
 
   const densityUnit = d.createElement("span");
   densityUnit.className = "mass-density-unit";
@@ -2252,95 +1858,31 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   densityError.className = "mass-density-error";
   densityError.setAttribute("role", "alert");
   densityError.textContent = "Enter a positive density (g/cm³).";
-  densityError.hidden = !densityInvalid;
+  densityError.hidden = true;
   strip.appendChild(densityError);
 
   const dl = d.createElement("dl");
   dl.className = "assembly-mass-grid";
 
-  function addMetric(label, value, emphasis = false) {
+  function addMetric(label, emphasis = false) {
     const row = d.createElement("div");
     row.className = emphasis ? "mass-row mass-row-total" : "mass-row";
     const dt = d.createElement("dt");
     dt.textContent = label;
     const dd = d.createElement("dd");
-    dd.textContent = value;
     row.appendChild(dt);
     row.appendChild(dd);
     dl.appendChild(row);
     return dd;
   }
 
-  addMetric(
-    "Surface area",
-    rollup && rollup.totalSurfaceArea !== null ? formatMassArea(rollup.totalSurfaceArea, unit) : "—",
-  );
-  addMetric(
-    "Total volume",
-    hasSolids ? formatMassVolume(rollup.totalVolume, unit) : "—",
-  );
-  addMetric(
-    "World CoG",
-    canShowCog ? formatPoint(rollup.worldCentroid, unit) : "—",
-  );
-  const totalMassDd = addMetric(
-    "Total mass",
-    hasSolids && !densityInvalid ? formatMass(computeMassGrams(rollup.totalVolume, densityGcm3), unit) : "—",
-    true,
-  );
+  const metrics = {
+    surfaceAreaDd: addMetric("Surface area"),
+    totalVolumeDd: addMetric("Total volume"),
+    worldCogDd: addMetric("World CoG"),
+    totalMassDd: addMetric("Total mass", true),
+  };
   strip.appendChild(dl);
-
-  let currentDensity = densityGcm3;
-  let currentMaterialId = materialId;
-
-  function applyDensityValidation(rawValue) {
-    const parsed = Number.parseFloat(rawValue);
-    const valid = Number.isFinite(parsed) && parsed > 0;
-    currentDensity = valid ? parsed : null;
-    currentMaterialId = "custom";
-    matSelect.value = "custom";
-    densityWrap.className = valid ? "mass-density-wrap" : "mass-density-wrap is-invalid";
-    if (valid) {
-      densityInput.removeAttribute("aria-invalid");
-    } else {
-      densityInput.setAttribute("aria-invalid", "true");
-    }
-    densityError.hidden = valid;
-    totalMassDd.textContent =
-      hasSolids && valid ? formatMass(computeMassGrams(rollup.totalVolume, parsed), unit) : "—";
-    if (typeof options.onDensityInput === "function") {
-      options.onDensityInput(currentDensity, rawValue);
-    } else if (typeof options.onMaterialChange === "function") {
-      options.onMaterialChange("custom", currentDensity);
-    }
-  }
-
-  matSelect.addEventListener("change", (ev) => {
-    const nextId = ev.target.value;
-    const p = getMaterialPreset(nextId);
-    currentMaterialId = p ? p.id : "custom";
-    if (p && typeof p.densityGcm3 === "number") {
-      currentDensity = p.densityGcm3;
-      densityInput.value = p.densityGcm3.toFixed(2);
-      densityWrap.className = "mass-density-wrap";
-      densityInput.removeAttribute("aria-invalid");
-      densityError.hidden = true;
-      totalMassDd.textContent = hasSolids
-        ? formatMass(computeMassGrams(rollup.totalVolume, p.densityGcm3), unit)
-        : "—";
-      if (typeof options.onMaterialChange === "function") {
-        options.onMaterialChange(p.id, p.densityGcm3);
-      }
-    } else {
-      if (typeof options.onMaterialChange === "function") {
-        options.onMaterialChange("custom", currentDensity);
-      }
-    }
-  });
-
-  densityInput.addEventListener("input", (ev) => {
-    applyDensityValidation(ev.target.value);
-  });
 
   const actions = d.createElement("div");
   actions.className = "mass-actions assembly-mass-actions";
@@ -2348,8 +1890,6 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   const cogBtn = d.createElement("button");
   cogBtn.type = "button";
   cogBtn.className = "mass-action-btn assembly-cog-toggle";
-  cogBtn.disabled = !canShowCog;
-  cogBtn.setAttribute("aria-pressed", cogMarkerVisible && canShowCog ? "true" : "false");
   cogBtn.textContent = "Show CoG marker";
   cogBtn.addEventListener("click", () => {
     if (cogBtn.disabled) return;
@@ -2363,6 +1903,83 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   copyBtn.type = "button";
   copyBtn.className = "mass-action-btn assembly-copy-json";
   copyBtn.textContent = "Copy JSON";
+  actions.appendChild(copyBtn);
+
+  strip.appendChild(actions);
+
+  const state = {
+    rollup,
+    unit: options.unit || DEFAULT_UNIT,
+    materialId: options.materialId || DEFAULT_MATERIAL_ID,
+    densityGcm3:
+      options.densityGcm3 === undefined
+        ? DEFAULT_DENSITY_GCM3
+        : typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3) && options.densityGcm3 > 0
+          ? options.densityGcm3
+          : null,
+    productName: options.productName || null,
+    copyText: options.copyText,
+  };
+
+  function applyDensityValidation(rawValue) {
+    const parsed = Number.parseFloat(rawValue);
+    const valid = Number.isFinite(parsed) && parsed > 0;
+    state.densityGcm3 = valid ? parsed : null;
+    state.materialId = "custom";
+    matSelect.value = "custom";
+    for (const entry of materialOptions) {
+      entry.opt.selected = entry.id === "custom";
+    }
+    densityWrap.className = valid ? "mass-density-wrap" : "mass-density-wrap is-invalid";
+    if (valid) {
+      densityInput.removeAttribute("aria-invalid");
+    } else {
+      densityInput.setAttribute("aria-invalid", "true");
+    }
+    densityError.hidden = valid;
+    const hasSolidsNow = Boolean(state.rollup && state.rollup.includedSolidCount > 0);
+    metrics.totalMassDd.textContent =
+      hasSolidsNow && valid
+        ? formatMass(computeMassGrams(state.rollup.totalVolume, parsed), state.unit)
+        : "—";
+    if (typeof options.onDensityInput === "function") {
+      options.onDensityInput(state.densityGcm3, rawValue);
+    } else if (typeof options.onMaterialChange === "function") {
+      options.onMaterialChange("custom", state.densityGcm3);
+    }
+  }
+
+  matSelect.addEventListener("change", (ev) => {
+    const nextId = ev.target.value;
+    const p = getMaterialPreset(nextId);
+    state.materialId = p ? p.id : "custom";
+    for (const entry of materialOptions) {
+      entry.opt.selected = entry.id === state.materialId;
+    }
+    const hasSolidsNow = Boolean(state.rollup && state.rollup.includedSolidCount > 0);
+    if (p && typeof p.densityGcm3 === "number") {
+      state.densityGcm3 = p.densityGcm3;
+      densityInput.value = p.densityGcm3.toFixed(2);
+      densityWrap.className = "mass-density-wrap";
+      densityInput.removeAttribute("aria-invalid");
+      densityError.hidden = true;
+      metrics.totalMassDd.textContent = hasSolidsNow
+        ? formatMass(computeMassGrams(state.rollup.totalVolume, p.densityGcm3), state.unit)
+        : "—";
+      if (typeof options.onMaterialChange === "function") {
+        options.onMaterialChange(p.id, p.densityGcm3);
+      }
+    } else {
+      if (typeof options.onMaterialChange === "function") {
+        options.onMaterialChange("custom", state.densityGcm3);
+      }
+    }
+  });
+
+  densityInput.addEventListener("input", (ev) => {
+    applyDensityValidation(ev.target.value);
+  });
+
   let copyResetTimer = null;
   copyBtn.addEventListener("click", async () => {
     const defaultLabel = copyBtn.getAttribute("data-default-label") || copyBtn.textContent || "Copy JSON";
@@ -2372,16 +1989,16 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
       copyResetTimer = null;
     }
     const snapshot = buildAssemblyMassRollupSnapshot({
-      productName: options.productName || null,
-      rollup,
-      unit,
-      materialId: currentMaterialId,
-      densityGcm3: currentDensity,
+      productName: state.productName,
+      rollup: state.rollup,
+      unit: state.unit,
+      materialId: state.materialId,
+      densityGcm3: state.densityGcm3,
     });
     const text = JSON.stringify(snapshot, null, 2);
     const writeText =
-      typeof options.copyText === "function"
-        ? options.copyText
+      typeof state.copyText === "function"
+        ? state.copyText
         : typeof navigator !== "undefined" &&
             navigator.clipboard &&
             typeof navigator.clipboard.writeText === "function"
@@ -2404,25 +2021,42 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
       copyResetTimer = null;
     }, 1500);
   });
-  actions.appendChild(copyBtn);
 
-  strip.appendChild(actions);
+  const dom = {
+    strip,
+    unitButtons,
+    materialSelect: matSelect,
+    materialOptions,
+    densityWrap,
+    densityInput,
+    densityError,
+    metrics,
+    cogBtn,
+    copyBtn,
+    excludedNote: null,
+    state,
+    doc: d,
+  };
+  patchAssemblyMassRollupDom(dom, rollup, options);
+  return dom;
+}
 
-  const excludedParts = [];
-  if (rollup) {
-    if (rollup.excludedUnresolved > 0) excludedParts.push(`${rollup.excludedUnresolved} unresolved`);
-    if (rollup.excludedUndecodable > 0) excludedParts.push(`${rollup.excludedUndecodable} undecodable`);
-    if (rollup.excludedOpenShell > 0) excludedParts.push(`${rollup.excludedOpenShell} open-shell`);
-    if (rollup.excludedUnavailable > 0) excludedParts.push(`${rollup.excludedUnavailable} without mass data`);
-  }
-  if (excludedParts.length > 0) {
-    const note = d.createElement("div");
-    note.className = "assembly-mass-excluded";
-    note.textContent = `Excluded from volume/mass: ${excludedParts.join(", ")}`;
-    strip.appendChild(note);
-  }
-
-  return strip;
+/**
+ * Creates the Assembly Mass Rollup strip DOM element displayed next to the
+ * Summary Bar in Assembly mode.
+ *
+ * @param {Object} rollup - Result of computeAssemblyMassRollup(...)
+ * @param {Object} [options={}]
+ * @param {string} [options.unit="mm"]
+ * @param {string} [options.materialId="aluminum-6061"]
+ * @param {number} [options.densityGcm3=2.7]
+ * @param {(unit: string) => void} [options.onUnitChange]
+ * @param {(materialId: string, density: number) => void} [options.onMaterialChange]
+ * @param {any} [doc=null]
+ * @returns {any}
+ */
+export function createAssemblyMassRollupElement(rollup, options = {}, doc = null) {
+  return createAssemblyMassRollupDom(rollup, options, doc).strip;
 }
 
 /**
@@ -2537,8 +2171,11 @@ export class AssemblyUI {
     /** @type {Map<string, boolean>} instanceName -> isVisible */
     this.visibilityMap = new Map();
 
-    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any, selBtn: any }>} instanceName -> cached row elements */
+    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any, selBtn: any, browseBtn: any, buttons: any[], index: number }>} instanceName -> cached row elements */
     this.rowCache = new Map();
+
+    /** @type {Array<{ row: any, visBtn: any, isoBtn: any, selBtn: any, browseBtn: any, buttons: any[], index: number }>} Cached rows in DOM order */
+    this._orderedRows = [];
 
     /** @type {string|null} ID of currently isolated instance */
     this.isolatedInstanceId = null;
@@ -2585,6 +2222,7 @@ export class AssemblyUI {
     this.exportCsvBtnEl = null;
     this.exportJsonBtnEl = null;
     this._actionsBound = false;
+    this._massRollupDom = null;
 
     if (this.actionsContainer) {
       this.setupActionBar();
@@ -2634,6 +2272,7 @@ export class AssemblyUI {
     this.instanceMap.clear();
     this.visibilityMap.clear();
     this.rowCache.clear();
+    this._orderedRows = [];
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
@@ -2861,6 +2500,27 @@ export class AssemblyUI {
   }
 
   /**
+   * Returns true when the cached mass rollup strip is still mounted inside
+   * `this.massRollupContainer`. Works with real DOM hosts, `createMinimalDocument`,
+   * and minimal mock hosts exposing `children` without `contains()`.
+   *
+   * @private
+   * @returns {boolean}
+   */
+  _isMassRollupMounted() {
+    if (!this._massRollupDom || !this.massRollupContainer) return false;
+    const { strip } = this._massRollupDom;
+    const container = this.massRollupContainer;
+    if (container.children && typeof container.children.length === "number") {
+      for (let i = 0; i < container.children.length; i++) {
+        if (container.children[i] === strip) return true;
+      }
+      return false;
+    }
+    return strip.parentNode === container;
+  }
+
+  /**
    * Computes and renders the assembly mass rollup strip across placed and
    * identity instances using GeometryPool's cached mass_properties.
    *
@@ -2870,6 +2530,7 @@ export class AssemblyUI {
     if (this.isFlatPreview) {
       this.lastMassRollup = null;
       this.showCogMarker = false;
+      this._massRollupDom = null;
       if (typeof this.options.onCogMarkerChange === "function") {
         this.options.onCogMarkerChange(false, null);
       }
@@ -2899,49 +2560,58 @@ export class AssemblyUI {
 
     const productName =
       (this.currentDocument && (this.currentDocument.product_name || this.currentDocument.title)) || null;
-    const el = createAssemblyMassRollupElement(
-      rollup,
-      {
-        productName,
-        unit: this.massUnit,
-        materialId: this.massMaterialId,
-        densityGcm3: this.massDensityGcm3,
-        densityInputValue: this.massDensityInputValue,
-        cogMarkerVisible: this.showCogMarker && hasWorldCog,
-        copyText: this.options.copyText,
-        onUnitChange: (nextUnit) => {
-          this.setMassUnit(nextUnit);
+    const renderOptions = {
+      productName,
+      unit: this.massUnit,
+      materialId: this.massMaterialId,
+      densityGcm3: this.massDensityGcm3,
+      densityInputValue: this.massDensityInputValue,
+      cogMarkerVisible: this.showCogMarker && hasWorldCog,
+      copyText: this.options.copyText,
+    };
+
+    if (!this._isMassRollupMounted()) {
+      this._massRollupDom = createAssemblyMassRollupDom(
+        rollup,
+        {
+          ...renderOptions,
+          onUnitChange: (nextUnit) => {
+            this.setMassUnit(nextUnit);
+          },
+          onMaterialChange: (nextMatId, nextDensity) => {
+            this.massMaterialId = nextMatId;
+            this.massDensityGcm3 = nextDensity;
+            if (typeof nextDensity === "number" && Number.isFinite(nextDensity) && nextDensity > 0) {
+              this.massDensityInputValue = nextDensity.toFixed(2);
+            }
+            this.renderMassRollup();
+            const selected = this.getSelectedInstance();
+            if (selected) this.renderInspector(selected);
+          },
+          onDensityInput: (nextDensity, rawValue) => {
+            this.massMaterialId = "custom";
+            this.massDensityGcm3 = nextDensity;
+            this.massDensityInputValue = rawValue;
+            this.lastMassRollup = computeAssemblyMassRollup(
+              Array.from(this.instanceMap.values()),
+              this.scene && this.scene.geometryPool ? this.scene.geometryPool : null,
+              this.massDensityGcm3,
+            );
+            const selected = this.getSelectedInstance();
+            if (selected) this.renderInspector(selected);
+          },
+          onToggleCogMarker: () => {
+            this.setCogMarkerVisible(!this.showCogMarker);
+          },
         },
-        onMaterialChange: (nextMatId, nextDensity) => {
-          this.massMaterialId = nextMatId;
-          this.massDensityGcm3 = nextDensity;
-          if (typeof nextDensity === "number" && Number.isFinite(nextDensity) && nextDensity > 0) {
-            this.massDensityInputValue = nextDensity.toFixed(2);
-          }
-          this.renderMassRollup();
-          const selected = this.getSelectedInstance();
-          if (selected) this.renderInspector(selected);
-        },
-        onDensityInput: (nextDensity, rawValue) => {
-          this.massMaterialId = "custom";
-          this.massDensityGcm3 = nextDensity;
-          this.massDensityInputValue = rawValue;
-          this.lastMassRollup = computeAssemblyMassRollup(
-            Array.from(this.instanceMap.values()),
-            this.scene && this.scene.geometryPool ? this.scene.geometryPool : null,
-            this.massDensityGcm3,
-          );
-          const selected = this.getSelectedInstance();
-          if (selected) this.renderInspector(selected);
-        },
-        onToggleCogMarker: () => {
-          this.setCogMarkerVisible(!this.showCogMarker);
-        },
-      },
-      this.doc,
-    );
+        this.doc,
+      );
+      this.massRollupContainer.replaceChildren(this._massRollupDom.strip);
+    } else {
+      patchAssemblyMassRollupDom(this._massRollupDom, rollup, renderOptions);
+    }
+
     this.massRollupContainer.hidden = false;
-    this.massRollupContainer.replaceChildren(el);
     return rollup;
   }
 
@@ -2962,6 +2632,7 @@ export class AssemblyUI {
 
     this.treeContainer.replaceChildren();
     this.rowCache.clear();
+    this._orderedRows = [];
 
     // 1. Create root product container row, shared status descriptions, and expandable legend
     const rootEl = createRootRowElement(rootInfo, counts, this.doc, options);
@@ -2989,14 +2660,25 @@ export class AssemblyUI {
       const isIso = this.isolatedInstanceId === name;
       const isSel = this.selectedInstanceId === name;
 
-      const { row: li, visBtn, isoBtn, selBtn } = _createTreeNodeParts(inst, {
+      const { row: li, visBtn, isoBtn, selBtn, browseBtn } = _createTreeNodeParts(inst, {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
         flatPreview: Boolean(flatPreview || options.flatPreview),
       }, this.doc);
 
-      this.rowCache.set(name, { row: li, visBtn, isoBtn, selBtn });
+      const buttons = browseBtn ? [visBtn, isoBtn, selBtn, browseBtn] : [visBtn, isoBtn, selBtn];
+      const entry = {
+        row: li,
+        visBtn,
+        isoBtn,
+        selBtn,
+        browseBtn,
+        buttons,
+        index: this._orderedRows.length,
+      };
+      this.rowCache.set(name, entry);
+      this._orderedRows.push(entry);
       ul.appendChild(li);
     }
 
@@ -3025,12 +2707,55 @@ export class AssemblyUI {
    */
   _getRowButtons(row) {
     if (!row) return [];
+    const id = typeof row.getAttribute === "function" ? row.getAttribute("data-instance-id") : null;
+    if (id) {
+      const cached = this.rowCache.get(id);
+      if (cached && cached.row === row && Array.isArray(cached.buttons)) {
+        return cached.buttons;
+      }
+    }
+    if (typeof row.querySelector !== "function") return [];
     return [
       row.querySelector(".inst-vis-toggle"),
       row.querySelector(".inst-isolate-btn"),
       row.querySelector(".node-select-btn"),
       row.querySelector(".inst-browse-btn"),
     ].filter(Boolean);
+  }
+
+  /**
+   * Resolves the cached rowCache entry (if any) and row element for a grid button.
+   *
+   * @private
+   * @param {any} btn
+   * @returns {{ row: any, entry: any }}
+   */
+  _resolveRowForButton(btn) {
+    if (!btn) return { row: null, entry: null };
+    const id = typeof btn.getAttribute === "function" ? btn.getAttribute("data-instance-id") : null;
+    if (id) {
+      const cached = this.rowCache.get(id);
+      if (cached && Array.isArray(cached.buttons) && cached.buttons.includes(btn)) {
+        return { row: cached.row, entry: cached };
+      }
+    }
+    const row = typeof btn.closest === "function" ? btn.closest(".tree-node") : null;
+    return { row, entry: null };
+  }
+
+  /**
+   * Returns whether a child element of treeListEl is a `.tree-node` row.
+   *
+   * @private
+   * @param {any} el
+   * @returns {boolean}
+   */
+  _isTreeNodeRow(el) {
+    if (!el) return false;
+    if (el.classList && typeof el.classList.contains === "function") {
+      return el.classList.contains("tree-node");
+    }
+    return elementMatches(el, ".tree-node");
   }
 
   /**
@@ -3048,39 +2773,50 @@ export class AssemblyUI {
       return null;
     }
 
-    const allRows = Array.from(this.treeListEl.querySelectorAll(".tree-node"));
-    const visibleRows = [];
-    let activeBtn = null;
-
-    for (const row of allRows) {
-      const visible = this._isRowVisible(row);
-      if (visible) visibleRows.push(row);
-      for (const btn of this._getRowButtons(row)) {
-        btn.setAttribute("tabindex", "-1");
-      }
-    }
-
     const isEligible = (btn) => {
       if (!btn || btn.disabled) return false;
-      const row = typeof btn.closest === "function" ? btn.closest(".tree-node") : null;
-      return !!(row && visibleRows.includes(row));
+      const { row } = this._resolveRowForButton(btn);
+      return !!(row && row.parentNode === this.treeListEl && this._isRowVisible(row));
     };
 
+    let activeBtn = null;
     if (isEligible(preferredBtn)) {
       activeBtn = preferredBtn;
     } else if (isEligible(this._activeGridButton)) {
       activeBtn = this._activeGridButton;
-    } else if (visibleRows.length > 0) {
-      for (const row of visibleRows) {
-        const firstEnabled = this._getRowButtons(row).find((b) => !b.disabled);
+    } else {
+      for (let i = 0; i < this._orderedRows.length; i++) {
+        const entry = this._orderedRows[i];
+        const row = entry && entry.row;
+        if (!row || row.parentNode !== this.treeListEl || !this._isRowVisible(row)) continue;
+        const firstEnabled = entry.buttons.find((b) => !b.disabled);
         if (firstEnabled) {
           activeBtn = firstEnabled;
           break;
         }
       }
+      if (!activeBtn && this.treeListEl.children) {
+        const children = this.treeListEl.children;
+        for (let i = 0; i < children.length; i++) {
+          const row = children[i];
+          if (!this._isRowVisible(row) || !this._isTreeNodeRow(row)) continue;
+          const firstEnabled = this._getRowButtons(row).find((b) => !b.disabled);
+          if (firstEnabled) {
+            activeBtn = firstEnabled;
+            break;
+          }
+        }
+      }
     }
 
-    if (activeBtn) {
+    const prevBtn = this._activeGridButton;
+    if (activeBtn && activeBtn === prevBtn && activeBtn.getAttribute("tabindex") === "0") {
+      return activeBtn;
+    }
+    if (prevBtn && prevBtn !== activeBtn && prevBtn.getAttribute("tabindex") !== "-1") {
+      prevBtn.setAttribute("tabindex", "-1");
+    }
+    if (activeBtn && activeBtn.getAttribute("tabindex") !== "0") {
       activeBtn.setAttribute("tabindex", "0");
     }
     this._activeGridButton = activeBtn;
@@ -3110,38 +2846,32 @@ export class AssemblyUI {
     const currentBtn = ev.target && typeof ev.target.closest === "function"
       ? ev.target.closest("button")
       : null;
-    const currentRow = currentBtn && typeof currentBtn.closest === "function"
-      ? currentBtn.closest(".tree-node")
-      : null;
-    if (!currentBtn || !currentRow) return;
+    if (!currentBtn) return;
 
-    const visibleRows = Array.from(this.treeListEl.querySelectorAll(".tree-node")).filter((r) =>
-      this._isRowVisible(r)
-    );
-    const rowIdx = visibleRows.indexOf(currentRow);
-    if (rowIdx === -1) return;
+    const { row: currentRow, entry: cachedEntry } = this._resolveRowForButton(currentBtn);
+    if (!currentRow || currentRow.parentNode !== this.treeListEl || !this._isRowVisible(currentRow)) {
+      return;
+    }
 
-    const rowButtons = this._getRowButtons(currentRow);
+    const rowButtons = cachedEntry ? cachedEntry.buttons : this._getRowButtons(currentRow);
     const colIdx = rowButtons.indexOf(currentBtn);
     if (colIdx === -1) return;
 
-    const pickInRow = (row, preferredCol) => {
-      const btns = this._getRowButtons(row);
+    const pickInButtons = (btns, preferredCol) => {
       if (btns[preferredCol] && !btns[preferredCol].disabled) return btns[preferredCol];
       return btns.find((b) => !b.disabled) || null;
     };
 
+    const pickLastEnabled = (btns) => {
+      for (let c = btns.length - 1; c >= 0; c--) {
+        if (!btns[c].disabled) return btns[c];
+      }
+      return null;
+    };
+
     let targetBtn = null;
 
-    if (key === "ArrowDown") {
-      if (rowIdx + 1 < visibleRows.length) {
-        targetBtn = pickInRow(visibleRows[rowIdx + 1], colIdx);
-      }
-    } else if (key === "ArrowUp") {
-      if (rowIdx - 1 >= 0) {
-        targetBtn = pickInRow(visibleRows[rowIdx - 1], colIdx);
-      }
-    } else if (key === "ArrowRight") {
+    if (key === "ArrowRight") {
       for (let c = colIdx + 1; c < rowButtons.length; c++) {
         if (!rowButtons[c].disabled) {
           targetBtn = rowButtons[c];
@@ -3155,13 +2885,75 @@ export class AssemblyUI {
           break;
         }
       }
-    } else if (key === "Home") {
-      const targetRow = ev.ctrlKey ? visibleRows[0] : currentRow;
-      targetBtn = this._getRowButtons(targetRow).find((b) => !b.disabled) || null;
-    } else if (key === "End") {
-      const targetRow = ev.ctrlKey ? visibleRows[visibleRows.length - 1] : currentRow;
-      const enabled = this._getRowButtons(targetRow).filter((b) => !b.disabled);
-      targetBtn = enabled.length > 0 ? enabled[enabled.length - 1] : null;
+    } else if (key === "Home" && !ev.ctrlKey) {
+      targetBtn = rowButtons.find((b) => !b.disabled) || null;
+    } else if (key === "End" && !ev.ctrlKey) {
+      targetBtn = pickLastEnabled(rowButtons);
+    } else {
+      const hasOrderedEntry = Boolean(
+        cachedEntry &&
+        cachedEntry.row === currentRow &&
+        this._orderedRows[cachedEntry.index] === cachedEntry
+      );
+
+      if (hasOrderedEntry) {
+        const ordered = this._orderedRows;
+        if (key === "ArrowDown") {
+          for (let i = cachedEntry.index + 1; i < ordered.length; i++) {
+            const entry = ordered[i];
+            if (entry.row && entry.row.parentNode === this.treeListEl && this._isRowVisible(entry.row)) {
+              targetBtn = pickInButtons(entry.buttons, colIdx);
+              break;
+            }
+          }
+        } else if (key === "ArrowUp") {
+          for (let i = cachedEntry.index - 1; i >= 0; i--) {
+            const entry = ordered[i];
+            if (entry.row && entry.row.parentNode === this.treeListEl && this._isRowVisible(entry.row)) {
+              targetBtn = pickInButtons(entry.buttons, colIdx);
+              break;
+            }
+          }
+        } else if (key === "Home") {
+          for (let i = 0; i < ordered.length; i++) {
+            const entry = ordered[i];
+            if (entry.row && entry.row.parentNode === this.treeListEl && this._isRowVisible(entry.row)) {
+              targetBtn = entry.buttons.find((b) => !b.disabled) || null;
+              break;
+            }
+          }
+        } else if (key === "End") {
+          for (let i = ordered.length - 1; i >= 0; i--) {
+            const entry = ordered[i];
+            if (entry.row && entry.row.parentNode === this.treeListEl && this._isRowVisible(entry.row)) {
+              targetBtn = pickLastEnabled(entry.buttons);
+              break;
+            }
+          }
+        }
+      } else {
+        // Fallback for uncached .tree-node rows inserted directly into treeListEl
+        const children = this.treeListEl.children || [];
+        const visibleRows = [];
+        for (let i = 0; i < children.length; i++) {
+          const row = children[i];
+          if (this._isRowVisible(row) && this._isTreeNodeRow(row)) {
+            visibleRows.push(row);
+          }
+        }
+        const rowIdx = visibleRows.indexOf(currentRow);
+        if (rowIdx !== -1) {
+          if (key === "ArrowDown" && rowIdx + 1 < visibleRows.length) {
+            targetBtn = pickInButtons(this._getRowButtons(visibleRows[rowIdx + 1]), colIdx);
+          } else if (key === "ArrowUp" && rowIdx - 1 >= 0) {
+            targetBtn = pickInButtons(this._getRowButtons(visibleRows[rowIdx - 1]), colIdx);
+          } else if (key === "Home" && visibleRows.length > 0) {
+            targetBtn = this._getRowButtons(visibleRows[0]).find((b) => !b.disabled) || null;
+          } else if (key === "End" && visibleRows.length > 0) {
+            targetBtn = pickLastEnabled(this._getRowButtons(visibleRows[visibleRows.length - 1]));
+          }
+        }
+      }
     }
 
     if (typeof ev.preventDefault === "function") ev.preventDefault();
@@ -3236,6 +3028,9 @@ export class AssemblyUI {
     ul.addEventListener("focusin", (ev) => {
       const btn = findClosestFromTarget(ev && ev.target, "button");
       if (btn && btn !== ul && !btn.disabled) {
+        if (btn === this._activeGridButton && btn.getAttribute("tabindex") === "0") {
+          return;
+        }
         this.syncRovingTabindex(btn);
       }
     });
@@ -4044,6 +3839,7 @@ export class AssemblyUI {
     this.instanceMap.clear();
     this.visibilityMap.clear();
     this.rowCache.clear();
+    this._orderedRows = [];
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
@@ -4056,6 +3852,7 @@ export class AssemblyUI {
     if (this.treeContainer) this.treeContainer.replaceChildren();
     if (this.summaryContainer) this.summaryContainer.replaceChildren();
     if (this.massRollupContainer) this.massRollupContainer.replaceChildren();
+    this._massRollupDom = null;
     if (this.missingBannerContainer) {
       this.missingBannerContainer.replaceChildren();
       this.missingBannerContainer.hidden = true;

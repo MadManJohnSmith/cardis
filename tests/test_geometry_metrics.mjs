@@ -11,7 +11,6 @@ import {
   AssemblyUI,
   createInspectorElement,
   createMinimalDocument,
-  renderInspectorHtml,
 } from "../site/viewer/assembly_ui.js";
 import {
   computeComponentMetrics,
@@ -259,13 +258,7 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
     },
   };
 
-  // 1. HTML string renderer keeps mesh counts once and omits legacy .inspector-geometry
-  const html = renderInspectorHtml(instance, { summary: openSummary });
-  assert.ok(!html.includes("inspector-geometry"));
-  assert.ok(html.includes("Mesh Vertices"));
-  assert.ok(html.includes("Mesh Triangles"));
-
-  // 2. DOM element renderer shows Rust/WASM properties once with anti-masking notice
+  // 1. DOM element renderer shows Rust/WASM properties once with anti-masking notice
   const doc = createMinimalDocument();
   const el = createInspectorElement(instance, { summary: openSummary }, doc);
   assert.ok(!el.innerHTML.includes("inspector-geometry"));
@@ -274,7 +267,7 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
   assert.ok(el.textContent.includes("1,900.0 mm²"));
   assert.ok(el.textContent.includes("Open shell"));
 
-  // 3. Full AssemblyUI + AssemblyScene integration using WASM summary.mass_properties
+  // 2. Full AssemblyUI + AssemblyScene integration using WASM summary.mass_properties
   const scene = new AssemblyScene(null);
   const { vertices, triangles } = makeBoxMesh(2, 4, 6);
   scene.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
