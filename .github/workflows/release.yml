@@ -8,6 +8,13 @@
 # default) or by a published GitHub release. A version already on PyPI can
 # never be replaced, so check the version in pyproject.toml before starting it.
 #
+# Required GitHub `pypi` environment protections (configured in GitHub Settings
+# -> Environments -> `pypi`, enforced server-side before OIDC token minting):
+# - Custom deployment branch and tag policy allowing only branch `main` and tag
+#   pattern `v*` (the in-workflow `Verify publish ref (workflow_dispatch)` step
+#   is defense in depth only, since workflow_dispatch runs from the caller's ref).
+# - Optional: Required reviewers for manual approval before publishing to PyPI.
+#
 # Three isolated jobs keep permissions least-privilege:
 # - verify: validates tag/ref, runs ruff and pytest, builds and checks sdist
 #   and wheel, runs the CATIA binary guard and clean-venv console script smoke
@@ -15,9 +22,9 @@
 # - publish: on `release` events or `workflow_dispatch` with `dry_run=false`,
 #   downloads and verifies the artifacts, emits SLSA build provenance
 #   attestations, and publishes the distributions to PyPI via trusted publishing.
-# - publish-github-release: on `release` events only, downloads and verifies
-#   the artifacts and attaches the sdist, wheel, and SHA256SUMS to the
-#   published GitHub Release.
+# - publish-github-release: on `release` events only, after `publish`
+#   succeeds, downloads and verifies the artifacts and attaches the sdist,
+#   wheel, and SHA256SUMS to the published GitHub Release.
 
 name: Release to PyPI
 
@@ -176,7 +183,7 @@ jobs:
 
   publish-github-release:
     name: attach assets to GitHub Release
-    needs: verify
+    needs: publish
     if: ${{ github.event_name == 'release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
