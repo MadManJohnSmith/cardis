@@ -4,6 +4,7 @@ import test from "node:test";
 import { computeComponents } from "../site/viewer/cadviews.js";
 import {
   AssemblyScene,
+  GeometryPool,
   buildBufferGeometry,
   STATUS_PLACED,
 } from "../site/viewer/assembly_scene.js";
@@ -15,6 +16,7 @@ import {
 import {
   computeComponentMetrics,
   computeGeometryMetrics,
+  deriveGeometryMetricsFromSummary,
   formatArea,
   formatClosureLabel,
   formatDimensions,
@@ -300,4 +302,279 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
   assert.ok(rendered.includes("48.0 mm³"), "inspector must show enclosed volume");
 
   scene.dispose();
+});
+
+test("deriveGeometryMetricsFromSummary maps valid closed solid in O(1)", () => {
+  const summary = {
+    vertex_count: 8,
+    triangle_count: 12,
+    bounding_box: { min: [-10, 5, 0], max: [10, 25, 30] },
+    mesh: { manifold: true, closed: true, oriented: true },
+    mass_properties: {
+      surface_area: 3200.5,
+      volume: 12000.25,
+      centroid: [0, 15, 15],
+      volume_valid: true,
+      volume_invalid_reason: null,
+    },
+  };
+
+  const metrics = deriveGeometryMetricsFromSummary(summary);
+  assert.deepEqual(metrics, {
+    vertexCount: 8,
+    triangleCount: 12,
+    boundingBox: { min: [-10, 5, 0], max: [10, 25, 30] },
+    dimensions: [20, 20, 30],
+    surfaceArea: 3200.5,
+    volume: 12000.25,
+    closureStatus: "closed-manifold",
+    volumeUnavailableReason: null,
+  });
+  assert.equal(formatDimensions(metrics.dimensions), "20.0 × 20.0 × 30.0 mm");
+  assert.equal(formatArea(metrics.surfaceArea), "3,200.5 mm²");
+  assert.equal(formatVolume(metrics), "12,000.3 mm³");
+});
+
+test("deriveGeometryMetricsFromSummary guards open shells, non-manifold, and Rust volume_invalid_reason codes", () => {
+  const openShell = deriveGeometryMetricsFromSummary({
+    vertex_count: 8,
+    triangle_count: 10,
+    bounding_box: { min: [0, 0, 0], max: [1, 1, 1] },
+    mesh: { manifold: true, closed: false, oriented: true },
+    mass_properties: {
+      surface_area: 5,
+      volume: null,
+      centroid: null,
+      volume_valid: false,
+      volume_invalid_reason: "open-shell",
+    },
+  });
+  assert.equal(openShell.surfaceArea, 5);
+  assert.equal(openShell.volume, null);
+  assert.equal(openShell.closureStatus, "open-shell");
+  assert.equal(openShell.volumeUnavailableReason, "open shell");
+  assert.equal(formatVolume(openShell), "Unavailable (open shell)");
+
+  const nonManifold = deriveGeometryMetricsFromSummary({
+    vertex_count: 10,
+    triangle_count: 14,
+    bounding_box: { min: [0, 0, 0], max: [2, 2, 2] },
+    mesh: { manifold: false, closed: false, oriented: false },
+    mass_properties: {
+      surface_area: 24,
+      volume: null,
+      centroid: null,
+      volume_valid: false,
+      volume_invalid_reason: "not-manifold",
+    },
+  });
+  assert.equal(nonManifold.volume, null);
+  assert.equal(nonManifold.closureStatus, "non-manifold");
+  assert.equal(nonManifold.volumeUnavailableReason, "non-manifold mesh");
+  assert.equal(formatVolume(nonManifold), "Unavailable (non-manifold mesh)");
+
+  // Closed manifold where Rust rejects volume due to inconsistent winding
+  const notOriented = deriveGeometryMetricsFromSummary({
+    vertex_count: 8,
+    triangle_count: 12,
+    bounding_box: { min: [0, 0, 0], max: [1, 1, 1] },
+    mesh: { manifold: true, closed: true, oriented: false },
+    mass_properties: {
+      surface_area: 6,
+      volume: null,
+      centroid: null,
+      volume_valid: false,
+      volume_invalid_reason: "not-oriented",
+    },
+  });
+  assert.equal(notOriented.closureStatus, "closed-manifold");
+  assert.equal(notOriented.volume, null, "not-oriented mesh must never emit volume");
+  assert.equal(notOriented.volumeUnavailableReason, "inconsistent face winding");
+  assert.equal(formatVolume(notOriented), "Unavailable (inconsistent face winding)");
+
+  // Closed manifold where Rust rejects volume due to overlapping/ambiguous shells
+  const ambiguous = deriveGeometryMetricsFromSummary({
+    vertex_count: 16,
+    triangle_count: 24,
+    bounding_box: { min: [0, 0, 0], max: [4, 4, 4] },
+    mesh: { manifold: true, closed: true, oriented: true },
+    mass_properties: {
+      surface_area: 96,
+      volume: null,
+      centroid: null,
+      volume_valid: false,
+      volume_invalid_reason: "ambiguous-shells",
+    },
+  });
+  assert.equal(ambiguous.closureStatus, "closed-manifold");
+  assert.equal(ambiguous.volume, null, "ambiguous-shells must never emit volume");
+  assert.equal(ambiguous.volumeUnavailableReason, "ambiguous or overlapping shells");
+  assert.equal(formatVolume(ambiguous), "Unavailable (ambiguous or overlapping shells)");
+
+  // Closed manifold with zero enclosed volume
+  const zeroVol = deriveGeometryMetricsFromSummary({
+    vertex_count: 8,
+    triangle_count: 12,
+    bounding_box: { min: [0, 0, 0], max: [1, 1, 0] },
+    mesh: { manifold: true, closed: true, oriented: true },
+    mass_properties: {
+      surface_area: 2,
+      volume: null,
+      centroid: null,
+      volume_valid: false,
+      volume_invalid_reason: "zero-volume",
+    },
+  });
+  assert.equal(zeroVol.volume, null);
+  assert.equal(zeroVol.volumeUnavailableReason, "zero enclosed volume");
+});
+
+test("deriveGeometryMetricsFromSummary returns null when mass_properties or bounding_box is missing or non-finite", () => {
+  assert.equal(deriveGeometryMetricsFromSummary(null), null);
+  assert.equal(deriveGeometryMetricsFromSummary({}), null);
+  assert.equal(
+    deriveGeometryMetricsFromSummary({
+      bounding_box: { min: [0, 0, 0], max: [1, 1, 1] },
+      mesh: { manifold: true, closed: true },
+    }),
+    null,
+    "missing mass_properties must fall back to computeGeometryMetrics",
+  );
+  assert.equal(
+    deriveGeometryMetricsFromSummary({
+      mass_properties: { surface_area: 6, volume: 1, volume_valid: true },
+      mesh: { manifold: true, closed: true },
+    }),
+    null,
+    "missing bounding_box must fall back to computeGeometryMetrics",
+  );
+  assert.equal(
+    deriveGeometryMetricsFromSummary({
+      bounding_box: { min: [0, 0, NaN], max: [1, 1, 1] },
+      mass_properties: { surface_area: 6, volume: 1, volume_valid: true },
+    }),
+    null,
+    "non-finite bounding_box must fall back",
+  );
+  assert.equal(
+    deriveGeometryMetricsFromSummary({
+      bounding_box: { min: [0, 0, 0], max: [1, 1, 1] },
+      mass_properties: { surface_area: Infinity, volume: 1, volume_valid: true },
+    }),
+    null,
+    "non-finite surface_area must fall back",
+  );
+
+  // Fallback counts are used when summary omits vertex_count / triangle_count
+  const withFallback = deriveGeometryMetricsFromSummary(
+    {
+      bounding_box: { min: [0, 0, 0], max: [2, 3, 4] },
+      mass_properties: { surface_area: 52, volume: 24, volume_valid: true },
+      mesh: { manifold: true, closed: true },
+    },
+    { vertexCount: 8, triangleCount: 12 },
+  );
+  assert.equal(withFallback.vertexCount, 8);
+  assert.equal(withFallback.triangleCount, 12);
+  assert.equal(withFallback.volume, 24);
+});
+
+test("GeometryPool and AssemblyScene reuse WASM summary metrics in O(1) with zero triangle yields", async () => {
+  const scene = new AssemblyScene(null);
+  const { vertices, triangles } = makeBoxMesh(10, 20, 30);
+  const geom = buildBufferGeometry(vertices, triangles);
+
+  scene.registerGeometry("WasmPart", geom, null, {
+    vertex_count: 8,
+    triangle_count: 12,
+    bounding_box: { min: [0, 0, 0], max: [10, 20, 30] },
+    mesh: { manifold: true, closed: true, oriented: true },
+    mass_properties: {
+      surface_area: 2200,
+      volume: 6000,
+      centroid: [5, 10, 15],
+      volume_valid: true,
+      volume_invalid_reason: null,
+    },
+  });
+
+  // Immediately available synchronously without calling ensurePartMetrics
+  const cached = scene.getPartMetrics("WasmPart");
+  assert.ok(cached, "WASM summary metrics must be populated immediately on registerGeometry");
+  assert.deepEqual(cached.dimensions, [10, 20, 30]);
+  assert.equal(cached.surfaceArea, 2200);
+  assert.equal(cached.volume, 6000);
+  assert.equal(cached.closureStatus, "closed-manifold");
+
+  let yields = 0;
+  const ensured = await scene.ensurePartMetrics("WasmPart", {
+    chunk: 1,
+    yieldFrame: (cb) => {
+      yields += 1;
+      cb();
+    },
+  });
+  assert.strictEqual(ensured, cached);
+  assert.equal(yields, 0, "O(1) WASM metrics must not iterate triangles or yield frames");
+
+  // AssemblyUI.selectInstance must render Geometry synchronously without loading flash
+  const doc = createMinimalDocument();
+  const instance = {
+    instance_name: "WasmPart.1",
+    part_number: "WasmPart",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  };
+  scene.addInstance(instance);
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer: doc.createElement("div"),
+    inspectorContainer: doc.createElement("div"),
+    scene,
+  });
+  ui.setAssembly({ product_name: "WasmAsm.CATProduct", instances: [instance] });
+  ui.selectInstance("WasmPart.1");
+
+  const syncHtml = ui.inspectorContainer.innerHTML;
+  assert.ok(
+    !syncHtml.includes("Computing geometric properties"),
+    "inspector must not flash loading state when WASM metrics are cached",
+  );
+  assert.ok(syncHtml.includes("10.0 × 20.0 × 30.0 mm"));
+  assert.ok(syncHtml.includes("2,200.0 mm²"));
+  assert.ok(syncHtml.includes("6,000.0 mm³"));
+
+  scene.dispose();
+});
+
+test("GeometryPool safely guards partial mock geometries without getAttribute", async () => {
+  const pool = new GeometryPool();
+  pool.set("MockBox", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const cached = pool.getMetrics("MockBox");
+  assert.ok(cached);
+  assert.deepEqual(cached.dimensions, [20, 100, 60]);
+  assert.equal(cached.surfaceArea, 18400);
+  assert.equal(cached.volume, 120000);
+  assert.strictEqual(await pool.computeMetrics("MockBox"), cached);
+
+  // Partial mock without WASM mass_properties returns null instead of throwing
+  pool.set("MockNoMass", {
+    geometry: { dispose() {} },
+    summary: { vertex_count: 8, triangle_count: 12 },
+  });
+  assert.equal(pool.getMetrics("MockNoMass"), null);
+  assert.equal(await pool.computeMetrics("MockNoMass"), null);
 });

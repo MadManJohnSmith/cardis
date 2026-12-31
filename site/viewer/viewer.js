@@ -117,6 +117,7 @@ import {
 import {
   computeComponentMetrics,
   computeGeometryMetrics,
+  deriveGeometryMetricsFromSummary,
   formatArea,
   formatClosureLabel,
   formatDimensions,
@@ -1290,18 +1291,36 @@ function renderGeometryPropertiesPanel(metrics, loading = false) {
   `;
 }
 
-async function computePartGeometryMetrics(vertices, triangles, summary) {
+function computePartGeometryMetrics(vertices, triangles, summary) {
   const epoch = ++metricsEpoch;
+  const vertexCount = vertices ? Math.floor(vertices.length / 3) : 0;
+  const triangleCount =
+    triangles !== null && triangles !== undefined
+      ? Math.floor(triangles.length / 3)
+      : Math.floor(vertexCount / 3);
+  const derived = deriveGeometryMetricsFromSummary(summary, {
+    vertexCount,
+    triangleCount,
+  });
+  if (derived) {
+    if (viewerState.mode !== "part") return Promise.resolve(null);
+    viewerState.geometryMetrics = derived;
+    renderGeometryPropertiesPanel(derived, false);
+    publishState();
+    return Promise.resolve(derived);
+  }
   renderGeometryPropertiesPanel(null, true);
   const meshMeta = summary && summary.mesh ? summary.mesh : null;
-  const metrics = await computeGeometryMetrics(vertices, triangles, {
+  return computeGeometryMetrics(vertices, triangles, {
     manifold: meshMeta ? meshMeta.manifold : undefined,
     closed: meshMeta ? meshMeta.closed : undefined,
+  }).then((metrics) => {
+    if (epoch !== metricsEpoch || viewerState.mode !== "part") return null;
+    viewerState.geometryMetrics = metrics;
+    renderGeometryPropertiesPanel(metrics, false);
+    publishState();
+    return metrics;
   });
-  if (epoch !== metricsEpoch || viewerState.mode !== "part") return;
-  viewerState.geometryMetrics = metrics;
-  renderGeometryPropertiesPanel(metrics, false);
-  publishState();
 }
 
 function updateAssemblySizeReadout() {

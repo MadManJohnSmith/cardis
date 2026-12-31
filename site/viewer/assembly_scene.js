@@ -15,7 +15,10 @@
 */
 
 import * as THREE from "./three.module.min.js";
-import { computeGeometryMetrics } from "./geometry_metrics.js";
+import {
+  computeGeometryMetrics,
+  deriveGeometryMetricsFromSummary,
+} from "./geometry_metrics.js";
 
 // --- Classification Status Constants (Spec §3.2 & §6.2) -----------------------
 
@@ -265,6 +268,20 @@ export function normalizePartNumber(partNumber) {
 
 // --- 3. Geometry Pooling & GPU Buffer Sharing ----------------------------------
 
+function readGeometryFallbackCounts(geometry) {
+  if (!geometry || typeof geometry.getAttribute !== "function") {
+    return null;
+  }
+  const posAttr = geometry.getAttribute("position");
+  const indexAttr = typeof geometry.getIndex === "function" ? geometry.getIndex() : null;
+  const vertexCount = posAttr && posAttr.array ? Math.floor(posAttr.array.length / 3) : 0;
+  const triangleCount =
+    indexAttr && indexAttr.array
+      ? Math.floor(indexAttr.array.length / 3)
+      : Math.floor(vertexCount / 3);
+  return { vertexCount, triangleCount };
+}
+
 /**
  * Manages unique THREE.BufferGeometry allocations and GPU memory lifecycle.
  * Ensures component geometries (e.g. repeated bolts, brackets) are decoded and
@@ -336,6 +353,9 @@ export class GeometryPool {
       throw new Error(`Cannot register null geometry for PartNumber "${partNumber}"`);
     }
     const norm = normalizePartNumber(partNumber);
+    const derivedMetrics =
+      metrics ||
+      deriveGeometryMetricsFromSummary(summary, readGeometryFallbackCounts(geometry));
     // Crease-edge overlays (25-degree EdgesGeometry) are built lazily per
     // unique part geometry by AssemblyScene's time-sliced scheduler when
     // edges are enabled, shared across every instance, and disposed with the pool.
@@ -346,7 +366,7 @@ export class GeometryPool {
       summary,
       massProperties: summary && summary.mass_properties ? summary.mass_properties : null,
       material,
-      metrics,
+      metrics: derivedMetrics,
       metricsPromise: null,
       canonicalName: norm,
     };
@@ -368,20 +388,32 @@ export class GeometryPool {
   }
 
   /**
-   * Returns cached geometric metrics for a part if already computed.
+   * Returns cached geometric metrics for a part if already computed or
+   * derivable in O(1) from decoded WASM summary metadata.
    *
    * @param {string} partNumber
    * @returns {Object|null}
    */
   getMetrics(partNumber) {
     const entry = this.get(partNumber);
-    return entry ? entry.metrics || null : null;
+    if (!entry) return null;
+    if (entry.metrics) return entry.metrics;
+    const derived = deriveGeometryMetricsFromSummary(
+      entry.summary,
+      readGeometryFallbackCounts(entry.geometry),
+    );
+    if (derived) {
+      entry.metrics = derived;
+      return derived;
+    }
+    return null;
   }
 
   /**
    * Computes and caches geometric metrics once per unique part in the pool.
-   * Repeated instances referencing the same PartNumber share the cached result
-   * and deduplicate concurrent in-flight computations.
+   * Uses O(1) WASM summary metrics when available; otherwise falls back to
+   * chunked JS triangle evaluation shared across repeated instances and
+   * deduplicated for concurrent in-flight computations.
    *
    * @param {string} partNumber
    * @param {Object} [opts={}]
@@ -391,10 +423,20 @@ export class GeometryPool {
     const entry = this.get(partNumber);
     if (!entry || !entry.geometry) return null;
     if (entry.metrics) return entry.metrics;
+    const derived = deriveGeometryMetricsFromSummary(
+      entry.summary,
+      readGeometryFallbackCounts(entry.geometry),
+    );
+    if (derived) {
+      entry.metrics = derived;
+      return derived;
+    }
     if (entry.metricsPromise) return entry.metricsPromise;
 
+    if (typeof entry.geometry.getAttribute !== "function") return null;
     const posAttr = entry.geometry.getAttribute("position");
-    const indexAttr = entry.geometry.getIndex();
+    const indexAttr =
+      typeof entry.geometry.getIndex === "function" ? entry.geometry.getIndex() : null;
     if (!posAttr || !posAttr.array) return null;
 
     const meshMeta = entry.summary && entry.summary.mesh ? entry.summary.mesh : null;
