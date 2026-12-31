@@ -908,7 +908,7 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
         # closes between two of them. If not, one can be of another store, or
         # read at the wrong width, and the list of the file tells. It tells too
         # when a wider reading of a record ends where another one can start.
-        spans = _short_record_spans(data, lo, hi, out)
+        spans = _short_record_spans(data, hi, out)
         counted = None
         if any(
             RECORD_START_RE.match(data, end, hi) is None
@@ -1354,7 +1354,7 @@ def unread_headers(data, lo: int, hi: int, spans) -> int:
     return sum(not _overlaps_span(reach, o, o + 1) for o in found)
 
 
-def _short_record_spans(data, lo, hi, records):
+def _short_record_spans(data, hi, records):
     """(start, end) spans of the accepted short records.
 
     The #65 exact-tiling exception's overlap guard reads these: an
@@ -2940,7 +2940,7 @@ def _decode_multiregion(data, lo: int, hi: int, track_faces=False):
                 t1,
                 c1,
                 elements=elements,
-                shipped_spans=_short_record_spans(data, parse_lo, t1, records),
+                shipped_spans=_short_record_spans(data, t1, records),
             )
             all_refs = [
                 r
@@ -3601,7 +3601,7 @@ def decode_composite_store(
         hi,
         elem_decl,
         elements=elements,
-        shipped_spans=_short_record_spans(data, lo, hi, records),
+        shipped_spans=_short_record_spans(data, hi, records),
     )
     all_refs = [r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs]
     all_refs += [r for rec in extended for r in rec.refs]
@@ -4077,7 +4077,7 @@ def _decode_per_rep(
             nxt,
             d["elem"],
             elements=d["elements"],
-            shipped_spans=_short_record_spans(data, d["region_end"], nxt, records),
+            shipped_spans=_short_record_spans(data, nxt, records),
         )
         grefs = [
             r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs
@@ -4339,7 +4339,7 @@ def decode_record_sets(data, span, groups=(), *, track_faces=False):
             c1,
             elements=record["elements"],
             shipped_spans=_short_record_spans(
-                data, region_end, territory_end, records
+                data, territory_end, records
             ),
         )
         grefs = [r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs]
@@ -4529,7 +4529,7 @@ def _walk_mismatch(payload: bytes, elem_decl: int):
     return None
 
 
-def decode_raw_array(payload: bytes, elem_decl: int, poolv, *, track_faces: bool = False):
+def decode_raw_array(payload: bytes, elem_decl: int, poolv):
     """The raw-array reading of a walk-mismatch list-node payload
     (stage-4a law, ported from ``classify_residue_family.py --raw`` and
     the committed start rule — not re-derived).
@@ -4651,7 +4651,7 @@ def _decode_raw_array(
         hi,
         elem_decl,
         elements=elements,
-        shipped_spans=_short_record_spans(data, lo, hi, records),
+        shipped_spans=_short_record_spans(data, hi, records),
     )
     all_refs = [
         r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs
@@ -5276,7 +5276,7 @@ def _decode_mixedwrite(
             nxt,
             d["elem"],
             elements=d["elements"],
-            shipped_spans=_short_record_spans(data, d["region_end"], nxt, records),
+            shipped_spans=_short_record_spans(data, nxt, records),
         )
         grefs = [
             r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs

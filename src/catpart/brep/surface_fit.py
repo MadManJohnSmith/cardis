@@ -4442,7 +4442,7 @@ def _bspline_patch_params(
     # different surface, not de-fold this one.
     if folded == 0 or folded * 4 > len(triangles):
         return None
-    for alternate in _unfolded_projection_normals(points, triangles, normal):
+    for alternate in _unfolded_projection_normals(triangles, normal):
         fitted = _bspline_graph_fit(points, triangles, tol_mm, alternate, origin)
         if fitted is not None:
             return fitted
@@ -4618,7 +4618,6 @@ def _enclosing_cap_normal(
 
 
 def _unfolded_projection_normals(
-    points: list[Point3],
     triangles: list[tuple[Point3, Point3, Point3]],
     reference: Point3,
 ) -> list[Point3]:
