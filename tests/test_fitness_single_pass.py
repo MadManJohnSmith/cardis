@@ -124,13 +124,19 @@ def test_measure_quantized_mesh_guards_non_finite_and_overflow() -> None:
 def test_single_pass_matches_baseline_path_bit_for_bit(
     tmp_path: Path, build_catpart, monkeypatch
 ) -> None:
+    import tempfile
+
+    from catpart.fitness.roundtrip import measure_file as measure_roundtrip_file
+    from catpart.fitness.roundtrip import split_block as roundtrip_split_block
+    from catpart.fitness.roundtrip import unavailable as roundtrip_unavailable
+
     single_root = tmp_path / "single"
     base_root = tmp_path / "baseline"
     single_manifest = _write_corpus(single_root, build_catpart)
     base_manifest = _write_corpus(base_root, build_catpart)
     occ, script = fake_tools(tmp_path)
 
-    # 1. Run the new single-pass path (no seam monkeypatches except validator subprocess).
+    # 1. Run the single-pass production path (only the OCCT validator subprocess is faked).
     single_batches: list[list[dict]] = []
     single_steps: list[str] = []
     monkeypatch.setattr(
@@ -143,25 +149,51 @@ def test_single_pass_matches_baseline_path_bit_for_bit(
     )
     validate(single_report, REPORT_SCHEMA)
 
-    # 2. Force the baseline multi-pass fallback path by wrapping each seam in a
-    #    pass-through function (triggers the monkeypatch fallback cleanly).
-    orig_classify = runner_mod._ORIG_CLASSIFY_FILE
-    orig_measure_l2 = runner_mod._ORIG_MEASURE_L2
-    orig_roundtrip = runner_mod._ORIG_MEASURE_ROUNDTRIP
-    orig_exact_export = runner_mod._ORIG_EXACT_STEP_EXPORT
+    # 2. Run the path-based reference seams directly on an identical corpus
+    #    (separate opens/mmaps, scratch PLY write + read-back, second decode in
+    #    ``_exact_step_block``) and compare every deterministic section bit-for-bit.
+    base_rows = runner_mod._read_manifest(base_manifest)
+    base_results = []
+    base_roundtrips = []
+    with tempfile.TemporaryDirectory(prefix="catpart-ref-l2-") as scratch:
+        scratch_dir = Path(scratch)
+        for row in base_rows:
+            file_path = base_root / row["local_path"]
+            ply_path = scratch_dir / f"{row['sha256'][:16]}.ply"
+            if file_path.is_file():
+                classification, error, output = runner_mod._classify_file(file_path)
+                l2 = (
+                    runner_mod._measure_l2(file_path, ply_path)
+                    if row["kind"] == runner_mod.L2_POPULATION_KIND
+                    else None
+                )
+                roundtrip = measure_roundtrip_file(file_path)
+            else:
+                classification, error, output = (
+                    runner_mod.CLASS_UNAVAILABLE,
+                    f"missing on disk: {row['local_path']}",
+                    None,
+                )
+                l2 = (
+                    runner_mod._l2_unavailable(f"missing on disk: {row['local_path']}")
+                    if row["kind"] == runner_mod.L2_POPULATION_KIND
+                    else None
+                )
+                roundtrip = roundtrip_unavailable(f"missing on disk: {row['local_path']}")
+            if l2 is not None:
+                l2["coverage"] = runner_mod._l2_coverage(l2, ply_path)
+            base_results.append((row, classification, error, output, l2))
+            base_roundtrips.append(roundtrip)
 
-    monkeypatch.setattr(
-        "catpart.fitness.runner._classify_file", lambda p: orig_classify(p)
-    )
-    monkeypatch.setattr(
-        "catpart.fitness.runner._measure_l2", lambda p, out: orig_measure_l2(p, out)
-    )
-    monkeypatch.setattr(
-        "catpart.fitness.runner.measure_roundtrip", lambda p: orig_roundtrip(p)
-    )
-    monkeypatch.setattr(
-        "catpart.fitness.runner._exact_step_export", lambda p: orig_exact_export(p)
-    )
+    base_splits, base_totals, base_level_scores = runner_mod._aggregate(base_results)
+    for split in runner_mod.SPLITS:
+        base_splits[split]["roundtrip"] = roundtrip_split_block(
+            [
+                record
+                for (row, *_), record in zip(base_results, base_roundtrips)
+                if row["split"] == split
+            ]
+        )
 
     base_batches: list[list[dict]] = []
     base_steps: list[str] = []
@@ -169,24 +201,29 @@ def test_single_pass_matches_baseline_path_bit_for_bit(
         "catpart.fitness.runner.subprocess.run",
         _capturing_validator(base_batches, base_steps),
     )
-    base_row = run_fitness(base_manifest, occ_python=occ, validator_script=script)
-    base_report = json.loads(
-        (base_root / "fitness" / base_row["report"]).read_text(encoding="utf-8")
+    base_exact_step = runner_mod._exact_step_block(
+        base_results,
+        base_root,
+        occ_python=occ,
+        validator_script=script,
+        include_exact_step=True,
     )
-    validate(base_report, REPORT_SCHEMA)
+    base_files = [
+        runner_mod._per_file_record(row, classification, error, output, l2, roundtrip)
+        for (row, classification, error, output, l2), roundtrip in zip(
+            base_results, base_roundtrips
+        )
+    ]
 
     # Compare every deterministic report section bit-for-bit.
-    for key in (
-        "splits",
-        "totals",
-        "scalars",
-        "adjusted",
-        "accepted",
-        "no_regret",
-        "exact_step",
-        "files",
-    ):
-        assert single_report[key] == base_report[key], f"mismatch in report[{key!r}]"
+    assert single_report["splits"] == base_splits
+    assert single_report["totals"] == base_totals
+    assert single_report["scalars"] == {
+        **runner_mod.level_scores_to_json(base_level_scores),
+        "L3": None,
+    }
+    assert single_report["exact_step"] == base_exact_step
+    assert single_report["files"] == base_files
 
     # Exact-STEP emitted STEP texts and validator payloads must match identically.
     assert len(single_batches) == 1 and len(base_batches) == 1

@@ -124,7 +124,6 @@ from catpart.fitness.invariants import check_invariants
 from catpart.fitness.l3 import OUTCOME_ORDER, score_l3
 from catpart.fitness.roundtrip import io_error as roundtrip_io_error
 from catpart.fitness.roundtrip import measure_buffer as measure_roundtrip_buffer
-from catpart.fitness.roundtrip import measure_file as measure_roundtrip
 from catpart.fitness.roundtrip import split_block as roundtrip_split_block
 from catpart.fitness.roundtrip import unavailable as roundtrip_unavailable
 from catpart.geometry import ExportError, build_export
@@ -1142,15 +1141,18 @@ def _write_report(path: Path, report: dict) -> None:
     path.write_text(body, encoding="utf-8", newline="\n")
 
 
-#: Original seam references used by :func:`run_fitness` to preserve fallback
-#: behavior whenever unit tests monkeypatch a seam on ``catpart.fitness.runner``.
-_ORIG_BUILD_INSPECT_REPORT = build_inspect_report
-_ORIG_CLASSIFY_FILE = _classify_file
-_ORIG_BUILD_EXPORT = build_export
-_ORIG_MEASURE_L2 = _measure_l2
-_ORIG_MEASURE_ROUNDTRIP = measure_roundtrip
-_ORIG_EXACT_STEP_EXPORT = _exact_step_export
-_ORIG_EXACT_STEP_BLOCK = _exact_step_block
+def _decode_part_buffer(
+    file_path: Path, data, *, with_faces: bool
+) -> tuple[dict, list | None, list | None, list | None]:
+    """Decode one mapped part buffer into ``(summary, vertices, triangles, groups)``.
+
+    ``file_path`` is accepted alongside the mapped buffer so callers and tests
+    patching this production seam can inspect or key on the source path.
+    """
+    if with_faces:
+        return export_mesh_with_faces(data)
+    summary, vertices, triangles = _export_data(data)
+    return summary, vertices, triangles, None
 
 
 def run_fitness(
@@ -1224,11 +1226,8 @@ def run_fitness(
 
     if engine not in ENGINES:
         raise FitnessError(f"unknown engine {engine!r} (expected one of {', '.join(ENGINES)})")
-    # The seam pair for the requested engine (the python pair is the
-    # runner's own functions, so the monkeypatch-based tests keep faking
-    # the seam where they always did). A missing port binary under a
-    # native engine is an operator-facing failure: FitnessError, with
-    # the build instruction in the message.
+    # Resolve the native seams for ``fast`` / ``rust`` (a missing port binary
+    # is an operator-facing FitnessError with the build instruction).
     try:
         classify_file, measure_l2 = engine_seams(engine)
     except FileNotFoundError as exc:
@@ -1246,23 +1245,9 @@ def run_fitness(
         and occ_python is not None
         and occ_python.is_file()
     )
-    use_buffer_l1 = (
-        classify_file is _ORIG_CLASSIFY_FILE
-        and build_inspect_report is _ORIG_BUILD_INSPECT_REPORT
-    )
-    use_in_memory_l2 = (
-        engine == "python"
-        and measure_l2 is _ORIG_MEASURE_L2
-        and build_export is _ORIG_BUILD_EXPORT
-    )
-    use_buffer_roundtrip = measure_roundtrip is _ORIG_MEASURE_ROUNDTRIP
-    in_loop_exact_step = (
-        exact_step_active
-        and use_in_memory_l2
-        and _exact_step_block is _ORIG_EXACT_STEP_BLOCK
-        and _exact_step_export is _ORIG_EXACT_STEP_EXPORT
-    )
-    need_mapped_buffer = use_buffer_l1 or use_in_memory_l2 or use_buffer_roundtrip
+    use_buffer_l1 = engine != "rust"
+    use_in_memory_l2 = engine == "python"
+    in_loop_exact_step = exact_step_active and use_in_memory_l2
 
     exact_by_split: dict[str, dict[str, int]] = {}
     exact_refusals: dict[str, int] = {}
@@ -1275,8 +1260,8 @@ def run_fitness(
     with contextlib.ExitStack() as stack:
         scratch_dir: Path | None = None
         if not use_in_memory_l2:
-            # The exports' PLY output is a side effect of the seam contract;
-            # it is written to a run-scoped scratch directory and discarded.
+            # Native L2 engines write a scratch PLY whose coverage is read back
+            # and discarded with the run-scoped temporary directory.
             scratch_dir = Path(
                 stack.enter_context(tempfile.TemporaryDirectory(prefix="catpart-fitness-l2-"))
             )
@@ -1330,118 +1315,97 @@ def run_fitness(
                     roundtrips.append(roundtrip)
                     continue
 
-                if need_mapped_buffer:
-                    try:
-                        with _open_mapped(file_path) as data:
-                            if use_buffer_l1:
-                                classification, error, output = _classify_buffer(data)
-                            else:
-                                classification, error, output = classify_file(file_path)
-
-                            vertices = triangles = groups = None
-                            if row["kind"] == L2_POPULATION_KIND:
-                                if use_in_memory_l2:
-                                    try:
-                                        if in_loop_exact_step:
-                                            summary, vertices, triangles, groups = (
-                                                export_mesh_with_faces(data)
-                                            )
-                                        else:
-                                            summary, vertices, triangles = _export_data(data)
-                                    except ExportError as exc:
-                                        l2 = _l2_failure(exc.error_class, exc.detail)
-                                    except Exception as exc:  # classification boundary
-                                        l2 = _l2_failure(
-                                            L2_EXPORT_CRASH, f"{type(exc).__name__}: {exc}"
-                                        )
-                                    else:
-                                        l2 = _score_export(summary)
-                                    if l2["mesh"] is not None and vertices is not None:
-                                        l2["coverage"] = measure_quantized_mesh(
-                                            vertices, triangles
-                                        )
-                                    else:
-                                        l2["coverage"] = None
-
-                                    if (
-                                        in_loop_exact_step
-                                        and l2["status"] == L2_PASS
-                                        and l2["mesh"] is not None
-                                    ):
-                                        exact_by_split[row["split"]]["parts_eligible"] += 1
-                                        try:
-                                            export = _emit_exact_step_from_mesh(vertices, groups)
-                                        except Exception as exc:  # per-file boundary
-                                            exact_refuse(f"emit-crash:{type(exc).__name__}")
-                                        else:
-                                            if export.refusal is not None:
-                                                exact_refuse(f"emit:{export.refusal}")
-                                            else:
-                                                item_id = exact_item_count
-                                                exact_item_count += 1
-                                                assert exact_scratch_dir is not None
-                                                assert exact_batch_fh is not None
-                                                step_path = exact_scratch_dir / f"{item_id:06d}.stp"
-                                                step_path.write_text(
-                                                    export.step_text, encoding="utf-8"
-                                                )
-                                                exact_owners[item_id] = row["split"]
-                                                exact_batch_fh.write(
-                                                    json.dumps(
-                                                        {
-                                                            "id": item_id,
-                                                            "step": str(step_path),
-                                                            "vertices": vertices,
-                                                            "triangles": triangles,
-                                                        }
-                                                    )
-                                                    + "\n"
-                                                )
-                                    # Release decoded mesh and face groups before the next part.
-                                    vertices = triangles = groups = None
-                                else:
-                                    assert ply_path is not None
-                                    l2 = measure_l2(file_path, ply_path)
-                                    l2["coverage"] = _l2_coverage(l2, ply_path)
-                            else:
-                                l2 = None
-
-                            if use_buffer_roundtrip:
-                                roundtrip = measure_roundtrip_buffer(data)
-                            else:
-                                roundtrip = measure_roundtrip(file_path)
-                    except OSError as exc:
+                try:
+                    with _open_mapped(file_path) as data:
                         if use_buffer_l1:
-                            classification, error, output = (
-                                CLASS_CRASH,
-                                f"{type(exc).__name__}: {exc}",
-                                None,
-                            )
+                            classification, error, output = _classify_buffer(data)
                         else:
                             classification, error, output = classify_file(file_path)
+
+                        vertices = triangles = groups = None
                         if row["kind"] == L2_POPULATION_KIND:
                             if use_in_memory_l2:
-                                l2 = _l2_failure("unreadable-file", str(exc))
-                                l2["coverage"] = None
+                                try:
+                                    summary, vertices, triangles, groups = _decode_part_buffer(
+                                        file_path, data, with_faces=in_loop_exact_step
+                                    )
+                                except ExportError as exc:
+                                    l2 = _l2_failure(exc.error_class, exc.detail)
+                                except Exception as exc:  # classification boundary
+                                    l2 = _l2_failure(
+                                        L2_EXPORT_CRASH, f"{type(exc).__name__}: {exc}"
+                                    )
+                                else:
+                                    l2 = _score_export(summary)
+                                if l2["mesh"] is not None and vertices is not None:
+                                    l2["coverage"] = measure_quantized_mesh(vertices, triangles)
+                                else:
+                                    l2["coverage"] = None
+
+                                if (
+                                    in_loop_exact_step
+                                    and l2["status"] == L2_PASS
+                                    and l2["mesh"] is not None
+                                ):
+                                    exact_by_split[row["split"]]["parts_eligible"] += 1
+                                    try:
+                                        export = _emit_exact_step_from_mesh(vertices, groups)
+                                    except Exception as exc:  # per-file boundary
+                                        exact_refuse(f"emit-crash:{type(exc).__name__}")
+                                    else:
+                                        if export.refusal is not None:
+                                            exact_refuse(f"emit:{export.refusal}")
+                                        else:
+                                            item_id = exact_item_count
+                                            exact_item_count += 1
+                                            assert exact_scratch_dir is not None
+                                            assert exact_batch_fh is not None
+                                            step_path = exact_scratch_dir / f"{item_id:06d}.stp"
+                                            step_path.write_text(
+                                                export.step_text, encoding="utf-8"
+                                            )
+                                            exact_owners[item_id] = row["split"]
+                                            exact_batch_fh.write(
+                                                json.dumps(
+                                                    {
+                                                        "id": item_id,
+                                                        "step": str(step_path),
+                                                        "vertices": vertices,
+                                                        "triangles": triangles,
+                                                    }
+                                                )
+                                                + "\n"
+                                            )
+                                # Release decoded mesh and face groups before the next part.
+                                vertices = triangles = groups = None
                             else:
                                 assert ply_path is not None
                                 l2 = measure_l2(file_path, ply_path)
                                 l2["coverage"] = _l2_coverage(l2, ply_path)
                         else:
                             l2 = None
-                        if use_buffer_roundtrip:
-                            roundtrip = roundtrip_io_error(str(exc))
-                        else:
-                            roundtrip = measure_roundtrip(file_path)
-                else:
-                    classification, error, output = classify_file(file_path)
+
+                        roundtrip = measure_roundtrip_buffer(data)
+                except OSError as exc:
+                    if use_buffer_l1:
+                        classification, error, output = (
+                            CLASS_CRASH,
+                            f"{type(exc).__name__}: {exc}",
+                            None,
+                        )
+                    else:
+                        classification, error, output = classify_file(file_path)
                     if row["kind"] == L2_POPULATION_KIND:
-                        assert ply_path is not None
-                        l2 = measure_l2(file_path, ply_path)
-                        l2["coverage"] = _l2_coverage(l2, ply_path)
+                        if use_in_memory_l2:
+                            l2 = _l2_failure("unreadable-file", str(exc))
+                            l2["coverage"] = None
+                        else:
+                            assert ply_path is not None
+                            l2 = measure_l2(file_path, ply_path)
+                            l2["coverage"] = _l2_coverage(l2, ply_path)
                     else:
                         l2 = None
-                    roundtrip = measure_roundtrip(file_path)
+                    roundtrip = roundtrip_io_error(str(exc))
 
                 results.append((row, classification, error, output, l2))
                 roundtrips.append(roundtrip)
@@ -1473,7 +1437,7 @@ def run_fitness(
             exact_step = _aggregate_exact_step_outcomes(
                 exact_by_split, exact_owners, outcomes, exact_refusals, exact_refuse
             )
-        else:
+        elif exact_step_active:
             exact_step = _exact_step_block(
                 results,
                 corpus_root,
@@ -1481,6 +1445,8 @@ def run_fitness(
                 validator_script=validator_script,
                 include_exact_step=include_exact_step,
             )
+        else:
+            exact_step = None
 
     # Reported, never gated (#891): the gate reads level_scores and l3_score.
     for split in SPLITS:
