@@ -235,3 +235,183 @@ def test_closure_is_idempotent_on_repaired_cube() -> None:
     second = close_shells(first.vertices, first.face_groups)
     assert second.steps == ()
     assert second.face_groups == first.face_groups
+
+
+def _scaled_box(
+    origin: Point, size: float, *, inward: bool = False
+) -> tuple[list[Point], list[Triangle]]:
+    x0, y0, z0 = origin
+    x1, y1, z1 = x0 + size, y0 + size, z0 + size
+    vertices: list[Point] = [
+        (x0, y0, z0),
+        (x1, y0, z0),
+        (x1, y1, z0),
+        (x0, y1, z0),
+        (x0, y0, z1),
+        (x1, y0, z1),
+        (x1, y1, z1),
+        (x0, y1, z1),
+    ]
+    triangles: list[Triangle] = [
+        (0, 2, 1), (0, 3, 2),
+        (4, 5, 6), (4, 6, 7),
+        (0, 1, 5), (0, 5, 4),
+        (3, 7, 6), (3, 6, 2),
+        (0, 4, 7), (0, 7, 3),
+        (1, 2, 6), (1, 6, 5),
+    ]
+    if inward:
+        triangles = [(a, c, b) for a, b, c in triangles]
+    return vertices, triangles
+
+
+def test_turn_shells_outward_preserves_cavities_and_flips_touching_or_orphans() -> None:
+    """Inward cavities stay inward while touching and orphan negative shells flip outward."""
+    vertices: list[Point] = []
+    groups: list[FaceGroup] = []
+
+    def append_box(origin: Point, size: float, *, inward: bool = False) -> None:
+        v, t = _scaled_box(origin, size, inward=inward)
+        offset = len(vertices)
+        vertices.extend(v)
+        groups.append(
+            _group(
+                [(a + offset, b + offset, c + offset) for a, b, c in t],
+                face_id=len(groups),
+            )
+        )
+
+    # Disjoint solid A with strict inward cavity A_void
+    append_box((0.0, 0.0, 0.0), 10.0, inward=False)
+    append_box((2.0, 2.0, 2.0), 6.0, inward=True)
+    # Disjoint solid B with negative shell touching x=20 plane (must flip outward)
+    append_box((20.0, 0.0, 0.0), 10.0, inward=False)
+    append_box((20.0, 2.0, 2.0), 6.0, inward=True)
+    # Disjoint orphan negative shell C (must flip outward)
+    append_box((40.0, 0.0, 0.0), 4.0, inward=True)
+
+    result = close_shells(vertices, tuple(groups))
+    assert "orient" in result.steps
+    assert result.orientation_flips == 24  # 12 triangles each for touching + orphan shells
+
+    extraction = extract_closed_components(result.vertices, result.face_groups)
+    assert len(extraction.solids) == 4
+    assert not extraction.excluded
+    assert sorted(round(solid.outer.bbox_min[0]) for solid in extraction.solids) == [
+        0,
+        20,
+        20,
+        40,
+    ]
+    solid_a = next(solid for solid in extraction.solids if round(solid.outer.bbox_min[0]) == 0)
+    assert len(solid_a.voids) == 1
+    assert solid_a.voids[0].signed_volume < 0.0
+    other_solids = [solid for solid in extraction.solids if solid is not solid_a]
+    assert all(len(solid.voids) == 0 and solid.outer.signed_volume > 0.0 for solid in other_solids)
+
+
+def test_turn_shells_outward_scales_linearly_with_disjoint_cavities() -> None:
+    """Guard against O(N^2 * T) pairwise bbox scans in ``_turn_shells_outward``."""
+    import time
+
+    from catpart.brep.shell_closure import _turn_shells_outward
+
+    def subdivided_box(
+        origin: Point, size: float, divs: int, *, inward: bool
+    ) -> tuple[list[Point], list[Triangle]]:
+        x0, y0, z0 = origin
+        verts: list[Point] = []
+        vmap: dict[tuple[int, int, int], int] = {}
+
+        def vid(ix: int, iy: int, iz: int) -> int:
+            key = (ix, iy, iz)
+            index = vmap.get(key)
+            if index is None:
+                index = len(verts)
+                vmap[key] = index
+                verts.append(
+                    (
+                        x0 + size * ix / divs,
+                        y0 + size * iy / divs,
+                        z0 + size * iz / divs,
+                    )
+                )
+            return index
+
+        tris: list[Triangle] = []
+
+        def add_quad(a: int, b: int, c: int, d: int) -> None:
+            if inward:
+                tris.append((a, c, b))
+                tris.append((a, d, c))
+            else:
+                tris.append((a, b, c))
+                tris.append((a, c, d))
+
+        for i in range(divs):
+            for j in range(divs):
+                add_quad(vid(i, j, 0), vid(i, j + 1, 0), vid(i + 1, j + 1, 0), vid(i + 1, j, 0))
+                add_quad(
+                    vid(i, j, divs),
+                    vid(i + 1, j, divs),
+                    vid(i + 1, j + 1, divs),
+                    vid(i, j + 1, divs),
+                )
+                add_quad(vid(i, 0, j), vid(i + 1, 0, j), vid(i + 1, 0, j + 1), vid(i, 0, j + 1))
+                add_quad(
+                    vid(i, divs, j),
+                    vid(i, divs, j + 1),
+                    vid(i + 1, divs, j + 1),
+                    vid(i + 1, divs, j),
+                )
+                add_quad(vid(0, i, j), vid(0, i, j + 1), vid(0, i + 1, j + 1), vid(0, i + 1, j))
+                add_quad(
+                    vid(divs, i, j),
+                    vid(divs, i + 1, j),
+                    vid(divs, i + 1, j + 1),
+                    vid(divs, i, j + 1),
+                )
+        return verts, tris
+
+    def build_disjoint(count: int, divs: int = 4) -> tuple[list[Point], tuple[FaceGroup, ...]]:
+        verts: list[Point] = []
+        face_groups: list[FaceGroup] = []
+        for idx in range(count):
+            ox = idx * 20.0
+            for origin, size, inward in (
+                ((ox, 0.0, 0.0), 10.0, False),
+                ((ox + 2.0, 2.0, 2.0), 6.0, True),
+            ):
+                v, t = subdivided_box(origin, size, divs, inward=inward)
+                off = len(verts)
+                verts.extend(v)
+                face_groups.append(
+                    _group(
+                        [(a + off, b + off, c + off) for a, b, c in t],
+                        face_id=len(face_groups),
+                    )
+                )
+        return verts, tuple(face_groups)
+
+    warm_v, warm_g = build_disjoint(5)
+    _turn_shells_outward(warm_v, warm_g, set())
+
+    small_v, small_g = build_disjoint(20)
+    large_v, large_g = build_disjoint(80)
+
+    t0 = time.perf_counter()
+    _, small_flips = _turn_shells_outward(small_v, small_g, set())
+    t_small = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    _, large_flips = _turn_shells_outward(large_v, large_g, set())
+    t_large = time.perf_counter() - t0
+
+    assert small_flips == 0
+    assert large_flips == 0
+
+    ratio = t_large / max(t_small, 1e-6)
+    assert ratio < 9.0, (
+        f"_turn_shells_outward scaled {ratio:.2f}x from 20+20 to 80+80 shells "
+        f"({t_small * 1000:.1f} ms -> {t_large * 1000:.1f} ms); expected near-linear scaling"
+    )

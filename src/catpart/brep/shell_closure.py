@@ -77,6 +77,7 @@ from catpart.brep.boundary_weld import (
 )
 from catpart.brep.exact_solid import (
     _bbox,
+    _bbox_strictly_contains,
     _point_inside_shell,
     _shell_contains,
 )
@@ -386,24 +387,54 @@ def _turn_shells_outward(
     flat = _flat_triangles(groups)
     closed = [report for report in _component_reports(vertices, flat) if report.closed]
     turned: set[int] = set()
-    for report in closed:
+    component_cache: dict[int, tuple[list[Triangle], tuple[Point, Point]]] = {}
+
+    def _component_geometry(index: int) -> tuple[list[Triangle], tuple[Point, Point]]:
+        cached = component_cache.get(index)
+        if cached is None:
+            triangles = [flat[position][1] for position in closed[index].positions]
+            bounds = _bbox(
+                vertices, [corner for triangle in triangles for corner in triangle]
+            )
+            cached = (triangles, bounds)
+            component_cache[index] = cached
+        return cached
+
+    for index, report in enumerate(closed):
         if report.signed_volume >= 0.0:
             continue
-        if (
-            report.oriented
-            and unified.isdisjoint(flat[position][0] for position in report.positions)
-            and any(
-                _shell_contains(
-                    vertices,
-                    [flat[position][1] for position in other.positions],
-                    [flat[position][1] for position in report.positions],
-                    report.signed_volume,
-                )
-                for other in closed
-                if other is not report and other.oriented and abs(other.signed_volume) > 1e-12
-            )
+        if report.oriented and unified.isdisjoint(
+            flat[position][0] for position in report.positions
         ):
-            continue
+            inner_triangles: list[Triangle] | None = None
+            inner_bbox: tuple[Point, Point] | None = None
+            contained = False
+            for other_index, other in enumerate(closed):
+                if (
+                    other is report
+                    or not other.oriented
+                    or abs(other.signed_volume) <= 1e-12
+                ):
+                    continue
+                if inner_triangles is None or inner_bbox is None:
+                    inner_triangles, inner_bbox = _component_geometry(index)
+                other_triangles, other_bbox = _component_geometry(other_index)
+                if not _bbox_strictly_contains(
+                    other_bbox[0], other_bbox[1], inner_bbox[0], inner_bbox[1]
+                ):
+                    continue
+                if _shell_contains(
+                    vertices,
+                    other_triangles,
+                    inner_triangles,
+                    report.signed_volume,
+                    outer_bbox=other_bbox,
+                    inner_bbox=inner_bbox,
+                ):
+                    contained = True
+                    break
+            if contained:
+                continue
         turned.update(report.positions)
     if not turned:
         return tuple(groups), 0
