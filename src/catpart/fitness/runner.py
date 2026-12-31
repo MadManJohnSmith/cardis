@@ -76,24 +76,26 @@ The corpus itself is measured only on the machine holding ``corpus/``
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import json
 import math
+import mmap
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 
 from catpart.brep.exact_solid import ExactStepExport, render_exact_solid_step
 from catpart.brep.surface_fit import refine_face_groups
-from catpart.cli import build_inspect_report
+from catpart.cli import build_inspect_report, build_inspect_report_from_bytes
 from catpart.header import NotACatiaContainerError
 from catpart.fitness import FitnessError
 from catpart.fitness.history import (
@@ -116,17 +118,19 @@ from catpart.fitness.history import (
     level_scores_to_json,
     load_last_accepted_row,
 )
-from catpart.fitness.coverage import measure_ply
+from catpart.fitness.coverage import measure_ply, measure_quantized_mesh
 from catpart.fitness.coverage import split_block as coverage_split_block
 from catpart.fitness.invariants import check_invariants
 from catpart.fitness.l3 import OUTCOME_ORDER, score_l3
-from catpart.fitness.roundtrip import measure_file as measure_roundtrip
+from catpart.fitness.roundtrip import io_error as roundtrip_io_error
+from catpart.fitness.roundtrip import measure_buffer as measure_roundtrip_buffer
 from catpart.fitness.roundtrip import split_block as roundtrip_split_block
 from catpart.fitness.roundtrip import unavailable as roundtrip_unavailable
 from catpart.geometry import ExportError, build_export
 from catpart.geometry.export import (
     WARN_NO_FACETS,
     WARN_OPEN_SHELL,
+    _export_data,
     export_mesh_with_faces,
 )
 from catpart.schema import load_schema
@@ -260,6 +264,41 @@ def _read_manifest(manifest_path: Path) -> list[dict[str, str]]:
     return rows
 
 
+@contextlib.contextmanager
+def _open_mapped(file_path: Path) -> Iterator[mmap.mmap | bytes]:
+    """Open and memory-map ``file_path`` once (yielding ``b""`` for empty files)."""
+    file_size = file_path.stat().st_size
+    if file_size == 0:
+        yield b""
+        return
+    with open(file_path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        yield data
+
+
+def _classify_report(report: dict) -> tuple[str, str | None, dict | None]:
+    try:
+        validate(report, INSPECT_SCHEMA)
+    except ValidationError as exc:
+        return CLASS_SCHEMA_INVALID, str(exc), report
+    except SchemaError as exc:
+        raise FitnessError(f"the committed inspect schema is invalid: {exc}") from exc
+    failure = check_invariants(report)
+    if failure is not None:
+        return CLASS_MISSING_INVARIANT, failure, report
+    return CLASS_CLEAN, None, report
+
+
+def _classify_buffer(data, *, file_size: int | None = None) -> tuple[str, str | None, dict | None]:
+    """Run the in-process ``catpart-inspect`` seam on an already-mapped buffer."""
+    try:
+        report = build_inspect_report_from_bytes(data, file_size=file_size)
+    except NotACatiaContainerError as exc:
+        return CLASS_NOT_CATIA_CONTAINER, f"{type(exc).__name__}: {exc}", None
+    except Exception as exc:  # classification boundary, see _classify_file
+        return CLASS_CRASH, f"{type(exc).__name__}: {exc}", None
+    return _classify_report(report)
+
+
 def _classify_file(file_path: Path) -> tuple[str, str | None, dict | None]:
     """Run the in-process ``catpart-inspect`` seam and classify the outcome.
 
@@ -276,16 +315,7 @@ def _classify_file(file_path: Path) -> tuple[str, str | None, dict | None]:
         return CLASS_NOT_CATIA_CONTAINER, f"{type(exc).__name__}: {exc}", None
     except Exception as exc:  # classification boundary, see docstring
         return CLASS_CRASH, f"{type(exc).__name__}: {exc}", None
-    try:
-        validate(report, INSPECT_SCHEMA)
-    except ValidationError as exc:
-        return CLASS_SCHEMA_INVALID, str(exc), report
-    except SchemaError as exc:
-        raise FitnessError(f"the committed inspect schema is invalid: {exc}") from exc
-    failure = check_invariants(report)
-    if failure is not None:
-        return CLASS_MISSING_INVARIANT, failure, report
-    return CLASS_CLEAN, None, report
+    return _classify_report(report)
 
 
 def _empty_counters() -> dict[str, int]:
@@ -803,6 +833,17 @@ def _refusal_key(refusal: object) -> str:
     return head or "unknown"
 
 
+def _emit_exact_step_from_mesh(vertices, groups) -> ExactStepExport:
+    """Fit analytic surfaces and render exact STEP from a live decoded mesh."""
+    refined, fitted = refine_face_groups(vertices, groups)
+    surfaces: dict[int, object] = {}
+    for group in refined:
+        surface = fitted.get((group.face_id, group.component_id))
+        if surface is not None:
+            surfaces[group.face_id] = surface
+    return render_exact_solid_step(vertices, refined, surfaces)
+
+
 def _exact_step_export(file_path: Path) -> tuple[ExactStepExport, list, list]:
     """Emit one exact STEP through the mesh -> fit -> render pipeline.
 
@@ -815,22 +856,19 @@ def _exact_step_export(file_path: Path) -> tuple[ExactStepExport, list, list]:
     """
     data = file_path.read_bytes()
     _summary, vertices, triangles, groups = export_mesh_with_faces(data)
-    refined, fitted = refine_face_groups(vertices, groups)
-    surfaces: dict[int, object] = {}
-    for group in refined:
-        surface = fitted.get((group.face_id, group.component_id))
-        if surface is not None:
-            surfaces[group.face_id] = surface
-    export = render_exact_solid_step(vertices, refined, surfaces)
+    export = _emit_exact_step_from_mesh(vertices, groups)
     return export, vertices, triangles
 
 
 def _run_exact_batch(
-    items: list[dict],
+    items: list[dict] | None,
     scratch_dir: Path,
     occ_python: Path,
     validator_script: Path,
     refuse: Callable[[str], None],
+    *,
+    batch_path: Path | None = None,
+    item_count: int | None = None,
 ) -> list[dict]:
     """One validator subprocess for every emitted part; never raises.
 
@@ -841,13 +879,16 @@ def _run_exact_batch(
     results parsed so far (possibly none), so ``run_fitness`` never
     aborts on the exact-STEP side channel.
     """
-    if not items:
-        return []
-    batch_path = scratch_dir / "exact-batch.jsonl"
     out_path = scratch_dir / "exact-out.jsonl"
-    with batch_path.open("w", encoding="utf-8") as fh:
-        for item in items:
-            fh.write(json.dumps(item) + "\n")
+    if batch_path is None:
+        if not items:
+            return []
+        batch_path = scratch_dir / "exact-batch.jsonl"
+        with batch_path.open("w", encoding="utf-8") as fh:
+            for item in items:
+                fh.write(json.dumps(item) + "\n")
+    elif item_count == 0:
+        return []
     command = [
         sys.executable,
         str(validator_script),
@@ -892,6 +933,47 @@ def _run_exact_batch(
                 continue
             outcomes.append(parsed)
     return outcomes
+
+
+def _aggregate_exact_step_outcomes(
+    by_split: dict[str, dict[str, int]],
+    owners: dict[int, str],
+    outcomes: list[dict],
+    refusals: dict[str, int],
+    refuse: Callable[[str], None],
+) -> dict:
+    by_surface: dict[str, int] = {}
+    by_provenance: dict[str, int] = {}
+    solids = 0
+    for outcome in outcomes:
+        split = owners.get(outcome.get("id"))
+        if split is None:
+            refuse("validator-malformed")
+            continue
+        if not bool(outcome.get("ok")):
+            refuse(_refusal_key(outcome.get("refusal")))
+            continue
+        n_solids = int(outcome.get("n_solids") or 0)
+        by_split[split]["parts_exact"] += 1
+        by_split[split]["solids"] += n_solids
+        solids += n_solids
+        for key, target in (
+            ("by_surface", by_surface),
+            ("by_provenance", by_provenance),
+        ):
+            for name, count in (outcome.get(key) or {}).items():
+                target[str(name)] = target.get(str(name), 0) + int(count)
+
+    return {
+        "solids": solids,
+        "parts": sum(block["parts"] for block in by_split.values()),
+        "parts_eligible": sum(block["parts_eligible"] for block in by_split.values()),
+        "parts_exact": sum(block["parts_exact"] for block in by_split.values()),
+        "by_split": by_split,
+        "by_surface": by_surface,
+        "by_provenance": by_provenance,
+        "refusals": refusals,
+    }
 
 
 def _exact_step_block(
@@ -974,38 +1056,7 @@ def _exact_step_block(
             items, scratch_dir, occ_python, validator_script, refuse
         )
 
-    by_surface: dict[str, int] = {}
-    by_provenance: dict[str, int] = {}
-    solids = 0
-    for outcome in outcomes:
-        split = owners.get(outcome.get("id"))
-        if split is None:
-            refuse("validator-malformed")
-            continue
-        if not bool(outcome.get("ok")):
-            refuse(_refusal_key(outcome.get("refusal")))
-            continue
-        n_solids = int(outcome.get("n_solids") or 0)
-        by_split[split]["parts_exact"] += 1
-        by_split[split]["solids"] += n_solids
-        solids += n_solids
-        for key, target in (
-            ("by_surface", by_surface),
-            ("by_provenance", by_provenance),
-        ):
-            for name, count in (outcome.get(key) or {}).items():
-                target[str(name)] = target.get(str(name), 0) + int(count)
-
-    return {
-        "solids": solids,
-        "parts": sum(block["parts"] for block in by_split.values()),
-        "parts_eligible": sum(block["parts_eligible"] for block in by_split.values()),
-        "parts_exact": sum(block["parts_exact"] for block in by_split.values()),
-        "by_split": by_split,
-        "by_surface": by_surface,
-        "by_provenance": by_provenance,
-        "refusals": refusals,
-    }
+    return _aggregate_exact_step_outcomes(by_split, owners, outcomes, refusals, refuse)
 
 
 def _per_file_record(
@@ -1090,6 +1141,20 @@ def _write_report(path: Path, report: dict) -> None:
     path.write_text(body, encoding="utf-8", newline="\n")
 
 
+def _decode_part_buffer(
+    file_path: Path, data, *, with_faces: bool
+) -> tuple[dict, list | None, list | None, list | None]:
+    """Decode one mapped part buffer into ``(summary, vertices, triangles, groups)``.
+
+    ``file_path`` is accepted alongside the mapped buffer so callers and tests
+    patching this production seam can inspect or key on the source path.
+    """
+    if with_faces:
+        return export_mesh_with_faces(data)
+    summary, vertices, triangles = _export_data(data)
+    return summary, vertices, triangles, None
+
+
 def run_fitness(
     manifest_path: Path,
     *,
@@ -1161,11 +1226,8 @@ def run_fitness(
 
     if engine not in ENGINES:
         raise FitnessError(f"unknown engine {engine!r} (expected one of {', '.join(ENGINES)})")
-    # The seam pair for the requested engine (the python pair is the
-    # runner's own functions, so the monkeypatch-based tests keep faking
-    # the seam where they always did). A missing port binary under a
-    # native engine is an operator-facing failure: FitnessError, with
-    # the build instruction in the message.
+    # Resolve the native seams for ``fast`` / ``rust`` (a missing port binary
+    # is an operator-facing FitnessError with the build instruction).
     try:
         classify_file, measure_l2 = engine_seams(engine)
     except FileNotFoundError as exc:
@@ -1175,55 +1237,218 @@ def run_fitness(
     # The round-trip records (#891) stay out of ``results``: what the
     # scalars are computed from never carries them.
     roundtrips: list[dict] = []
-    # The exports' PLY output is a side effect of the seam contract; it is
-    # written to a run-scoped scratch directory and discarded with it.
-    with tempfile.TemporaryDirectory(prefix="catpart-fitness-l2-") as scratch:
-        scratch_dir = Path(scratch)
-        for row in rows:
-            file_path = corpus_root / row["local_path"]
-            ply_path = scratch_dir / f"{row['sha256'][:16]}.ply"
-            if file_path.is_file():
-                classification, error, output = classify_file(file_path)
-                l2 = (
-                    measure_l2(file_path, ply_path)
-                    if row["kind"] == L2_POPULATION_KIND
-                    else None
-                )
-                roundtrip = measure_roundtrip(file_path)
-            else:
-                classification, error, output = (
-                    CLASS_UNAVAILABLE,
-                    f"missing on disk: {row['local_path']}",
-                    None,
-                )
-                l2 = (
-                    _l2_unavailable(f"missing on disk: {row['local_path']}")
-                    if row["kind"] == L2_POPULATION_KIND
-                    else None
-                )
-                roundtrip = roundtrip_unavailable(f"missing on disk: {row['local_path']}")
-            if l2 is not None:
-                l2["coverage"] = _l2_coverage(l2, ply_path)
-            results.append((row, classification, error, output, l2))
-            roundtrips.append(roundtrip)
 
-    splits, totals, level_scores = _aggregate(results)
-
-    l3_root = _l3_repo_root(manifest_path)
-    l3_score = _l3_scalar(l3_root) if l3_root is not None else None
-    # The adjusted scalar is reported only: it never enters level_scores,
-    # so it cannot move accepted or no_regret (#801).
-    adjusted = _adjusted_scalars(results, _documented_negative_shas(l3_root))
-
-    # The exact-STEP block is an additive measurement: it is computed
-    # after every gate scalar and never read by the no-regret rule.
-    exact_step = _exact_step_block(
-        results,
-        corpus_root,
-        occ_python=occ_python,
-        validator_script=validator_script,
-        include_exact_step=include_exact_step,
+    exact_step_active = (
+        include_exact_step
+        and validator_script is not None
+        and validator_script.is_file()
+        and occ_python is not None
+        and occ_python.is_file()
     )
+    use_buffer_l1 = engine != "rust"
+    use_in_memory_l2 = engine == "python"
+    in_loop_exact_step = exact_step_active and use_in_memory_l2
+
+    exact_by_split: dict[str, dict[str, int]] = {}
+    exact_refusals: dict[str, int] = {}
+    exact_owners: dict[int, str] = {}
+    exact_item_count = 0
+
+    def exact_refuse(reason: str) -> None:
+        exact_refusals[reason] = exact_refusals.get(reason, 0) + 1
+
+    with contextlib.ExitStack() as stack:
+        scratch_dir: Path | None = None
+        if not use_in_memory_l2:
+            # Native L2 engines write a scratch PLY whose coverage is read back
+            # and discarded with the run-scoped temporary directory.
+            scratch_dir = Path(
+                stack.enter_context(tempfile.TemporaryDirectory(prefix="catpart-fitness-l2-"))
+            )
+
+        exact_scratch_dir: Path | None = None
+        exact_batch_path: Path | None = None
+        exact_batch_fh = None
+        if in_loop_exact_step:
+            exact_by_split = {
+                split: {
+                    "parts": sum(
+                        1
+                        for row in rows
+                        if row["split"] == split and row["kind"] == L2_POPULATION_KIND
+                    ),
+                    "parts_eligible": 0,
+                    "parts_exact": 0,
+                    "solids": 0,
+                }
+                for split in SPLITS
+            }
+            exact_scratch_dir = Path(
+                stack.enter_context(tempfile.TemporaryDirectory(prefix="catpart-fitness-exact-"))
+            )
+            exact_batch_path = exact_scratch_dir / "exact-batch.jsonl"
+            exact_batch_fh = exact_batch_path.open("w", encoding="utf-8")
+
+        try:
+            for row in rows:
+                file_path = corpus_root / row["local_path"]
+                ply_path = (
+                    scratch_dir / f"{row['sha256'][:16]}.ply"
+                    if scratch_dir is not None
+                    else None
+                )
+                if not file_path.is_file():
+                    classification, error, output = (
+                        CLASS_UNAVAILABLE,
+                        f"missing on disk: {row['local_path']}",
+                        None,
+                    )
+                    l2 = (
+                        _l2_unavailable(f"missing on disk: {row['local_path']}")
+                        if row["kind"] == L2_POPULATION_KIND
+                        else None
+                    )
+                    roundtrip = roundtrip_unavailable(f"missing on disk: {row['local_path']}")
+                    if l2 is not None:
+                        l2["coverage"] = None
+                    results.append((row, classification, error, output, l2))
+                    roundtrips.append(roundtrip)
+                    continue
+
+                with contextlib.ExitStack() as file_stack:
+                    try:
+                        data = file_stack.enter_context(_open_mapped(file_path))
+                    except OSError as exc:
+                        if use_buffer_l1:
+                            classification, error, output = (
+                                CLASS_CRASH,
+                                f"{type(exc).__name__}: {exc}",
+                                None,
+                            )
+                        else:
+                            classification, error, output = classify_file(file_path)
+                        if row["kind"] == L2_POPULATION_KIND:
+                            if use_in_memory_l2:
+                                l2 = _l2_failure("unreadable-file", str(exc))
+                                l2["coverage"] = None
+                            else:
+                                assert ply_path is not None
+                                l2 = measure_l2(file_path, ply_path)
+                                l2["coverage"] = _l2_coverage(l2, ply_path)
+                        else:
+                            l2 = None
+                        roundtrip = roundtrip_io_error(str(exc))
+                    else:
+                        if use_buffer_l1:
+                            classification, error, output = _classify_buffer(data)
+                        else:
+                            classification, error, output = classify_file(file_path)
+
+                        vertices = triangles = groups = None
+                        if row["kind"] == L2_POPULATION_KIND:
+                            if use_in_memory_l2:
+                                try:
+                                    summary, vertices, triangles, groups = _decode_part_buffer(
+                                        file_path, data, with_faces=in_loop_exact_step
+                                    )
+                                except ExportError as exc:
+                                    l2 = _l2_failure(exc.error_class, exc.detail)
+                                except Exception as exc:  # classification boundary
+                                    l2 = _l2_failure(
+                                        L2_EXPORT_CRASH, f"{type(exc).__name__}: {exc}"
+                                    )
+                                else:
+                                    l2 = _score_export(summary)
+                                if l2["mesh"] is not None and vertices is not None:
+                                    l2["coverage"] = measure_quantized_mesh(vertices, triangles)
+                                else:
+                                    l2["coverage"] = None
+
+                                if (
+                                    in_loop_exact_step
+                                    and l2["status"] == L2_PASS
+                                    and l2["mesh"] is not None
+                                ):
+                                    exact_by_split[row["split"]]["parts_eligible"] += 1
+                                    try:
+                                        export = _emit_exact_step_from_mesh(vertices, groups)
+                                    except Exception as exc:  # per-file boundary
+                                        exact_refuse(f"emit-crash:{type(exc).__name__}")
+                                    else:
+                                        if export.refusal is not None:
+                                            exact_refuse(f"emit:{export.refusal}")
+                                        else:
+                                            item_id = exact_item_count
+                                            exact_item_count += 1
+                                            assert exact_scratch_dir is not None
+                                            assert exact_batch_fh is not None
+                                            step_path = exact_scratch_dir / f"{item_id:06d}.stp"
+                                            step_path.write_text(
+                                                export.step_text, encoding="utf-8"
+                                            )
+                                            exact_owners[item_id] = row["split"]
+                                            exact_batch_fh.write(
+                                                json.dumps(
+                                                    {
+                                                        "id": item_id,
+                                                        "step": str(step_path),
+                                                        "vertices": vertices,
+                                                        "triangles": triangles,
+                                                    }
+                                                )
+                                                + "\n"
+                                            )
+                                # Release decoded mesh and face groups before the next part.
+                                vertices = triangles = groups = None
+                            else:
+                                assert ply_path is not None
+                                l2 = measure_l2(file_path, ply_path)
+                                l2["coverage"] = _l2_coverage(l2, ply_path)
+                        else:
+                            l2 = None
+
+                        roundtrip = measure_roundtrip_buffer(data)
+
+                results.append((row, classification, error, output, l2))
+                roundtrips.append(roundtrip)
+        finally:
+            if exact_batch_fh is not None:
+                exact_batch_fh.close()
+
+        splits, totals, level_scores = _aggregate(results)
+
+        l3_root = _l3_repo_root(manifest_path)
+        l3_score = _l3_scalar(l3_root) if l3_root is not None else None
+        # The adjusted scalar is reported only: it never enters level_scores,
+        # so it cannot move accepted or no_regret (#801).
+        adjusted = _adjusted_scalars(results, _documented_negative_shas(l3_root))
+
+        # The exact-STEP block is an additive measurement: it is computed
+        # after every gate scalar and never read by the no-regret rule.
+        if in_loop_exact_step:
+            assert exact_scratch_dir is not None and exact_batch_path is not None
+            outcomes = _run_exact_batch(
+                None,
+                exact_scratch_dir,
+                occ_python,
+                validator_script,
+                exact_refuse,
+                batch_path=exact_batch_path,
+                item_count=exact_item_count,
+            )
+            exact_step = _aggregate_exact_step_outcomes(
+                exact_by_split, exact_owners, outcomes, exact_refusals, exact_refuse
+            )
+        elif exact_step_active:
+            exact_step = _exact_step_block(
+                results,
+                corpus_root,
+                occ_python=occ_python,
+                validator_script=validator_script,
+                include_exact_step=include_exact_step,
+            )
+        else:
+            exact_step = None
 
     # Reported, never gated (#891): the gate reads level_scores and l3_score.
     for split in SPLITS:
