@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::PI;
 
 use super::{
-    grid, mesh,
+    binread, grid, mesh,
     torus::{TorusBasis, torus_basis, torus_point},
 };
 
@@ -349,31 +349,12 @@ fn py_round_int(x: f64) -> f64 {
 
 // --- byte readers ------------------------------------------------------------
 
-fn f64_at(buf: &[u8], offset: usize) -> f64 {
-    let mut word = [0_u8; 8];
-    word.copy_from_slice(&buf[offset..offset + 8]);
-    f64::from_le_bytes(word)
-}
-
 fn f64s_at<const N: usize>(buf: &[u8], offset: usize) -> [f64; N] {
     let mut out = [0.0_f64; N];
     for (index, value) in out.iter_mut().enumerate() {
-        *value = f64_at(buf, offset + 8 * index);
+        *value = binread::f64_le(buf, offset + 8 * index);
     }
     out
-}
-
-fn u32_at(buf: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([
-        buf[offset],
-        buf[offset + 1],
-        buf[offset + 2],
-        buf[offset + 3],
-    ])
-}
-
-fn u16_at(buf: &[u8], offset: usize) -> u16 {
-    u16::from_le_bytes([buf[offset], buf[offset + 1]])
 }
 
 fn finite(values: &[f64]) -> bool {
@@ -443,7 +424,7 @@ fn records_in<'a>(data: &'a [u8], container: &str) -> Option<Records<'a>> {
     };
     for (payload, end, record_class) in grid::e5_records_in(data, container) {
         let start = payload - grid::E5_HEADER_BYTES;
-        let record_id = u32_at(data, start + 9);
+        let record_id = binread::u32_le(data, start + 9);
         if records.map.contains_key(&record_id) {
             return None;
         }
@@ -895,7 +876,7 @@ fn parameter_layouts(payload: &[u8]) -> Option<(Vec<u32>, Vec<Layout>)> {
             }
         }
         if refs_end + 4 <= payload.len() {
-            let word_count = i64::from(u32_at(payload, refs_end));
+            let word_count = i64::from(binread::u32_le(payload, refs_end));
             for trailer in [0_i64, 3] {
                 if at + 4 + 12 * word_count + trailer == len {
                     layouts.push((word_count, refs_end + 4));
@@ -915,10 +896,10 @@ fn parameter_layouts(payload: &[u8]) -> Option<(Vec<u32>, Vec<Layout>)> {
             continue;
         }
         let values = (0..count)
-            .map(|index| f64_at(payload, offset + 12 * index))
+            .map(|index| binread::f64_le(payload, offset + 12 * index))
             .collect();
         let markers = (0..count)
-            .map(|index| u32_at(payload, offset + 12 * index + 8))
+            .map(|index| binread::u32_le(payload, offset + 12 * index + 8))
             .collect();
         decoded.push((values, markers));
     }
@@ -1152,7 +1133,7 @@ fn cylinder_basis(payload: &[u8]) -> Option<CylinderBasis> {
     }
     let count = (payload.len() - 1) / 8;
     let values: Vec<f64> = (0..count)
-        .map(|index| f64_at(payload, 1 + 8 * index))
+        .map(|index| binread::f64_le(payload, 1 + 8 * index))
         .collect();
     if !finite(&values) {
         return None;
@@ -1659,7 +1640,11 @@ fn ellipse98(payload: &[u8]) -> Option<Ellipse> {
         return None;
     }
     let [centre_u, centre_v] = f64s_at::<2>(remainder, 0);
-    if (u32_at(remainder, 16), u32_at(remainder, 20)) != (1, 1) {
+    if (
+        binread::u32_le(remainder, 16),
+        binread::u32_le(remainder, 20),
+    ) != (1, 1)
+    {
         return None;
     }
     let [semi_a, semi_b] = f64s_at::<2>(remainder, 24);
@@ -1766,7 +1751,10 @@ fn d2_basis(records: &Records<'_>, surface_id: u32) -> Option<D2Basis> {
         || u_zero_a != 0.0
         || u_zero_b != 0.0
         || u_max <= 0.0
-        || (u32_at(remainder, 72), u32_at(remainder, 76)) != (1, 1)
+        || (
+            binread::u32_le(remainder, 72),
+            binread::u32_le(remainder, 76),
+        ) != (1, 1)
     {
         return None;
     }
@@ -1870,7 +1858,7 @@ fn spline_a0(payload: &[u8]) -> Option<Spline> {
     if remainder.len() < 42 {
         return None;
     }
-    let head: [u32; 7] = std::array::from_fn(|index| u32_at(remainder, 4 * index));
+    let head: [u32; 7] = std::array::from_fn(|index| binread::u32_le(remainder, 4 * index));
     let span_count = head[3];
     if head != [5, 0, 0, span_count, 0, 0, 0]
         || span_count < 2
@@ -1881,7 +1869,7 @@ fn spline_a0(payload: &[u8]) -> Option<Spline> {
     let n = span_count as usize;
     let mut knots = vec![0.0_f64];
     for index in 0..n - 1 {
-        knots.push(f64_at(remainder, 28 + 8 * index));
+        knots.push(binread::f64_le(remainder, 28 + 8 * index));
     }
     if !knots[1..]
         .iter()
@@ -1892,7 +1880,7 @@ fn spline_a0(payload: &[u8]) -> Option<Spline> {
     }
     let multiplicity_at = 28 + 8 * (n - 1);
     let multiplicities: Vec<u32> = (0..=n)
-        .map(|index| u32_at(remainder, multiplicity_at + 4 * index))
+        .map(|index| binread::u32_le(remainder, multiplicity_at + 4 * index))
         .collect();
     let mut expected = vec![6_u32];
     expected.extend(std::iter::repeat_n(3_u32, n - 2));
@@ -1902,19 +1890,19 @@ fn spline_a0(payload: &[u8]) -> Option<Spline> {
     }
     let start = 24 + 12 * n;
     let values: Vec<f64> = (0..4 * n)
-        .map(|index| f64_at(remainder, start + 8 * index))
+        .map(|index| binread::f64_le(remainder, start + 8 * index))
         .collect();
     let tail = start + 32 * n;
-    if u16_at(remainder, tail) != 1 {
+    if binread::u16_le(remainder, tail) != 1 {
         return None;
     }
     let accelerations: Vec<f64> = (0..2 * n)
-        .map(|index| f64_at(remainder, tail + 2 + 8 * index))
+        .map(|index| binread::f64_le(remainder, tail + 2 + 8 * index))
         .collect();
     let last_knot = knots[knots.len() - 1];
     let native = (
-        f64_at(remainder, remainder.len() - 16),
-        f64_at(remainder, remainder.len() - 8),
+        binread::f64_le(remainder, remainder.len() - 16),
+        binread::f64_le(remainder, remainder.len() - 8),
     );
     if !(0.0 <= native.0 && native.0 < native.1 && native.1 <= last_knot)
         || !finite(&values)
@@ -2101,7 +2089,10 @@ fn cosine_9b_points(
         wave_number = wave;
         groups = (None, [amplitude, phase, wave, offset]);
     } else if surface_record.0 == PLANE {
-        if remainder.len() != 100 || u16_at(remainder, 32) != 2 || u16_at(remainder, 66) != 2 {
+        if remainder.len() != 100
+            || binread::u16_le(remainder, 32) != 2
+            || binread::u16_le(remainder, 66) != 2
+        {
             return None;
         }
         let u_group = f64s_at::<4>(remainder, 34);
@@ -2162,7 +2153,7 @@ fn fillet_surface<'a>(records: &Records<'a>, surface_id: u32) -> Option<(u8, &'a
     if surface.1.len() < refs_end + 2 {
         return None;
     }
-    let wanted = match u16_at(surface.1, refs_end) {
+    let wanted = match binread::u16_le(surface.1, refs_end) {
         1 => CYLINDER,
         2 => TORUS,
         3 => SPHERE,

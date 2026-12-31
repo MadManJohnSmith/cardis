@@ -48,6 +48,7 @@
 
 use std::collections::BTreeMap;
 
+use super::binread;
 use super::mesh;
 use super::store;
 
@@ -142,31 +143,6 @@ impl GridScan {
     }
 }
 
-fn u16le(data: &[u8], off: usize) -> u16 {
-    u16::from_le_bytes([data[off], data[off + 1]])
-}
-
-fn u32le(data: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
-}
-
-fn u32be(data: &[u8], off: usize) -> u32 {
-    u32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
-}
-
-fn f64le(data: &[u8], off: usize) -> f64 {
-    f64::from_le_bytes([
-        data[off],
-        data[off + 1],
-        data[off + 2],
-        data[off + 3],
-        data[off + 4],
-        data[off + 5],
-        data[off + 6],
-        data[off + 7],
-    ])
-}
-
 pub(crate) fn distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
@@ -200,7 +176,7 @@ fn numeric_run(data: &[u8], lo: usize, hi: usize) -> (usize, usize) {
         let mut current = 0usize;
         let mut start = pos;
         while pos + 8 <= hi {
-            if plausible(f64le(data, pos)) {
+            if plausible(binread::f64_le(data, pos)) {
                 if current == 0 {
                     start = pos;
                 }
@@ -226,7 +202,7 @@ fn leading_run(data: &[u8], lo: usize, hi: usize) -> (usize, usize) {
         let mut pos = lo + phase;
         let mut count = 0usize;
         while pos + 8 <= hi {
-            if !plausible(f64le(data, pos)) {
+            if !plausible(binread::f64_le(data, pos)) {
                 break;
             }
             count += 1;
@@ -248,12 +224,17 @@ fn parse_record(data: &[u8], pos: usize, hi: usize) -> Option<(usize, usize, usi
     if data[pos] != E5_MARKER[0] || data[pos + 1] != E5_MARKER[1] {
         return None;
     }
-    let length = u32le(data, pos + 5) as usize;
+    let length = binread::u32_le(data, pos + 5) as usize;
     let end = pos + E5_HEADER_BYTES + length;
     if length > E5_MAX_PAYLOAD || end > hi {
         return None;
     }
-    Some((pos, pos + E5_HEADER_BYTES, end, u16le(data, pos + 3)))
+    Some((
+        pos,
+        pos + E5_HEADER_BYTES,
+        end,
+        binread::u16_le(data, pos + 3),
+    ))
 }
 
 /// Every record of every admitted run in ``[lo, hi)`` (the record law).
@@ -294,8 +275,8 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
         if start + 12 > hi {
             break;
         }
-        let total = u32be(data, start) as usize;
-        let count = u32be(data, start + 8);
+        let total = binread::u32_be(data, start) as usize;
+        let count = binread::u32_be(data, start + 8);
         if !(32..=(1 << 20)).contains(&total) || !(1..=128).contains(&count) {
             continue;
         }
@@ -311,9 +292,9 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
                 ok = false;
                 break;
             }
-            let size = u32be(data, pos) as usize;
+            let size = binread::u32_be(data, pos) as usize;
             let value_type = u16::from_be_bytes([data[pos + 8], data[pos + 9]]);
-            let value_bytes = u32be(data, pos + 10) as usize;
+            let value_bytes = binread::u32_be(data, pos + 10) as usize;
             if size != 14 + value_bytes || pos + size > end {
                 ok = false;
                 break;
@@ -600,9 +581,9 @@ fn points_at(data: &[u8], start: usize, count: usize) -> Vec<(f64, f64, f64)> {
         .map(|i| {
             let base = start + 24 * i;
             (
-                f64le(data, base),
-                f64le(data, base + 8),
-                f64le(data, base + 16),
+                binread::f64_le(data, base),
+                binread::f64_le(data, base + 8),
+                binread::f64_le(data, base + 16),
             )
         })
         .collect()

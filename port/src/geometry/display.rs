@@ -61,7 +61,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{facets, grid, pool, store};
+use super::{binread, facets, grid, pool, store};
 
 /// The summary block's honesty labels (the twin's ``KIND``/``SURFACE``).
 pub const KIND: &str = "decoded-carriers";
@@ -203,7 +203,7 @@ fn exponent_table_like(data: &[u8], start: usize, triples: usize) -> bool {
     let mut largest = 0.0f64;
     let mut seen = 0usize;
     for index in 0..3 * triples {
-        let value = bagrep_f32(data, start + 4 * index);
+        let value = binread::f32_le_f64(data, start + 4 * index);
         if value == 0.0 {
             continue;
         }
@@ -227,9 +227,9 @@ fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
     let mut ok = vec![0u8; size - 11];
     for (offset, flag) in ok.iter_mut().enumerate() {
         let o = lo + offset;
-        let x = bagrep_f32(data, o);
-        let y = bagrep_f32(data, o + 4);
-        let z = bagrep_f32(data, o + 8);
+        let x = binread::f32_le_f64(data, o);
+        let y = binread::f32_le_f64(data, o + 4);
+        let z = binread::f32_le_f64(data, o + 8);
         *flag = (x.is_finite()
             && y.is_finite()
             && z.is_finite()
@@ -579,10 +579,6 @@ fn bagrep_clean(value: f64) -> bool {
         && (value == 0.0 || (BAGREP_VALUE_FLOOR <= value.abs() && value.abs() <= BAGREP_VALUE_CEIL))
 }
 
-fn bagrep_f32(data: &[u8], off: usize) -> f64 {
-    f32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) as f64
-}
-
 /// Clean-f32 prefix sums per 4-byte frame (the twin's ``_BagrepClean``).
 ///
 /// A candidate count is tested against a multi-hundred-KB region, so the
@@ -602,7 +598,7 @@ impl BagrepClean {
             prefix.push(0);
             let mut total = 0u32;
             for index in 0..count {
-                if bagrep_clean(bagrep_f32(data, lo + shift + 4 * index)) {
+                if bagrep_clean(binread::f32_le_f64(data, lo + shift + 4 * index)) {
                     total += 1;
                 }
                 prefix.push(total);
@@ -631,7 +627,7 @@ impl BagrepClean {
 fn bagrep_nonzero(data: &[u8], start: usize, count: usize) -> f64 {
     let mut nonzero = 0usize;
     for index in 0..count {
-        if bagrep_f32(data, start + 4 * index) != 0.0 {
+        if binread::f32_le_f64(data, start + 4 * index) != 0.0 {
             nonzero += 1;
         }
     }
@@ -641,9 +637,9 @@ fn bagrep_nonzero(data: &[u8], start: usize, count: usize) -> f64 {
 fn bagrep_max_const_run(data: &[u8], start: usize, count: usize) -> usize {
     let mut longest = 1usize;
     let mut run = 1usize;
-    let mut previous = bagrep_f32(data, start);
+    let mut previous = binread::f32_le_f64(data, start);
     for index in 1..count {
-        let value = bagrep_f32(data, start + 4 * index);
+        let value = binread::f32_le_f64(data, start + 4 * index);
         if value == previous {
             run += 1;
             if run > longest {
@@ -674,15 +670,15 @@ fn bagrep_header(data: &[u8], offset: usize, hi: usize) -> (usize, bool) {
             data[offset + 10],
             data[offset + 11],
         ]);
-        let sag = bagrep_f32(data, offset + 12);
+        let sag = binread::f32_le_f64(data, offset + 12);
         if (1..=10_000_000).contains(&faces) && zero == 0 && sag > BAGREP_HEADER_FLOOR && sag <= 1.0
         {
             return (offset + 16, true);
         }
     }
     if offset + 18 <= hi {
-        let sag = bagrep_f32(data, offset + 6);
-        let angle = bagrep_f32(data, offset + 10);
+        let sag = binread::f32_le_f64(data, offset + 6);
+        let angle = binread::f32_le_f64(data, offset + 10);
         if data[offset + 14..offset + 18] == BAGREP_VERTEX_SIGNATURE
             && sag > BAGREP_HEADER_FLOOR
             && sag <= 1.0
@@ -701,9 +697,9 @@ fn bagrep_color_like(data: &[u8], start: usize, count: usize) -> bool {
     let mut equal = true;
     let mut values: Vec<f64> = Vec::with_capacity(3 * (count / 3));
     for index in 0..count / 3 {
-        let x = bagrep_f32(data, start + 12 * index);
-        let y = bagrep_f32(data, start + 12 * index + 4);
-        let z = bagrep_f32(data, start + 12 * index + 8);
+        let x = binread::f32_le_f64(data, start + 12 * index);
+        let y = binread::f32_le_f64(data, start + 12 * index + 4);
+        let z = binread::f32_le_f64(data, start + 12 * index + 8);
         let tolerance = 1e-5 * x.abs().max(y.abs()).max(z.abs()).max(1.0);
         if (x - y).abs() > tolerance || (y - z).abs() > tolerance {
             equal = false;
@@ -821,9 +817,9 @@ pub fn scan_part(
             for index in 0..(count / 3) {
                 let off = start + 12 * index;
                 let point = (
-                    bagrep_f32(data, off),
-                    bagrep_f32(data, off + 4),
-                    bagrep_f32(data, off + 8),
+                    binread::f32_le_f64(data, off),
+                    binread::f32_le_f64(data, off + 4),
+                    binread::f32_le_f64(data, off + 8),
                 );
                 if append_point(&mut points, point).is_some() {
                     bagrep_points += 1;
@@ -894,9 +890,9 @@ pub fn scan_part(
                 for index in 0..length {
                     let off = start + 12 * index;
                     let point = (
-                        bagrep_f32(data, off),
-                        bagrep_f32(data, off + 4),
-                        bagrep_f32(data, off + 8),
+                        binread::f32_le_f64(data, off),
+                        binread::f32_le_f64(data, off + 4),
+                        binread::f32_le_f64(data, off + 8),
                     );
                     if append_point(&mut points, point).is_some() {
                         f32_points += 1;
@@ -1210,10 +1206,6 @@ fn line_segment(
     Some((first, second))
 }
 
-fn be_f32(data: &[u8], off: usize) -> f64 {
-    f32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) as f64
-}
-
 /// The decoded center of a ``33 33`` / ``33 37`` / ``33 38`` record.
 fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
     let payload = record.payload;
@@ -1225,10 +1217,10 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v = [
-                be_f32(data, payload),
-                be_f32(data, payload + 4),
-                be_f32(data, payload + 8),
-                be_f32(data, payload + 12),
+                binread::f32_be_f64(data, payload),
+                binread::f32_be_f64(data, payload + 4),
+                binread::f32_be_f64(data, payload + 8),
+                binread::f32_be_f64(data, payload + 12),
             ];
             if !v.iter().all(|value| value.is_finite()) || v[3] == 0.0 {
                 return None;
@@ -1241,7 +1233,7 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v: Vec<f64> = (0..6)
-                .map(|index| be_f32(data, payload + 4 * index))
+                .map(|index| binread::f32_be_f64(data, payload + 4 * index))
                 .collect();
             if !v
                 .iter()
@@ -1266,7 +1258,7 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v: Vec<f64> = (0..7)
-                .map(|index| be_f32(data, payload + 4 * index))
+                .map(|index| binread::f32_be_f64(data, payload + 4 * index))
                 .collect();
             if !v
                 .iter()
@@ -1471,9 +1463,9 @@ mod tests {
             .map(|index| {
                 let off = 4 + 12 * index;
                 (
-                    bagrep_f32(&data, off),
-                    bagrep_f32(&data, off + 4),
-                    bagrep_f32(&data, off + 8),
+                    binread::f32_le_f64(&data, off),
+                    binread::f32_le_f64(&data, off + 4),
+                    binread::f32_le_f64(&data, off + 8),
                 )
             })
             .collect();

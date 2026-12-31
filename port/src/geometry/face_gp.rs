@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use super::face_record::{self, read_body, unit_normal};
 use super::grid::COORD_CEIL;
-use super::{mesh, store};
+use super::{binread, mesh, store};
 
 pub const SOURCE: &str = "bagrep-face-gp";
 
@@ -75,16 +75,8 @@ pub struct FaceMeta {
     pub rgb: (u8, u8, u8),
 }
 
-fn u32_le(data: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
-}
-
-fn f32_wide(data: &[u8], at: usize) -> f64 {
-    f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as f64
-}
-
 fn normal_at(data: &[u8], at: usize) -> [i16; 3] {
-    [0, 2, 4].map(|k| i16::from_le_bytes([data[at + k], data[at + k + 1]]))
+    [0, 2, 4].map(|k| binread::i16_le(data, at + k))
 }
 
 fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {
@@ -92,7 +84,7 @@ fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {
     for (name, length) in CLASS_RECORDS.iter() {
         let mut pos = 0usize;
         while let Some(hit) = store::find(data, name, pos, data.len()) {
-            if hit >= 4 && u32_le(data, hit - 4) == *length {
+            if hit >= 4 && binread::u32_le(data, hit - 4) == *length {
                 found.push((hit - 4, *length == 14));
             }
             pos = hit + 1;
@@ -167,7 +159,7 @@ fn read_record(data: &[u8], start: usize, end: usize) -> SubRecord {
             };
         }
     };
-    let header = |k: usize| u32_le(data, start + HEADER_AT + 4 * k);
+    let header = |k: usize| binread::u32_le(data, start + HEADER_AT + 4 * k);
     let mut sub = SubRecord {
         flag,
         kind: header(0),
@@ -320,14 +312,14 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
         if !surfacic || head + 16 > end {
             continue;
         }
-        let count = u32_le(data, head);
-        let faces = u32_le(data, head + 4);
-        let sag = f32_wide(data, head + 12);
+        let count = binread::u32_le(data, head);
+        let faces = binread::u32_le(data, head + 4);
+        let sag = binread::f32_le_f64(data, head + 12);
         if !count.is_multiple_of(3) || !(9..=MAX_FLOATS).contains(&count) {
             continue;
         }
         if !(1..=MAX_FACES).contains(&faces)
-            || u32_le(data, head + 8) != 0
+            || binread::u32_le(data, head + 8) != 0
             || !(1e-4 < sag && sag < 10.0)
         {
             continue;
@@ -337,7 +329,7 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
             continue;
         }
         let words: Vec<f64> = (0..count as usize)
-            .map(|i| f32_wide(data, head + 16 + 4 * i))
+            .map(|i| binread::f32_le_f64(data, head + 16 + 4 * i))
             .collect();
         if !head_gate(&words[..HEAD_WORDS.min(words.len())]) || !words.iter().all(|&w| word_ok(w)) {
             continue;
@@ -345,7 +337,7 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
         if data[normals_at - 5] != 0 {
             continue;
         }
-        let n_normals = u32_le(data, normals_at - 4);
+        let n_normals = binread::u32_le(data, normals_at - 4);
         let first = normals_at as u64 + 2 * u64::from(n_normals);
         if !n_normals.is_multiple_of(3) || first >= end as u64 {
             continue;

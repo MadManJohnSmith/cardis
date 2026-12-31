@@ -117,6 +117,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Serialize, Serializer, ser::SerializeMap};
 
+use super::binread;
 use super::errors::{ExportError, UNDECODED_VARIANT};
 use super::facets;
 use super::mesh::{self, EdgeGuard, loop_area};
@@ -576,12 +577,6 @@ pub struct CompositeDecode {
     pub relist_forced: u32,
 }
 
-/// The twin's ``_f32`` (composite.py:222): the ONE widening point —
-/// an f32 load, widened to f64 exactly (spec §2.2).
-fn f32_widen(data: &[u8], pos: usize) -> f64 {
-    f32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as f64
-}
-
 /// The twin's ``_nice`` (composite.py:226-235): the stage-3b walk's
 /// finite/plausible predicate — ``v == v and abs(v) < 1e9``. The
 /// table-driven walk needs no pruning predicate (the table fixes the
@@ -825,18 +820,18 @@ fn decode_region(
         }
         let vals: [f64; 3] = match shape {
             3 => {
-                x = f32_widen(payload, pos);
-                y = f32_widen(payload, pos + 4);
-                z = f32_widen(payload, pos + 8);
+                x = binread::f32_le_f64(payload, pos);
+                y = binread::f32_le_f64(payload, pos + 4);
+                z = binread::f32_le_f64(payload, pos + 8);
                 [x, y, z]
             }
             2 => {
-                y = f32_widen(payload, pos);
-                z = f32_widen(payload, pos + 4);
+                y = binread::f32_le_f64(payload, pos);
+                z = binread::f32_le_f64(payload, pos + 4);
                 [x, y, z]
             }
             _ => {
-                z = f32_widen(payload, pos);
+                z = binread::f32_le_f64(payload, pos);
                 [x, y, z]
             }
         };
@@ -1261,9 +1256,9 @@ fn parse_strip_records(
                 continue;
             }
             normal = Some((
-                f32_widen(data, o + hlen + 4),
-                f32_widen(data, o + hlen + 8),
-                f32_widen(data, o + hlen + 12),
+                binread::f32_le_f64(data, o + hlen + 4),
+                binread::f32_le_f64(data, o + hlen + 8),
+                binread::f32_le_f64(data, o + hlen + 12),
             ));
         }
         if mk == 0x49 {
@@ -1633,9 +1628,9 @@ fn parse_escaped_extended_records(
                 continue;
             }
             let nm = Some((
-                f32_widen(data, p),
-                f32_widen(data, p + 4),
-                f32_widen(data, p + 8),
+                binread::f32_le_f64(data, p),
+                binread::f32_le_f64(data, p + 4),
+                binread::f32_le_f64(data, p + 8),
             ));
             p += 12;
             nm
@@ -1908,9 +1903,9 @@ pub(crate) fn parse_extended_facet_records(
         ]);
         let normal = if has_normal {
             Some((
-                f32_widen(data, n_off + 4),
-                f32_widen(data, n_off + 8),
-                f32_widen(data, n_off + 12),
+                binread::f32_le_f64(data, n_off + 4),
+                binread::f32_le_f64(data, n_off + 8),
+                binread::f32_le_f64(data, n_off + 12),
             ))
         } else {
             None
@@ -3873,9 +3868,9 @@ fn container_decode(payload: &[u8], element_count: u32) -> Option<(Vec<Element>,
     }
     let mut elements: Vec<Element> = Vec::with_capacity(element_count as usize);
     for k in 0..element_count as usize {
-        let x = f32_widen(payload, start + 12 * k);
-        let y = f32_widen(payload, start + 12 * k + 4);
-        let z = f32_widen(payload, start + 12 * k + 8);
+        let x = binread::f32_le_f64(payload, start + 12 * k);
+        let y = binread::f32_le_f64(payload, start + 12 * k + 4);
+        let z = binread::f32_le_f64(payload, start + 12 * k + 8);
         if !nice(x) || !nice(y) || !nice(z) {
             return None;
         }
@@ -4975,9 +4970,9 @@ fn decode_raw_array(
     let mut nicec = 0u32;
     let span = &payload[start..start + 12 * elem_decl as usize];
     for triple in span.as_chunks::<12>().0 {
-        let x = f32_widen(triple, 0);
-        let y = f32_widen(triple, 4);
-        let z = f32_widen(triple, 8);
+        let x = binread::f32_le_f64(triple, 0);
+        let y = binread::f32_le_f64(triple, 4);
+        let z = binread::f32_le_f64(triple, 8);
         if raw_nice(x) && raw_nice(y) && raw_nice(z) {
             nicec += 1;
         }
@@ -5337,16 +5332,16 @@ fn walk_table_region(
         }
         match shape {
             3 => {
-                x = f32_widen(payload, pos);
-                y = f32_widen(payload, pos + 4);
-                z = f32_widen(payload, pos + 8);
+                x = binread::f32_le_f64(payload, pos);
+                y = binread::f32_le_f64(payload, pos + 4);
+                z = binread::f32_le_f64(payload, pos + 8);
             }
             2 => {
-                y = f32_widen(payload, pos);
-                z = f32_widen(payload, pos + 4);
+                y = binread::f32_le_f64(payload, pos);
+                z = binread::f32_le_f64(payload, pos + 4);
             }
             _ => {
-                z = f32_widen(payload, pos);
+                z = binread::f32_le_f64(payload, pos);
             }
         }
         // the written values only (the twin's vals construction)
@@ -5456,9 +5451,9 @@ fn raw_escape_probe(payload: &[u8], element_count: u32) -> Option<(usize, f64, f
     let mut nicec = 0u32;
     let mut xs: Vec<f64> = Vec::with_capacity(element_count as usize);
     for k in 0..element_count as usize {
-        let x = f32_widen(payload, s + 12 * k);
-        let y = f32_widen(payload, s + 12 * k + 4);
-        let z = f32_widen(payload, s + 12 * k + 8);
+        let x = binread::f32_le_f64(payload, s + 12 * k);
+        let y = binread::f32_le_f64(payload, s + 12 * k + 4);
+        let z = binread::f32_le_f64(payload, s + 12 * k + 8);
         if raw_nice(x) && raw_nice(y) && raw_nice(z) {
             nicec += 1;
         }
@@ -5548,7 +5543,13 @@ fn flat_reading(
             .as_chunks::<12>()
             .0
             .iter()
-            .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+            .map(|t| {
+                (
+                    binread::f32_le_f64(t, 0),
+                    binread::f32_le_f64(t, 4),
+                    binread::f32_le_f64(t, 8),
+                )
+            })
             .collect();
         if pts.iter().all(|&(x, y, z)| nice(x) && nice(y) && nice(z)) {
             return Some(pts);
@@ -5595,7 +5596,13 @@ fn decode_node_mixedwrite(
             .as_chunks::<12>()
             .0
             .iter()
-            .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+            .map(|t| {
+                (
+                    binread::f32_le_f64(t, 0),
+                    binread::f32_le_f64(t, 4),
+                    binread::f32_le_f64(t, 8),
+                )
+            })
             .collect();
         // Fase 3 L2 (#72, the S6 Dodge store anatomy): the raw-vs-flat
         // absorption tiebreak — the raw claim loses when a flat reading
@@ -5638,9 +5645,9 @@ fn decode_node_mixedwrite(
         let mut ok = true;
         let mut xs: Vec<f64> = Vec::with_capacity(element_count as usize);
         for k in 0..element_count as usize {
-            let x = f32_widen(payload, s + 12 * k);
-            let y = f32_widen(payload, s + 12 * k + 4);
-            let z = f32_widen(payload, s + 12 * k + 8);
+            let x = binread::f32_le_f64(payload, s + 12 * k);
+            let y = binread::f32_le_f64(payload, s + 12 * k + 4);
+            let z = binread::f32_le_f64(payload, s + 12 * k + 8);
             if !(nice(x) && nice(y) && nice(z)) {
                 ok = false;
                 break;
@@ -5654,7 +5661,13 @@ fn decode_node_mixedwrite(
                 .as_chunks::<12>()
                 .0
                 .iter()
-                .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+                .map(|t| {
+                    (
+                        binread::f32_le_f64(t, 0),
+                        binread::f32_le_f64(t, 4),
+                        binread::f32_le_f64(t, 8),
+                    )
+                })
                 .collect();
             let pset: HashSet<(u64, u64, u64)> = poolv.iter().copied().map(vkey).collect();
             let hits = pset

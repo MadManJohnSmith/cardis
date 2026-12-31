@@ -41,6 +41,7 @@
 
 use std::collections::HashSet;
 
+use super::binread;
 use super::grid::{area2, distance};
 use super::mesh;
 use super::store;
@@ -330,18 +331,6 @@ impl SurfaceScan {
     }
 }
 
-fn u32_le(data: &[u8], off: usize) -> Option<u32> {
-    let bytes = data.get(off..off + 4)?;
-    Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-}
-
-fn f64_le(data: &[u8], off: usize) -> Option<f64> {
-    let bytes = data.get(off..off + 8)?;
-    Some(f64::from_le_bytes([
-        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-    ]))
-}
-
 fn strictly_increasing(values: &[f64]) -> bool {
     values.windows(2).all(|pair| pair[0] < pair[1])
 }
@@ -360,7 +349,7 @@ fn parse_frame(data: &[u8], pos: usize, hi: usize) -> Option<(usize, usize, u8)>
     }
     let width = (family - 0xa4) as usize;
     let payload = pos + 7 + width;
-    let length = u32_le(data, pos + 3)? as usize;
+    let length = binread::try_u32_le(data, pos + 3)? as usize;
     let end = payload.checked_add(length)?;
     if payload > hi || end > hi {
         return None;
@@ -445,7 +434,7 @@ fn parse_compact_lane(data: &[u8], pos: usize, end: usize) -> Option<CompactLane
         return None;
     }
     let knots: Vec<f64> = (0..n)
-        .map(|i| f64_le(data, lane + 8 * i))
+        .map(|i| binread::try_f64_le(data, lane + 8 * i))
         .collect::<Option<_>>()?;
     if !strictly_increasing(&knots) {
         return None;
@@ -552,7 +541,7 @@ pub fn parse_e5_surface(data: &[u8], payload: usize, end: usize) -> Option<Surfa
     if payload + 21 > end || end > data.len() || data[payload] != E5_SURFACE_TAG {
         return None;
     }
-    let u32_at = |off: usize| -> u32 { u32_le(data, off).unwrap_or(u32::MAX) };
+    let u32_at = |off: usize| -> u32 { binread::try_u32_le(data, off).unwrap_or(u32::MAX) };
     let deg_v = u32_at(payload + 1) as usize;
     let n_v = u32_at(payload + 13) as usize;
     if !(1..=E5_MAX_DEGREE).contains(&deg_v) {
@@ -567,7 +556,7 @@ pub fn parse_e5_surface(data: &[u8], payload: usize, end: usize) -> Option<Surfa
     }
     let mut knots_v = Vec::with_capacity(n_v);
     for i in 0..n_v {
-        knots_v.push(f64_le(data, pos + 8 * i)?);
+        knots_v.push(binread::try_f64_le(data, pos + 8 * i)?);
     }
     if !strictly_increasing(&knots_v) {
         return None;
@@ -599,7 +588,7 @@ pub fn parse_e5_surface(data: &[u8], payload: usize, end: usize) -> Option<Surfa
     }
     let mut knots_u = Vec::with_capacity(n_u);
     for i in 0..n_u {
-        knots_u.push(f64_le(data, pos + 8 * i)?);
+        knots_u.push(binread::try_f64_le(data, pos + 8 * i)?);
     }
     if !strictly_increasing(&knots_u) {
         return None;
@@ -667,20 +656,20 @@ pub fn parse_surface_head(data: &[u8], payload: usize, end: usize) -> Option<Sur
     if payload + 13 > end {
         return None;
     }
-    if u32_le(data, payload)? != HEAD_TAG {
+    if binread::try_u32_le(data, payload)? != HEAD_TAG {
         return None;
     }
-    let n_u = u32_le(data, payload + 4)?;
+    let n_u = binread::try_u32_le(data, payload + 4)?;
     if !(MIN_LANE..=MAX_LANE).contains(&n_u) {
         return None;
     }
-    let mode_u = u32_le(data, payload + 9)?;
+    let mode_u = binread::try_u32_le(data, payload + 9)?;
     let lane_u = payload + 13;
     if lane_u + 8 * n_u as usize + 14 > end {
         return None;
     }
     let knots_u: Vec<f64> = (0..n_u as usize)
-        .map(|i| f64_le(data, lane_u + 8 * i))
+        .map(|i| binread::try_f64_le(data, lane_u + 8 * i))
         .collect::<Option<_>>()?;
     if !strictly_increasing(&knots_u) {
         return None;
@@ -689,23 +678,23 @@ pub fn parse_surface_head(data: &[u8], payload: usize, end: usize) -> Option<Sur
     if data[second] != LANE_TAG {
         return None;
     }
-    if u32_le(data, second + 1)? != HEAD_TAG {
+    if binread::try_u32_le(data, second + 1)? != HEAD_TAG {
         return None;
     }
-    let n_v = u32_le(data, second + 5)?;
+    let n_v = binread::try_u32_le(data, second + 5)?;
     if !(MIN_LANE..=MAX_LANE).contains(&n_v) {
         return None;
     }
     if data[second + 9] != 0 {
         return None;
     }
-    let mode_v = u32_le(data, second + 10)?;
+    let mode_v = binread::try_u32_le(data, second + 10)?;
     let lane_v = second + 14;
     if lane_v + 8 * n_v as usize + CLOSING.len() > end {
         return None;
     }
     let knots_v: Vec<f64> = (0..n_v as usize)
-        .map(|i| f64_le(data, lane_v + 8 * i))
+        .map(|i| binread::try_f64_le(data, lane_v + 8 * i))
         .collect::<Option<_>>()?;
     if !strictly_increasing(&knots_v) {
         return None;
@@ -747,10 +736,10 @@ pub fn parse_patch_head(data: &[u8], payload: usize, end: usize) -> Option<Surfa
     if payload + 22 > end {
         return None;
     }
-    if u32_le(data, payload)? != HEAD_TAG {
+    if binread::try_u32_le(data, payload)? != HEAD_TAG {
         return None;
     }
-    let n_u = u32_le(data, payload + 4)?;
+    let n_u = binread::try_u32_le(data, payload + 4)?;
     if !(MIN_LANE..=MAX_LANE).contains(&n_u) {
         return None;
     }
@@ -759,7 +748,7 @@ pub fn parse_patch_head(data: &[u8], payload: usize, end: usize) -> Option<Surfa
         return None;
     }
     let knots_u: Vec<f64> = (0..n_u as usize)
-        .map(|i| f64_le(data, lane_u + 8 * i))
+        .map(|i| binread::try_f64_le(data, lane_u + 8 * i))
         .collect::<Option<_>>()?;
     if !strictly_increasing(&knots_u) {
         return None;
@@ -768,11 +757,11 @@ pub fn parse_patch_head(data: &[u8], payload: usize, end: usize) -> Option<Surfa
     if data[second] != LANE_TAG {
         return None;
     }
-    let degree_v = u32_le(data, second + 1)?;
+    let degree_v = binread::try_u32_le(data, second + 1)?;
     if !(1..=MAX_PATCH_DEGREE).contains(&degree_v) {
         return None;
     }
-    let n_v = u32_le(data, second + 5)?;
+    let n_v = binread::try_u32_le(data, second + 5)?;
     if !(MIN_LANE..=MAX_LANE).contains(&n_v) {
         return None;
     }
@@ -784,7 +773,7 @@ pub fn parse_patch_head(data: &[u8], payload: usize, end: usize) -> Option<Surfa
         return None;
     }
     let knots_v: Vec<f64> = (0..n_v as usize)
-        .map(|i| f64_le(data, lane_v + 8 * i))
+        .map(|i| binread::try_f64_le(data, lane_v + 8 * i))
         .collect::<Option<_>>()?;
     if !strictly_increasing(&knots_v) {
         return None;
@@ -987,9 +976,9 @@ pub fn pole_data(data: &[u8], head: &SurfaceHead) -> (PoleMatrix, Option<WeightM
                 .map(|j| {
                     let off = head.grid + 24 * (i * nv + j);
                     (
-                        f64_le(data, off).unwrap_or(f64::NAN),
-                        f64_le(data, off + 8).unwrap_or(f64::NAN),
-                        f64_le(data, off + 16).unwrap_or(f64::NAN),
+                        binread::try_f64_le(data, off).unwrap_or(f64::NAN),
+                        binread::try_f64_le(data, off + 8).unwrap_or(f64::NAN),
+                        binread::try_f64_le(data, off + 16).unwrap_or(f64::NAN),
                     )
                 })
                 .collect()
@@ -1002,7 +991,7 @@ pub fn pole_data(data: &[u8], head: &SurfaceHead) -> (PoleMatrix, Option<WeightM
     let weights: WeightMatrix = (0..head.poles_u())
         .map(|i| {
             (0..nv)
-                .map(|j| f64_le(data, base + 8 * (i * nv + j)).unwrap_or(f64::NAN))
+                .map(|j| binread::try_f64_le(data, base + 8 * (i * nv + j)).unwrap_or(f64::NAN))
                 .collect()
         })
         .collect();
@@ -1032,9 +1021,9 @@ pub fn e5_pole_data(data: &[u8], head: &SurfaceHead) -> (PoleMatrix, Option<Weig
                 .map(|j| {
                     let off = head.grid + 24 * (j * nu + i);
                     (
-                        f64_le(data, off).unwrap_or(f64::NAN),
-                        f64_le(data, off + 8).unwrap_or(f64::NAN),
-                        f64_le(data, off + 16).unwrap_or(f64::NAN),
+                        binread::try_f64_le(data, off).unwrap_or(f64::NAN),
+                        binread::try_f64_le(data, off + 8).unwrap_or(f64::NAN),
+                        binread::try_f64_le(data, off + 16).unwrap_or(f64::NAN),
                     )
                 })
                 .collect()
@@ -1047,7 +1036,7 @@ pub fn e5_pole_data(data: &[u8], head: &SurfaceHead) -> (PoleMatrix, Option<Weig
     let weights: WeightMatrix = (0..nu)
         .map(|i| {
             (0..nv)
-                .map(|j| f64_le(data, base + 8 * (j * nu + i)).unwrap_or(f64::NAN))
+                .map(|j| binread::try_f64_le(data, base + 8 * (j * nu + i)).unwrap_or(f64::NAN))
                 .collect()
         })
         .collect();
@@ -1829,7 +1818,7 @@ fn packed_lane(data: &[u8], start: usize, end: usize) -> Option<PackedLane> {
         return None;
     }
     let knots = (0..count)
-        .map(|i| f64_le(data, pos + 8 * i))
+        .map(|i| binread::try_f64_le(data, pos + 8 * i))
         .collect::<Option<Vec<f64>>>()?;
     if !strictly_increasing(&knots) {
         return None;
