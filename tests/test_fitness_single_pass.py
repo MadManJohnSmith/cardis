@@ -7,7 +7,7 @@ Verifies:
   the baseline multi-pass fallback path on L1 classifications, L2 verdicts,
   coverage metrics, round-trip records, and exact-STEP text/batch payloads;
 - regression guards ensuring each on-disk corpus file maps once, each part
-  decodes at most once, ``export_mesh_with_faces`` is skipped when exact-STEP
+  decodes once (again without face tracking only when the tracked decode raises), ``export_mesh_with_faces`` is skipped when exact-STEP
   is inactive, and ``read_export_ply`` is never called on the ``python`` engine;
 - error isolation boundaries (0-byte file, unreadable file, in-loop emitter crash).
 """
@@ -281,11 +281,13 @@ def test_single_pass_decodes_once_maps_once_and_never_reads_ply(
         _capturing_validator([], []),
     )
 
-    # Active exact-STEP: 5 on-disk files (4 parts + 1 product), 4 parts decoded once each.
+    # Active exact-STEP: 5 on-disk files (4 parts + 1 product), 4 parts decoded
+    # with faces; only the part whose decode fails (short-dev) is decoded again
+    # without them, so a face-tracking error cannot decide its L2 record.
     run_fitness(manifest, engine="python", occ_python=occ, validator_script=script)
     assert counts["open_mapped"] == 5
     assert counts["export_with_faces"] == 4
-    assert counts["export_data"] == 0
+    assert counts["export_data"] == 1
     assert counts["read_ply"] == 0
 
     # Inactive exact-STEP: skips export_mesh_with_faces and uses _export_data once per part.
@@ -360,7 +362,7 @@ def test_single_pass_handles_empty_unreadable_and_emit_crash(
 
     by_path = {record["path"]: record for record in report["files"]}
     assert by_path["parts/empty-dev.CATPart"]["classification"] == "not-catia-container"
-    assert by_path["parts/empty-dev.CATPart"]["l2"]["error_class"] == "missing-geometry-store"
+    assert by_path["parts/empty-dev.CATPart"]["l2"]["error_class"] == "export-crash"
     assert by_path["parts/empty-dev.CATPart"]["roundtrip"]["status"] == "refused"
 
     assert by_path["parts/unreadable-dev.CATPart"]["classification"] == "crash"
@@ -430,3 +432,58 @@ def test_exact_step_scratch_write_enospc_aborts_run(
         run_fitness(manifest, occ_python=occ, validator_script=script)
     assert exc_info.value.errno == errno.ENOSPC
     assert not (tmp_path / "fitness" / "history.jsonl").exists()
+
+
+# --- L2 records must not differ from the path-based seam ---------------------
+
+
+def _run_parts(root: Path, parts: list[tuple[str, bytes]]) -> dict:
+    """Run fitness with exact-STEP active over dev ``parts``; return the report.
+
+    One product is added on the held-out split, which needs a manifest row.
+    """
+    rows = []
+    entries = [(name, "dev", "part", data) for name, data in parts]
+    entries.append(("other-ho", "held-out", "product", b"V5_CFV2"))
+    for name, split, kind, data in entries:
+        row = manifest_row(name, split, data, kind=kind)
+        rows.append(row)
+        target = root / row["local_path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    manifest = write_manifest(root, rows)
+    occ, script = fake_tools(root)
+    result = run_fitness(manifest, occ_python=occ, validator_script=script)
+    return json.loads((root / "fitness" / result["report"]).read_text(encoding="utf-8"))
+
+
+def test_empty_part_keeps_the_path_seam_l2_error(tmp_path: Path) -> None:
+    report = _run_parts(tmp_path, [("empty-dev", b"")])
+
+    reference = runner_mod._measure_l2(
+        tmp_path / "parts" / "empty-dev.CATPart", tmp_path / "empty.ply"
+    )
+    l2 = {r["path"]: r for r in report["files"]}["parts/empty-dev.CATPart"]["l2"]
+    assert reference["error_class"] == runner_mod.L2_EXPORT_CRASH
+    assert {key: l2[key] for key in reference} == reference
+
+
+def test_face_tracking_error_does_not_fail_an_l2_pass(tmp_path: Path, monkeypatch) -> None:
+    def broken_face_tracking(_data):
+        raise RuntimeError("simulated face-tracking error")
+
+    monkeypatch.setattr(
+        "catpart.fitness.runner.export_mesh_with_faces", broken_face_tracking
+    )
+
+    report = _run_parts(
+        tmp_path, [("good-dev", build_fixture("part", seed=41, variant="geometry"))]
+    )
+
+    l2 = {r["path"]: r for r in report["files"]}["parts/good-dev.CATPart"]["l2"]
+    assert l2["status"] == "pass"
+    assert l2["error_class"] is None
+    assert l2["coverage"] is not None
+    assert report["exact_step"]["parts_eligible"] == 1
+    assert report["exact_step"]["parts_exact"] == 0
+    assert report["exact_step"]["refusals"] == {"emit-crash:RuntimeError": 1}

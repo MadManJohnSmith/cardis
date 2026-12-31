@@ -1148,7 +1148,11 @@ def _decode_part_buffer(
 
     ``file_path`` is accepted alongside the mapped buffer so callers and tests
     patching this production seam can inspect or key on the source path.
+    An empty buffer raises what mapping an empty file raises in
+    :func:`build_export`, so its L2 record stays ``export-crash``.
     """
+    if len(data) == 0:
+        raise ValueError("cannot mmap an empty file")
     if with_faces:
         return export_mesh_with_faces(data)
     summary, vertices, triangles = _export_data(data)
@@ -1347,10 +1351,25 @@ def run_fitness(
                         vertices = triangles = groups = None
                         if row["kind"] == L2_POPULATION_KIND:
                             if use_in_memory_l2:
+                                # Face tracking serves exact-STEP only: when it
+                                # fails, L2 is decided by the plain decode and
+                                # the error becomes an exact-STEP refusal.
+                                face_error: str | None = None
                                 try:
-                                    summary, vertices, triangles, groups = _decode_part_buffer(
-                                        file_path, data, with_faces=in_loop_exact_step
-                                    )
+                                    decoded = None
+                                    if in_loop_exact_step:
+                                        try:
+                                            decoded = _decode_part_buffer(
+                                                file_path, data, with_faces=True
+                                            )
+                                        except Exception as exc:  # classification boundary
+                                            face_error = type(exc).__name__
+                                    if decoded is None:
+                                        decoded = _decode_part_buffer(
+                                            file_path, data, with_faces=False
+                                        )
+                                    summary, vertices, triangles, groups = decoded
+                                    decoded = None
                                 except ExportError as exc:
                                     l2 = _l2_failure(exc.error_class, exc.detail)
                                 except Exception as exc:  # classification boundary
@@ -1370,11 +1389,15 @@ def run_fitness(
                                     and l2["mesh"] is not None
                                 ):
                                     exact_by_split[row["split"]]["parts_eligible"] += 1
-                                    try:
-                                        export = _emit_exact_step_from_mesh(vertices, groups)
-                                    except Exception as exc:  # per-file boundary
-                                        exact_refuse(f"emit-crash:{type(exc).__name__}")
+                                    export = None
+                                    if face_error is not None:
+                                        exact_refuse(f"emit-crash:{face_error}")
                                     else:
+                                        try:
+                                            export = _emit_exact_step_from_mesh(vertices, groups)
+                                        except Exception as exc:  # per-file boundary
+                                            exact_refuse(f"emit-crash:{type(exc).__name__}")
+                                    if export is not None:
                                         if export.refusal is not None:
                                             exact_refuse(f"emit:{export.refusal}")
                                         else:
