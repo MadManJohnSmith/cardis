@@ -9,8 +9,54 @@
   const prefix = src ? src.replace(/results\.js(?:\?.*)?$/, "") : (es ? "../" : "");
   const body = document.getElementById("doc-body");
   const toc = document.getElementById("toc");
+  const drawer = document.getElementById("toc-drawer");
+  const tocCurrent = document.getElementById("toc-current");
   const docStatus = document.getElementById("doc-status");
   if (!body || !toc) return;
+
+  const desktopMQ = window.matchMedia ? window.matchMedia("(min-width: 980px)") : { matches: true };
+
+  function syncDrawerForViewport() {
+    if (drawer) drawer.open = desktopMQ.matches;
+  }
+  syncDrawerForViewport();
+  if (desktopMQ.addEventListener) {
+    desktopMQ.addEventListener("change", syncDrawerForViewport);
+  }
+
+  function closeMobileDrawer() {
+    if (drawer && !desktopMQ.matches) drawer.open = false;
+  }
+
+  function setCurrentSection(id, label) {
+    const matched = window.MD.setActiveLink(toc, id, { current: "location" });
+    const text = label || (matched && matched.textContent ? matched.textContent.trim() : "");
+    if (tocCurrent && text) tocCurrent.textContent = text;
+  }
+
+  let sectionObserver = null;
+  function observeSections(headings) {
+    if (sectionObserver) {
+      sectionObserver.disconnect();
+      sectionObserver = null;
+    }
+    if (!headings.length || typeof IntersectionObserver !== "function") return;
+    const visible = new Set();
+    sectionObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) visible.add(entry.target);
+          else visible.delete(entry.target);
+        });
+        if (visible.size > 0) {
+          const first = headings.find((h) => visible.has(h));
+          if (first) setCurrentSection(first.id, first.textContent.trim());
+        }
+      },
+      { rootMargin: "-80px 0px -70% 0px", threshold: 0 }
+    );
+    headings.forEach((h) => sectionObserver.observe(h));
+  }
 
   const route = prefix
     ? (p, h) => {
@@ -38,11 +84,21 @@
     }
   }
 
+  toc.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-id]");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    setCurrentSection(a.dataset.id, a.textContent.trim());
+    closeMobileDrawer();
+  });
+
   window.MD.bindAnchorFocus(toc, { updateHash: true });
   window.MD.bindAnchorFocus(body, { updateHash: true });
   window.addEventListener("hashchange", () => {
     if (location.hash.length > 1) {
-      window.MD.focusTarget(location.hash.slice(1), { scroll: true });
+      const id = decodeURIComponent(location.hash.slice(1));
+      setCurrentSection(id);
+      closeMobileDrawer();
+      window.MD.focusTarget(id, { scroll: true });
     }
   });
 
@@ -67,8 +123,13 @@
         body.innerHTML = window.MD.renderMarkdown(text, { path: "docs/results.md", route });
         const h1 = body.querySelector("h1");
         if (h1) h1.remove();
-        toc.innerHTML = Array.from(body.querySelectorAll("h2")).map((h) =>
-          '<a href="#' + h.id + '">' + h.textContent.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) + "</a>").join("");
+        const headings = Array.from(body.querySelectorAll("h2[id]"));
+        toc.innerHTML = headings.map((h) =>
+          '<a href="#' + esc(h.id) + '" data-id="' + esc(h.id) + '">' + esc(h.textContent) + "</a>").join("");
+        const hashId = location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : "";
+        const initial = headings.find((h) => h.id === hashId) || headings[0];
+        if (initial) setCurrentSection(initial.id, initial.textContent.trim());
+        observeSections(headings);
         const loadedMsg = window.MD.statusText("loadedResults") ||
           (es ? "Resultados técnicos completos cargados." : "Full technical results loaded.");
         announce(loadedMsg);

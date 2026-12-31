@@ -76,13 +76,25 @@
           i++;
         }
         i++; // closing fence (or EOF)
-        var label = lang ? esc(lang).replace(/"/g, "&quot;") + " code block" : "Code block";
+        var esDoc = isSpanish(opts && opts.document);
+        var copyLabel = esDoc ? "Copiar" : "Copy";
+        var safeLang = lang ? esc(lang).replace(/"/g, "&quot;") : "";
+        var label = lang
+          ? safeLang + (esDoc ? " bloque de código" : " code block")
+          : (esDoc ? "Bloque de código" : "Code block");
+        var copyAria = lang
+          ? (esDoc ? "Copiar código " + safeLang : "Copy " + safeLang + " code")
+          : (esDoc ? "Copiar código" : "Copy code");
         html.push(
-          '<pre class="md-code" tabindex="0" role="region" aria-label="' + label + '">' +
-            (lang ? '<span class="lang">' + esc(lang) + "</span>" : "") +
-            "<code>" +
-            esc(buf.join("\n")) +
-            "</code></pre>"
+          '<div class="codebox md-codebox">' +
+            '<div class="md-code-head">' +
+              (lang ? '<span class="lang">' + esc(lang) + "</span>" : '<span class="lang" aria-hidden="true"></span>') +
+              '<button class="copy" type="button" aria-label="' + copyAria + '">' + copyLabel + "</button>" +
+            "</div>" +
+            '<pre class="md-code" tabindex="0" role="region" aria-label="' + label + '"><code>' +
+              esc(buf.join("\n")) +
+            "</code></pre>" +
+          "</div>"
         );
         continue;
       }
@@ -388,9 +400,31 @@
     return matched;
   }
 
+  function stripMarkdown(text) {
+    var s = String(text || "");
+    // Strip leading blockquote markers and heading hashes
+    s = s.replace(/^\s*(?:>\s*)+/, "");
+    s = s.replace(/^\s*#{1,6}\s+/, "");
+    // Strip Markdown images and links, keeping visible label text
+    s = s.replace(/!?\[([^\]]*)\]\([^)\s]+(?:\s+"[^"]*")?\)/g, "$1");
+    // Strip inline code backticks
+    s = s.replace(/`([^`]*)`/g, "$1").replace(/`/g, "");
+    // Strip bold and italic markers without mangling snake_case identifiers
+    s = s.replace(/\*\*([^*]+)\*\*/g, "$1");
+    s = s.replace(/__([^_]+)__/g, "$1");
+    s = s.replace(/\*([^*]+)\*/g, "$1");
+    s = s.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,;:!?]|$)/g, "$1$2");
+    // Strip table pipes and join cells cleanly
+    if (s.indexOf("|") >= 0) {
+      s = s.trim().replace(/^\|/, "").replace(/\|$/, "").replace(/\s*\|\s*/g, " · ");
+    }
+    return s.replace(/\s+/g, " ").trim();
+  }
+
   var api = {
     renderMarkdown: renderMarkdown,
     inline: inline,
+    stripMarkdown: stripMarkdown,
     slug: slug,
     siteRoute: siteRoute,
     isSpanish: isSpanish,
