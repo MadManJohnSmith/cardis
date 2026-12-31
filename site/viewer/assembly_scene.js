@@ -1009,6 +1009,9 @@ export class AssemblyScene {
     // Attach mesh referencing shared BufferGeometry if resolved
     if (geomEntry && geomEntry.geometry) {
       const mat = options.material || geomEntry.material || this.defaultMaterial;
+      if (mat && "wireframe" in mat) {
+        mat.wireframe = this.wireframe;
+      }
       const mesh = new THREE.Mesh(geomEntry.geometry, mat);
       mesh.name = `${instanceName}__mesh`;
       mesh.castShadow = true;
@@ -1039,7 +1042,11 @@ export class AssemblyScene {
     }
 
     // Hide undecodable or unresolved instances from spatial rendering
-    if (!isPlacedSpatial || placementStatus === STATUS_UNDECODABLE) {
+    if (
+      !isPlacedSpatial ||
+      placementStatus === STATUS_UNDECODABLE ||
+      (this.isolatedInstanceId !== null && instanceName !== this.isolatedInstanceId)
+    ) {
       instanceGroup.visible = false;
     }
 
@@ -1305,6 +1312,14 @@ export class AssemblyScene {
       this._schedulePendingEdges();
     }
 
+    return this._snapshotCounts();
+  }
+
+  /**
+   * Returns current instance and geometry-pool tallies.
+   * @private
+   */
+  _snapshotCounts() {
     return {
       totalInstances: this.instances.size,
       placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
@@ -1313,6 +1328,345 @@ export class AssemblyScene {
       undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
       spatialInstances: this.getPlacedInstances().length,
       uniqueGeometries: this.geometryPool.uniqueGeometryCount,
+    };
+  }
+
+  /**
+   * Disposes GPU resources held by a staged geometry entry that was never
+   * committed to GeometryPool (e.g. after stale-load cancellation).
+   * @private
+   */
+  _disposeStagedGeometry(item) {
+    if (!item) return;
+    if (item.geometry && typeof item.geometry.dispose === "function") {
+      item.geometry.dispose();
+    }
+    if (item.edges && typeof item.edges.dispose === "function") {
+      item.edges.dispose();
+    }
+    if (
+      item.material &&
+      item.material !== this.defaultMaterial &&
+      typeof item.material.dispose === "function"
+    ) {
+      item.material.dispose();
+    }
+    if (item.curves && typeof item.curves.traverse === "function") {
+      item.curves.traverse((child) => {
+        if (child.geometry && typeof child.geometry.dispose === "function") {
+          child.geometry.dispose();
+        }
+        if (child.material && typeof child.material.dispose === "function") {
+          child.material.dispose();
+        }
+      });
+    }
+  }
+
+  /**
+   * Incrementally resolves newly supplied parts into an already-loaded assembly
+   * without calling clear() or disposing existing GeometryPool entries.
+   *
+   * Decodes only the specified (or currently unresolved/undecodable) unique part
+   * numbers, updates only the affected scene-graph instances, recomputes bounds
+   * and centroid once, and applies active display settings (wireframe, curves,
+   * crease-edge scheduling, exploded offset, ghosting/isolation).
+   *
+   * @param {Object} productDoc - Previously decoded ProductStructureDocument
+   * @param {Object} [catalog=null] - VirtualFileCatalog containing newly registered parts
+   * @param {Object} [options={}]
+   * @param {Iterable<string>} [options.partNumbers] - Explicit candidate part numbers to decode
+   * @param {(bytes: Uint8Array) => { vertices: Float32Array, triangles: Uint32Array, curves?: Float32Array[], summary?: any, triColors?: Uint8Array, mass_properties?: any }} [options.decodeExport]
+   * @param {() => boolean} [options.isCancelled] - Cancellation predicate checked across awaits
+   * @param {number} [options.yieldBudgetMs]
+   * @param {(info: { completed: number, total: number, partNumber?: string }) => void} [options.onProgress]
+   * @returns {Promise<{ totalInstances: number, placedInstances: number, identityInstances: number, unresolvedInstances: number, undecodableInstances: number, spatialInstances: number, uniqueGeometries: number, updatedInstanceNames?: string[], cancelled?: boolean }>}
+   */
+  async resolveIncrementalParts(productDoc, catalog = null, options = {}) {
+    if (!productDoc || !Array.isArray(productDoc.instances)) {
+      throw new Error("Invalid product structure: missing instances array");
+    }
+
+    const isCancelled = typeof options.isCancelled === "function" ? options.isCancelled : () => false;
+    const cancelledResult = () => ({
+      cancelled: true,
+      totalInstances: 0,
+      placedInstances: 0,
+      identityInstances: 0,
+      unresolvedInstances: 0,
+      undecodableInstances: 0,
+      spatialInstances: 0,
+      uniqueGeometries: 0,
+    });
+    const formatDecodeError = (err) => {
+      if (!err) return "unknown decode error";
+      if (typeof err === "object") {
+        if (err.error_class && err.detail) return `${err.error_class}: ${err.detail}`;
+        if (err.detail) return String(err.detail);
+        if (err.message) return String(err.message);
+      }
+      return String(err);
+    };
+
+    if (isCancelled()) return cancelledResult();
+
+    const loadGeneration = this._sceneGeneration;
+    const decodeFn = options.decodeExport;
+    const frameBudgetMs =
+      typeof options.yieldBudgetMs === "number" && options.yieldBudgetMs >= 0
+        ? options.yieldBudgetMs
+        : LOAD_FRAME_BUDGET_MS;
+
+    // 1. Collect unique candidate part numbers not yet present in GeometryPool
+    const candidateKeys = new Set();
+    const uniquePartNumbers = [];
+    const addCandidate = (pn) => {
+      if (!pn) return;
+      const partKey = normalizePartNumber(pn).toLowerCase();
+      if (!partKey || candidateKeys.has(partKey)) return;
+      if (this.geometryPool.has(pn)) return;
+      candidateKeys.add(partKey);
+      uniquePartNumbers.push(pn);
+    };
+
+    if (options.partNumbers) {
+      for (const pn of options.partNumbers) {
+        addCandidate(pn);
+      }
+    } else {
+      for (const record of productDoc.instances) {
+        const inst = this.instances.get(record.instance_name);
+        const curStatus = inst?.userData?.placementStatus ?? record.placement_status;
+        if (
+          (curStatus === STATUS_UNRESOLVED || curStatus === STATUS_UNDECODABLE) &&
+          record.part_number &&
+          catalog &&
+          typeof catalog.resolvePart === "function" &&
+          catalog.resolvePart(record.part_number)
+        ) {
+          addCandidate(record.part_number);
+        }
+      }
+    }
+
+    if (uniquePartNumbers.length === 0) {
+      return { ...this._snapshotCounts(), updatedInstanceNames: [] };
+    }
+
+    // 2. Decode only the newly matched unique part numbers, staging geometries
+    //    locally so cancellation disposes orphaned buffers cleanly.
+    const stagedGeometries = new Map();
+    const failedParts = new Set();
+    const failedPartDetails = new Map();
+    const disposeAllStaged = () => {
+      for (const item of stagedGeometries.values()) {
+        this._disposeStagedGeometry(item);
+      }
+      stagedGeometries.clear();
+    };
+
+    let sliceStart = nowMs();
+    for (let index = 0; index < uniquePartNumbers.length; index += 1) {
+      if (isCancelled()) {
+        disposeAllStaged();
+        return cancelledResult();
+      }
+      if (this._sceneGeneration !== loadGeneration) {
+        disposeAllStaged();
+        return this._snapshotCounts();
+      }
+
+      const partNumber = uniquePartNumbers[index];
+      const partKey = normalizePartNumber(partNumber).toLowerCase();
+      const catEntry =
+        catalog && typeof catalog.resolvePart === "function"
+          ? catalog.resolvePart(partNumber)
+          : null;
+
+      if (catEntry && typeof catEntry.getGeometry === "function") {
+        try {
+          const decoded = await catEntry.getGeometry();
+          if (isCancelled()) {
+            if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
+              decoded.geometry.dispose();
+            }
+            disposeAllStaged();
+            return cancelledResult();
+          }
+          if (this._sceneGeneration !== loadGeneration) {
+            if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
+              decoded.geometry.dispose();
+            }
+            disposeAllStaged();
+            return this._snapshotCounts();
+          }
+          if (decoded && decoded.geometry) {
+            stagedGeometries.set(partKey, {
+              partNumber,
+              geometry: decoded.geometry,
+              curves: decoded.curves || null,
+              summary: decoded.summary || null,
+              material: null,
+            });
+          }
+        } catch (err) {
+          if (isCancelled()) {
+            disposeAllStaged();
+            return cancelledResult();
+          }
+          if (this._sceneGeneration !== loadGeneration) {
+            disposeAllStaged();
+            return this._snapshotCounts();
+          }
+          failedParts.add(partKey);
+          failedPartDetails.set(partKey, formatDecodeError(err));
+          console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
+        }
+      } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
+        try {
+          const bytes = await catEntry.getBytes();
+          if (isCancelled()) {
+            disposeAllStaged();
+            return cancelledResult();
+          }
+          if (this._sceneGeneration !== loadGeneration) {
+            disposeAllStaged();
+            return this._snapshotCounts();
+          }
+          if (bytes && bytes.length > 0) {
+            const decoded = decodeFn(bytes);
+            if (decoded && decoded.vertices && decoded.triangles) {
+              const geometry = buildBufferGeometry(
+                decoded.vertices,
+                decoded.triangles,
+                decoded.triColors || null,
+              );
+              const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
+              if (decoded.mass_properties && decoded.summary && !decoded.summary.mass_properties) {
+                decoded.summary.mass_properties = decoded.mass_properties;
+              }
+              const mat = geometry.getAttribute("color")
+                ? createDefaultAssemblyMaterial({ color: 0xffffff, vertexColors: true })
+                : null;
+              stagedGeometries.set(partKey, {
+                partNumber,
+                geometry,
+                curves,
+                summary: decoded.summary || null,
+                material: mat,
+              });
+            }
+          }
+        } catch (err) {
+          if (isCancelled()) {
+            disposeAllStaged();
+            return cancelledResult();
+          }
+          if (this._sceneGeneration !== loadGeneration) {
+            disposeAllStaged();
+            return this._snapshotCounts();
+          }
+          failedParts.add(partKey);
+          failedPartDetails.set(partKey, formatDecodeError(err));
+          console.warn(`Failed to decode part "${partNumber}":`, err);
+        }
+      }
+
+      if (isCancelled()) {
+        disposeAllStaged();
+        return cancelledResult();
+      }
+      options.onProgress?.({ completed: index + 1, total: uniquePartNumbers.length, partNumber });
+      if (nowMs() - sliceStart >= frameBudgetMs) {
+        await yieldToMacrotask();
+        sliceStart = nowMs();
+      }
+    }
+
+    if (isCancelled()) {
+      disposeAllStaged();
+      return cancelledResult();
+    }
+    if (this._sceneGeneration !== loadGeneration) {
+      disposeAllStaged();
+      return this._snapshotCounts();
+    }
+
+    // 3. Commit newly decoded geometries into GeometryPool without touching existing entries
+    for (const item of stagedGeometries.values()) {
+      this.registerGeometry(
+        item.partNumber,
+        item.geometry,
+        item.curves,
+        item.summary,
+        item.material,
+      );
+    }
+    stagedGeometries.clear();
+
+    // 4. Update only affected instances in the scene graph
+    const updatedInstanceNames = [];
+    for (const record of productDoc.instances) {
+      const partKey = normalizePartNumber(record.part_number).toLowerCase();
+      if (!candidateKeys.has(partKey)) continue;
+
+      const existing = this.instances.get(record.instance_name);
+      const curStatus = existing?.userData?.placementStatus ?? null;
+      if (
+        existing &&
+        curStatus !== STATUS_UNRESOLVED &&
+        curStatus !== STATUS_UNDECODABLE
+      ) {
+        continue;
+      }
+
+      let status = record.placement_status || STATUS_PLACED;
+      let classificationDetail = record.classification_detail || null;
+      if (!this.geometryPool.has(record.part_number)) {
+        if (failedParts.has(partKey)) {
+          status = STATUS_UNDECODABLE;
+          const decodeErr = failedPartDetails.get(partKey);
+          classificationDetail = classificationDetail
+            ? `${classificationDetail}; part decode failed: ${decodeErr}`
+            : `part decode failed: ${decodeErr}`;
+        } else if (status !== STATUS_UNDECODABLE) {
+          status = STATUS_UNRESOLVED;
+        }
+      }
+
+      if (existing) {
+        this.root.remove(existing);
+      }
+
+      this.addInstance(
+        {
+          ...record,
+          placement_status: status,
+          classification_detail: classificationDetail,
+        },
+        { _skipBoundsRecompute: true },
+      );
+      updatedInstanceNames.push(record.instance_name);
+    }
+
+    // 5. Re-apply active exploded offset & ghosting, then recompute bounds/centroid once
+    if (this.explodedScale > 0) {
+      this.assemblyCentroid.copy(computeAssemblyCentroid(this.instances, "positions"));
+      this.setExplodedScale(this.explodedScale);
+    }
+    if (this.ghostedTargetId) {
+      this.ghostOthers(this.ghostedTargetId, true);
+    }
+    this._recomputeBoundsAndCentroid();
+
+    // 6. Schedule lazy crease-edge generation for newly added pool entries only
+    if (this.edgesEnabled) {
+      this._schedulePendingEdges();
+    }
+
+    return {
+      ...this._snapshotCounts(),
+      updatedInstanceNames,
     };
   }
 
