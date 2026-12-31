@@ -127,3 +127,52 @@ def test_home_pages_toggle_inert_on_float_cta() -> None:
     assert "document.activeElement === cta" in js, f"focus handoff missing in {HOME_JS}"
     assert '<script src="home.js"></script>' in INDEX_EN.read_text(encoding="utf-8")
     assert '<script src="../home.js"></script>' in INDEX_ES.read_text(encoding="utf-8")
+
+
+def test_skip_link_stacking_tokens_and_layer_order() -> None:
+    style_css = STYLE_CSS.read_text(encoding="utf-8")
+    viewer_css = VIEWER_CSS.read_text(encoding="utf-8")
+
+    root_block = re.search(r":root\s*\{([^}]+)\}", style_css)
+    assert root_block is not None, ":root block missing in site/style.css"
+    root_body = root_block.group(1)
+
+    tokens: dict[str, int] = {}
+    for name in (
+        "--z-float",
+        "--z-nav",
+        "--z-nav-overlay",
+        "--z-skip",
+        "--z-modal",
+        "--z-export-modal",
+    ):
+        m = re.search(rf"{re.escape(name)}\s*:\s*(\d+)\s*;", root_body)
+        assert m is not None, f"{name} token missing in :root of site/style.css"
+        tokens[name] = int(m.group(1))
+
+    assert tokens["--z-skip"] > tokens["--z-nav"], "--z-skip must stack above --z-nav"
+    assert tokens["--z-skip"] > tokens["--z-nav-overlay"], (
+        "--z-skip must stack above --z-nav-overlay"
+    )
+    assert tokens["--z-skip"] < 100, "--z-skip must remain below viewer modals (< 100)"
+
+    modal_backdrop = re.search(r"\.modal-backdrop\s*\{[^}]*z-index:\s*(\d+)", viewer_css)
+    export_modal = re.search(r"\.export-modal\s*\{[^}]*z-index:\s*(\d+)", viewer_css)
+    assert modal_backdrop is not None and export_modal is not None
+    assert tokens["--z-skip"] < int(modal_backdrop.group(1))
+    assert tokens["--z-skip"] < int(export_modal.group(1))
+
+    skip_rule = re.search(r"\.skip\s*\{([^}]+)\}", style_css)
+    assert skip_rule is not None
+    skip_body = skip_rule.group(1)
+    assert "position: fixed" in skip_body
+    assert "z-index: var(--z-skip)" in skip_body
+    assert "border: 1px solid var(--control-edge)" in skip_body
+
+    assert re.search(r"nav\.top\s*\{[^}]*z-index:\s*var\(--z-nav\)", style_css)
+    assert re.search(r"nav\.top \.nav-pop\s*\{[^}]*z-index:\s*var\(--z-nav-overlay\)", style_css)
+    assert re.search(
+        r"nav\.top \.drawer-panel\s*\{[^}]*z-index:\s*var\(--z-nav-overlay\)", style_css
+    )
+    assert re.search(r"\.float-cta\s*\{[^}]*z-index:\s*var\(--z-float\)", style_css)
+
