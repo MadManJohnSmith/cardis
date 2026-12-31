@@ -275,16 +275,108 @@ test("buildDirectLink and buildEmbedUrl handle URL-loaded models, samples, and E
   );
 });
 
+test("formatSectionCut, buildDirectLink, and buildEmbedUrl carry multi-axis and flipped cuts", () => {
+  const pose = { az: 0.5, pol: 1.1, radius: 10, target: [1, 2, 3], up: [0, 0, 1] };
+  const multiCutState = {
+    open: true,
+    showPlanes: true,
+    axes: {
+      x: { enabled: true, flipped: true, slider: 580, offset: null },
+      y: { enabled: false, flipped: false, slider: 500, offset: null },
+      z: { enabled: true, flipped: false, slider: 420, offset: null },
+    },
+  };
+
+  assert.equal(formatSectionCut(multiCutState), "-x:580,z:420");
+  assert.equal(formatSectionCut({ ...multiCutState, open: false }), null);
+  assert.equal(formatSectionCut("-x:580,z:420"), "-x:580,z:420");
+  assert.equal(formatSectionCut("invalid"), null);
+
+  // Remote hash direct link carries multi-axis cut + orthographic projection
+  const directRemote = buildDirectLink({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { models: ["https://cdn.example/part.CATPart"] },
+    pose,
+    cut: multiCutState,
+    projection: "orthographic",
+    includeCamera: true,
+    includeCut: true,
+  });
+  const parsedDirect = parseViewerHash(new URL(directRemote).hash);
+  assert.equal(parsedDirect.cut, "-x:580,z:420");
+  assert.equal(parsedDirect.proj, "ortho");
+
+  // Sample query direct link carries multi-axis cut
+  const directSample = buildDirectLink({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { sample: "box.sample" },
+    pose,
+    cut: multiCutState,
+    includeCamera: true,
+    includeCut: true,
+  });
+  assert.equal(new URL(directSample).searchParams.get("cut"), "-x:580,z:420");
+
+  // Embed URL carries multi-axis cut for both remote hash and query sources
+  const embedRemote = buildEmbedUrl({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { models: ["https://cdn.example/part.CATPart"] },
+    pose,
+    cut: multiCutState,
+    includeCamera: true,
+    includeCut: true,
+  });
+  const parsedEmbed = parseViewerHash(new URL(embedRemote).hash);
+  assert.equal(parsedEmbed.cut, "-x:580,z:420");
+
+  const embedSample = buildEmbedUrl({
+    pageUrl: "https://cardis.example/es/viewer.html",
+    shareSource: { sample: "box.sample" },
+    pose,
+    cut: multiCutState,
+    includeCamera: false,
+    includeCut: true,
+  });
+  const embedSampleUrl = new URL(embedSample);
+  assert.equal(embedSampleUrl.pathname, "/viewer/embed.html");
+  assert.equal(embedSampleUrl.searchParams.get("cut"), "-x:580,z:420");
+});
+
 test("buildEmbedSnippet sanitizes URLs and escapes HTML attribute injection attempts", () => {
   assert.equal(escapeHtmlAttr('a"b<c>&\'d'), "a&quot;b&lt;c&gt;&amp;&#39;d");
 
-  const snippet = buildEmbedSnippet(
-    'https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart',
-  );
+  const embedUrl =
+    "https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart";
+  const snippet = buildEmbedSnippet(embedUrl);
   assert.equal(
     snippet,
-    '<iframe\n  src="https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart"\n  width="100%" height="480" frameborder="0"></iframe>',
+    '<iframe\n  src="https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart"\n  title="CARDIS 3D model viewer"\n  width="100%" height="480" frameborder="0"></iframe>',
   );
+
+  // Custom title is trimmed and emitted
+  const customTitle = buildEmbedSnippet(embedUrl, { title: "  Submarine S42 Hull  " });
+  assert.equal(
+    customTitle,
+    '<iframe\n  src="https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart"\n  title="Submarine S42 Hull"\n  width="100%" height="480" frameborder="0"></iframe>',
+  );
+
+  // Blank or whitespace-only titles fall back to the default accessible name
+  for (const blank of ["", "   ", "\t\n", null, undefined]) {
+    const fallback = buildEmbedSnippet(embedUrl, { title: blank });
+    assert.equal(fallback.includes('title="CARDIS 3D model viewer"'), true);
+  }
+
+  // Title attribute escapes HTML special characters and prevents attribute injection
+  const escapedTitle = buildEmbedSnippet(embedUrl, {
+    title: 'Bracket "A" <1> & \'2\' onload="alert(1)"',
+  });
+  assert.equal(
+    escapedTitle.includes(
+      'title="Bracket &quot;A&quot; &lt;1&gt; &amp; &#39;2&#39; onload=&quot;alert(1)&quot;"',
+    ),
+    true,
+  );
+  assert.equal(escapedTitle.includes('onload="alert(1)"'), false);
 
   // Injection attempt in hash gets percent-encoded by URL and attribute-escaped
   const crafted = buildEmbedSnippet(
