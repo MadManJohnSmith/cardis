@@ -127,3 +127,37 @@ def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
         assert footer is not None, path
         assert '<p class="foot-head">' in footer.group(0), path
         assert "<h4" not in footer.group(0), path
+
+
+def test_licensing_form_has_field_cues_noscript_preview_and_copy_buttons() -> None:
+    chrome = _module()
+    expectations = {
+        "licensing.html": ("(Optional)", "Copy inquiry draft", "Copy email address"),
+        "es/licensing.html": ("(Opcional)", "Copiar borrador", "Copiar correo"),
+    }
+    for path, (opt_cue, copy_draft, copy_email) in expectations.items():
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert text.count('<span class="lic-req" aria-hidden="true">*</span>') >= 7, path
+        assert opt_cue in text, path
+        assert "<noscript>" in text and 'class="lic-noscript"' in text, path
+        assert 'id="inquiry-draft-preview"' in text, path
+        assert f'id="copy-inquiry-draft" type="button" disabled>{copy_draft}</button>' in text, path
+        assert f'id="copy-inquiry-email" type="button" disabled>{copy_email}</button>' in text, path
+
+
+def test_licensing_navigation_and_homepage_explore_card() -> None:
+    chrome = _module()
+    en_home = (chrome.SITE / "index.html").read_text(encoding="utf-8")
+    assert 'href="licensing.html">Licensing</a>' in en_home
+    assert '<a href="licensing.html"><h3>Commercial licensing</h3>' in en_home
+
+    en_lic = (chrome.SITE / "licensing.html").read_text(encoding="utf-8")
+    assert 'class="active" aria-current="page" href="licensing.html">Licensing</a>' in en_lic
+
+    es_home = (chrome.SITE / "es/index.html").read_text(encoding="utf-8")
+    assert 'href="../es/licensing.html">Licencia</a>' in es_home
+    assert '<a href="licensing.html"><h3>Licencia comercial</h3>' in es_home
+
+    es_lic = (chrome.SITE / "es/licensing.html").read_text(encoding="utf-8")
+    assert 'class="active" aria-current="page" href="../es/licensing.html">Licencia</a>' in es_lic
+

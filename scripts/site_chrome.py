@@ -93,6 +93,10 @@ RESEARCH_NAV = {
     "es": [("results", "Resultados", "es/results.html"), ("exact-step", "STEP exacto", "exact-step.html"),
            ("evidence", "Evidencia", "evidence.html"), ("grind", "Progreso", "grind.html")],
 }
+LICENSING_NAV = {
+    "en": ("licensing", "Licensing", "licensing.html"),
+    "es": ("licensing", "Licencia", "es/licensing.html"),
+}
 TEXT = {
     "en": {"skip": "Skip to content", "site": "Site", "other": "Español", "theme": "Switch between light and dark",
            "research": "Research", "menu": "Menu",
@@ -255,16 +259,19 @@ def nav_block(path: str) -> str:
         f'<div class="nav-pop">{"".join(research_links)}</div>'
         f'</details>'
     )
+    lic_key, lic_label, lic_target = LICENSING_NAV[lang]
+    lic_cur = ' class="active" aria-current="page"' if lic_key == key else ""
+    licensing_link = f'<a{lic_cur} href="{_href(path, lic_target)}">{lic_label}</a>'
     gh_link = f'<a class="gh" href="{REPO}">GitHub</a>'
     other, other_lang = _pair(path)
     lang_link = f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>'
     home = _href(path, "es/index.html" if lang == "es" else "index.html")
-    desktop_links = "".join(primary) + research_menu + gh_link + lang_link
+    desktop_links = "".join(primary) + research_menu + licensing_link + gh_link + lang_link
     drawer = (
         f'<details class="nav-drawer">'
         f'<summary class="nav-toggle">{MENU_ICON}<span>{t["menu"]}</span></summary>'
         f'<div class="drawer-panel">'
-        f'<div class="drawer-primary">{"".join(primary)}</div>'
+        f'<div class="drawer-primary">{"".join(primary)}{licensing_link}</div>'
         f'<div class="drawer-group"><p class="drawer-label">{t["research"]}</p>{"".join(research_links)}</div>'
         f'<div class="drawer-util">{gh_link}{lang_link}</div>'
         f'</div></details>'
