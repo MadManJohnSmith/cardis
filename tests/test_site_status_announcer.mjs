@@ -392,6 +392,7 @@ function makeViewerHarness(lang) {
     'let currentMassSummary = null;',
     'let lastAnnouncedMassNotice = "";',
     'const sceneLoaderAnnounceState = { active: false, lastMilestone: -1, total: 0, title: "" };',
+    'let restoreCanvasFocusAfterLoader = false;',
     'let massUnit = "mm";',
     'let massMaterialId = "aluminum-6061";',
     'let massDensityGcm3 = 2.7;',
