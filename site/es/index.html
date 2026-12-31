@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CARDIS: abre archivos CATIA V5 sin CATIA</title>
-<meta name="cardis:translation-of" content="index.html c7eb423050428bc9">
+<meta name="cardis:translation-of" content="index.html 1478d7e95bae5352">
 <meta name="description" content="CARDIS lee archivos CATIA V5 .CATPart y .CATProduct sin CATIA. Ve piezas y ensambles en 3D en tu navegador, revisa sus detalles o exporta mallas. Libre y de código abierto.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -65,12 +65,12 @@
     <p class="section-sub">Un archivo CATIA empieza como bytes cerrados. CARDIS descifra qué significan, construye con ellos una malla y, en una línea de investigación, reconstruye el sólido exacto.</p>
     <div class="journey">
       <div class="stage">
-        <div class="art bytes" aria-label="Los primeros bytes de un archivo CATIA V5">
-          <div class="row"><span class="o">0</span><span class="m">56 35 5F 43 46 56 32 00</span></div>
-          <div class="row"><span class="o">8</span><span class="v">·· ·· ·· ·· ·· ·· ·· ··</span></div>
-          <div class="row"><span class="o">16</span><span class="k">FF FF FF FF FF FF FF FF</span></div>
-          <div class="row"><span class="o">24</span><span class="z">00 00 00 00</span></div>
-          <div class="row"><span class="o"></span><span class="o">"V5_CFV2" · dos desplazamientos · ff×8 · ceros</span></div>
+        <div class="art bytes" role="img" aria-label="Los primeros bytes de un archivo CATIA V5">
+          <div class="row" aria-hidden="true"><span class="o">0</span><span class="m">56 35 5F 43 46 56 32 00</span></div>
+          <div class="row" aria-hidden="true"><span class="o">8</span><span class="v">·· ·· ·· ·· ·· ·· ·· ··</span></div>
+          <div class="row" aria-hidden="true"><span class="o">16</span><span class="k">FF FF FF FF FF FF FF FF</span></div>
+          <div class="row" aria-hidden="true"><span class="o">24</span><span class="z">00 00 00 00</span></div>
+          <div class="row" aria-hidden="true"><span class="o"></span><span class="o">"V5_CFV2" · dos desplazamientos · ff×8 · ceros</span></div>
         </div>
         <div class="n"><span data-fig="l1.pct">99.66</span><small>%</small></div><h3>Bytes leídos</h3>
         <p><span data-fig="l1.clean">1,745</span> de <span data-fig="l1.total">1,751</span> archivos de prueba: nombre, versión, unidades y contenido. Arriba: la cabecera con la que abre todo archivo V5, como la registra la documentación del formato.</p>
