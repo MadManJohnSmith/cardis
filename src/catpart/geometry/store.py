@@ -105,7 +105,7 @@ def find_all(data, needle: bytes, start: int, end: int) -> list[int]:
 def block_name(data, blk: int) -> tuple[str, bool]:
     """Doc-type name from the block's CATUnicodeString header (G1/B1)."""
     bi = data.find(b"CATUnicodeString", blk, blk + 64)
-    if bi < 0:
+    if bi < 0 or bi + 24 > len(data):
         return "", False
     if (
         data[bi + 16 : bi + 22] != b"\xa0\x02\x00\x00\x00\x00"

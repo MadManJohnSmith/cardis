@@ -90,14 +90,16 @@ jobs:
               exit 1
               ;;
           esac
-      - name: Install pinned ruff
-        run: python -m pip install -e '.[lint]'
+      - name: Install lint and test dependencies
+        run: python -m pip install -e '.[lint,test]'
       - name: Ruff
         run: ruff check .
-      - name: Install test dependencies
-        run: python -m pip install -e '.[test]'
+      - name: Install pinned toolchain
+        # Before pytest -n auto: the workers would otherwise race to install it.
+        working-directory: port
+        run: rustup toolchain install
       - name: Pytest (corpus-free synthetic fixtures)
-        run: python -m pytest -q
+        run: python -m pytest -n auto -q
       - name: README links for PyPI (absolute; the committed README keeps relative ones)
         env:
           README_REF: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
