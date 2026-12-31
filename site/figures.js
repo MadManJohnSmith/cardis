@@ -35,6 +35,10 @@
     }
     if (prev) F["exact.prev"] = prev.count;
   }
+  if (base && base["parity-wasm-dev"]) {
+    var pw = base["parity-wasm-dev"];
+    F["parity.count"] = pw.count; F["parity.total"] = pw.total; F["parity.date"] = pw.measured;
+  }
   if (v2) {
     F["v2.pass"] = v2.l2.pass; F["v2.total"] = v2.l2.total; F["v2.pct"] = v2.l2.pct; F["v2.owners"] = v2.owners; F["v2.date"] = v2.timestamp.slice(0, 10);
   }

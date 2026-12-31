@@ -118,6 +118,9 @@ def expected_figures() -> dict[str, str]:
         "exact.count": num(base["exact-dev"]["count"]), "exact.total": num(base["exact-dev"]["total"]),
         "exact.pct": base["exact-dev"]["pct"], "exact.date": base["exact-dev"]["measured"],
         "exact.prev": num(prev["count"]),
+        "parity.count": num(base["parity-wasm-dev"]["count"]),
+        "parity.total": num(base["parity-wasm-dev"]["total"]),
+        "parity.date": base["parity-wasm-dev"]["measured"],
     }
 
 
@@ -622,7 +625,18 @@ README_PATHS = (REPO_ROOT / "README.md", REPO_ROOT / "README.es.md")
 
 #: The landing quotes no parity figure (dated, see the parity pins below) and
 #: no superseded run (dyn-125, N-401, dyn-890, dyn-930, dyn-936 and dyn-938 are on the exact STEP page); both READMEs do.
-SITE_QUOTES_NO = {"parity-rust", "parity-wasm", "exact-dev-dyn125", "exact-dev-n401", "exact-dev-dyn890", "exact-dev-dyn930", "exact-dev-dyn936", "exact-dev-dyn938"}
+SITE_QUOTES_NO = {
+    "parity-rust",
+    "parity-wasm",
+    "parity-wasm-dev",
+    "parity-rust-dev",
+    "exact-dev-dyn125",
+    "exact-dev-n401",
+    "exact-dev-dyn890",
+    "exact-dev-dyn930",
+    "exact-dev-dyn936",
+    "exact-dev-dyn938",
+}
 
 
 def baselines() -> dict[str, dict]:
@@ -646,10 +660,14 @@ def _flat(path: Path) -> str:
 
 def test_baselines_are_the_issue_set_with_sources_that_exist() -> None:
     base = baselines()
-    assert set(base) == {
-        "L1-dev", "L2-dev", "L3-decoded", "exact-dev", "exact-dev-dyn938", "exact-dev-dyn936", "exact-dev-dyn930", "exact-dev-dyn890", "exact-dev-n401", "exact-dev-dyn125",
-        "parity-rust", "parity-wasm",
+    expected_ids = {
+        "L1-dev", "L2-dev", "L3-decoded", "exact-dev", "exact-dev-dyn938", "exact-dev-dyn936",
+        "exact-dev-dyn930", "exact-dev-dyn890", "exact-dev-n401", "exact-dev-dyn125",
+        "parity-rust", "parity-wasm", "parity-wasm-dev",
     }
+    if "parity-rust-dev" in base:
+        expected_ids.add("parity-rust-dev")
+    assert set(base) == expected_ids
     for b in base.values():
         assert 0 <= b["count"] <= b["total"], b["id"]
         if b["metric"] == "L3":
@@ -664,20 +682,21 @@ def test_baselines_are_the_issue_set_with_sources_that_exist() -> None:
         if b["status"] == "superseded":
             assert base[b["superseded_by"]]["status"] == "current"
             assert base[b["superseded_by"]]["metric"] == b["metric"]
-    current = [b["metric"] for b in base.values() if b["status"] == "current"]
-    assert sorted(current) == sorted(["L1", "L2", "L3", "exact"])
+    current = {b["metric"] for b in base.values() if b["status"] == "current"}
+    assert {"L1", "L2", "L3", "exact"} <= current <= {"L1", "L2", "L3", "exact", "parity"}
 
 
 def test_parity_baselines_are_dated_not_current() -> None:
-    # The published parity is the 2026-11-29 run at 93760ce, never re-measured;
-    # dyn-829 later found Python != native Rust on 19 Dev parts.
+    # Full-corpus parity remains the 2026-11-29 run at 93760ce, marked dated.
+    # The resolved 2026-12-15 dyn-829 E5 planar mismatch note is no longer cited.
     base = baselines()
     for key in ("parity-rust", "parity-wasm"):
         b = base[key]
         assert (b["status"], b["measured"], b["commit"]) == ("dated", "2026-11-29", "93760ce"), key
-    stale = base["parity-rust"]["not_current"]
-    assert (REPO_ROOT / stale["path"]).is_file()
-    assert "1,362 of 1,381" in (REPO_ROOT / stale["path"]).read_text(encoding="utf-8")
+    assert "not_current" not in base["parity-rust"]
+    dev_wasm = base["parity-wasm-dev"]
+    assert re.fullmatch(r"[0-9a-f]{7,40}", dev_wasm["commit"])
+    assert re.fullmatch(r"[0-9a-f]{64}", dev_wasm["wasm_source_digest"])
 
 
 def test_fitness_baselines_are_the_last_accepted_row() -> None:
@@ -727,6 +746,11 @@ def test_exact_and_parity_baselines_are_their_committed_data() -> None:
     data = json.loads((REPO_ROOT / wasm["source"]["data"]).read_text(encoding="utf-8"))
     assert (data["outcomes"].get("match", 0), data["compared"]) == (wasm["count"], wasm["total"])
 
+    wasm_dev = base["parity-wasm-dev"]
+    with (REPO_ROOT / wasm_dev["source"]["data"]).open(newline="", encoding="utf-8") as handle:
+        dev_outcomes = [r["outcome"] for r in csv.DictReader(handle)]
+    assert (dev_outcomes.count("match"), len(dev_outcomes)) == (wasm_dev["count"], wasm_dev["total"])
+
 
 def test_site_and_both_readmes_quote_every_baseline() -> None:
     surfaces = {path.name: _flat(path) for path in (*README_PATHS, INDEX_PATH)}
@@ -741,3 +765,109 @@ def test_site_and_both_readmes_quote_every_baseline() -> None:
             assert f"{num(b['count'])}/{num(b['total'])}" in text, f"{name}: {b['id']} count missing"
             if b["pct"] != "100.00":
                 assert f"{b['pct']}%" in text, f"{name}: {b['id']} rate missing"
+
+
+_LIVE_VIEWER_CLAIM_PATTERNS = (
+    re.compile(r"the viewer on the site is that build", re.IGNORECASE),
+    re.compile(r"el visor del sitio es esa versi[oó]n", re.IGNORECASE),
+    re.compile(r"uses the same build that the\s+viewer on this site runs", re.IGNORECASE),
+    re.compile(r"usa la misma versi[oó]n que ejecuta el\s+visor de este sitio", re.IGNORECASE),
+)
+
+
+def _check_viewer_parity_claim(
+    base: dict[str, dict],
+    viewer_digest: str,
+    surfaces: dict[str, str],
+) -> list[str]:
+    """Verify published viewer parity claims against the embedded WASM source digest."""
+    errors: list[str] = []
+    dev_wasm = base.get("parity-wasm-dev")
+    if dev_wasm is None:
+        return ["fitness/baselines.json is missing parity-wasm-dev"]
+    recorded_digest = dev_wasm.get("wasm_source_digest")
+    status = dev_wasm.get("status")
+    digest_matches = recorded_digest == viewer_digest
+    if status == "current" and not digest_matches:
+        errors.append(
+            f"parity-wasm-dev is marked 'current' with wasm_source_digest={recorded_digest!r}, "
+            f"but site/viewer/pkg embeds {viewer_digest!r}; run Dev parity or mark it 'dated'"
+        )
+    if not digest_matches:
+        for name, text in surfaces.items():
+            for pattern in _LIVE_VIEWER_CLAIM_PATTERNS:
+                if pattern.search(text):
+                    errors.append(
+                        f"{name} claims the live viewer runs the verified parity build "
+                        f"({dev_wasm.get('commit')}), but site/viewer/pkg embeds {viewer_digest[:12]} "
+                        f"!= {str(recorded_digest)[:12]}"
+                    )
+    return errors
+
+
+def test_results_pages_and_docs_quote_dev_parity_baseline() -> None:
+    dev_wasm = baselines()["parity-wasm-dev"]
+    count_str = f"{num(dev_wasm['count'])}/{num(dev_wasm['total'])}"
+    pages = (
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "README.es.md",
+        REPO_ROOT / "docs" / "results.md",
+        RESULTS_PATH,
+        REPO_ROOT / "site" / "es" / "results.html",
+    )
+    for path in pages:
+        flat = _flat(path)
+        if path.suffix == ".html":
+            flat = re.sub(r"(\d)\s+de\s+(\d)", r"\1/\2", flat)
+        assert count_str in flat, f"{path.relative_to(REPO_ROOT)}: parity-wasm-dev count missing"
+        assert dev_wasm["measured"] in flat, f"{path.relative_to(REPO_ROOT)}: parity-wasm-dev date missing"
+        assert dev_wasm["commit"] in flat, f"{path.relative_to(REPO_ROOT)}: parity-wasm-dev commit missing"
+
+
+def test_live_viewer_parity_claim_matches_wasm_source_digest() -> None:
+    import os
+    import sys
+
+    if shutil.which("node") is None:
+        if os.environ.get("GEOMETRY_PARITY_REQUIRE") == "1":
+            pytest.fail("GEOMETRY_PARITY_REQUIRE=1 but node is not on PATH")
+        return
+
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import check_wasm_freshness as freshness  # noqa: E402
+
+    viewer_digest, err = freshness.read_wasm_digest(REPO_ROOT / "site" / "viewer" / "pkg")
+    assert err is None and viewer_digest is not None, err
+
+    surface_paths = (
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "README.es.md",
+        REPO_ROOT / "docs" / "results.md",
+        RESULTS_PATH,
+        REPO_ROOT / "site" / "es" / "results.html",
+    )
+    surfaces = {
+        str(p.relative_to(REPO_ROOT)): " ".join(_flat(p).split()) for p in surface_paths
+    }
+    errors = _check_viewer_parity_claim(baselines(), viewer_digest, surfaces)
+    assert not errors, "\n".join(errors)
+
+
+def test_viewer_parity_claim_guard_catches_stale_wasm_rebuild() -> None:
+    base = baselines()
+    recorded = base["parity-wasm-dev"]["wasm_source_digest"]
+    rebuilt_digest = "f" * 64 if recorded != "f" * 64 else "0" * 64
+
+    # 1. Rebuilding site/viewer/pkg while parity-wasm-dev is marked "current" fails.
+    current_base = {
+        **base,
+        "parity-wasm-dev": {**base["parity-wasm-dev"], "status": "current"},
+    }
+    assert _check_viewer_parity_claim(current_base, rebuilt_digest, {})
+
+    # 2. Claiming the live viewer runs the verified build when digests differ fails.
+    stale_surfaces = {"README.md": "1,381/1,381 Dev parts equal. The viewer on the site is that build"}
+    assert _check_viewer_parity_claim(base, rebuilt_digest, stale_surfaces)
+
+    # 3. Matching digest with status "current" and live viewer claim passes.
+    assert _check_viewer_parity_claim(current_base, recorded, stale_surfaces) == []

@@ -15,7 +15,11 @@ python scripts/agents/ab_run.py --base origin/main --head HEAD \
 - `--level l2` (default) runs R-EXPORT: the `catpart-export` seam scored by the
   L2 gate (`catpart.fitness.runner._measure_l2`). `--level exact` runs R-EXACT
   through `scripts/triage/exact_step_corpus_run.py` (Rules 1-3, the 300 s
-  per-part timeout), sharded with `--offset/--limit`. `--level both` runs both.
+  per-part timeout), sharded with `--offset/--limit`. `--level both` runs
+  `l2` and `exact`. `--level parity` compares Python export against native Rust
+  (`fidelity-cli export`) and shipped WASM (`scripts/wasm_parity_worker.mjs`)
+  on summary, PLY bytes, vertex/triangle buffers, `triColors`, and `error_class`.
+  `--level all` runs `l2`, `exact`, and `parity`.
 - `--runner vm` (default) runs each side with `cloud-build run` against the
   VM's corpus (`docs/agents/cloud-build.md`). `--runner local --corpus-root DIR`
   runs on this host, after checking each sample file's size and SHA-256
