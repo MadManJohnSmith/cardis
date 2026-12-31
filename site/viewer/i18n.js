@@ -285,8 +285,13 @@
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
   }
+  function isExplicitEnglish(el) {
+    if (!el || typeof el.getAttribute !== "function") return false;
+    var lang = el.getAttribute("lang");
+    return typeof lang === "string" && lang.trim().toLowerCase().indexOf("en") === 0;
+  }
   function trAttrs(el) {
-    if (el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE") return;
+    if (el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE" || isExplicitEnglish(el)) return;
     for (var i = 0; i < ATTRS.length; i++) {
       var name = ATTRS[i];
       var raw = el.getAttribute(name);
@@ -299,13 +304,14 @@
   }
   function walk(node) {
     if (node.nodeType === 3) {
+      if (isExplicitEnglish(node.parentNode)) return;
       var raw = node.nodeValue, trimmed = raw.trim();
       if (!trimmed) return;
       var done = tr(trimmed);
       if (done !== trimmed) node.nodeValue = raw.replace(trimmed, done);
       return;
     }
-    if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
+    if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE" || isExplicitEnglish(node)) return;
     trAttrs(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }

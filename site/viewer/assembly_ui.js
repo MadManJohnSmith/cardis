@@ -36,6 +36,7 @@ import {
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
 import { computeEulerDegrees } from "./assembly_scene.js";
+import { t } from "./i18n_helper.js";
 import {
   DEFAULT_DENSITY_GCM3,
   DEFAULT_MATERIAL_ID,
@@ -785,8 +786,9 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const selectedAttr = isSelected ? "true" : "false";
   const visPressedAttr = isVisible ? "true" : "false";
   const isoPressedAttr = isIsolated ? "true" : "false";
+  const browseLocaleOpts = { lang: options.lang, doc: options.doc };
   const browseHtml = isUnresolved
-    ? `<button class="inst-browse-btn" type="button" tabindex="-1" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" aria-label="Browse for missing part ${escapeHtml(pn || name)}" title="Browse for missing .CATPart file">Browse</button>`
+    ? `<button class="inst-browse-btn" type="button" tabindex="-1" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" aria-label="${escapeHtml(t("assembly.browseMissingPartAria", { part: pn || name }, browseLocaleOpts))}" title="${escapeHtml(t("assembly.browseMissingPartTitle", {}, browseLocaleOpts))}">${escapeHtml(t("assembly.browse", {}, browseLocaleOpts))}</button>`
     : "";
   const flatPreview = Boolean(options.flatPreview || instance.flat_preview || instance.is_flat_preview);
   const showPartNumber = !flatPreview || (pn && pn !== name);
@@ -1692,15 +1694,22 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   }
   // Inline Browse recovery button for unresolved instances (inside status gridcell)
   if (isUnresolved) {
+    const browseLocaleOpts = {
+      lang: options.lang,
+      doc: doc || (typeof document !== "undefined" ? document : null),
+    };
     const browseBtn = d.createElement("button");
     browseBtn.type = "button";
     browseBtn.className = "inst-browse-btn";
     browseBtn.setAttribute("tabindex", "-1");
     browseBtn.setAttribute("data-instance-id", name);
     browseBtn.setAttribute("data-part-number", pn);
-    browseBtn.setAttribute("aria-label", `Browse for missing part ${pn || name}`);
-    browseBtn.title = "Browse for missing .CATPart file";
-    browseBtn.textContent = "Browse";
+    browseBtn.setAttribute(
+      "aria-label",
+      t("assembly.browseMissingPartAria", { part: pn || name }, browseLocaleOpts),
+    );
+    browseBtn.title = t("assembly.browseMissingPartTitle", {}, browseLocaleOpts);
+    browseBtn.textContent = t("assembly.browse", {}, browseLocaleOpts);
     badgeCell.appendChild(browseBtn);
   }
   row.appendChild(badgeCell);
