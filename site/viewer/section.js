@@ -1,6 +1,8 @@
 /* Multi-axis X/Y/Z section-cut state, clipping-plane math, and URL sync.
    Pure ES module with zero external dependencies. */
 
+import { convertLength, normalizeUnit } from "./measure.js";
+
 export const SECTION_AXES = ["x", "y", "z"];
 export const SLIDER_MIN = 0;
 export const SLIDER_MAX = 1000;
@@ -34,13 +36,34 @@ export function createSectionState() {
 
 /**
  * Resets all three axes to default midpoint offsets, unflipped direction,
- * and default enablement (X active, Y/Z inactive), preserving panel open state.
+ * default enablement (X active, Y/Z inactive), and restores visible plane
+ * guides, while preserving panel open state.
  */
 export function resetSectionState(state) {
+  state.showPlanes = true;
   state.axes.x = { enabled: true, flipped: false, slider: SLIDER_MID, offset: null };
   state.axes.y = { enabled: false, flipped: false, slider: SLIDER_MID, offset: null };
   state.axes.z = { enabled: false, flipped: false, slider: SLIDER_MID, offset: null };
   return state;
+}
+
+/**
+ * Converts an internal model-unit offset (assumed mm) to the active display unit.
+ */
+export function offsetToDisplayUnit(offsetMm, unit = "mm") {
+  const n = Number(offsetMm);
+  if (!Number.isFinite(n)) return 0;
+  return convertLength(n, normalizeUnit(unit));
+}
+
+/**
+ * Converts a numeric offset entered in the active display unit back to canonical model units (mm).
+ */
+export function displayUnitToOffset(displayValue, unit = "mm") {
+  const n = Number(displayValue);
+  if (!Number.isFinite(n)) return 0;
+  const factor = convertLength(1, normalizeUnit(unit));
+  return n / factor;
 }
 
 /**
@@ -135,10 +158,18 @@ export function buildClippingPlanes(state, fit, THREE = null) {
   return planes;
 }
 
+function formatUrlOffset(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  const cleaned = Math.abs(n) < 1e-12 ? 0 : Number(n.toFixed(6));
+  return Object.is(cleaned, -0) ? "0" : String(cleaned);
+}
+
 /**
  * Encodes active section planes for the `cut` URL query parameter.
  * Single unflipped axis produces legacy-identical `x:500`.
  * Flipped axes prefix `-` (e.g. `-x:580`); multiple axes are comma-separated (`-x:580,z:420`).
+ * When an axis has an exact numeric `offset`, appends `@<offset>` (e.g. `x:573@14.5`).
  */
 export function encodeSectionCut(state) {
   if (!state || !state.open) return "";
@@ -147,14 +178,18 @@ export function encodeSectionCut(state) {
     const ax = state.axes[axis];
     if (!ax || !ax.enabled) continue;
     const s = Math.round(clamp(Number(ax.slider), SLIDER_MIN, SLIDER_MAX));
-    parts.push(`${ax.flipped ? "-" : ""}${axis}:${s}`);
+    const exact = typeof ax.offset === "number" && Number.isFinite(ax.offset)
+      ? formatUrlOffset(ax.offset)
+      : null;
+    parts.push(`${ax.flipped ? "-" : ""}${axis}:${s}${exact !== null ? `@${exact}` : ""}`);
   }
   return parts.join(",");
 }
 
 /**
  * Decodes a `cut` URL parameter into axis entries.
- * Supports both legacy single-plane `x:500` and multi-axis `-x:580,z:420`.
+ * Supports legacy tick-only tokens (`x:500`, `-x:580,z:420`) and exact-offset
+ * tokens (`x:573@14.5`, `-y:250@-150.25`).
  * Returns null if the parameter is empty or invalid.
  */
 export function decodeSectionCut(param) {
@@ -163,12 +198,18 @@ export function decodeSectionCut(param) {
   if (tokens.length === 0) return null;
   const parsed = {};
   for (const token of tokens) {
-    const m = /^(-)?([xyz]):(\d{1,4})$/.exec(token);
+    const m = /^(-)?([xyz]):(\d{1,4})(?:@(-?\d+(?:\.\d+)?))?$/.exec(token);
     if (!m) return null;
     const flipped = Boolean(m[1]);
     const axis = m[2];
     const slider = Math.min(Number(m[3]), SLIDER_MAX);
-    parsed[axis] = { enabled: true, flipped, slider, offset: null };
+    let offset = null;
+    if (m[4] !== undefined) {
+      const parsedOffset = Number(m[4]);
+      if (!Number.isFinite(parsedOffset)) return null;
+      offset = Object.is(parsedOffset, -0) ? 0 : parsedOffset;
+    }
+    parsed[axis] = { enabled: true, flipped, slider, offset };
   }
   return parsed;
 }

@@ -721,19 +721,19 @@ test("loading a second model resets section state and DOM controls without leaki
     fileInput.dispatchEvent({ type: "change" });
     await waitForLoadedFile("Second.CATPart");
 
-    // 4. Before reopening panel, state and controls must be reset to defaults (preserving showPlanes)
+    // 4. Before reopening panel, state and controls must be reset to defaults (restoring showPlanes)
     assert.equal(win.viewer.section.open, false);
-    assert.equal(win.viewer.section.showPlanes, false);
+    assert.equal(win.viewer.section.showPlanes, true);
     assert.equal(win.viewer.section.clippingPlanes, 0);
     assert.deepEqual(win.viewer.section.axes, {
-      x: { enabled: true, flipped: false, slider: 500 },
-      y: { enabled: false, flipped: false, slider: 500 },
-      z: { enabled: false, flipped: false, slider: 500 },
+      x: { enabled: true, flipped: false, slider: 500, offset: null },
+      y: { enabled: false, flipped: false, slider: 500, offset: null },
+      z: { enabled: false, flipped: false, slider: 500, offset: null },
     });
 
     assert.equal(sectionBtn.getAttribute("aria-pressed"), "false");
     assert.equal(sectionPanel.hidden, true);
-    assert.equal(sectionShowPlanes.checked, false);
+    assert.equal(sectionShowPlanes.checked, true);
     assert.equal(enableX.checked, true);
     assert.equal(enableY.checked, false);
     assert.equal(enableZ.checked, false);

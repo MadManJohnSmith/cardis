@@ -192,6 +192,7 @@
         <div class="section-panel-head">
           <h2 id="section-panel-title" class="section-panel-title">Section planes</h2>
           <div class="section-panel-actions">
+            <span id="section-unit-readout" class="section-unit-readout">Units: mm</span>
             <label class="section-show-planes">
               <input type="checkbox" id="section-show-planes" checked>
               <span>Show planes</span>
@@ -205,22 +206,35 @@
             <label for="section-enable-x" class="section-axis-label">X</label>
             <button type="button" id="section-flip-x" class="section-flip-btn" aria-pressed="false" aria-label="Flip X section plane">Flip</button>
             <input type="range" id="section-slider-x" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="X section plane offset">
-            <input type="number" id="section-offset-x" class="section-offset" step="any" value="0.0" aria-label="X section plane numeric offset">
+            <div class="section-offset-wrap">
+              <input type="number" id="section-offset-x" class="section-offset" step="any" value="0.0" aria-label="X section plane numeric offset">
+              <span id="section-unit-x" class="section-offset-unit" aria-hidden="true">mm</span>
+            </div>
           </div>
           <div class="section-row is-disabled" data-axis="y">
             <input type="checkbox" id="section-enable-y" class="section-enable" aria-label="Enable Y section plane">
             <label for="section-enable-y" class="section-axis-label">Y</label>
             <button type="button" id="section-flip-y" class="section-flip-btn" aria-pressed="false" aria-label="Flip Y section plane" disabled>Flip</button>
             <input type="range" id="section-slider-y" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="Y section plane offset" disabled>
-            <input type="number" id="section-offset-y" class="section-offset" step="any" value="0.0" aria-label="Y section plane numeric offset" disabled>
+            <div class="section-offset-wrap">
+              <input type="number" id="section-offset-y" class="section-offset" step="any" value="0.0" aria-label="Y section plane numeric offset" disabled>
+              <span id="section-unit-y" class="section-offset-unit" aria-hidden="true">mm</span>
+            </div>
           </div>
           <div class="section-row is-disabled" data-axis="z">
             <input type="checkbox" id="section-enable-z" class="section-enable" aria-label="Enable Z section plane">
             <label for="section-enable-z" class="section-axis-label">Z</label>
             <button type="button" id="section-flip-z" class="section-flip-btn" aria-pressed="false" aria-label="Flip Z section plane" disabled>Flip</button>
             <input type="range" id="section-slider-z" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="Z section plane offset" disabled>
-            <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Z section plane numeric offset" disabled>
+            <div class="section-offset-wrap">
+              <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Z section plane numeric offset" disabled>
+              <span id="section-unit-z" class="section-offset-unit" aria-hidden="true">mm</span>
+            </div>
           </div>
+        </div>
+        <div id="section-empty-notice" class="section-empty-notice" role="status" aria-live="polite" hidden>
+          <span class="section-empty-text">No section planes active — enable an axis to clip the model.</span>
+          <button id="section-enable-x-btn" type="button" class="section-reset-btn">Enable X</button>
         </div>
       </section>
       <div id="measure-list-box" class="measure-list-box" hidden>
