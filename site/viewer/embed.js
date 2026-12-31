@@ -9,8 +9,11 @@ import init, { decode_export, decode_product_structure } from "./pkg/port.js";
 import { createCadOrbit } from "./cadviews.js";
 import { ingestFiles } from "./ingest.js";
 import { buildS42FlatManifest, isS42Catalog } from "./submarine.js";
+import {
+  createFlatAssemblyCatalog,
+  loadFlatAssemblyManifest,
+} from "./flat_assembly_loader.js";
 import { AssemblyScene, buildBufferGeometry } from "./assembly_scene.js";
-import { createMeshPackReader } from "./flat_assembly_loader.js";
 import {
   applyDecodedCut,
   buildClippingPlanes,
@@ -312,90 +315,19 @@ async function loadAssemblyDoc(doc, catalog, title) {
 async function loadFlatAssembly(manifestPath) {
   clearScene();
   clearError();
-  const manifestUrl = new URL(manifestPath, window.location.href);
-  if (manifestUrl.origin !== window.location.origin) {
-    throw { error_class: "flat-assembly-error", detail: "flat assembly manifest must be same-origin" };
-  }
   setStatus("Loading assembly preview…");
-  const response = await fetch(manifestUrl);
-  if (!response.ok) {
-    throw { error_class: "remote-http-error", detail: `Manifest fetch failed: HTTP ${response.status}` };
-  }
-  const manifest = await response.json();
-  if (
-    manifest.schema !== "catpart-viewer-flat-assembly-v1" ||
-    manifest.coordinate_frame !== "mesh-assembly-world" ||
-    !Array.isArray(manifest.instances) || manifest.instances.length === 0
-  ) {
-    throw { error_class: "flat-assembly-error", detail: "Invalid flat assembly manifest." };
-  }
-
-  const meshPackConsumers = new Map();
-  for (const record of manifest.instances) {
-    if (typeof record?.mesh_url === "string" && Number.isSafeInteger(record.mesh_offset)) {
-      const packUrl = new URL(record.mesh_url, manifestUrl);
-      if (packUrl.origin !== manifestUrl.origin) {
-        throw { error_class: "flat-assembly-error", detail: "flat assembly mesh must be same-origin" };
-      }
-      meshPackConsumers.set(packUrl.href, (meshPackConsumers.get(packUrl.href) || 0) + 1);
-    }
-  }
-  const meshPackReader = createMeshPackReader({
-    manifestUrl,
-    meshPacks: manifest.mesh_packs,
-    meshPackConsumers,
+  const { manifestUrl, manifest } = await loadFlatAssemblyManifest({
+    manifestPath,
+    baseUrl: window.location.href,
+    origin: window.location.origin,
   });
-  const { readMeshPack } = meshPackReader;
 
+  const { catalog, dispose } = createFlatAssemblyCatalog({
+    manifest,
+    manifestUrl,
+    buildGeometry: buildBufferGeometry,
+  });
   try {
-    const entries = new Map();
-    for (const record of manifest.instances) {
-      entries.set(record.part_number, {
-        ...(typeof record.source_url === "string" ? {
-          getBytes: async () => {
-            const u = new URL(record.source_url, manifestUrl);
-            if (u.origin !== manifestUrl.origin) throw new Error("same-origin required");
-            const r = await fetch(u);
-            if (!r.ok) throw new Error(`part fetch failed: ${r.status}`);
-            return new Uint8Array(await r.arrayBuffer());
-          },
-        } : {}),
-        ...(typeof record.mesh_url === "string" ? {
-          getGeometry: async () => {
-            const meshUrl = new URL(record.mesh_url, manifestUrl);
-            if (meshUrl.origin !== manifestUrl.origin) {
-              throw { error_class: "flat-assembly-error", detail: "flat assembly mesh must be same-origin" };
-            }
-            const vertexBytes = record.vertex_count * 3 * Float32Array.BYTES_PER_ELEMENT;
-            const indexBytes = record.triangle_count * 3 * Uint32Array.BYTES_PER_ELEMENT;
-            let buf;
-            let baseOffset = 0;
-            if (Number.isSafeInteger(record.mesh_offset)) {
-              buf = await readMeshPack(meshUrl);
-              baseOffset = record.mesh_offset;
-            } else {
-              const r = await fetch(meshUrl);
-              if (!r.ok) throw new Error(`mesh fetch failed: ${r.status}`);
-              buf = await r.arrayBuffer();
-            }
-            const vOff = baseOffset;
-            const iOff = baseOffset + vertexBytes;
-            const vertices = vOff % 4 === 0
-              ? new Float32Array(buf, vOff, record.vertex_count * 3)
-              : new Float32Array(buf.slice(vOff, vOff + vertexBytes));
-            const triangles = iOff % 4 === 0
-              ? new Uint32Array(buf, iOff, record.triangle_count * 3)
-              : new Uint32Array(buf.slice(iOff, iOff + indexBytes));
-            return {
-              geometry: buildBufferGeometry(vertices, triangles),
-              summary: { vertex_count: record.vertex_count, triangle_count: record.triangle_count },
-            };
-          },
-        } : {}),
-      });
-    }
-
-    const catalog = { resolvePart: (name) => entries.get(name) || null };
     viewerState.mode = "assembly";
     viewerState.status = "decoding";
     viewerState.fileName = manifest.title || "flat assembly";
@@ -414,7 +346,7 @@ async function loadFlatAssembly(manifestPath) {
       },
     });
   } finally {
-    meshPackReader.dispose();
+    dispose();
   }
   const sphere = assemblyScene.computeBoundingSphere("world");
   orbit.setPreset("iso", {

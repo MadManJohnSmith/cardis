@@ -787,10 +787,13 @@ export function escapeHtmlAttr(value) {
  * attribute values so no untrusted markup can be injected.
  *
  * @param {string} embedUrl
- * @param {{ width?: string, height?: string }} [opts]
+ * @param {{ width?: string, height?: string, title?: string }} [opts]
  * @returns {string}
  */
-export function buildEmbedSnippet(embedUrl, { width = "100%", height = "480" } = {}) {
+export function buildEmbedSnippet(
+  embedUrl,
+  { width = "100%", height = "480", title = "CARDIS 3D model viewer" } = {},
+) {
   let parsed;
   try {
     parsed = new URL(String(embedUrl));
@@ -801,7 +804,8 @@ export function buildEmbedSnippet(embedUrl, { width = "100%", height = "480" } =
     throw new RemoteFetchError("invalid-url-scheme", "Embed URL must use https: or http:.");
   }
   const safeSrc = escapeHtmlAttr(parsed.toString());
+  const safeTitle = escapeHtmlAttr(String(title ?? "").trim() || "CARDIS 3D model viewer");
   const safeWidth = escapeHtmlAttr(String(width).replace(/[^0-9%pxa-zA-Z]/g, "") || "100%");
   const safeHeight = escapeHtmlAttr(String(height).replace(/[^0-9%pxa-zA-Z]/g, "") || "480");
-  return `<iframe\n  src="${safeSrc}"\n  width="${safeWidth}" height="${safeHeight}" frameborder="0"></iframe>`;
+  return `<iframe\n  src="${safeSrc}"\n  title="${safeTitle}"\n  width="${safeWidth}" height="${safeHeight}" frameborder="0"></iframe>`;
 }
