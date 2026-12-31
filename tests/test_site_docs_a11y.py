@@ -65,3 +65,33 @@ def test_doc_pane_programmatic_heading_focus_visible_styles() -> None:
     assert '.doc-pane [tabindex="-1"]:focus-visible' in css
     focus_visible_rule = css.split('.doc-pane [tabindex="-1"]:focus-visible', 1)[1].split("}", 1)[0]
     assert "outline:" in focus_visible_rule
+
+
+@pytest.mark.parametrize(
+    ("page_path", "expected_label", "expect_lang_en"),
+    [
+        (RESULTS_HTML, "Sections", False),
+        (RESULTS_ES_HTML, "Secciones", True),
+    ],
+)
+def test_results_pages_adopt_sticky_toc_drawer(
+    page_path: Path, expected_label: str, expect_lang_en: bool
+) -> None:
+    html = page_path.read_text(encoding="utf-8")
+    assert '<aside class="toc-wrap">' in html
+    assert '<details class="toc-drawer" id="toc-drawer">' in html
+    assert '<summary class="toc-summary">' in html
+    assert f'<span class="toc-summary-label">{expected_label}</span>' in html
+    assert 'class="toc-summary-current" id="toc-current"' in html
+    if expect_lang_en:
+        assert '<div id="toc" lang="en"></div>' in html
+        assert '<div id="doc-body" lang="en">' in html
+    else:
+        assert '<div id="toc"></div>' in html
+
+    results_js = RESULTS_JS.read_text(encoding="utf-8")
+    assert 'matchMedia("(min-width: 980px)")' in results_js
+    assert 'document.getElementById("toc-drawer")' in results_js
+    assert 'document.getElementById("toc-current")' in results_js
+    assert "window.MD.setActiveLink(" in results_js
+

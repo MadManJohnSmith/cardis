@@ -101,3 +101,82 @@ process.stdout.write(JSON.stringify({{ clsGrid: els["cls-grid"].innerHTML }}));
         assert rows, f"No tbody rows in {expected_id}"
         for row in rows:
             assert re.match(r'^<th scope="row">[^<]+</th><td class="n">[^<]+</td><td>.*</td>$', row)
+
+
+def test_grind_chart_thins_date_ticks_and_clears_baseline_label() -> None:
+    html = GRIND_HTML.read_text(encoding="utf-8")
+    scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
+    assert len(scripts) >= 3, "Expected grind chart inline script"
+    chart_js = scripts[2]
+
+    history_path = REPO_ROOT / "fitness" / "history.jsonl"
+    runs = []
+    for line in history_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        row = json.loads(line)
+        if not row.get("accepted"):
+            continue
+        l2 = row.get("scalars", {}).get("L2")
+        if l2 is None:
+            continue
+        runs.append(
+            {
+                "timestamp": row["timestamp"],
+                "l2": {
+                    "dev": {"pct": round(l2["dev"]["rate"] * 100, 2)},
+                    "held-out": {"pct": round(l2["held-out"]["rate"] * 100, 2)},
+                },
+            }
+        )
+    assert len(runs) == 38
+
+    harness = f"""
+const chartEl = {{ innerHTML: "" }};
+global.window = {{ FITNESS_HISTORY: {{ runs: {json.dumps(runs)} }} }};
+global.document = {{
+  getElementById: (id) => (id === "chart" ? chartEl : null),
+}};
+{chart_js}
+process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML }}));
+"""
+    done = subprocess.run(
+        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    svg = json.loads(done.stdout)["svg"]
+
+    # All 38 accepted L2 points remain plotted on both Dev and Held-out series.
+    circles = re.findall(r"<circle\b", svg)
+    assert len(circles) == 76
+
+    # X-axis date ticks (at y="310") are thinned to 6..8 non-overlapping MM-DD labels.
+    tick_matches = re.findall(
+        r'<text x="([0-9.]+)" y="310" text-anchor="(start|middle|end)"[^>]*>(\d\d-\d\d)</text>',
+        svg,
+    )
+    assert 6 <= len(tick_matches) <= 8, f"Expected 6-8 date ticks, got {len(tick_matches)}: {tick_matches}"
+    dates = [m[2] for m in tick_matches]
+    xs = [float(m[0]) for m in tick_matches]
+    assert dates[0] == "11-10"
+    assert dates[-1] == "12-26"
+    assert tick_matches[0][1] == "start"
+    assert tick_matches[-1][1] == "end"
+    for prev_d, cur_d in zip(dates, dates[1:]):
+        assert prev_d != cur_d, f"Consecutive duplicate date label: {dates}"
+    for prev_x, cur_x in zip(xs, xs[1:]):
+        assert cur_x - prev_x >= 110.0, f"Date labels too close: {cur_x - prev_x:.1f} < 110"
+
+    # Baseline label sits above the starting point and clear of the 0% grid line (y=286).
+    baseline_match = re.search(
+        r'<text x="([0-9.]+)" y="([0-9.]+)" text-anchor="start"[^>]*>baseline 5\.50%</text>',
+        svg,
+    )
+    assert baseline_match is not None, "Missing repositioned baseline 5.50% label"
+    bx, by = float(baseline_match.group(1)), float(baseline_match.group(2))
+    first_y = 18 + (320 - 18 - 34) * (1 - 5.50 / 100)
+    assert bx == 52.0
+    assert by < first_y
+    assert by < 286.0 - 10.0
+

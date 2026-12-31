@@ -222,16 +222,41 @@
       return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.4" style="fill:var(--card);stroke:' + color + '" stroke-width="2"/>';
     }).join("");
   };
-  var labels = l2.map(function (r, i) {
-    return '<text x="' + xs[i] + '" y="' + (H - 10) + '" text-anchor="middle" font-size="11" style="fill:var(--ink-faint)">' + r.timestamp.slice(5, 10) + '</text>';
+  var MIN_TICK_GAP = 110;
+  var lastIdx = l2.length - 1;
+  var tickIndices = [];
+  var lastDate = "";
+  for (var i = 0; i < lastIdx; i++) {
+    var d = l2[i].timestamp.slice(5, 10);
+    if (i === 0) {
+      tickIndices.push(i);
+      lastDate = d;
+      continue;
+    }
+    var prevX = xs[tickIndices[tickIndices.length - 1]];
+    if (xs[i] - prevX >= MIN_TICK_GAP && xs[lastIdx] - xs[i] >= MIN_TICK_GAP && d !== lastDate) {
+      tickIndices.push(i);
+      lastDate = d;
+    }
+  }
+  var endDate = l2[lastIdx].timestamp.slice(5, 10);
+  if (tickIndices.length > 1 && endDate === lastDate) {
+    tickIndices[tickIndices.length - 1] = lastIdx;
+  } else if (lastIdx > 0 && endDate !== lastDate) {
+    tickIndices.push(lastIdx);
+  }
+  var labels = tickIndices.map(function (idx) {
+    var anchor = idx === 0 ? "start" : (idx === lastIdx ? "end" : "middle");
+    return '<text x="' + xs[idx].toFixed(1) + '" y="' + (H - 10) + '" text-anchor="' + anchor + '" font-size="11" style="fill:var(--ink-faint)">' +
+      l2[idx].timestamp.slice(5, 10) + "</text>";
   }).join("");
 
-  var lastP = xy(l2[l2.length - 1].l2.dev.pct, l2.length - 1);
+  var lastP = xy(l2[lastIdx].l2.dev.pct, lastIdx);
   var firstP = xy(l2[0].l2.dev.pct, 0);
   var notes =
     '<text x="' + (lastP[0] - 10) + '" y="' + (lastP[1] - 12) + '" text-anchor="end" font-size="12.5" font-weight="700" style="fill:var(--link)">' +
-      l2[l2.length - 1].l2.dev.pct.toFixed(2) + '%</text>' +
-    '<text x="' + (firstP[0] + 8) + '" y="' + (firstP[1] + 18) + '" font-size="12" style="fill:var(--ink-dim)">baseline ' +
+      l2[lastIdx].l2.dev.pct.toFixed(2) + '%</text>' +
+    '<text x="' + (firstP[0] + 6) + '" y="' + (firstP[1] - 12) + '" text-anchor="start" font-size="12" style="fill:var(--ink-dim)">baseline ' +
       l2[0].l2.dev.pct.toFixed(2) + '%</text>';
 
   el.innerHTML =
