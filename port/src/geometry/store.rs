@@ -151,38 +151,8 @@ pub(crate) fn slice_clamped(data: &[u8], start: usize, end: usize) -> &[u8] {
 /// The twin's ``bytes.find``: the first ``needle`` occurrence in
 /// ``data[start:end]``, with the end bound clamped to the buffer
 /// (Python's ``find`` accepts an ``end`` past the buffer) and ``None``
-/// where Python returns -1. Boyer-Moore-Horspool with a full byte
-/// shift table (no runtime dependency; the corpus's largest file is
-/// ~120 MB and ``valid_blocks`` scans it whole).
-pub(crate) fn find(data: &[u8], needle: &[u8], start: usize, end: usize) -> Option<usize> {
-    let end = end.min(data.len());
-    if start >= end {
-        return None;
-    }
-    let n = needle.len();
-    if n == 0 {
-        return Some(start);
-    }
-    if end - start < n {
-        return None;
-    }
-    let mut shift = [n; 256];
-    for (i, &byte) in needle[..n - 1].iter().enumerate() {
-        shift[byte as usize] = n - 1 - i;
-    }
-    let mut pos = start + n - 1; // the window's last byte position
-    loop {
-        let window = pos + 1 - n;
-        if &data[window..window + n] == needle {
-            return Some(window);
-        }
-        let step = shift[data[pos] as usize];
-        if pos + step >= end {
-            return None;
-        }
-        pos += step;
-    }
-}
+/// where Python returns -1.
+pub(crate) use crate::bytes::find;
 
 /// Every occurrence of ``needle`` in ``data[start:end]``, in order —
 /// overlapping occurrences included, exactly the twin's

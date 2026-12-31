@@ -1,6 +1,7 @@
 //! Early-V5 B-rep chain: frame it and hand it to ``e5_planar`` — port
 //! of ``src/catpart/geometry/early_brep.py``.
 
+use crate::bytes::u32_le;
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
 use crate::geometry::store;
 use std::collections::HashSet;
@@ -11,10 +12,6 @@ const MAX_RECORDS: usize = 200_000;
 const MAX_PAYLOAD: usize = 1_000_000;
 /// The widest E5 reference token has 3 bytes.
 const MAX_ID: u32 = 1 << 24;
-
-fn u32_at(data: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
-}
 
 /// The E5 reference token for ``value``.
 fn compact(value: u32) -> Vec<u8> {
@@ -42,10 +39,10 @@ fn walk(data: &[u8], start: usize) -> (Vec<RawRecord>, bool) {
     let mut valid = true;
     let mut pos = start;
     while data.len() - pos >= 16 && data[pos + 6..pos + 12] == CHAIN_MARK {
-        let id = u32_at(data, pos);
+        let id = u32_le(data, pos);
         // At most MAX_PAYLOAD counts as valid, so a clamped length is refused
         // like the real one and the sum cannot wrap on wasm32.
-        let length = (u32_at(data, pos + 12) as usize).min(MAX_PAYLOAD + 1);
+        let length = (u32_le(data, pos + 12) as usize).min(MAX_PAYLOAD + 1);
         let end = pos + 21 + length;
         out.push(RawRecord {
             offset: pos,
@@ -96,11 +93,11 @@ fn split(body: &[u8]) -> Option<(Vec<u32>, &[u8])> {
     if body.len() < 9 || body[..4] != [0; 4] || !matches!(body[4], 0x00 | 0x80) {
         return None;
     }
-    let count = u32_at(body, 5) as usize;
+    let count = u32_le(body, 5) as usize;
     if count > (body.len() - 9) / 4 {
         return None;
     }
-    let refs: Vec<u32> = (0..count).map(|i| u32_at(body, 9 + 4 * i)).collect();
+    let refs: Vec<u32> = (0..count).map(|i| u32_le(body, 9 + 4 * i)).collect();
     if refs.iter().any(|&id| id >= MAX_ID) {
         return None;
     }
@@ -109,7 +106,7 @@ fn split(body: &[u8]) -> Option<(Vec<u32>, &[u8])> {
 
 /// The compact token of the u32 count at ``off``.
 fn compact_count(tail: &[u8], off: usize) -> Option<Vec<u8>> {
-    let value = u32_at(tail, off);
+    let value = u32_le(tail, off);
     (value < MAX_ID).then(|| compact(value))
 }
 
