@@ -2552,24 +2552,21 @@ impl EmitCtx<'_> {
         // only when it is <= PRIMARY_LOOP_AREA_REL of the store mesh's
         // area; a larger over-use is real surface and is kept as before,
         // counted and named.
-        if guard {
-            let area = loop_area(&tris, self.points);
-            if !st.guard.admit(&tris) {
-                if let Some(reference) = seam_area
-                    && area <= PRIMARY_LOOP_AREA_REL * reference
-                {
-                    st.primary_loop_skips += 1;
-                    return;
-                }
-                if self.relist_skip {
-                    st.relist_forced += 1;
-                    st.kept_loops += 1;
-                    st.kept_tris.extend(tris);
-                    return;
-                }
-                st.primary_loop_kept += 1;
-                st.guard.fold(&tris);
+        if guard && !st.guard.admit(&tris) {
+            if let Some(reference) = seam_area
+                && loop_area(&tris, self.points) <= PRIMARY_LOOP_AREA_REL * reference
+            {
+                st.primary_loop_skips += 1;
+                return;
             }
+            if self.relist_skip {
+                st.relist_forced += 1;
+                st.kept_loops += 1;
+                st.kept_tris.extend(tris);
+                return;
+            }
+            st.primary_loop_kept += 1;
+            st.guard.fold(&tris);
         }
         st.triangles.extend(tris);
     }
@@ -2979,16 +2976,14 @@ fn decode_rep_node(
 /// stage-3d ``unabsorbed`` classification with the per-rep residue
 /// named (fail-closed, no guessing).
 #[allow(clippy::too_many_arguments)]
-fn decode_per_rep(
+fn parse_per_rep(
     data: &[u8],
     lo: usize,
     hi: usize,
     groups: &[PoolGroup],
     n_missing: usize,
     n_pool: usize,
-    seam_area: Option<f64>,
-    relist_skip: bool,
-) -> Result<CompositeDecode, ExportError> {
+) -> Result<ParsedPerRep, ExportError> {
     let nodes = scan_token_nodes(data, lo, hi);
     let rep_nodes = rep_node_positions(&nodes, groups);
     // A paired node's flat law is gated on its OWN group's vertices;
@@ -3045,37 +3040,18 @@ fn decode_per_rep(
     }
     let positions: Vec<usize> = nodes.iter().map(|n| n.pos).collect();
     let mut points: Vec<(f64, f64, f64)> = Vec::new();
-    let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
-    let mut degenerate = 0u32;
-    let mut loops_exported = 0u32;
-    let mut loops_curve_entry = 0u32;
     let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
     let mut facet_candidates = 0usize;
     let mut facet_records = 0usize;
-    // N1 (2026-11-18 review): the per-rep paths export the extended
-    // family too, so the summary must name it like the single-rep path.
     let mut ext_records = 0usize;
-    let mut ext_triangles = 0usize;
-    let mut ext_declined = 0usize;
-    let mut ext_filtered = 0usize;
-    let mut repeated_vertex_filtered = 0u32;
-    // The primary-emit seam counters (per rep; summed at store level).
-    let mut primary_loop_skips = 0u32;
-    let mut relaxed_loops_accepted = 0u32;
-    let mut relaxed_loops_declined = 0u32;
-    let mut primary_loop_kept = 0u32;
     let mut write_count = 0usize;
     let mut table_bytes = 0usize;
     let mut element_decl = 0usize;
     let mut curve_entries = 0usize;
     let node_bytes: usize = decoded.values().map(|d| d.payload_len).sum();
     let mut reps_unexported: Vec<String> = Vec::new();
-    let mut reps_dup_pin: Vec<(usize, DupPin)> = Vec::new();
-    let mut kept_loop_tris: Vec<(u32, u32, u32)> = Vec::new();
-    let mut kept_loop_count = 0u32;
-    let mut relist_forced_total = 0u32;
-    let mut curves: Vec<Vec<(f64, f64, f64)>> = Vec::new();
     let mut space_offsets: Vec<usize> = Vec::new();
+    let mut parsed_reps: Vec<ParsedRep> = Vec::new();
     let mut reps_decoded = 0usize;
     let mut reps_exported = 0usize;
     for (k, group) in groups.iter().enumerate() {
@@ -3166,7 +3142,96 @@ fn decode_per_rep(
         }
         let base = points.len();
         space_offsets.push(base);
-        let tri_res = triangulate(&d.elements, &records, &ext_k, seam_area, relist_skip);
+        points.extend(d.pts.iter().copied());
+        facet_candidates += n_hdrs + ext_cands;
+        facet_records += records.len() + ext_k.len();
+        ext_records += ext_k.len();
+        write_count += d.write_count as usize;
+        table_bytes += d.table_bytes;
+        element_decl += d.elem as usize;
+        curve_entries += d.elements.len() - d.pts.len();
+        reps_exported += 1;
+        for rec in &records {
+            if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
+                && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
+            {
+                *skipped_markers.entry(rec.marker).or_insert(0) += 1;
+            }
+        }
+        parsed_reps.push(ParsedRep {
+            elements: d.elements.clone(),
+            records,
+            extended: ext_k,
+        });
+    }
+    if points.is_empty() {
+        return Err(ExportError::new(
+            UNDECODED_VARIANT,
+            format!(
+                "node list does not re-list the pool: {n_missing} of \
+                 {n_pool} pool vertices absent from the decoded point \
+                 region (unabsorbed variant; the per-rep decomposition \
+                 exports no rep: {})",
+                if reps_unexported.is_empty() {
+                    "no reps".to_string()
+                } else {
+                    reps_unexported.join("; ")
+                }
+            ),
+        ));
+    }
+    Ok(ParsedPerRep {
+        reps: parsed_reps,
+        points,
+        space_offsets,
+        node_bytes,
+        reps_decoded,
+        reps_exported,
+        reps_unexported,
+        skipped_markers,
+        facet_candidates,
+        facet_records,
+        ext_records,
+        write_count,
+        table_bytes,
+        element_decl,
+        curve_entries,
+    })
+}
+
+fn triangulate_per_rep(
+    parsed: &ParsedPerRep,
+    seam_area: Option<f64>,
+    relist_skip: bool,
+) -> CompositeDecode {
+    let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
+    let mut degenerate = 0u32;
+    let mut loops_exported = 0u32;
+    let mut loops_curve_entry = 0u32;
+    // N1 (2026-11-18 review): the per-rep paths export the extended
+    // family too, so the summary must name it like the single-rep path.
+    let mut ext_triangles = 0usize;
+    let mut ext_declined = 0usize;
+    let mut ext_filtered = 0usize;
+    let mut repeated_vertex_filtered = 0u32;
+    // The primary-emit seam counters (per rep; summed at store level).
+    let mut primary_loop_skips = 0u32;
+    let mut relaxed_loops_accepted = 0u32;
+    let mut relaxed_loops_declined = 0u32;
+    let mut primary_loop_kept = 0u32;
+    let mut reps_dup_pin: Vec<(usize, DupPin)> = Vec::new();
+    let mut kept_loop_tris: Vec<(u32, u32, u32)> = Vec::new();
+    let mut kept_loop_count = 0u32;
+    let mut relist_forced_total = 0u32;
+    let mut curves: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+    for (rep, &base) in parsed.reps.iter().zip(&parsed.space_offsets) {
+        let tri_res = triangulate(
+            &rep.elements,
+            &rep.records,
+            &rep.extended,
+            seam_area,
+            relist_skip,
+        );
         // The per-loop dup-pin weld (2026-11-18): the rep's dropped
         // loops were evaluated independently (pinnable + battery +
         // mesh guard). The welded ones merge at the store level below
@@ -3175,7 +3240,6 @@ fn decode_per_rep(
         if let Some(dp) = &tri_res.dup_pin {
             reps_dup_pin.push((base, dp.clone()));
         }
-        points.extend(d.pts.iter().copied());
         triangles.extend(
             tri_res
                 .triangles
@@ -3200,42 +3264,11 @@ fn decode_per_rep(
         // The §2.3 curve exposure: this exported rep's dropped loops'
         // pre-weld sequences (additive, outside Fidelity).
         for (_mk, _normal, loop_refs) in &tri_res.dropped_loops {
-            curves.push(curve_sequence(loop_refs, &d.elements));
+            curves.push(curve_sequence(loop_refs, &rep.elements));
         }
-        facet_candidates += n_hdrs + ext_cands;
-        facet_records += records.len() + ext_k.len();
-        ext_records += ext_k.len();
         ext_triangles += tri_res.extended_triangles as usize;
         ext_filtered += tri_res.extended_members_filtered as usize;
         ext_declined += tri_res.extended_declined as usize;
-        write_count += d.write_count as usize;
-        table_bytes += d.table_bytes;
-        element_decl += d.elem as usize;
-        curve_entries += d.elements.len() - d.pts.len();
-        reps_exported += 1;
-        for rec in &records {
-            if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
-                && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
-            {
-                *skipped_markers.entry(rec.marker).or_insert(0) += 1;
-            }
-        }
-    }
-    if points.is_empty() {
-        return Err(ExportError::new(
-            UNDECODED_VARIANT,
-            format!(
-                "node list does not re-list the pool: {n_missing} of \
-                 {n_pool} pool vertices absent from the decoded point \
-                 region (unabsorbed variant; the per-rep decomposition \
-                 exports no rep: {})",
-                if reps_unexported.is_empty() {
-                    "no reps".to_string()
-                } else {
-                    reps_unexported.join("; ")
-                }
-            ),
-        ));
     }
     // The dup-pin weld at the store level (2026-11-18, per loop):
     // every rep's dropped loops were evaluated independently; merge
@@ -3263,19 +3296,19 @@ fn decode_per_rep(
         primary_loop_relist_skips: None,
         primary_loop_relist_boundary: None,
         stage: "identity-per-rep",
-        element_decl,
-        node_points: points.len(),
-        curve_entries,
-        write_count: Some(write_count),
-        table_bytes: Some(table_bytes),
-        facet_candidates,
-        facet_records,
-        skipped_markers,
-        node_bytes,
-        reps_decoded: Some(reps_decoded),
-        reps_exported: Some(reps_exported),
-        reps_unexported: Some(reps_unexported.len()),
-        rep_reasons: Some(reps_unexported),
+        element_decl: parsed.element_decl,
+        node_points: parsed.points.len(),
+        curve_entries: parsed.curve_entries,
+        write_count: Some(parsed.write_count),
+        table_bytes: Some(parsed.table_bytes),
+        facet_candidates: parsed.facet_candidates,
+        facet_records: parsed.facet_records,
+        skipped_markers: parsed.skipped_markers.clone(),
+        node_bytes: parsed.node_bytes,
+        reps_decoded: Some(parsed.reps_decoded),
+        reps_exported: Some(parsed.reps_exported),
+        reps_unexported: Some(parsed.reps_unexported.len()),
+        rep_reasons: Some(parsed.reps_unexported.clone()),
         rep_laws: None,
         raw_start: None,
         raw_nice_rate: None,
@@ -3305,8 +3338,8 @@ fn decode_per_rep(
         curve_entry_split_skips: None,
         pool_vertices_unabsorbed_surplus: None,
     };
-    if ext_records > 0 {
-        info.extended_header_records = Some(ext_records);
+    if parsed.ext_records > 0 {
+        info.extended_header_records = Some(parsed.ext_records);
         info.extended_header_triangles = Some(ext_triangles);
         if ext_declined > 0 {
             info.extended_header_declined = Some(ext_declined);
@@ -3341,17 +3374,17 @@ fn decode_per_rep(
     // at the assembled mesh, where a rep's re-listing of an earlier
     // rep's facet is visible by COORDINATE identity (the entry point
     // applies the law to the mesh the store actually exports).
-    Ok(CompositeDecode {
+    CompositeDecode {
         kept_loop_tris,
         kept_loop_count,
         relist_forced: relist_forced_total,
-        points,
+        points: parsed.points.clone(),
         triangles,
         degenerate,
         info,
         curves,
-        space_offsets,
-    })
+        space_offsets: parsed.space_offsets.clone(),
+    }
 }
 
 // The emission guards moved to `super::mesh` (`EdgeGuard` — the ONE
@@ -4238,6 +4271,99 @@ fn mr_adoptable(decode: &CompositeDecode) -> bool {
 /// the pre-seam decode unchanged with ``primary_loop_seam_declined``
 /// naming the candidates (the dedup law's fail-closed discipline; no
 /// surface is lost for no L2 gain).
+struct ParsedTableWalk {
+    stage: &'static str,
+    elem_decl: u32,
+    elements: Vec<Element>,
+    points: Vec<(f64, f64, f64)>,
+    skip_slots: usize,
+    write_count: usize,
+    table_bytes: usize,
+    node_bytes: usize,
+    records: Vec<CompositeRecord>,
+    n_hdrs: usize,
+    extended: Vec<ExtendedFacetRecord>,
+    ext_candidates: usize,
+    skipped_markers: BTreeMap<u8, u32>,
+}
+
+struct ParsedRawArray {
+    elem_decl: u32,
+    elements: Vec<Element>,
+    points: Vec<(f64, f64, f64)>,
+    raw_info: RawInfo,
+    node_bytes: usize,
+    records: Vec<CompositeRecord>,
+    n_hdrs: usize,
+    extended: Vec<ExtendedFacetRecord>,
+    ext_candidates: usize,
+    skipped_markers: BTreeMap<u8, u32>,
+}
+
+struct ParsedRep {
+    elements: Vec<Element>,
+    records: Vec<CompositeRecord>,
+    extended: Vec<ExtendedFacetRecord>,
+}
+
+struct ParsedPerRep {
+    reps: Vec<ParsedRep>,
+    points: Vec<(f64, f64, f64)>,
+    space_offsets: Vec<usize>,
+    node_bytes: usize,
+    reps_decoded: usize,
+    reps_exported: usize,
+    reps_unexported: Vec<String>,
+    skipped_markers: BTreeMap<u8, u32>,
+    facet_candidates: usize,
+    facet_records: usize,
+    ext_records: usize,
+    write_count: usize,
+    table_bytes: usize,
+    element_decl: usize,
+    curve_entries: usize,
+}
+
+struct ParsedMixedWrite {
+    reps: Vec<ParsedRep>,
+    points: Vec<(f64, f64, f64)>,
+    space_offsets: Vec<usize>,
+    node_bytes: usize,
+    reps_decoded: usize,
+    reps_exported: usize,
+    reps_unexported: Vec<String>,
+    law_counts: RepLaws,
+    unabsorbed_surplus: usize,
+    skipped_markers: BTreeMap<u8, u32>,
+    facet_candidates: usize,
+    facet_records: usize,
+    ext_records: usize,
+    write_count: usize,
+    table_bytes: usize,
+    element_decl: usize,
+    curve_entries: usize,
+}
+
+enum ParsedStore {
+    TableWalk(ParsedTableWalk),
+    RawArray(ParsedRawArray),
+    PerRep(ParsedPerRep),
+    MixedWrite(ParsedMixedWrite),
+}
+
+fn triangulate_parsed_store(
+    parsed: &ParsedStore,
+    seam_area: Option<f64>,
+    relist_skip: bool,
+) -> CompositeDecode {
+    match parsed {
+        ParsedStore::TableWalk(tw) => triangulate_table_walk(tw, seam_area, relist_skip),
+        ParsedStore::RawArray(raw) => triangulate_raw_array(raw, seam_area, relist_skip),
+        ParsedStore::PerRep(pr) => triangulate_per_rep(pr, seam_area, relist_skip),
+        ParsedStore::MixedWrite(mw) => triangulate_mixedwrite(mw, seam_area, relist_skip),
+    }
+}
+
 pub fn decode_composite_store(
     data: &[u8],
     span: &StoreSpan,
@@ -4245,16 +4371,8 @@ pub fn decode_composite_store(
     kinds: &[Vec<u8>],
     allow_unrouted_elements: bool,
 ) -> Result<CompositeDecode, ExportError> {
-    let baseline = match decode_store_once(
-        data,
-        span,
-        groups,
-        kinds,
-        allow_unrouted_elements,
-        None,
-        false,
-    ) {
-        Ok(b) => b,
+    let parsed = match parse_composite_store(data, span, groups, kinds, allow_unrouted_elements) {
+        Ok(p) => p,
         Err(err) => {
             // Pool-less multi-region fallback (2026-11-24): stores whose
             // single-rep walk fails (e.g. no 01 06 pool + multi-node
@@ -4289,39 +4407,41 @@ pub fn decode_composite_store(
             return Err(err);
         }
     };
-    let area = mesh::mesh_area(&baseline.triangles, &baseline.points);
-    let seam = decode_store_once(
-        data,
-        span,
-        groups,
-        kinds,
-        allow_unrouted_elements,
-        Some(area),
-        false,
-    )?;
-    let skipped = seam.info.primary_loop_skips.unwrap_or(0);
-    let seam_kept = seam.info.primary_loop_kept.unwrap_or(0);
-    let mut chosen = if skipped > 0 && !mesh::mesh_stats(&seam.triangles).manifold {
-        // The seam fires ONLY where it resolves the store's over-use:
-        // a store whose mesh is still not manifold after the slivers
-        // are out keeps its exact pre-seam emission — no surface is
-        // lost for no L2 gain. The decline is named.
-        let mut info = baseline.info;
-        info.primary_loop_seam_declined = Some(skipped);
-        info.primary_loop_kept = seam.info.primary_loop_kept;
-        CompositeDecode {
-            kept_loop_tris: Vec::new(),
-            kept_loop_count: 0,
-            relist_forced: 0,
-            points: baseline.points,
-            triangles: baseline.triangles,
-            degenerate: baseline.degenerate,
-            info,
-            curves: baseline.curves,
-            space_offsets: baseline.space_offsets,
-        }
+    let baseline = triangulate_parsed_store(&parsed, None, false);
+    // When Pass 1 records zero refused primary loops (`primary_loop_kept == 0`),
+    // no loop ever entered the `!guard.admit(&tris)` branch where `seam_area` is
+    // consulted, so Pass 2 is guaranteed to produce bit-identical output and is
+    // skipped.
+    let (area, seam_kept, mut chosen) = if baseline.info.primary_loop_kept.unwrap_or(0) == 0 {
+        (None, 0u32, baseline)
     } else {
-        seam
+        let area = mesh::mesh_area(&baseline.triangles, &baseline.points);
+        let seam = triangulate_parsed_store(&parsed, Some(area), false);
+        let skipped = seam.info.primary_loop_skips.unwrap_or(0);
+        let seam_kept = seam.info.primary_loop_kept.unwrap_or(0);
+        let chosen = if skipped > 0 && !mesh::mesh_stats(&seam.triangles).manifold {
+            // The seam fires ONLY where it resolves the store's over-use:
+            // a store whose mesh is still not manifold after the slivers
+            // are out keeps its exact pre-seam emission — no surface is
+            // lost for no L2 gain. The decline is named.
+            let mut info = baseline.info;
+            info.primary_loop_seam_declined = Some(skipped);
+            info.primary_loop_kept = seam.info.primary_loop_kept;
+            CompositeDecode {
+                kept_loop_tris: Vec::new(),
+                kept_loop_count: 0,
+                relist_forced: 0,
+                points: baseline.points,
+                triangles: baseline.triangles,
+                degenerate: baseline.degenerate,
+                info,
+                curves: baseline.curves,
+                space_offsets: baseline.space_offsets,
+            }
+        } else {
+            seam
+        };
+        (Some(area), seam_kept, chosen)
     };
     // Stage-15 unordered-triangle dedup (see apply_unordered_dedup):
     // applied to the mesh the store ACTUALLY exports (the seam's
@@ -4343,11 +4463,11 @@ pub fn decode_composite_store(
     // the coordinate dedup).  It runs AFTER the dedup (each law sees
     // the mesh the previous one actually exports; the dedup's
     // committed outcomes are unchanged) and ONLY on the
-    // still-not-manifold residue: a third decode pass re-runs the
-    // emission with the refused above-sliver loops SKIPPED AT DECISION
-    // TIME (the S5 seam-max world), and its result is adopted ONLY
-    // when the candidate mesh is manifold AND its boundary-edge count
-    // does not grow against the chosen emission AND every skipped
+    // still-not-manifold residue: a third triangulation pass re-runs
+    // the emission with the refused above-sliver loops SKIPPED AT
+    // DECISION TIME (the S5 seam-max world), and its result is adopted
+    // ONLY when the candidate mesh is manifold AND its boundary-edge
+    // count does not grow against the chosen emission AND every skipped
     // loop's vertex coordinates survive in the candidate (the skin
     // signature; a unique-surface loop with its own apex coordinates
     // is declined) AND — L1.1 (#70, 2026-11-21) — the candidate is
@@ -4367,51 +4487,45 @@ pub fn decode_composite_store(
     let chosen_stats = mesh::mesh_stats(&chosen.triangles);
     if !chosen_stats.manifold
         && (seam_kept > 0 || chosen.info.primary_loop_kept.unwrap_or(0) > 0)
-        && let Ok(rel) = decode_store_once(
-            data,
-            span,
-            groups,
-            kinds,
-            allow_unrouted_elements,
-            Some(area),
-            true,
-        )
-        && !rel.triangles.is_empty()
+        && let Some(area) = area
     {
-        let cand_stats = mesh::mesh_stats(&rel.triangles);
-        let mut surviving: HashSet<(u64, u64, u64)> = HashSet::new();
-        for &(a, b, c) in &rel.triangles {
-            for i in [a, b, c] {
-                surviving.insert(vkey(rel.points[i as usize]));
+        let rel = triangulate_parsed_store(&parsed, Some(area), true);
+        if !rel.triangles.is_empty() {
+            let cand_stats = mesh::mesh_stats(&rel.triangles);
+            let mut surviving: HashSet<(u64, u64, u64)> = HashSet::new();
+            for &(a, b, c) in &rel.triangles {
+                for i in [a, b, c] {
+                    surviving.insert(vkey(rel.points[i as usize]));
+                }
             }
-        }
-        let covered = rel.kept_loop_tris.iter().all(|t| {
-            [t.0, t.1, t.2]
-                .iter()
-                .all(|&i| surviving.contains(&vkey(rel.points[i as usize])))
-        });
-        if cand_stats.manifold
-            && cand_stats.boundary_edges <= chosen_stats.boundary_edges
-            && covered
-            && rel.degenerate == 0
-        {
-            let mut info = rel.info;
-            info.primary_loop_relist_skips = Some(rel.relist_forced);
-            info.primary_loop_relist_boundary = Some(format!(
-                "{}->{}",
-                chosen_stats.boundary_edges, cand_stats.boundary_edges
-            ));
-            chosen = CompositeDecode {
-                kept_loop_tris: Vec::new(),
-                kept_loop_count: 0,
-                relist_forced: 0,
-                points: rel.points,
-                triangles: rel.triangles,
-                degenerate: rel.degenerate,
-                info,
-                curves: rel.curves,
-                space_offsets: rel.space_offsets,
-            };
+            let covered = rel.kept_loop_tris.iter().all(|t| {
+                [t.0, t.1, t.2]
+                    .iter()
+                    .all(|&i| surviving.contains(&vkey(rel.points[i as usize])))
+            });
+            if cand_stats.manifold
+                && cand_stats.boundary_edges <= chosen_stats.boundary_edges
+                && covered
+                && rel.degenerate == 0
+            {
+                let mut info = rel.info;
+                info.primary_loop_relist_skips = Some(rel.relist_forced);
+                info.primary_loop_relist_boundary = Some(format!(
+                    "{}->{}",
+                    chosen_stats.boundary_edges, cand_stats.boundary_edges
+                ));
+                chosen = CompositeDecode {
+                    kept_loop_tris: Vec::new(),
+                    kept_loop_count: 0,
+                    relist_forced: 0,
+                    points: rel.points,
+                    triangles: rel.triangles,
+                    degenerate: rel.degenerate,
+                    info,
+                    curves: rel.curves,
+                    space_offsets: rel.space_offsets,
+                };
+            }
         }
     }
     // The multi-region second chance (W1-B, 2026-11-22): the
@@ -4466,48 +4580,18 @@ pub fn decode_composite_store(
     Ok(chosen)
 }
 
-/// Decode one composite store span under the identity law (stage 3d;
-/// per-rep decomposition added 2026-11-12 stage 5, #34) — the twin's
-/// ``decode_composite_store``. Returns the decoded points (the
-/// exported vertices), triangles (indices into them), degenerate
-/// count and the composite summary block. Raises
-/// :struct:`ExportError` (``undecoded-variant``) with the specific
-/// gap when the law does not cover the store: no token-bearing list
-/// node (N1), a layout that does not fit the P1t law, a walk-exact
-/// failure (the U3-variant second layout family), non-finite
-/// coordinates, an unabsorbed pool with no per-rep reading either,
-/// facet references beyond the element space, or no exportable facet
-/// records' families at all.
-///
-/// Stage-13 second-chance element-space route (2026-11-13, #34):
-/// ``allow_unrouted_elements`` skips ONLY the marker-routing check
-/// below. It is set by the export orchestration's clean-path failure
-/// points (the no-pool raise and the refs-beyond raise) for stores
-/// whose body carries a token-bearing list node: the stage-13 finding
-/// is that the element space beyond the pool IS the list node's point
-/// region — the composite structure without the ``01 02`` edge group
-/// / ``ff ..`` opener markers (docs/evidence/
-/// 2026-11-13-stage13-elementspace.md sections 2-3) — so the routing
-/// predicate was the only blocker. Every other gate (layout,
-/// walk-exact, absorption, per-rep, the M2b refs gate,
-/// triangulation) is unchanged; on any failure the caller re-raises
-/// the ORIGINAL clean-path error.
-///
-/// The stage-6 raw-array and stage-9 mixedwrite fallbacks land with
-/// port stage 2 (ticket #42's internal order); at stage 1 the
-/// walk-mismatch branch fails closed with the twin's class naming the
-/// stage-2 gap — every store the table walk handles decodes
-/// identically to the twin.
-#[allow(clippy::too_many_arguments)]
-fn decode_store_once(
+/// Parse one composite store span into an intermediate ``ParsedStore``
+/// (decoded elements, parsed short/extended facet records, and subpath
+/// metadata) without running triangulation. Called once per store;
+/// Pass 1, Pass 2, and Pass 3 re-triangulate the returned ``ParsedStore``
+/// without re-scanning raw bytes.
+fn parse_composite_store(
     data: &[u8],
     span: &StoreSpan,
     groups: &[PoolGroup],
     kinds: &[Vec<u8>],
     allow_unrouted_elements: bool,
-    seam_area: Option<f64>,
-    relist_skip: bool,
-) -> Result<CompositeDecode, ExportError> {
+) -> Result<ParsedStore, ExportError> {
     let lo = span.body_lo;
     let hi = span.body_hi;
     if !allow_unrouted_elements
@@ -4533,56 +4617,23 @@ fn decode_store_once(
              (N1: 939/939 composite stores carry one)",
         ));
     };
-    let payload = &data[plo..phi];
-    let mut payload = payload;
+    let mut payload = &data[plo..phi];
     let mut recovered_stage = "identity-table-walk";
     let (elements, region_info) = match decode_region(payload, elem_decl) {
         Ok(ok) => ok,
         Err(exc) => {
-            // Stage-6 (2026-11-12, #34): the walk-mismatch residue's
-            // raw-array law runs ONLY where the table walk fails with
-            // the census family signature (layout raise, or the
-            // probe-semantics walk not ending at the declared region
-            // end). A store the table walk handles never reaches this
-            // branch; a walk-exact store with junk coordinates is not
-            // the family (its own failure is re-raised). When the raw
-            // reading does not cover the store either, the stage-9
-            // mixed-write composition runs, and only when that
-            // declines too do both gaps join the failure (fail-closed).
             let mut raw_detail: Option<String> = None;
             let mut reps_detail: Option<String> = None;
             if walk_mismatch(payload, elem_decl).is_some() {
-                match decode_raw_array_path(
-                    data,
-                    lo,
-                    hi,
-                    groups,
-                    payload,
-                    elem_decl,
-                    seam_area,
-                    relist_skip,
-                ) {
-                    Ok(ok) => return Ok(ok),
+                match parse_raw_array_path(data, lo, hi, groups, payload, elem_decl) {
+                    Ok(ok) => return Ok(ParsedStore::RawArray(ok)),
                     Err(raw_exc) => raw_detail = Some(raw_exc.detail),
                 }
-                // Stage-9 (2026-11-12, #34): the stage-8 mixed-write
-                // composition — the per-rep decomposition over ALL
-                // token nodes on the FULL-body window (the stage-8
-                // locator), each node under the table/raw/flat laws
-                // (the zero-block extent candidates; the flat law's
-                // counts_end-pinned start), runs before the store
-                // fails closed.
-                match decode_mixedwrite(data, lo, hi, groups, seam_area, relist_skip) {
-                    Ok(ok) => return Ok(ok),
+                match parse_mixedwrite(data, lo, hi, groups) {
+                    Ok(ok) => return Ok(ParsedStore::MixedWrite(ok)),
                     Err(reps_exc) => reps_detail = Some(reps_exc.detail),
                 }
             }
-            // dyn-30: the committed extent law (a zero block that
-            // overshoots INTO a table starting with zero bytes) and the
-            // attribute-header law, on the bounded payload then on the
-            // full-body node (the first strip header can sit inside the
-            // declared point region).  The same unique walk-exact and
-            // refs gates apply.
             let mut recovered = extent_or_attribute(payload, elem_decl, &poolv);
             if recovered.is_none()
                 && node_hi < hi
@@ -4622,16 +4673,8 @@ fn decode_store_once(
     if missing > 0 {
         // Stage-5 per-rep decomposition (stage-4b law): try the
         // sequence-of-reps reading before failing closed.
-        return decode_per_rep(
-            data,
-            lo,
-            hi,
-            groups,
-            missing,
-            pool_set.len(),
-            seam_area,
-            relist_skip,
-        );
+        return parse_per_rep(data, lo, hi, groups, missing, pool_set.len())
+            .map(ParsedStore::PerRep);
     }
 
     let (records, n_hdrs) = parse_strip_records(data, lo, hi, elem_decl, Some(&elements));
@@ -4666,8 +4709,43 @@ fn decode_store_once(
             ),
         ));
     }
+    let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
+    for rec in &records {
+        if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
+            && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
+        {
+            *skipped_markers.entry(rec.marker).or_insert(0) += 1;
+        }
+    }
+    Ok(ParsedStore::TableWalk(ParsedTableWalk {
+        stage: recovered_stage,
+        elem_decl,
+        elements,
+        points,
+        skip_slots,
+        write_count: region_info.write_count as usize,
+        table_bytes: region_info.table_bytes,
+        node_bytes: payload.len(),
+        records,
+        n_hdrs,
+        extended,
+        ext_candidates,
+        skipped_markers,
+    }))
+}
 
-    let tri_res = triangulate(&elements, &records, &extended, seam_area, relist_skip);
+fn triangulate_table_walk(
+    parsed: &ParsedTableWalk,
+    seam_area: Option<f64>,
+    relist_skip: bool,
+) -> CompositeDecode {
+    let tri_res = triangulate(
+        &parsed.elements,
+        &parsed.records,
+        &parsed.extended,
+        seam_area,
+        relist_skip,
+    );
     let rel_kept_tris = tri_res.kept_loop_tris.clone();
     let rel_kept_count = tri_res.kept_loop_count;
     let rel_forced = tri_res.relist_forced;
@@ -4691,30 +4769,22 @@ fn decode_store_once(
         loops_curve_entry -= dp.loops;
         curve_entry_law = dp.loops;
     }
-    let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
-    for rec in &records {
-        if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
-            && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
-        {
-            *skipped_markers.entry(rec.marker).or_insert(0) += 1;
-        }
-    }
     let mut info = CompositeInfo {
         primary_loop_relist_skips: None,
         primary_loop_relist_boundary: None,
-        stage: recovered_stage,
-        element_decl: elem_decl as usize,
-        node_points: points.len(),
-        curve_entries: skip_slots,
-        write_count: Some(region_info.write_count as usize),
-        table_bytes: Some(region_info.table_bytes),
-        facet_candidates: n_hdrs + ext_candidates,
-        facet_records: records.len() + extended.len(),
-        skipped_markers,
+        stage: parsed.stage,
+        element_decl: parsed.elem_decl as usize,
+        node_points: parsed.points.len(),
+        curve_entries: parsed.skip_slots,
+        write_count: Some(parsed.write_count),
+        table_bytes: Some(parsed.table_bytes),
+        facet_candidates: parsed.n_hdrs + parsed.ext_candidates,
+        facet_records: parsed.records.len() + parsed.extended.len(),
+        skipped_markers: parsed.skipped_markers.clone(),
         // stage-5 fold-in (reconciliation note section 5): the list
         // node's payload byte length — lets big/small form be derived
         // from summaries/CSVs (big > 4096 B).
-        node_bytes: payload.len(),
+        node_bytes: parsed.node_bytes,
         reps_decoded: None,
         reps_exported: None,
         reps_unexported: None,
@@ -4748,8 +4818,8 @@ fn decode_store_once(
         curve_entry_split_skips: None,
         pool_vertices_unabsorbed_surplus: None,
     };
-    if !extended.is_empty() {
-        info.extended_header_records = Some(extended.len());
+    if !parsed.extended.is_empty() {
+        info.extended_header_records = Some(parsed.extended.len());
         info.extended_header_triangles = Some(tri_res.extended_triangles as usize);
         if tri_res.extended_declined > 0 {
             info.extended_header_declined = Some(tri_res.extended_declined as usize);
@@ -4789,19 +4859,19 @@ fn decode_store_once(
     let curves: Vec<Vec<(f64, f64, f64)>> = tri_res
         .dropped_loops
         .iter()
-        .map(|(_mk, _normal, loop_refs)| curve_sequence(loop_refs, &elements))
+        .map(|(_mk, _normal, loop_refs)| curve_sequence(loop_refs, &parsed.elements))
         .collect();
-    Ok(CompositeDecode {
+    CompositeDecode {
         kept_loop_tris: rel_kept_tris,
         kept_loop_count: rel_kept_count,
         relist_forced: rel_forced,
-        points,
+        points: parsed.points.clone(),
         triangles,
         degenerate,
         info,
         curves,
         space_offsets: vec![0],
-    })
+    }
 }
 
 // --- stage-6: the walk-mismatch residue's raw-array law (stage 4a,
@@ -5036,16 +5106,14 @@ fn decode_raw_array(
 /// raw gap when the law does not cover the store — the twin's
 /// ``_decode_raw_array``.
 #[allow(clippy::too_many_arguments)]
-fn decode_raw_array_path(
+fn parse_raw_array_path(
     data: &[u8],
     lo: usize,
     hi: usize,
     groups: &[PoolGroup],
     payload: &[u8],
     elem_decl: u32,
-    seam_area: Option<f64>,
-    relist_skip: bool,
-) -> Result<CompositeDecode, ExportError> {
+) -> Result<ParsedRawArray, ExportError> {
     let poolv: Vec<(f64, f64, f64)> = groups
         .iter()
         .flat_map(|g| g.vertices.iter().copied())
@@ -5081,10 +5149,43 @@ fn decode_raw_array_path(
             ),
         ));
     }
+    let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
+    for rec in &records {
+        if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
+            && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
+        {
+            *skipped_markers.entry(rec.marker).or_insert(0) += 1;
+        }
+    }
+    Ok(ParsedRawArray {
+        elem_decl,
+        elements,
+        points,
+        raw_info,
+        node_bytes: payload.len(),
+        records,
+        n_hdrs,
+        extended,
+        ext_candidates,
+        skipped_markers,
+    })
+}
+
+fn triangulate_raw_array(
+    parsed: &ParsedRawArray,
+    seam_area: Option<f64>,
+    relist_skip: bool,
+) -> CompositeDecode {
     // The raw element space has no skip slots, so no dropped
     // curve-entry loops exist and the weld candidate is never accepted
     // here (the twin pops it on this path).
-    let tri_res = triangulate(&elements, &records, &extended, seam_area, relist_skip);
+    let tri_res = triangulate(
+        &parsed.elements,
+        &parsed.records,
+        &parsed.extended,
+        seam_area,
+        relist_skip,
+    );
     let raw_rel_kept_tris = tri_res.kept_loop_tris.clone();
     let raw_rel_kept_count = tri_res.kept_loop_count;
     let raw_rel_forced = tri_res.relist_forced;
@@ -5095,37 +5196,29 @@ fn decode_raw_array_path(
     let ext_triangles = tri_res.extended_triangles;
     let ext_declined = tri_res.extended_declined;
     let ext_filtered = tri_res.extended_members_filtered;
-    let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
-    for rec in &records {
-        if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
-            && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
-        {
-            *skipped_markers.entry(rec.marker).or_insert(0) += 1;
-        }
-    }
-    let info = CompositeInfo {
+    let mut info = CompositeInfo {
         primary_loop_relist_skips: None,
         primary_loop_relist_boundary: None,
         stage: "identity-raw-array",
-        element_decl: elem_decl as usize,
-        node_points: points.len(),
+        element_decl: parsed.elem_decl as usize,
+        node_points: parsed.points.len(),
         curve_entries: 0,
         write_count: None,
         table_bytes: None,
-        facet_candidates: n_hdrs + ext_candidates,
-        facet_records: records.len() + extended.len(),
-        skipped_markers,
-        node_bytes: payload.len(),
+        facet_candidates: parsed.n_hdrs + parsed.ext_candidates,
+        facet_records: parsed.records.len() + parsed.extended.len(),
+        skipped_markers: parsed.skipped_markers.clone(),
+        node_bytes: parsed.node_bytes,
         reps_decoded: None,
         reps_exported: None,
         reps_unexported: None,
         rep_reasons: None,
         rep_laws: None,
-        raw_start: Some(raw_info.raw_start),
-        raw_nice_rate: Some(raw_info.raw_nice_rate),
-        raw_x_asc_rate: Some(raw_info.raw_x_asc_rate),
-        raw_trail_bytes: Some(raw_info.raw_trail_bytes),
-        raw_count3: raw_info.raw_count3,
+        raw_start: Some(parsed.raw_info.raw_start),
+        raw_nice_rate: Some(parsed.raw_info.raw_nice_rate),
+        raw_x_asc_rate: Some(parsed.raw_info.raw_x_asc_rate),
+        raw_trail_bytes: Some(parsed.raw_info.raw_trail_bytes),
+        raw_count3: parsed.raw_info.raw_count3,
         loops_exported,
         loops_curve_entry,
         extended_header_records: None,
@@ -5149,9 +5242,8 @@ fn decode_raw_array_path(
         curve_entry_split_skips: None,
         pool_vertices_unabsorbed_surplus: None,
     };
-    let mut info = info;
-    if !extended.is_empty() {
-        info.extended_header_records = Some(extended.len());
+    if !parsed.extended.is_empty() {
+        info.extended_header_records = Some(parsed.extended.len());
         info.extended_header_triangles = Some(ext_triangles as usize);
         if ext_declined > 0 {
             info.extended_header_declined = Some(ext_declined as usize);
@@ -5179,17 +5271,17 @@ fn decode_raw_array_path(
     // The §2.3 curve exposure: the raw element space has NO skip
     // slots, so no dropped curve-entry loops exist and the artifact is
     // empty (measured corpus incidence 0).
-    Ok(CompositeDecode {
+    CompositeDecode {
         kept_loop_tris: raw_rel_kept_tris,
         kept_loop_count: raw_rel_kept_count,
         relist_forced: raw_rel_forced,
-        points,
+        points: parsed.points.clone(),
         triangles,
         degenerate,
         info,
         curves: Vec::new(),
         space_offsets: vec![0],
-    })
+    }
 }
 
 // --- stage-9: the mixed-write stream's locator/predicate artifacts
@@ -5747,14 +5839,12 @@ fn is_forced_surplus(
 ///
 /// Raises ``undecoded-variant`` with the specific gap when no node
 /// decodes, absorption is not established, or no rep exports.
-fn decode_mixedwrite(
+fn parse_mixedwrite(
     data: &[u8],
     lo: usize,
     hi: usize,
     groups: &[PoolGroup],
-    seam_area: Option<f64>,
-    relist_skip: bool,
-) -> Result<CompositeDecode, ExportError> {
+) -> Result<ParsedMixedWrite, ExportError> {
     let poolv: Vec<(f64, f64, f64)> = groups
         .iter()
         .flat_map(|g| g.vertices.iter().copied())
@@ -5762,7 +5852,7 @@ fn decode_mixedwrite(
     let pool_set: HashSet<(u64, u64, u64)> = poolv.iter().copied().map(vkey).collect();
     let nodes = scan_token_nodes(data, lo, hi);
     let n_nodes = nodes.len();
-    // The rep pairing (2026-11-18, #50 B3; see decode_per_rep): group
+    // The rep pairing (2026-11-18, #50 B3; see parse_per_rep): group
     // k pairs with the token node immediately preceding its wrapper.
     // The flat law's absorption gate uses that group's vertices only —
     // a multi-rep store's whole pool cannot re-list in one region.
@@ -5871,14 +5961,6 @@ fn decode_mixedwrite(
                 Some(best) => best > NOISE_REL,
             });
         }
-        // Bounded forced-surplus waiver (dyn-168 design, N-231 #814):
-        // pigeonhole forces |distinct| - elem uncovered vertices when a
-        // rep declares fewer element slots than distinct pool vertices,
-        // and every slot is written (no skip slots). Waive only that
-        // exact forced surplus; the uncovered surplus vertices stay
-        // unexported (no appended slot, no invented element index) and
-        // the count rides info. Any other missing vertex keeps the
-        // fail-closed raise verbatim.
         let elem = rep.elem as usize;
         if is_forced_surplus(missing.len(), distinct_vals.len(), elem, rep.pts.len()) {
             unabsorbed_surplus += missing.len();
@@ -5904,36 +5986,17 @@ fn decode_mixedwrite(
         ));
     }
     let mut points: Vec<(f64, f64, f64)> = Vec::new();
-    let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
-    let mut degenerate = 0u32;
-    let mut loops_exported = 0u32;
-    let mut loops_curve_entry = 0u32;
     let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
     let mut facet_candidates = 0usize;
     let mut facet_records = 0usize;
-    // N1 (2026-11-18 review): the per-rep paths export the extended
-    // family too, so the summary must name it like the single-rep path.
     let mut ext_records = 0usize;
-    let mut ext_triangles = 0usize;
-    let mut ext_declined = 0usize;
-    let mut ext_filtered = 0usize;
-    let mut repeated_vertex_filtered = 0u32;
-    // The primary-emit seam counters (per rep; summed at store level).
-    let mut primary_loop_skips = 0u32;
-    let mut relaxed_loops_accepted = 0u32;
-    let mut relaxed_loops_declined = 0u32;
-    let mut primary_loop_kept = 0u32;
     let mut write_count = 0usize;
     let mut table_bytes = 0usize;
     let mut element_decl = 0usize;
     let mut curve_entries = 0usize;
     let mut reps_unexported: Vec<String> = Vec::new();
-    let mut reps_dup_pin: Vec<(usize, DupPin)> = Vec::new();
-    let mut kept_loop_tris: Vec<(u32, u32, u32)> = Vec::new();
-    let mut kept_loop_count = 0u32;
-    let mut relist_forced_total = 0u32;
-    let mut curves: Vec<Vec<(f64, f64, f64)>> = Vec::new();
     let mut space_offsets: Vec<usize> = Vec::new();
+    let mut parsed_reps: Vec<ParsedRep> = Vec::new();
     let node_bytes: usize = decoded.values().map(|m| m.rep.payload_len).sum();
     let positions: Vec<usize> = nodes.iter().map(|n| n.pos).collect();
     let mut reps_decoded = 0usize;
@@ -5993,12 +6056,101 @@ fn decode_mixedwrite(
         }
         let base = points.len();
         space_offsets.push(base);
-        let tri_res = triangulate(&d.elements, &records, &ext_k, seam_area, relist_skip);
-        // The per-loop dup-pin weld (see decode_per_rep).
+        points.extend(d.pts.iter().copied());
+        facet_candidates += n_hdrs + ext_cands;
+        facet_records += records.len() + ext_k.len();
+        ext_records += ext_k.len();
+        write_count += d.write_count as usize;
+        // the twin's ``table_bytes += (d["elem"] + 3) // 4`` — the
+        // table-law reps' declared table length only
+        #[allow(clippy::manual_div_ceil)]
+        if m.law == "table" {
+            table_bytes += (d.elem as usize + 3) / 4;
+        }
+        element_decl += d.elem as usize;
+        curve_entries += d.elements.len() - d.pts.len();
+        reps_exported += 1;
+        for rec in &records {
+            if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
+                && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
+            {
+                *skipped_markers.entry(rec.marker).or_insert(0) += 1;
+            }
+        }
+        parsed_reps.push(ParsedRep {
+            elements: d.elements.clone(),
+            records,
+            extended: ext_k,
+        });
+    }
+    if points.is_empty() {
+        return Err(ExportError::new(
+            UNDECODED_VARIANT,
+            format!(
+                "the stage-8 mixed-write per-rep composition exports no \
+                 rep: {}",
+                if reps_unexported.is_empty() {
+                    "no reps".to_string()
+                } else {
+                    reps_unexported.join("; ")
+                }
+            ),
+        ));
+    }
+    Ok(ParsedMixedWrite {
+        reps: parsed_reps,
+        points,
+        space_offsets,
+        node_bytes,
+        reps_decoded,
+        reps_exported,
+        reps_unexported,
+        law_counts,
+        unabsorbed_surplus,
+        skipped_markers,
+        facet_candidates,
+        facet_records,
+        ext_records,
+        write_count,
+        table_bytes,
+        element_decl,
+        curve_entries,
+    })
+}
+
+fn triangulate_mixedwrite(
+    parsed: &ParsedMixedWrite,
+    seam_area: Option<f64>,
+    relist_skip: bool,
+) -> CompositeDecode {
+    let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
+    let mut degenerate = 0u32;
+    let mut loops_exported = 0u32;
+    let mut loops_curve_entry = 0u32;
+    let mut ext_triangles = 0usize;
+    let mut ext_declined = 0usize;
+    let mut ext_filtered = 0usize;
+    let mut repeated_vertex_filtered = 0u32;
+    let mut primary_loop_skips = 0u32;
+    let mut relaxed_loops_accepted = 0u32;
+    let mut relaxed_loops_declined = 0u32;
+    let mut primary_loop_kept = 0u32;
+    let mut reps_dup_pin: Vec<(usize, DupPin)> = Vec::new();
+    let mut kept_loop_tris: Vec<(u32, u32, u32)> = Vec::new();
+    let mut kept_loop_count = 0u32;
+    let mut relist_forced_total = 0u32;
+    let mut curves: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+    for (rep, &base) in parsed.reps.iter().zip(&parsed.space_offsets) {
+        let tri_res = triangulate(
+            &rep.elements,
+            &rep.records,
+            &rep.extended,
+            seam_area,
+            relist_skip,
+        );
         if let Some(dp) = &tri_res.dup_pin {
             reps_dup_pin.push((base, dp.clone()));
         }
-        points.extend(d.pts.iter().copied());
         triangles.extend(
             tri_res
                 .triangles
@@ -6020,50 +6172,14 @@ fn decode_mixedwrite(
         }
         relaxed_loops_accepted += tri_res.relaxed_loops_accepted;
         relaxed_loops_declined += tri_res.relaxed_loops_declined;
-        // The §2.3 curve exposure: this exported rep's dropped loops'
-        // pre-weld sequences (additive, outside Fidelity).
         for (_mk, _normal, loop_refs) in &tri_res.dropped_loops {
-            curves.push(curve_sequence(loop_refs, &d.elements));
+            curves.push(curve_sequence(loop_refs, &rep.elements));
         }
-        facet_candidates += n_hdrs + ext_cands;
-        facet_records += records.len() + ext_k.len();
-        ext_records += ext_k.len();
         ext_triangles += tri_res.extended_triangles as usize;
         ext_filtered += tri_res.extended_members_filtered as usize;
         ext_declined += tri_res.extended_declined as usize;
-        write_count += d.write_count as usize;
-        // the twin's ``table_bytes += (d["elem"] + 3) // 4`` — the
-        // table-law reps' declared table length only
-        #[allow(clippy::manual_div_ceil)]
-        if m.law == "table" {
-            table_bytes += (d.elem as usize + 3) / 4;
-        }
-        element_decl += d.elem as usize;
-        curve_entries += d.elements.len() - d.pts.len();
-        reps_exported += 1;
-        for rec in &records {
-            if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
-                && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
-            {
-                *skipped_markers.entry(rec.marker).or_insert(0) += 1;
-            }
-        }
     }
-    if points.is_empty() {
-        return Err(ExportError::new(
-            UNDECODED_VARIANT,
-            format!(
-                "the stage-8 mixed-write per-rep composition exports no \
-                 rep: {}",
-                if reps_unexported.is_empty() {
-                    "no reps".to_string()
-                } else {
-                    reps_unexported.join("; ")
-                }
-            ),
-        ));
-    }
-    // The dup-pin weld at the store level (see decode_per_rep).
+    // The dup-pin weld at the store level (see triangulate_per_rep).
     let mut curve_entry_law = 0u32;
     let mut dup_pin_split = 0u32;
     for (b, dp) in &reps_dup_pin {
@@ -6085,20 +6201,20 @@ fn decode_mixedwrite(
         primary_loop_relist_skips: None,
         primary_loop_relist_boundary: None,
         stage: "identity-mixedwrite-reps",
-        element_decl,
-        node_points: points.len(),
-        curve_entries,
-        write_count: Some(write_count),
-        table_bytes: Some(table_bytes),
-        facet_candidates,
-        facet_records,
-        skipped_markers,
-        node_bytes,
-        reps_decoded: Some(reps_decoded),
-        reps_exported: Some(reps_exported),
-        reps_unexported: Some(reps_unexported.len()),
-        rep_reasons: Some(reps_unexported),
-        rep_laws: Some(law_counts),
+        element_decl: parsed.element_decl,
+        node_points: parsed.points.len(),
+        curve_entries: parsed.curve_entries,
+        write_count: Some(parsed.write_count),
+        table_bytes: Some(parsed.table_bytes),
+        facet_candidates: parsed.facet_candidates,
+        facet_records: parsed.facet_records,
+        skipped_markers: parsed.skipped_markers.clone(),
+        node_bytes: parsed.node_bytes,
+        reps_decoded: Some(parsed.reps_decoded),
+        reps_exported: Some(parsed.reps_exported),
+        reps_unexported: Some(parsed.reps_unexported.len()),
+        rep_reasons: Some(parsed.reps_unexported.clone()),
+        rep_laws: Some(parsed.law_counts.clone()),
         raw_start: None,
         raw_nice_rate: None,
         raw_x_asc_rate: None,
@@ -6127,8 +6243,8 @@ fn decode_mixedwrite(
         curve_entry_split_skips: None,
         pool_vertices_unabsorbed_surplus: None,
     };
-    if ext_records > 0 {
-        info.extended_header_records = Some(ext_records);
+    if parsed.ext_records > 0 {
+        info.extended_header_records = Some(parsed.ext_records);
         info.extended_header_triangles = Some(ext_triangles);
         if ext_declined > 0 {
             info.extended_header_declined = Some(ext_declined);
@@ -6158,22 +6274,35 @@ fn decode_mixedwrite(
     if dup_pin_split > 0 {
         info.curve_entry_split_skips = Some(dup_pin_split as usize);
     }
-    if unabsorbed_surplus > 0 {
-        info.pool_vertices_unabsorbed_surplus = Some(unabsorbed_surplus);
+    if parsed.unabsorbed_surplus > 0 {
+        info.pool_vertices_unabsorbed_surplus = Some(parsed.unabsorbed_surplus);
     }
     // The disjoint per-rep index spaces, in emission order (see the
-    // decode_per_rep note above).
-    Ok(CompositeDecode {
+    // triangulate_per_rep note above).
+    CompositeDecode {
         kept_loop_tris,
         kept_loop_count,
         relist_forced: relist_forced_total,
-        points,
+        points: parsed.points.clone(),
         triangles,
         degenerate,
         info,
         curves,
-        space_offsets,
-    })
+        space_offsets: parsed.space_offsets.clone(),
+    }
+}
+
+#[cfg(test)]
+fn decode_mixedwrite(
+    data: &[u8],
+    lo: usize,
+    hi: usize,
+    groups: &[PoolGroup],
+    seam_area: Option<f64>,
+    relist_skip: bool,
+) -> Result<CompositeDecode, ExportError> {
+    let parsed = parse_mixedwrite(data, lo, hi, groups)?;
+    Ok(triangulate_mixedwrite(&parsed, seam_area, relist_skip))
 }
 
 #[cfg(test)]
@@ -8341,5 +8470,107 @@ mod tests {
         assert_eq!(err.error_class, UNDECODED_VARIANT);
         assert!(err.detail.contains("does not establish pool absorption"));
         assert!(err.detail.contains("2 of 13 pool vertices"));
+    }
+
+    #[test]
+    fn clean_store_parses_once_and_skips_pass2() {
+        let faces: [QuadFaceSpec; 6] = [
+            (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
+            (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
+            (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
+            (0x4A, (0.0, -1.0, 0.0), [6, 8, 0, 2]),
+            (0x4C, (-1.0, 0.0, 0.0), [0, 2, 5, 3]),
+            (0x4C, (1.0, 0.0, 0.0), [6, 9, 11, 8]),
+        ];
+        let mut body = Vec::new();
+        body.extend_from_slice(NODE_MAGIC);
+        body.extend(mr_node_payload(&mr_elements(&MR_POINTS)));
+        for (marker, normal, refs) in faces {
+            body.extend(mr_record(marker, Some(normal), &refs));
+        }
+        let span = mr_span(body.len());
+
+        let parsed = parse_composite_store(&body, &span, &[], &[], true).unwrap();
+        let pass1 = triangulate_parsed_store(&parsed, None, false);
+        assert_eq!(pass1.info.primary_loop_kept.unwrap_or(0), 0);
+        assert_eq!(pass1.triangles.len(), 12);
+        assert!(mesh::mesh_stats(&pass1.triangles).manifold);
+
+        let full = decode_composite_store(&body, &span, &[], &[], true).unwrap();
+        assert_eq!(full.points, pass1.points);
+        assert_eq!(full.triangles, pass1.triangles);
+        assert_eq!(full.degenerate, pass1.degenerate);
+        assert_eq!(full.info.primary_loop_skips, None);
+        assert_eq!(full.info.primary_loop_kept, None);
+    }
+
+    #[test]
+    fn retry_stores_reuse_parsed_store_for_pass2_and_pass3() {
+        let faces: [QuadFaceSpec; 6] = [
+            (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
+            (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
+            (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
+            (0x4A, (0.0, -1.0, 0.0), [6, 8, 0, 2]),
+            (0x4C, (-1.0, 0.0, 0.0), [0, 2, 5, 3]),
+            (0x4C, (1.0, 0.0, 0.0), [6, 9, 11, 8]),
+        ];
+
+        // Case 1: tiny sliver fin over box edge (0, 3) -> Pass 2 adopts skip.
+        let mut pts_tiny = MR_POINTS.to_vec();
+        pts_tiny.push((0.0, 60.0, -0.5));
+        let mut body_tiny = Vec::new();
+        body_tiny.extend_from_slice(NODE_MAGIC);
+        body_tiny.extend(mr_node_payload(&mr_elements(&pts_tiny)));
+        for (marker, normal, refs) in faces {
+            body_tiny.extend(mr_record(marker, Some(normal), &refs));
+        }
+        body_tiny.extend(mr_record(0x42, None, &[0, 3, 12]));
+        let span_tiny = mr_span(body_tiny.len());
+
+        let parsed_tiny = parse_composite_store(&body_tiny, &span_tiny, &[], &[], true).unwrap();
+        let pass1_tiny = triangulate_parsed_store(&parsed_tiny, None, false);
+        assert_eq!(pass1_tiny.triangles.len(), 13);
+        assert_eq!(pass1_tiny.info.primary_loop_kept, Some(1));
+        assert!(!mesh::mesh_stats(&pass1_tiny.triangles).manifold);
+
+        let area_tiny = mesh::mesh_area(&pass1_tiny.triangles, &pass1_tiny.points);
+        let pass2_tiny = triangulate_parsed_store(&parsed_tiny, Some(area_tiny), false);
+        assert_eq!(pass2_tiny.triangles.len(), 12);
+        assert_eq!(pass2_tiny.info.primary_loop_skips, Some(1));
+        assert!(mesh::mesh_stats(&pass2_tiny.triangles).manifold);
+
+        let full_tiny = decode_composite_store(&body_tiny, &span_tiny, &[], &[], true).unwrap();
+        assert_eq!(full_tiny.triangles, pass2_tiny.triangles);
+        assert_eq!(full_tiny.info.primary_loop_skips, Some(1));
+
+        // Case 2: large relisted loop (0, 3, 11) over box edge (0, 3) -> Pass 3 adopts relist skip.
+        let mut body_relist = Vec::new();
+        body_relist.extend_from_slice(NODE_MAGIC);
+        body_relist.extend(mr_node_payload(&mr_elements(&MR_POINTS)));
+        for (marker, normal, refs) in faces {
+            body_relist.extend(mr_record(marker, Some(normal), &refs));
+        }
+        body_relist.extend(mr_record(0x42, None, &[0, 3, 11]));
+        let span_relist = mr_span(body_relist.len());
+
+        let parsed_relist =
+            parse_composite_store(&body_relist, &span_relist, &[], &[], true).unwrap();
+        let pass1_relist = triangulate_parsed_store(&parsed_relist, None, false);
+        assert_eq!(pass1_relist.triangles.len(), 13);
+        assert_eq!(pass1_relist.info.primary_loop_kept, Some(1));
+
+        let area_relist = mesh::mesh_area(&pass1_relist.triangles, &pass1_relist.points);
+        let pass2_relist = triangulate_parsed_store(&parsed_relist, Some(area_relist), false);
+        assert_eq!(pass2_relist.triangles.len(), 13);
+        assert_eq!(pass2_relist.info.primary_loop_kept, Some(1));
+
+        let pass3_relist = triangulate_parsed_store(&parsed_relist, Some(area_relist), true);
+        assert_eq!(pass3_relist.triangles.len(), 12);
+        assert!(mesh::mesh_stats(&pass3_relist.triangles).manifold);
+
+        let full_relist =
+            decode_composite_store(&body_relist, &span_relist, &[], &[], true).unwrap();
+        assert_eq!(full_relist.triangles, pass3_relist.triangles);
+        assert_eq!(full_relist.info.primary_loop_relist_skips, Some(1));
     }
 }
