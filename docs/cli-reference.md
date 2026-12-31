@@ -14,7 +14,7 @@ The PyPI package name is `cardis`, and Python code imports it as `catpart`.
 
 ## Invoking the CLI
 
-All five subcommands can be run through the unified `cardis` command or as a Python module:
+All six subcommands can be run through the unified `cardis` command or as a Python module:
 
 ```console
 $ cardis <subcommand> [options] ...
@@ -32,6 +32,7 @@ Use `--help` on any command to see its full options, or `--version` to print the
 | `cardis describe` | Produce a structured summary (units, bounding box, area, volume, features, parameters, assembly parts) |
 | `cardis diff` | Compare two versions of a `.CATPart` or `.CATProduct` |
 | `cardis assembly` | Build the assembly graph of a `.CATProduct` (nodes, 4×4 transforms, constraints, unresolved parts) |
+| `cardis properties` | Compute mesh surface area, guarded volume, and centroid as JSON |
 
 ### `cardis inspect`
 
@@ -111,12 +112,20 @@ Key options:
 - `--no-parts` — Structure only; skip decoding part meshes and bounding boxes.
 - `--max-depth N` — Maximum product-tree traversal depth (default: `64`).
 
+### `cardis properties`
+
+Compute mass properties (surface area, guarded volume, and centroid) from a `.CATPart` mesh and print JSON to stdout. Volume and centroid are withheld (`null`, with `volume_valid: false` and `volume_invalid_reason`) on open, non-manifold, unoriented, zero-volume, nonfinite, or ambiguous shells:
+
+```console
+$ cardis properties model.CATPart
+```
+
 ## Legacy aliases
 
 The older hyphenated commands remain installed as compatibility aliases:
 
-- `cardis-inspect`, `cardis-export`, `cardis-describe`, `cardis-diff`
-- `catpart-inspect`, `catpart-export`, `catpart-describe`, `catpart-diff`
+- `cardis-inspect`, `cardis-export`, `cardis-describe`, `cardis-diff`, `cardis-properties`
+- `catpart-inspect`, `catpart-export`, `catpart-describe`, `catpart-diff`, `catpart-properties`
 
 ## Exit codes
 

@@ -74,8 +74,9 @@ evidencia: [Resultados completos](docs/results.md).</sub>
 | `cardis describe` | Un resumen legible: unidades, tamaño, operaciones, parámetros, instancias del ensamble |
 | `cardis diff` | Qué cambió entre dos versiones de un archivo |
 | `cardis assembly` | El grafo del ensamble de un `.CATProduct`: nodos, transformaciones, restricciones y piezas sin resolver |
+| `cardis properties` | Área superficial de la malla, volumen verificado y centroide en JSON |
 
-Los cinco subcomandos también funcionan con `python -m catpart <subcomando>`.
+Los seis subcomandos también funcionan con `python -m catpart <subcomando>`.
 Los comandos anteriores `cardis-*` y `catpart-*` (`cardis-inspect`,
 `catpart-inspect`, etc.) siguen instalados como alias de compatibilidad. El
 paquete de Python es `cardis` y el código lo importa como `catpart`.
@@ -92,6 +93,7 @@ $ cardis export ./parts --format glb --output-dir out/ -r -j 4 # exportación po
 $ cardis describe model.CATPart                                # resumen legible
 $ cardis diff A.CATPart B.CATPart --json                       # qué cambió
 $ cardis assembly model.CATProduct                             # grafo del ensamble
+$ cardis properties model.CATPart                              # área superficial, volumen verificado, centroide
 ```
 
 Necesita Python 3.11 o más reciente; ni CATIA ni licencia. O sin instalar
@@ -141,7 +143,7 @@ Plan completo y estado: [Roadmap](docs/ROADMAP.md).
 
 - [Resultados completos](docs/results.md): cada cifra, su corrida y su evidencia
 - [Cómo está hecho](docs/architecture.md) y [Nuestro método](docs/architecture.md#our-method)
-- [Referencia de CLI y API de Python](docs/cli-and-python.md): los cinco subcomandos `cardis`, banderas de exportación y funciones públicas de `catpart`
+- [Referencia de CLI y API de Python](docs/cli-and-python.md): los seis subcomandos `cardis`, banderas de exportación y funciones públicas de `catpart`
 - [Roadmap](docs/ROADMAP.md): fases, estado y plan a largo plazo
 - [Cómo contribuir](CONTRIBUTING.md): instalación, pruebas y cómo elegir un issue
 - [Documentación del formato](docs/format/README.md): el formato tal como se ha descifrado hasta ahora

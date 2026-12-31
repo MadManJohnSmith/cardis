@@ -176,7 +176,8 @@
 <span class="p">$ </span><span class="cmd">cardis export ./parts -r --output-dir out/</span>
 <span class="p">$ </span><span class="cmd">cardis describe model.CATPart</span>          <span class="c"># summary</span>
 <span class="p">$ </span><span class="cmd">cardis diff A.CATPart B.CATPart --json</span> <span class="c"># what changed</span>
-<span class="p">$ </span><span class="cmd">cardis assembly model.CATProduct</span>       <span class="c"># assembly graph</span></pre></div>
+<span class="p">$ </span><span class="cmd">cardis assembly model.CATProduct</span>       <span class="c"># assembly graph</span>
+<span class="p">$ </span><span class="cmd">cardis properties model.CATPart</span>        <span class="c"># area &amp; volume</span></pre></div>
       </div>
       <div class="table-wrap" style="margin-top:0">
         <table class="plain">
@@ -189,6 +190,7 @@
             <tr><td class="us"><code>cardis describe</code></td><td>Units, size, features, parameters and assembly parts</td></tr>
             <tr><td class="us"><code>cardis diff</code></td><td>What changed between two versions of a file</td></tr>
             <tr><td class="us"><code>cardis assembly</code></td><td>Assembly graph: nodes, transforms, constraints and unresolved parts</td></tr>
+            <tr><td class="us"><code>cardis properties</code></td><td>Surface area, guarded volume and centroid as JSON</td></tr>
           </tbody>
         </table>
       </div>
