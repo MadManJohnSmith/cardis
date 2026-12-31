@@ -11,7 +11,6 @@ import {
   AssemblyUI,
   createInspectorElement,
   createMinimalDocument,
-  renderInspectorHtml,
 } from "../site/viewer/assembly_ui.js";
 import {
   computeComponentMetrics,
@@ -256,22 +255,17 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
     volumeUnavailableReason: "open shell",
   };
 
-  // 1. HTML string renderer
-  const html = renderInspectorHtml(instance, { metrics: openMetrics });
-  assert.ok(html.includes("Geometry"));
-  assert.ok(html.includes("Vertices"));
-  assert.ok(html.includes("Triangles"));
-  assert.ok(html.includes("10.0 × 20.0 × 30.0 mm"));
-  assert.ok(html.includes("1,900.0 mm²"));
-  assert.ok(html.includes("Unavailable (open shell)"));
-
-  // 2. DOM element renderer
+  // 1. DOM element renderer
   const doc = createMinimalDocument();
   const el = createInspectorElement(instance, { metrics: openMetrics }, doc);
   assert.ok(el.innerHTML.includes("Geometry"));
+  assert.ok(el.innerHTML.includes("Vertices"));
+  assert.ok(el.innerHTML.includes("Triangles"));
+  assert.ok(el.innerHTML.includes("10.0 × 20.0 × 30.0 mm"));
+  assert.ok(el.innerHTML.includes("1,900.0 mm²"));
   assert.ok(el.innerHTML.includes("Unavailable (open shell)"));
 
-  // 3. Full AssemblyUI + AssemblyScene integration
+  // 2. Full AssemblyUI + AssemblyScene integration
   const scene = new AssemblyScene(null);
   const { vertices, triangles } = makeBoxMesh(2, 4, 6);
   scene.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
@@ -336,7 +330,8 @@ test("Instance Inspector converts geometry & translation units, renders Export s
     volumeUnavailableReason: null,
   };
 
-  const html = renderInspectorHtml(instance, { metrics, unit: "in", decimals: 2 });
+  const doc = createMinimalDocument();
+  const html = createInspectorElement(instance, { metrics, unit: "in", decimals: 2 }, doc).innerHTML;
   assert.ok(html.includes("inspector-export-btn"), "inspector header must include Export selected button");
   assert.ok(html.includes("Export selected"));
   assert.ok(html.includes("1.00 × 2.00 × 3.00 in"));
@@ -346,7 +341,6 @@ test("Instance Inspector converts geometry & translation units, renders Export s
   assert.ok(html.includes("1.00"));
   assert.ok(html.includes("2.00"));
 
-  const doc = createMinimalDocument();
   const scene = new AssemblyScene(null);
   const { vertices, triangles } = makeBoxMesh(100, 200, 300);
   scene.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
