@@ -2632,6 +2632,7 @@ fn triangulate(
     // guard (the twin's shared dict reaches both passes through the
     // same histogram; the clone keeps the primary state untouched).
     let mut lineage = st.guard.clone();
+    let mut fold_index: Option<FoldIndex> = None;
     for rec in extended {
         let mut rec_st = EmitState::default();
         for j in (0..3 * rec.triangles as usize).step_by(3) {
@@ -2683,10 +2684,11 @@ fn triangulate(
         };
         let accepted = accepted
             || rec.normal.is_none()
-                && match without_shared_folds(
+                && match without_shared_folds_indexed(
                     &mut lineage,
-                    &mut [&mut st.triangles],
+                    &[&st.triangles],
                     &rec_st.triangles,
+                    fold_index.get_or_insert_with(|| FoldIndex::new(1)),
                 ) {
                     Some(rest) => {
                         rec_st.triangles = rest;
@@ -2704,6 +2706,9 @@ fn triangulate(
             extended_declined += 1;
             st.loops_curve_entry += rec_st.loops_curve_entry;
         }
+    }
+    if let Some(index) = fold_index {
+        index.compact(&mut [&mut st.triangles]);
     }
     // The T3 relaxed families (#61): a SECOND pass over the same
     // records, so the base pass's outcome is bit-identical to the
@@ -3387,18 +3392,112 @@ fn pins_on_plane(
         && stored.into_iter().filter(|&r| flat(&[pins[0], r])).count() >= 3
 }
 
-/// What is left of ``candidate`` when the folds in its way go (#1241, twin:
-/// ``_without_shared_folds``). Two curved faces can both have the flat sliver
-/// between three points of the edge that they share, one seen from each side.
-/// A triangle and its turned copy are a fold with nothing inside, and they fill
-/// the edges that the next face needs. Without them the faces meet along the
-/// chord. The folds that touch an edge with too many uses go, in ``candidate``
-/// and in ``meshes``, the triangles placed so far. That happens only when the
-/// rest of ``candidate`` then fits, and it comes back admitted by ``guard``.
-fn without_shared_folds(
+/// Lazy undirected-edge index over placed triangles for shared-fold removal
+/// (twin: ``_FoldIndex``).
+///
+/// Tracks newly appended triangles incrementally from ``indexed_len[m]`` and
+/// tombstones removed folds in ``alive`` instead of shifting vectors with
+/// ``Vec::remove``, deferring compaction to a single linear pass after the
+/// enclosing loop completes.
+struct FoldIndex {
+    by_edge: HashMap<(u32, u32), Vec<(usize, usize)>>,
+    alive: Vec<Vec<bool>>,
+    indexed_len: Vec<usize>,
+    dirty: bool,
+}
+
+impl FoldIndex {
+    fn new(mesh_count: usize) -> Self {
+        Self {
+            by_edge: HashMap::new(),
+            alive: vec![Vec::new(); mesh_count],
+            indexed_len: vec![0; mesh_count],
+            dirty: false,
+        }
+    }
+
+    fn sync(&mut self, meshes: &[&[(u32, u32, u32)]]) {
+        for (m, triangles) in meshes.iter().enumerate() {
+            let start = self.indexed_len[m];
+            let end = triangles.len();
+            if start >= end {
+                continue;
+            }
+            self.alive[m].resize(end, true);
+            for (i, &(a, b, c)) in triangles[start..end].iter().enumerate() {
+                let slot = (m, start + i);
+                for edge in [
+                    mesh::edge_key(a, b),
+                    mesh::edge_key(b, c),
+                    mesh::edge_key(c, a),
+                ] {
+                    self.by_edge.entry(edge).or_default().push(slot);
+                }
+            }
+            self.indexed_len[m] = end;
+        }
+    }
+
+    fn matching_slots(&self, full: &HashSet<(u32, u32)>) -> Vec<(usize, usize)> {
+        let mut matched: Vec<(usize, usize)> = Vec::new();
+        for edge in full {
+            if let Some(bucket) = self.by_edge.get(edge) {
+                for &(m, i) in bucket {
+                    if self.alive[m][i] {
+                        matched.push((m, i));
+                    }
+                }
+            }
+        }
+        matched.sort_unstable();
+        matched.dedup();
+        matched
+    }
+
+    fn remove_slots(&mut self, places: &[(usize, usize)], meshes: &[&[(u32, u32, u32)]]) {
+        if places.is_empty() {
+            return;
+        }
+        self.dirty = true;
+        for &(m, i) in places {
+            self.alive[m][i] = false;
+            let (a, b, c) = meshes[m][i];
+            for edge in [
+                mesh::edge_key(a, b),
+                mesh::edge_key(b, c),
+                mesh::edge_key(c, a),
+            ] {
+                if let Some(bucket) = self.by_edge.get_mut(&edge) {
+                    bucket.retain(|&slot| slot != (m, i));
+                    if bucket.is_empty() {
+                        self.by_edge.remove(&edge);
+                    }
+                }
+            }
+        }
+    }
+
+    fn compact(self, meshes: &mut [&mut Vec<(u32, u32, u32)>]) {
+        if !self.dirty {
+            return;
+        }
+        for (m, triangles) in meshes.iter_mut().enumerate() {
+            let alive = &self.alive[m];
+            let mut idx = 0usize;
+            triangles.retain(|_| {
+                let keep = alive.get(idx).copied().unwrap_or(true);
+                idx += 1;
+                keep
+            });
+        }
+    }
+}
+
+fn without_shared_folds_indexed(
     guard: &mut EdgeGuard,
-    meshes: &mut [&mut Vec<(u32, u32, u32)>],
+    meshes: &[&[(u32, u32, u32)]],
     candidate: &[(u32, u32, u32)],
+    index: &mut FoldIndex,
 ) -> Option<Vec<(u32, u32, u32)>> {
     type Unit = (Option<usize>, usize, (u32, u32, u32));
     let used = |edge: &(u32, u32)| guard.uses.get(edge).copied().unwrap_or(0);
@@ -3407,16 +3506,13 @@ fn without_shared_folds(
         .filter(|(edge, n)| used(edge) + n > 2)
         .map(|(edge, _)| edge)
         .collect();
-    let touches = |&(a, b, c): &(u32, u32, u32)| {
-        [(a, b), (b, c), (c, a)]
-            .into_iter()
-            .any(|(a, b)| full.contains(&mesh::edge_key(a, b)))
-    };
-    let mut units: Vec<Unit> = Vec::new();
+    let mut units: Vec<Unit> = Vec::with_capacity(candidate.len());
     units.extend(candidate.iter().enumerate().map(|(i, &t)| (None, i, t)));
-    for (m, triangles) in meshes.iter().enumerate() {
-        let near = triangles.iter().enumerate().filter(|(_, t)| touches(t));
-        units.extend(near.map(|(i, &t)| (Some(m), i, t)));
+    if !full.is_empty() {
+        index.sync(meshes);
+        for (m, i) in index.matching_slots(&full) {
+            units.push((Some(m), i, meshes[m][i]));
+        }
     }
     // The triangle from its least vertex on, with the same winding.
     let from_least = |(a, b, c)| (a, b, c).min((b, c, a)).min((c, a, b));
@@ -3441,7 +3537,7 @@ fn without_shared_folds(
     if folds.is_empty() || rest.is_empty() {
         return None;
     }
-    let mut places: Vec<(usize, usize)> = folds
+    let places: Vec<(usize, usize)> = folds
         .iter()
         .filter_map(|&(m, i, _)| m.map(|m| (m, i)))
         .collect();
@@ -3451,11 +3547,31 @@ fn without_shared_folds(
         guard.fold(&gone);
         return None;
     }
-    places.sort_unstable_by(|a, b| b.cmp(a));
-    for (m, i) in places {
-        meshes[m].remove(i);
-    }
+    index.remove_slots(&places, meshes);
     Some(rest)
+}
+
+/// What is left of ``candidate`` when the folds in its way go (#1241, twin:
+/// ``_without_shared_folds``). Two curved faces can both have the flat sliver
+/// between three points of the edge that they share, one seen from each side.
+/// A triangle and its turned copy are a fold with nothing inside, and they fill
+/// the edges that the next face needs. Without them the faces meet along the
+/// chord. The folds that touch an edge with too many uses go, in ``candidate``
+/// and in ``meshes``, the triangles placed so far. That happens only when the
+/// rest of ``candidate`` then fits, and it comes back admitted by ``guard``.
+#[cfg(test)]
+fn without_shared_folds(
+    guard: &mut EdgeGuard,
+    meshes: &mut [&mut Vec<(u32, u32, u32)>],
+    candidate: &[(u32, u32, u32)],
+) -> Option<Vec<(u32, u32, u32)>> {
+    let mut index = FoldIndex::new(meshes.len());
+    let rest = {
+        let slices: Vec<&[(u32, u32, u32)]> = meshes.iter().map(|m| m.as_slice()).collect();
+        without_shared_folds_indexed(guard, &slices, candidate, &mut index)
+    };
+    index.compact(meshes);
+    rest
 }
 
 /// The per-loop dup-pin weld behind the battery and mesh guard — the
@@ -3488,6 +3604,7 @@ fn e0b_dup_pin(
     let mut welded = 0u32;
     let mut refused = 0u32;
     let mut guard = EdgeGuard::from_triangles(base_triangles);
+    let mut fold_index: Option<FoldIndex> = None;
     for (mk, normal, loop_refs) in dropped {
         let Some(pin) = dup_pin_map(elements, loop_refs) else {
             refused += 1;
@@ -3545,7 +3662,12 @@ fn e0b_dup_pin(
         }
         if !guard.admit(&tris) {
             let rest = if normal.is_none() {
-                without_shared_folds(&mut guard, &mut [&mut *base_triangles, &mut welds], &tris)
+                without_shared_folds_indexed(
+                    &mut guard,
+                    &[base_triangles.as_slice(), welds.as_slice()],
+                    &tris,
+                    fold_index.get_or_insert_with(|| FoldIndex::new(2)),
+                )
             } else {
                 None
             };
@@ -3558,6 +3680,9 @@ fn e0b_dup_pin(
         welds.extend(tris);
         degenerate += deg;
         welded += 1;
+    }
+    if let Some(index) = fold_index {
+        index.compact(&mut [&mut *base_triangles, &mut welds]);
     }
     DupPin {
         triangles: welds,
@@ -6526,6 +6651,174 @@ mod tests {
         let other = [(2u32, 1u32, 0u32), (3, 10, 2)];
         assert!(without_shared_folds(&mut guard, &mut [&mut mesh], &other).is_none());
         assert_eq!((mesh, guard.uses), (before.0, before.1.uses));
+    }
+
+    #[test]
+    fn fold_index_multi_conflict_order_dedup_rollback_and_trailing_compaction() {
+        // Multi-conflict sequence across two tracked meshes (base + welds):
+        // 1. Sliver (0, 1, 2) in base touches all 3 edges in `full` when paired with
+        //    (2, 1, 0) in candidate — verifies deduplication so it pairs once.
+        // 2. A failed `guard.admit(&rest)` leaves `alive`, `by_edge`, `dirty`, and
+        //    `guard.uses` completely unchanged.
+        // 3. A second conflict removes a sliver from `welds` (mesh 1) that was
+        //    appended after the first sync.
+        // 4. Trailing triangles appended after the last conflict survive compaction.
+        let mut base = vec![
+            (0u32, 1u32, 2u32),
+            (0, 2, 3),
+            (2, 1, 4),
+            (1, 0, 5),
+            (3, 2, 9),
+        ];
+        let mut welds: Vec<(u32, u32, u32)> = Vec::new();
+        let mut guard = EdgeGuard::from_triangles(&base);
+        let mut index = FoldIndex::new(2);
+
+        // Step 1: conflict that fails guard.admit(&rest) before any tombstoning.
+        let failing = [(2u32, 1u32, 0u32), (3, 10, 2)];
+        let uses_before = guard.uses.clone();
+        assert!(
+            without_shared_folds_indexed(
+                &mut guard,
+                &[base.as_slice(), welds.as_slice()],
+                &failing,
+                &mut index,
+            )
+            .is_none()
+        );
+        assert_eq!(guard.uses, uses_before);
+        assert!(!index.dirty);
+        assert!(index.alive[0].iter().all(|&a| a));
+
+        // Step 2: valid conflict removing (0, 1, 2) from base (mesh 0).
+        // All three edges (0,1), (1,2), (0,2) are in `full`.
+        let second = [(2u32, 1u32, 0u32), (0, 6, 2), (1, 7, 0), (2, 8, 1)];
+        let rest = without_shared_folds_indexed(
+            &mut guard,
+            &[base.as_slice(), welds.as_slice()],
+            &second,
+            &mut index,
+        );
+        assert_eq!(rest.as_deref(), Some(&second[1..]));
+        welds.extend(rest.unwrap());
+        assert!(index.dirty);
+        assert!(!index.alive[0][0]);
+
+        // Step 3: append a second curved face into `welds` with its own sliver (20, 21, 22).
+        let face_a = [
+            (20u32, 21u32, 22u32),
+            (20, 22, 23),
+            (22, 21, 24),
+            (21, 20, 25),
+        ];
+        assert!(guard.admit(&face_a));
+        welds.extend_from_slice(&face_a);
+
+        // Snapshot index state before a mid-sequence failed conflict.
+        let alive_snap = index.alive.clone();
+        let by_edge_snap = index.by_edge.clone();
+        let uses_snap = guard.uses.clone();
+        let failing2 = [(22u32, 21u32, 20u32), (3, 11, 2)];
+        assert!(
+            without_shared_folds_indexed(
+                &mut guard,
+                &[base.as_slice(), welds.as_slice()],
+                &failing2,
+                &mut index,
+            )
+            .is_none()
+        );
+        assert_eq!(guard.uses, uses_snap);
+        // `sync` indexed `welds` up to its current length, but no slot was tombstoned.
+        assert_eq!(index.alive[0], alive_snap[0]);
+        assert!(index.alive[1].iter().all(|&a| a));
+        assert!(index.by_edge.len() >= by_edge_snap.len());
+
+        // Step 4: valid conflict removing (20, 21, 22) from `welds` (mesh 1).
+        let face_b = [
+            (22u32, 21u32, 20u32),
+            (20, 26, 22),
+            (21, 27, 20),
+            (22, 28, 21),
+        ];
+        let rest_b = without_shared_folds_indexed(
+            &mut guard,
+            &[base.as_slice(), welds.as_slice()],
+            &face_b,
+            &mut index,
+        );
+        assert_eq!(rest_b.as_deref(), Some(&face_b[1..]));
+        welds.extend(rest_b.unwrap());
+
+        // Step 5: trailing non-conflicting triangles appended AFTER the last sync.
+        let trailing = [(40u32, 41u32, 42u32), (40, 42, 43)];
+        assert!(guard.admit(&trailing));
+        welds.extend_from_slice(&trailing);
+
+        // Compact once at loop end.
+        index.compact(&mut [&mut base, &mut welds]);
+
+        let expected_base = vec![(0, 2, 3), (2, 1, 4), (1, 0, 5), (3, 2, 9)];
+        let mut expected_welds = Vec::new();
+        expected_welds.extend_from_slice(&second[1..]);
+        expected_welds.extend_from_slice(&face_a[1..]);
+        expected_welds.extend_from_slice(&face_b[1..]);
+        expected_welds.extend_from_slice(&trailing);
+        assert_eq!(base, expected_base);
+        assert_eq!(welds, expected_welds);
+
+        let all = [base, welds].concat();
+        let actual_uses = mesh::edge_uses(&all);
+        assert!(actual_uses.values().all(|&n| n <= 2));
+        let nonzero_guard: HashMap<(u32, u32), u32> =
+            guard.uses.into_iter().filter(|&(_, n)| n > 0).collect();
+        assert_eq!(nonzero_guard, actual_uses);
+    }
+
+    #[test]
+    fn fold_index_scales_linearly_over_many_conflicts() {
+        let mut placed: Vec<(u32, u32, u32)> = Vec::new();
+        let mut guard = EdgeGuard::default();
+        let mut index = FoldIndex::new(1);
+
+        // Seed 20,000 non-conflicting background triangles.
+        let bg_count = 20_000u32;
+        for k in 0..bg_count {
+            let v = k * 3;
+            let tri = (v, v + 1, v + 2);
+            placed.push(tri);
+            guard.fold(&[tri]);
+        }
+
+        // Run 500 curved-face conflicts on top of the 20k-triangle mesh.
+        let conflicts = 500u32;
+        let base_v = bg_count * 3;
+        for c in 0..conflicts {
+            let b = base_v + c * 9;
+            let first = [
+                (b, b + 1, b + 2),
+                (b, b + 2, b + 3),
+                (b + 2, b + 1, b + 4),
+                (b + 1, b, b + 5),
+            ];
+            let second = [
+                (b + 2, b + 1, b),
+                (b, b + 6, b + 2),
+                (b + 1, b + 7, b),
+                (b + 2, b + 8, b + 1),
+            ];
+            assert!(guard.admit(&first));
+            placed.extend_from_slice(&first);
+            assert!(!guard.admit(&second));
+            let rest = without_shared_folds_indexed(&mut guard, &[&placed], &second, &mut index)
+                .expect("conflict must cancel shared sliver");
+            assert_eq!(rest, second[1..]);
+            placed.extend(rest);
+        }
+
+        index.compact(&mut [&mut placed]);
+        assert_eq!(placed.len(), (bg_count + conflicts * 6) as usize);
+        assert!(mesh::edge_uses(&placed).values().all(|&n| n <= 2));
     }
 
     /// The W16 A4 emission law (2026-11-22, the twin of
