@@ -121,6 +121,7 @@ import {
   formatDimensions,
   formatVolume,
 } from "./geometry_metrics.js";
+import { escapeHtml } from "./html_escape.js";
 import {
   buildDirectLink,
   buildEmbedSnippet,
@@ -1244,19 +1245,19 @@ function renderGeometryPropertiesPanel(metrics, loading = false) {
     <dl class="geom-dl">
       <div class="geom-row">
         <dt>Dimensions (X × Y × Z)</dt>
-        <dd>${esc(dims)}</dd>
+        <dd>${escapeHtml(dims)}</dd>
       </div>
       <div class="geom-row">
         <dt>Surface area</dt>
-        <dd>${esc(area)}</dd>
+        <dd>${escapeHtml(area)}</dd>
       </div>
       <div class="geom-row">
         <dt>Enclosed volume</dt>
-        <dd class="${volClass}">${esc(volText)}</dd>
+        <dd class="${volClass}">${escapeHtml(volText)}</dd>
       </div>
       <div class="geom-row">
         <dt>Closure</dt>
-        <dd>${esc(closureText)}</dd>
+        <dd>${escapeHtml(closureText)}</dd>
       </div>
     </dl>
     <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
@@ -1491,13 +1492,13 @@ function renderGate(summary) {
   const badge = passed ? "pill good" : "pill bad";
   const statusLabel = passed ? "Ready" : "Check failed";
   const failed = record.failed_check
-    ? `<div class="kv"><span>Issue</span><code>${esc(record.failed_check)}</code></div>`
+    ? `<div class="kv"><span>Issue</span><code>${escapeHtml(record.failed_check)}</code></div>`
     : "";
   const warnings = (summary.warnings || [])
-    .map((w) => `<li>${esc(w.detail || w.class)}</li>`)
+    .map((w) => `<li>${escapeHtml(w.detail || w.class)}</li>`)
     .join("");
   const rawWarnings = (summary.warnings || [])
-    .map((w) => `<li><code>${esc(w.class)}</code> — ${esc(w.detail)}</li>`)
+    .map((w) => `<li><code>${escapeHtml(w.class)}</code> — ${escapeHtml(w.detail)}</li>`)
     .join("");
   els.gate.innerHTML = `
     <div class="kv"><span>Status</span><span class="${badge}">${statusLabel}</span></div>
@@ -1510,8 +1511,8 @@ function renderGate(summary) {
       <summary>Technical details</summary>
       <div class="tech-details-body">
         <p class="dim">Gate: spec §3.4 (<code>_score_export</code> mirror)</p>
-        <div class="kv"><span>gate status</span><code>${esc(record.status)}</code></div>
-        ${record.failed_check ? `<div class="kv"><span>failed check</span><code>${esc(record.failed_check)}</code></div>` : ""}
+        <div class="kv"><span>gate status</span><code>${escapeHtml(record.status)}</code></div>
+        ${record.failed_check ? `<div class="kv"><span>failed check</span><code>${escapeHtml(record.failed_check)}</code></div>` : ""}
         <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
         <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
         ${rawWarnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${rawWarnings}</ul>` : ""}
@@ -1530,7 +1531,7 @@ function renderQualityBadge(summary) {
   const badges = summary ? qualityBadges(summary.quality) : [];
   els.qualityBadge.hidden = badges.length === 0;
   els.qualityBadge.innerHTML = badges.length
-    ? badges.map((b) => `<span class="q ${b.kind}" title="${esc(b.title)}">${esc(b.text)}</span>`).join("") +
+    ? badges.map((b) => `<span class="q ${b.kind}" title="${escapeHtml(b.title)}">${escapeHtml(b.text)}</span>`).join("") +
       `<span class="q-note">Mesh is viewable, but some surfaces were skipped or estimated.</span>`
     : "";
 }
@@ -1655,9 +1656,9 @@ function renderFeatureTree(tree, hasGeometry) {
   const rows = tree.features
     .map(
       (feature) =>
-        `<li><button type="button" class="feature-row" data-type="${esc(feature.type)}" ` +
+        `<li><button type="button" class="feature-row" data-type="${escapeHtml(feature.type)}" ` +
         `data-count="${feature.count}" data-offset="${feature.first_offset}" aria-pressed="false">` +
-        `<span class="feature-type">${esc(feature.type)}</span>` +
+        `<span class="feature-type">${escapeHtml(feature.type)}</span>` +
         `<span class="feature-count">${feature.count}</span></button></li>`,
     )
     .join("");
@@ -1707,7 +1708,7 @@ function onFeatureRowClick(button) {
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
     els.featureDetail.innerHTML = `
-      <div>${esc(type)}: ${count} feature record(s) in this part (name list only, not 3D geometry).</div>
+      <div>${escapeHtml(type)}: ${count} feature record(s) in this part (name list only, not 3D geometry).</div>
       <details class="tech-details">
         <summary>Technical details</summary>
         <div class="tech-details-body">
@@ -1736,37 +1737,30 @@ function clearFeatureTree() {
   }
 }
 
-function esc(text) {
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
 function renderMeta(doc) {
   if (!els.meta) return;
   const containers = (doc.containers || [])
     .map(
       (c) =>
-        `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
+        `<tr><th scope="row">${escapeHtml(c.name)}</th><td>${escapeHtml(c.parent_name)}</td><td>${c.index}</td></tr>`,
     )
     .join("");
   const trailer = doc.trailer
     ? `A=${doc.trailer.a} G=${doc.trailer.tail_region_length}`
     : "null";
   els.meta.innerHTML = `
-    <div class="kv"><span>Document</span><code>${doc.document_name ? esc(doc.document_name) : "—"}</code></div>
-    <div class="kv"><span>CATIA version</span><code>${esc(doc.detected_version || "—")}</code></div>
-    <div class="kv"><span>File type</span><span>${esc(fmtFileKind(doc.kind))}</span></div>
+    <div class="kv"><span>Document</span><code>${doc.document_name ? escapeHtml(doc.document_name) : "—"}</code></div>
+    <div class="kv"><span>CATIA version</span><code>${escapeHtml(doc.detected_version || "—")}</code></div>
+    <div class="kv"><span>File type</span><span>${escapeHtml(fmtFileKind(doc.kind))}</span></div>
     <div class="kv"><span>File size</span><code>${fmtFileSize(doc.file_size)}</code></div>
     <details class="tech-details">
       <summary>Technical details</summary>
       <div class="tech-details-body">
         <div class="kv"><span>schema</span><code>v${doc.schema_version}</code></div>
-        <div class="kv"><span>kind</span><code>${esc(doc.kind)}</code></div>
+        <div class="kv"><span>kind</span><code>${escapeHtml(doc.kind)}</code></div>
         <div class="kv"><span>size (bytes)</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
-        <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
-        <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
+        <div class="kv"><span>magic</span><code>${escapeHtml(doc.magic)}</code></div>
+        <div class="kv"><span>trailer</span><code>${escapeHtml(trailer)}</code></div>
         <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
         ${containers ? `<table class="ctable"><caption class="sr">Container metadata</caption><thead><tr><th scope="col">name</th><th scope="col">parent</th><th scope="col">idx</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
       </div>
@@ -2507,9 +2501,9 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
     };
     renderMeta(doc);
   } else if (inspectError && els.meta) {
-    els.meta.innerHTML = `<div class="kv"><span>inspect failed</span><code>${esc(
+    els.meta.innerHTML = `<div class="kv"><span>inspect failed</span><code>${escapeHtml(
       inspectError.error_class || "unknown",
-    )}</code></div><p class="dim">${esc(inspectError.detail || "")}</p>`;
+    )}</code></div><p class="dim">${escapeHtml(inspectError.detail || "")}</p>`;
   }
 
   if (summary) {

@@ -12,6 +12,7 @@
      <iframe> embed snippets so no untrusted markup can be injected.
 */
 
+import { escapeHtml } from "./html_escape.js";
 import {
   applyDecodedCut,
   createSectionState,
@@ -625,12 +626,7 @@ export function buildEmbedUrl({
  * @returns {string}
  */
 export function escapeHtmlAttr(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return escapeHtml(value);
 }
 
 /**
