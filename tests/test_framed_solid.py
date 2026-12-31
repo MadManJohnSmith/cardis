@@ -407,14 +407,16 @@ def test_short_line_and_edge_helpers_handle_malformed_records() -> None:
     fs._edges(edge_recs)
 
 
-def test_lane_rejects_out_of_range_base() -> None:
+def test_curve_lane_rejects_out_of_range_base() -> None:
     def counted(base: int) -> bytes:
         return struct.pack("<2IBi2dB", 5, 2, 0, base, 0.0, 1.0, 1)
 
-    assert fs._lane(counted(0), 0, False) is not None
-    assert fs._lane(counted(1), 0, False) is not None
-    assert fs._lane(counted(-1), 0, False) is None
-    assert fs._lane(counted(2), 0, False) is None
+    assert fs._curve_lane(counted(0), 0, False) is not None
+    assert fs._curve_lane(counted(1), 0, False) is not None
+    assert fs._curve_lane(counted(-1), 0, False) is None
+    assert fs._curve_lane(counted(2), 0, False) is None
+    # A surface lane does not use the number, so it does not gate the decode.
+    assert fs._lane(counted(2), 0, False) is not None
 
     def by_id(base: int) -> bytes:
         return (
@@ -424,9 +426,10 @@ def test_lane_rejects_out_of_range_base() -> None:
             + signed(6)
         )
 
-    assert fs._lane(by_id(0), 0, True) is not None
-    assert fs._lane(by_id(-4), 0, True) is None
-    assert fs._lane(by_id(2), 0, True) is None
+    assert fs._curve_lane(by_id(0), 0, True) is not None
+    assert fs._curve_lane(by_id(-4), 0, True) is None
+    assert fs._curve_lane(by_id(2), 0, True) is None
+    assert fs._lane(by_id(2), 0, True) is not None
 
 
 def test_limit_a0_rejects_negative_base_in_header() -> None:
