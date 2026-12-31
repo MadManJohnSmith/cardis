@@ -181,6 +181,115 @@ def test_face_probe_lower_bound_is_o1_and_bspline_cost_defers_to_analytic() -> N
     )
 
 
+def test_lazy_plane_probe_skips_edge_bvh_and_keeps_zero_cost() -> None:
+    """Lazy PLANE probes carry no edge boxes/BVH and still compute O(1) bounds."""
+    box = (0.0, 0.0, 0.0, 10.0, 10.0, 0.0)
+    probe = esv._FaceProbe(
+        face=None, box=box, kind=1, params=(0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        edges=[], edge_boxes=[], accel=None, surface_analysis=None,
+        uv_bounds=(0.0, 0.0, 0.0, 0.0), tolerance=0.0, cost=0,
+    )
+    assert probe.edges == []
+    assert probe.edge_boxes == []
+    assert probe.edge_bvh is None
+    assert probe.accel is None
+    assert probe.torus_frame is None
+    assert probe.cost == 0
+    assert probe.lower_bound((5.0, 5.0, 4.0)) == pytest.approx(4.0 - 1e-9)
+
+
+def test_per_face_edge_bvh_prunes_near_boundary_and_boundary_distance() -> None:
+    """Per-face edge BVH prunes far edges in _bvh_any_within and _bvh_best_first_distance."""
+    edge_boxes = [
+        (float(i * 10), 0.0, 0.0, float(i * 10 + 1), 1.0, 1.0)
+        for i in range(120)
+    ]
+    root = esv._build_bvh([(box, idx) for idx, box in enumerate(edge_boxes)])
+    assert root is not None
+
+    # Far away: 0 predicate calls.
+    far_calls = 0
+
+    def _far_pred(_idx: int) -> bool:
+        nonlocal far_calls
+        far_calls += 1
+        return True
+
+    assert not esv._bvh_any_within(root, (-50.0, 0.0, 0.0), 1e-3, _far_pred)
+    assert far_calls == 0
+
+    # Near edge 73 only: visits only a tiny subset of the 120 edges.
+    near_calls = 0
+
+    def _near_pred(idx: int) -> bool:
+        nonlocal near_calls
+        near_calls += 1
+        return idx == 73
+
+    assert esv._bvh_any_within(root, (730.5, 0.5, 0.0005), 1e-3, _near_pred)
+    assert 1 <= near_calls <= 8
+
+    # initial_best smaller than every box distance prunes the whole tree in O(1).
+    eval_calls = 0
+
+    def _eval(idx: int, _best: float) -> float:
+        nonlocal eval_calls
+        eval_calls += 1
+        return esv._point_to_aabb_lower_bound((730.5, 5.0, 0.0), edge_boxes[idx])
+
+    pruned = esv._bvh_best_first_distance(
+        root, (730.5, 5.0, 0.0), eval_item=_eval, initial_best=1.0
+    )
+    assert pruned == 1.0
+    assert eval_calls == 0
+
+    exact = esv._bvh_best_first_distance(
+        root, (730.5, 5.0, 0.0), eval_item=_eval, initial_best=10.0
+    )
+    assert exact == pytest.approx(4.0, abs=1e-12)
+    assert 1 <= eval_calls <= 8
+
+
+def test_torus_project_accuracy_and_degenerate_fallbacks() -> None:
+    """Closed-form torus projection is exact on ring tori and fails closed on degeneracies."""
+    # Standard ring torus centered at origin, axis +Z, R=12, r=3.
+    frame = (
+        0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, 0.0, 1.0,
+        12.0, 3.0,
+    )
+    # Point at (17, 0, 0): closest point on outer equator (15, 0, 0), dist = 2.0, u=0, v=0.
+    proj = esv._torus_project(frame, (17.0, 0.0, 0.0))
+    assert proj is not None
+    dist, closest, u, v = proj
+    assert dist == pytest.approx(2.0, abs=1e-12)
+    assert closest == pytest.approx((15.0, 0.0, 0.0), abs=1e-12)
+    assert u == pytest.approx(0.0, abs=1e-12)
+    assert v == pytest.approx(0.0, abs=1e-12)
+
+    # Point inside the tube at (12, 0, 1): closest point (12, 0, 3), dist = 2.0, v=pi/2.
+    proj_in = esv._torus_project(frame, (12.0, 0.0, 1.0))
+    assert proj_in is not None
+    assert proj_in[0] == pytest.approx(2.0, abs=1e-12)
+    assert proj_in[1] == pytest.approx((12.0, 0.0, 3.0), abs=1e-12)
+
+    # Degenerate fallbacks must return None (fail closed to _authoritative):
+    # 1. On / near torus symmetry axis (rho <= tol)
+    assert esv._torus_project(frame, (0.0, 0.0, 5.0)) is None
+    assert esv._torus_project(frame, (1e-8, 0.0, 5.0)) is None
+    # 2. On / near tube centerline (s <= tol)
+    assert esv._torus_project(frame, (12.0, 0.0, 0.0)) is None
+    assert esv._torus_project(frame, (12.0, 0.0, 1e-8)) is None
+    # 3. Non-finite coordinates
+    assert esv._torus_project(frame, (math.nan, 0.0, 0.0)) is None
+    assert esv._torus_project(frame, (math.inf, 0.0, 0.0)) is None
+    # 4. Spindle / horn torus (R <= r + tol)
+    spindle = frame[:-2] + (3.0, 3.0)
+    assert esv._torus_project(spindle, (10.0, 0.0, 0.0)) is None
+
+
 def test_cone_lower_bound_never_exceeds_true_distance() -> None:
     """Closed-form cone lower bound is 0 on the surface and conservative everywhere."""
     rng = random.Random(5805)
@@ -605,6 +714,94 @@ _OCCT_CASES = textwrap.dedent(
     displaced.append([5.0, 5.0, 10.002])
     cases.append(check("displaced_0_002", displaced, faces_of(cube)))
 
+    # Perforated trimmed B-spline face with >= 36 trim edges (exercises high-edge
+    # B-spline untrimmed accel + cached FClass2d + ParOnFaceS2 + edge BVH).
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
+    from OCP.BRepLib import BRepLib
+    from OCP.Geom2d import Geom2d_Circle
+    from OCP.gp import gp_Ax2d, gp_Dir2d, gp_Pnt2d
+
+    perf_poles = Array2_gp_Pnt(1, 4, 1, 4)
+    for row in range(1, 5):
+        for col in range(1, 5):
+            px = float(col - 1) * 40.0
+            py = float(row - 1) * 40.0
+            pz = 3.0 * math.sin(px / 40.0) * math.cos(py / 40.0)
+            perf_poles.SetValue(row, col, gp_Pnt(px, py, pz))
+    perf_surf = GeomAPI_PointsToBSplineSurface(perf_poles).Surface()
+    pu0, pu1, pv0, pv1 = perf_surf.Bounds()
+    perf_maker = BRepBuilderAPI_MakeFace(perf_surf, pu0, pu1, pv0, pv1, 1e-7)
+    for ix in range(6):
+        for iy in range(6):
+            cu = pu0 + (pu1 - pu0) * (ix + 1) / 7.0
+            cv = pv0 + (pv1 - pv0) * (iy + 1) / 7.0
+            rad = min(pu1 - pu0, pv1 - pv0) * 0.03
+            circ2d = Geom2d_Circle(gp_Ax2d(gp_Pnt2d(cu, cv), gp_Dir2d(1.0, 0.0)), rad)
+            hole_edge = BRepBuilderAPI_MakeEdge(circ2d, perf_surf).Edge()
+            hole_wire = BRepBuilderAPI_MakeWire(hole_edge).Wire()
+            hole_wire.Reverse()
+            perf_maker.Add(hole_wire)
+    perf_face = perf_maker.Face()
+    BRepLib.BuildCurves3d_s(perf_face)
+    perf_probes = module._prepare_face_probes([perf_face])
+    if (
+        not perf_probes
+        or perf_probes[0].kind != 6
+        or len(perf_probes[0].edges) < 36
+        or perf_probes[0].accel is None
+        or perf_probes[0].fclass is None
+        or perf_probes[0].edge_bvh is None
+    ):
+        raise RuntimeError("perforated B-spline high-edge accel not enabled")
+    cases.append(check("perforated_bspline", bbox_grid(perf_face, n=4), [perf_face]))
+
+    # 12-torus solid/compound (exercises validated closed-form torus projection).
+    torus_faces = []
+    for tidx in range(12):
+        angle = 2.0 * math.pi * tidx / 12.0
+        t_frame = gp_Ax3(
+            gp_Pnt(30.0 * math.cos(angle), 30.0 * math.sin(angle), float(tidx) * 2.0),
+            gp_Dir(math.cos(angle), math.sin(angle), 0.5),
+        )
+        t_surf = Geom_ToroidalSurface(t_frame, 10.0, 2.5)
+        t_face = BRepBuilderAPI_MakeFace(t_surf, 0.3, 4.8, 0.2, 5.1, 1e-7).Face()
+        torus_faces.append(t_face)
+    torus_probes = module._prepare_face_probes(torus_faces)
+    if (
+        not torus_probes
+        or not all(
+            p.kind == 4 and p.torus_frame is not None and p.fclass is not None and p.edge_bvh is not None
+            for p in torus_probes
+        )
+    ):
+        raise RuntimeError("12-torus closed-form fast path not enabled")
+    torus_compound = compound_of(torus_faces)
+    torus_pts = bbox_grid(torus_compound, n=4)
+    # Include axis and tube-centerline points to exercise fail-closed fallbacks.
+    torus_pts.extend([[30.0, 0.0, 0.0], [40.0, 0.0, 0.0]])
+    cases.append(check("twelve_torus_solid", torus_pts, torus_faces))
+
+    # Large planar solid (60+ planar faces): verify lazy PLANE probe setup skips
+    # edges/edge_boxes/edge_bvh and matches naive distance.
+    planar_faces = []
+    for pidx in range(12):
+        step_box = BRepPrimAPI_MakeBox(
+            gp_Pnt(float(pidx) * 12.0, 0.0, 0.0), 10.0, 10.0, 10.0
+        ).Shape()
+        planar_faces.extend(faces_of(step_box))
+    planar_probes = module._prepare_face_probes(planar_faces)
+    if (
+        not planar_probes
+        or not all(
+            p.kind == 1 and not p.edges and not p.edge_boxes and p.edge_bvh is None
+            for p in planar_probes
+        )
+    ):
+        raise RuntimeError("large planar solid did not use lazy PLANE probe setup")
+    cases.append(
+        check("large_planar_solid", bbox_grid(compound_of(planar_faces), n=4), planar_faces)
+    )
+
     print(json.dumps(cases))
     """
 )
@@ -645,7 +842,63 @@ def test_fast_distance_matches_naive_reference() -> None:
         "duplicate_vertices",
         "displaced_0_01",
         "displaced_0_002",
+        "perforated_bspline",
+        "twelve_torus_solid",
+        "large_planar_solid",
     }
     for case in cases:
         assert math.isfinite(float(case["naive"])), case
         assert float(case["diff"]) <= 1e-9, case
+
+
+@requires_occt
+def test_occt_facts_emits_stage_timings_and_single_solid_volume(tmp_path: Path) -> None:
+    """_occt_facts emits all 6 stage timings and deduplicates single-solid volume."""
+    python = esv._resolve_occ_python(None)
+    step_path = tmp_path / "cube.step"
+    snippet = textwrap.dedent(
+        f"""
+        import importlib.util, json, sys
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+        from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+        box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape()
+        writer = STEPControl_Writer()
+        writer.Transfer(box, STEPControl_AsIs)
+        writer.Write({str(step_path)!r})
+
+        spec = importlib.util.spec_from_file_location("esv_stage", {str(SCRIPT)!r})
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["esv_stage"] = mod
+        spec.loader.exec_module(mod)
+
+        verts = [[0.0, 0.0, 0.0], [10.0, 10.0, 10.0], [5.0, 5.0, 0.0]]
+        facts = mod._occt_facts({str(step_path)!r}, verts, None, 1000.0)
+        print(json.dumps(facts))
+        """
+    )
+    proc = subprocess.run(
+        [str(python), "-c", snippet],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=REPO_ROOT,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    json_lines = [line for line in proc.stdout.splitlines() if line.startswith("{")]
+    assert json_lines, proc.stdout + proc.stderr
+    facts = json.loads(json_lines[-1])
+    assert facts["n_solids"] == 1
+    assert facts["per_solid_volumes"] == [facts["volume_mm3"]]
+    assert facts["volume_mm3"] == pytest.approx(1000.0, rel=1e-6)
+    for key in (
+        "read_ms",
+        "brepcheck_ms",
+        "free_bounds_ms",
+        "volume_ms",
+        "probe_setup_ms",
+        "distance_ms",
+    ):
+        assert key in facts, f"missing timing field {key}"
+        assert isinstance(facts[key], (int, float))
+        assert math.isfinite(facts[key]) and facts[key] >= 0.0

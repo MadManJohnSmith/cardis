@@ -273,3 +273,59 @@ def test_vm_runner_without_cloud_build_is_a_usage_error(monkeypatch, tmp_path) -
     cfg = ab_run.SideConfig(levels=("l2",), runner="vm")
     with pytest.raises(ab_run.ABError, match="cloud-build"):
         ab_run.run_side(tmp_path, [], cfg)
+
+
+def test_validator_timeout_s_defaults_and_vm_command() -> None:
+    default_ns = ab_run._parser().parse_args([])
+    assert default_ns.validator_timeout_s == 60.0
+    custom_ns = ab_run._parser().parse_args(["--validator-timeout-s", "180"])
+    assert custom_ns.validator_timeout_s == 180.0
+
+    cfg = ab_run.SideConfig(
+        levels=("exact",), runner="vm", jobs=16, validator_timeout_s=180.0
+    )
+    assert cfg.validator_timeout_s == 180.0
+    cmd = ab_run.vm_command(cfg)
+    assert "--validator-timeout-s 180" in cmd
+
+
+def test_validator_timeout_s_propagates_through_ab_side_to_corpus_runner(
+    corpus, tmp_path
+) -> None:
+    root, rows = corpus
+    measure = "{'status': 'pass', 'failed_check': None, 'error_class': None}"
+    fake_runner = '''
+import argparse, csv, json
+
+def _primary_cause(row):
+    return row.get("refusal") or "unknown"
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    for flag in ("--manifest", "--corpus-root", "--split", "--out-jsonl", "--emitter",
+                 "--part-timeout-s", "--validator-timeout-s", "--occ-python"):
+        p.add_argument(flag)
+    p.add_argument("--offset", type=int, default=0)
+    p.add_argument("--limit", type=int)
+    a = p.parse_args()
+    rows = list(csv.DictReader(open(a.manifest)))[a.offset:a.offset + a.limit]
+    with open(a.out_jsonl, "w") as out:
+        for row in rows:
+            out.write(json.dumps({
+                "part_id": row["sha256"],
+                "status": "validation_failed",
+                "refusal": f"vtimeout={a.validator_timeout_s}",
+            }) + "\\n")
+'''
+    side = _fake_checkout(tmp_path / "side", measure, fake_runner)
+    for timeout_val, expected_str in ((60.0, "vtimeout=60"), (180.0, "vtimeout=180")):
+        cfg = ab_run.SideConfig(
+            levels=("exact",),
+            corpus_root=root,
+            jobs=2,
+            validator_timeout_s=timeout_val,
+        )
+        results = ab_run.run_ab(side, side, rows[:2], cfg)
+        assert len(results) == 2
+        assert all(r["base_detail"] == expected_str for r in results)
+        assert all(r["head_detail"] == expected_str for r in results)
