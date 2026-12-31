@@ -82,7 +82,7 @@ from catpart.assembly.transforms import (
 )
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import export_mesh_with_faces
-from catpart.parametric.spec_tree import framed_names
+from catpart.parametric.spec_tree import extended_names, framed_names
 from catpart.schema import load_schema
 from catpart.schema.validate import validate as _validate_schema
 
@@ -412,9 +412,10 @@ class _Builder:
         if self._product_docs is None:
             docs: dict[str, bytes] = {}
             for _stem_lower, candidates in sorted(self.index.by_stem.items()):
-                if len(candidates) != 1 or candidates[0].kind != NODE_PRODUCT:
+                products = [c for c in candidates if c.kind == NODE_PRODUCT]
+                if len(products) != 1:
                     continue
-                path = candidates[0].path
+                path = products[0].path
                 try:
                     docs[path.stem] = path.read_bytes()
                 except OSError:
@@ -424,14 +425,32 @@ class _Builder:
 
     def _product_cache_key(self, node_id: str, path: Path) -> str:
         """Stem key matching `_docs()` for unambiguous products, else `node_id`."""
-        candidates = self.index.by_stem.get(path.stem.lower(), [])
-        if (
-            len(candidates) == 1
-            and candidates[0].kind == NODE_PRODUCT
-            and candidates[0].path == path
-        ):
+        products = [
+            c for c in self.index.by_stem.get(path.stem.lower(), [])
+            if c.kind == NODE_PRODUCT
+        ]
+        if len(products) == 1 and products[0].path == path:
             return path.stem
         return node_id
+
+    def _resolve_child_product(self, name: str) -> str | None:
+        """Resolve `name` through the full file index, returning its product
+        stem only when it resolves uniquely to an unambiguous CATProduct."""
+        resolution = self.index.resolve(name)
+        if (
+            resolution.status != "resolved"
+            or resolution.candidate is None
+            or resolution.candidate.kind != NODE_PRODUCT
+        ):
+            return None
+        path = resolution.candidate.path
+        products = [
+            c for c in self.index.by_stem.get(path.stem.lower(), [])
+            if c.kind == NODE_PRODUCT
+        ]
+        if len(products) == 1 and products[0].path == path:
+            return path.stem
+        return None
 
     def _owned_rows(self, path: Path) -> list[dict] | None:
         """The name-table walk rows of one product, or None if it does not walk."""
@@ -443,7 +462,11 @@ class _Builder:
         if stem in docs:
             try:
                 rows = fa.resolve_owned_assembly(
-                    stem, docs, cache=self._parse_cache, direct_only=True
+                    stem,
+                    docs,
+                    cache=self._parse_cache,
+                    direct_only=True,
+                    resolve_product=self._resolve_child_product,
                 )["instances"]
             except Exception as exc:  # a malformed product must not stop the graph
                 self._add_unresolved(
@@ -533,15 +556,25 @@ class _Builder:
 
     def _collect_constraints(self, node_id: str, data: bytes) -> None:
         names = list(framed_names(data))
-        for index, (offset, length, run) in enumerate(names):
-            name = run.decode("ascii", "replace")
+        merged: list[tuple[int, int, str]] = [
+            (offset, length, run.decode("ascii", "replace"))
+            for offset, length, run in names
+        ]
+        extended = list(extended_names(data, names))
+        if extended:
+            merged.extend(
+                (offset, length, text)
+                for offset, length, _run, text in extended
+            )
+            merged.sort(key=lambda entry: entry[0])
+        for index, (offset, length, name) in enumerate(merged):
             kind = constraint_kind(name) if fa.DOT_SHAPE.match(name) else ""
             if not kind:
                 continue
             end = offset + length - 1
             limit = (
-                names[index + 1][0]
-                if index + 1 < len(names)
+                merged[index + 1][0]
+                if index + 1 < len(merged)
                 else len(data)
             )
             limit = min(len(data), max(limit, end), end + PARAMETER_WINDOW)
@@ -944,11 +977,18 @@ def flatten(graph: AssemblyGraph) -> list[dict]:
     for edge in graph.edges:
         out[edge["parent"]].append(edge)
     leaves: list[dict] = []
+    count = 0
 
     def visit(node_id: str, world: tuple | None, path: tuple[str, ...],
               visiting: frozenset[str]) -> None:
+        nonlocal count
+        count += 1
+        if count > MAX_OCCURRENCES:
+            return
         siblings: collections.Counter = collections.Counter()
         for edge in out.get(node_id, []):
+            if count > MAX_OCCURRENCES:
+                return
             name = edge["instance_name"]
             siblings[name] += 1
             label = name if siblings[name] == 1 else f"{name}#{siblings[name]}"
@@ -962,6 +1002,9 @@ def flatten(graph: AssemblyGraph) -> list[dict]:
             )
             child_path = path + (label,)
             if child["kind"] == NODE_PART:
+                count += 1
+                if count > MAX_OCCURRENCES:
+                    return
                 leaves.append({
                     "part": child["id"],
                     "part_name": child["name"],
