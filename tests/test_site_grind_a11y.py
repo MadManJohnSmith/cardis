@@ -101,3 +101,103 @@ process.stdout.write(JSON.stringify({{ clsGrid: els["cls-grid"].innerHTML }}));
         assert rows, f"No tbody rows in {expected_id}"
         for row in rows:
             assert re.match(r'^<th scope="row">[^<]+</th><td class="n">[^<]+</td><td>.*</td>$', row)
+
+
+def test_grind_chart_thins_date_ticks_and_clears_baseline_label() -> None:
+    html = GRIND_HTML.read_text(encoding="utf-8")
+    scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
+    assert len(scripts) >= 3, "Expected grind chart inline script"
+    chart_js = scripts[2]
+
+    history_path = REPO_ROOT / "fitness" / "history.jsonl"
+    runs = []
+    for line in history_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        row = json.loads(line)
+        if not row.get("accepted"):
+            continue
+        l2 = row.get("scalars", {}).get("L2")
+        if l2 is None:
+            continue
+        runs.append(
+            {
+                "timestamp": row["timestamp"],
+                "l2": {
+                    "dev": {
+                        "pass": l2["dev"]["pass"],
+                        "total": l2["dev"]["total"],
+                        "pct": round(l2["dev"]["rate"] * 100, 2),
+                    },
+                    "held-out": {
+                        "pass": l2["held-out"]["pass"],
+                        "total": l2["held-out"]["total"],
+                        "pct": round(l2["held-out"]["rate"] * 100, 2),
+                    },
+                },
+            }
+        )
+    assert len(runs) == 38
+
+    harness = f"""
+const ticksGroup = {{ innerHTML: "", querySelectorAll: () => [] }};
+const wrapEl = {{
+  getBoundingClientRect: () => ({{ width: 900, height: 320 }}),
+  contains: () => false,
+}};
+const chartEl = {{
+  innerHTML: "",
+  querySelector: (sel) => {{
+    if (sel === ".chart-wrap") return wrapEl;
+    if (sel === "#chart-x-ticks") return ticksGroup;
+    if (sel === "svg") return {{ addEventListener: () => {{}} }};
+    return null;
+  }},
+  querySelectorAll: () => [],
+}};
+global.window = {{ FITNESS_HISTORY: {{ runs: {json.dumps(runs)} }}, addEventListener: () => {{}} }};
+global.document = {{
+  getElementById: (id) => (id === "chart" ? chartEl : null),
+  addEventListener: () => {{}},
+}};
+{chart_js}
+process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup.innerHTML }}));
+"""
+    done = subprocess.run(
+        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    svg = out["svg"]
+    ticks_html = out["ticks"]
+
+    # All 38 accepted L2 points remain plotted on both Dev and Held-out series.
+    data_dots = re.findall(r'class="chart-dot-(?:dev|ho)"', svg)
+    assert len(data_dots) == 76
+
+    # X-axis date ticks are thinned to 6..8 non-overlapping MM-DD labels at desktop width.
+    tick_matches = re.findall(
+        r'data-tick-index="(\d+)" x="([0-9.]+)"[^>]*>(\d\d-\d\d)</text>',
+        ticks_html,
+    )
+    assert 6 <= len(tick_matches) <= 8, f"Expected 6-8 date ticks, got {len(tick_matches)}: {tick_matches}"
+    dates = [m[2] for m in tick_matches]
+    xs = [float(m[1]) for m in tick_matches]
+    assert dates[0] == "11-10"
+    assert dates[-1] == "12-26"
+    for prev_d, cur_d in zip(dates, dates[1:]):
+        assert prev_d != cur_d, f"Consecutive duplicate date label: {dates}"
+    for prev_x, cur_x in zip(xs, xs[1:]):
+        assert cur_x - prev_x >= 110.0, f"Date labels too close: {cur_x - prev_x:.1f} < 110"
+
+    # Baseline 5.50% badge sits clear of the 0% axis line (y = PAD_T + plotH = 282).
+    baseline_match = re.search(
+        r'data-badge="baseline"><rect[^>]*x="([0-9.]+)" y="([0-9.]+)" width="([0-9.]+)" height="([0-9.]+)"[^>]*/>'
+        r'<text[^>]*>baseline 5\.50%</text>',
+        svg,
+    )
+    assert baseline_match is not None, "Missing baseline 5.50% badge"
+    by, bh = float(baseline_match.group(2)), float(baseline_match.group(4))
+    assert by + bh < 282.0, f"Baseline badge bottom ({by + bh}) crosses 0% axis line (282.0)"
+
