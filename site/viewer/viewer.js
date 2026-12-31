@@ -1441,6 +1441,7 @@ function setAssemblyExport(name) {
 if (els.exportBtn) {
   els.exportBtn.addEventListener("click", () => {
     if (!lastExport) return;
+    closeDisplayPopover();
     exportDialog.open(els.exportBtn);
   });
 }
@@ -4301,6 +4302,19 @@ if (savePng) {
   savePng.addEventListener("click", openSnapshotDialog);
 }
 
+function isDialogBackdropClick(dialog, ev) {
+  if (ev.target !== dialog) return false;
+  if (typeof dialog.getBoundingClientRect !== "function") return true;
+  const rect = dialog.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return true;
+  return (
+    ev.clientX < rect.left ||
+    ev.clientX > rect.right ||
+    ev.clientY < rect.top ||
+    ev.clientY > rect.bottom
+  );
+}
+
 if (snapshotDialog) {
   const closeDialog = () => {
     if (snapshotDialog.open && typeof snapshotDialog.close === "function") {
@@ -4310,7 +4324,12 @@ if (snapshotDialog) {
   if (snapshotCloseBtn) snapshotCloseBtn.addEventListener("click", closeDialog);
   if (snapshotCancelBtn) snapshotCancelBtn.addEventListener("click", closeDialog);
   snapshotDialog.addEventListener("click", (ev) => {
-    if (ev.target === snapshotDialog) closeDialog();
+    if (isDialogBackdropClick(snapshotDialog, ev)) closeDialog();
+  });
+  snapshotDialog.addEventListener("close", () => {
+    if (savePng && !isAnyDialogOpen() && typeof savePng.focus === "function") {
+      savePng.focus();
+    }
   });
   if (typeof snapshotDialog.querySelectorAll === "function") {
     snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
@@ -4968,19 +4987,45 @@ const shareCopyLink = document.getElementById("share-copy-link");
 const shareCopyEmbed = document.getElementById("share-copy-embed");
 const shareModalStatus = document.getElementById("share-modal-status");
 
-let modalReturnFocus = null;
+const dialogReturnFocus = new WeakMap();
 
 function isAnyModalOpen() {
-  return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
+  return Boolean((urlModal && urlModal.open) || (shareModal && shareModal.open));
+}
+
+function isAnyDialogOpen() {
+  return Boolean(
+    (snapshotDialog && snapshotDialog.open) ||
+    (els.exportModal && els.exportModal.open) ||
+    (urlModal && urlModal.open) ||
+    (shareModal && shareModal.open) ||
+    (exportDialog && exportDialog.isOpen()),
+  );
+}
+
+function closeNativeDialog(dialog, { restoreFocus = true } = {}) {
+  if (!dialog) return;
+  if (!restoreFocus) {
+    dialogReturnFocus.delete(dialog);
+  }
+  if (!dialog.open) return;
+  if (typeof dialog.close === "function") {
+    dialog.close();
+  } else {
+    dialog.open = false;
+    if (restoreFocus) {
+      const target = dialogReturnFocus.get(dialog);
+      dialogReturnFocus.delete(dialog);
+      if (target && !isAnyDialogOpen() && typeof target.focus === "function") {
+        target.focus();
+      }
+    }
+  }
 }
 
 function closeModals({ restoreFocus = true } = {}) {
-  if (urlModal) urlModal.hidden = true;
-  if (shareModal) shareModal.hidden = true;
-  if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
-    modalReturnFocus.focus();
-  }
-  modalReturnFocus = null;
+  closeNativeDialog(urlModal, { restoreFocus });
+  closeNativeDialog(shareModal, { restoreFocus });
 }
 const SHARE_MSG_TIMEOUT_MS = 5000;
 function clearShareMsg() {
@@ -5059,8 +5104,13 @@ function refreshShareModalFields() {
 
 function openUrlModal(triggerEl = openUrlBtn) {
   if (!urlModal) return;
+  closeDisplayPopover();
   closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
+  if (triggerEl) {
+    dialogReturnFocus.set(urlModal, triggerEl);
+  } else {
+    dialogReturnFocus.delete(urlModal);
+  }
   if (urlModalError) {
     urlModalError.textContent = "";
     urlModalError.hidden = true;
@@ -5068,7 +5118,13 @@ function openUrlModal(triggerEl = openUrlBtn) {
   if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
     urlModalInput.value = shareSource.models.join("\n");
   }
-  urlModal.hidden = false;
+  if (!urlModal.open) {
+    if (typeof urlModal.showModal === "function") {
+      urlModal.showModal();
+    } else {
+      urlModal.open = true;
+    }
+  }
   if (urlModalInput && typeof urlModalInput.focus === "function") {
     urlModalInput.focus();
   }
@@ -5076,8 +5132,13 @@ function openUrlModal(triggerEl = openUrlBtn) {
 
 function openShareModal(triggerEl = shareBtn) {
   if (!shareModal) return;
+  closeDisplayPopover();
   closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
+  if (triggerEl) {
+    dialogReturnFocus.set(shareModal, triggerEl);
+  } else {
+    dialogReturnFocus.delete(shareModal);
+  }
   if (shareModalStatus) {
     shareModalStatus.textContent = "";
     shareModalStatus.hidden = true;
@@ -5093,7 +5154,13 @@ function openShareModal(triggerEl = shareBtn) {
     if (shareModalHosted) shareModalHosted.hidden = true;
     if (shareModalLocal) shareModalLocal.hidden = false;
   }
-  shareModal.hidden = false;
+  if (!shareModal.open) {
+    if (typeof shareModal.showModal === "function") {
+      shareModal.showModal();
+    } else {
+      shareModal.open = true;
+    }
+  }
   const focusTarget = shareSource ? shareDirectLink : shareOpenUrlBtn;
   if (focusTarget && typeof focusTarget.focus === "function") {
     focusTarget.focus();
@@ -5158,9 +5225,39 @@ if (urlModalClose) {
 if (urlModalCancel) {
   urlModalCancel.addEventListener("click", () => closeModals());
 }
+const DIALOG_FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function trapDialogTabKey(dialog, ev) {
+  if (!dialog || !dialog.open || ev.key !== "Tab") return;
+  const focusable = Array.from(dialog.querySelectorAll(DIALOG_FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.hidden && el.offsetParent !== null,
+  );
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (ev.shiftKey) {
+    if (document.activeElement === first || !dialog.contains(document.activeElement)) {
+      ev.preventDefault();
+      last.focus();
+    }
+  } else if (document.activeElement === last || !dialog.contains(document.activeElement)) {
+    ev.preventDefault();
+    first.focus();
+  }
+}
+
 if (urlModal) {
   urlModal.addEventListener("click", (ev) => {
-    if (ev.target === urlModal) closeModals();
+    if (isDialogBackdropClick(urlModal, ev)) closeModals();
+  });
+  urlModal.addEventListener("keydown", (ev) => trapDialogTabKey(urlModal, ev));
+  urlModal.addEventListener("close", () => {
+    const target = dialogReturnFocus.get(urlModal);
+    dialogReturnFocus.delete(urlModal);
+    if (target && !isAnyDialogOpen() && typeof target.focus === "function") {
+      target.focus();
+    }
   });
 }
 if (urlModalLoad) {
@@ -5203,7 +5300,15 @@ if (shareOpenUrlBtn) {
 }
 if (shareModal) {
   shareModal.addEventListener("click", (ev) => {
-    if (ev.target === shareModal) closeModals();
+    if (isDialogBackdropClick(shareModal, ev)) closeModals();
+  });
+  shareModal.addEventListener("keydown", (ev) => trapDialogTabKey(shareModal, ev));
+  shareModal.addEventListener("close", () => {
+    const target = dialogReturnFocus.get(shareModal);
+    dialogReturnFocus.delete(shareModal);
+    if (target && !isAnyDialogOpen() && typeof target.focus === "function") {
+      target.focus();
+    }
   });
 }
 if (shareIncludeCamera) {
@@ -5239,20 +5344,24 @@ function toggleKeys() {
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
-    closeDisplayPopover();
-    if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
+  if (isAnyDialogOpen()) return;
+  if (displayPopover && !displayPopover.hidden) {
+    if (ev.key === "Escape") {
+      closeDisplayPopover();
+      if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
+      ev.preventDefault();
+    }
+    return;
+  }
+  if (ev.key === "Escape" && keysHelp && !keysHelp.hidden) {
+    keysHelp.hidden = true;
+    if (keysBtn) {
+      keysBtn.setAttribute("aria-expanded", "false");
+      if (typeof keysBtn.focus === "function") keysBtn.focus();
+    }
     ev.preventDefault();
     return;
   }
-  if (snapshotDialog && snapshotDialog.open) return;
-  if (ev.key === "Escape" && isAnyModalOpen()) {
-    closeModals();
-    ev.preventDefault();
-    return;
-  }
-  if (isAnyModalOpen()) return;
-  if (exportDialog && exportDialog.isOpen()) return;
   const action = resolveShortcutAction(ev, shortcutMode, {
     canvas: els.canvas,
     stage: stageEl,

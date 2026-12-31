@@ -925,6 +925,562 @@ export function serializeGltfJson(exportScene) {
 }
 
 /**
+ * Creates a standard AbortError for cancelled exports.
+ * @returns {Error}
+ */
+function createExportAbortError() {
+  const err = new Error("Export cancelled");
+  err.name = "AbortError";
+  return err;
+}
+
+/**
+ * Returns true if an error represents a cancelled export.
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+export function isExportAbortError(err) {
+  return Boolean(err && typeof err === "object" && err.name === "AbortError");
+}
+
+function throwIfAborted(signal) {
+  if (signal && signal.aborted) {
+    throw createExportAbortError();
+  }
+}
+
+function defaultYieldControl() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function nowMs() {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+/**
+ * Creates a cooperative budget tracker that yields to the event loop when
+ * either a work-unit chunk threshold or a wall-clock time slice is exceeded.
+ */
+function createYielder({ signal = null, yieldControl = defaultYieldControl, yieldIntervalMs = 12 } = {}) {
+  let lastYield = nowMs();
+  return async function maybeYield(force = false) {
+    throwIfAborted(signal);
+    const elapsed = nowMs() - lastYield;
+    if (force || elapsed >= yieldIntervalMs) {
+      await yieldControl();
+      throwIfAborted(signal);
+      lastYield = nowMs();
+    }
+  };
+}
+
+/**
+ * Cooperative async version of serializeStlBinary with chunked yielding and cancellation.
+ * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {{ signal?: AbortSignal, yieldControl?: () => Promise<void>, chunkSize?: number, yieldIntervalMs?: number }} [options]
+ * @returns {Promise<Uint8Array>}
+ */
+export async function serializeStlBinaryAsync(exportScene, options = {}) {
+  const { signal = null, chunkSize = 16384 } = options;
+  throwIfAborted(signal);
+  if (!exportScene || exportScene.triangleCount <= 0) {
+    throw new Error("No triangles to export");
+  }
+
+  const maybeYield = createYielder(options);
+  const totalTris = exportScene.triangleCount;
+  const buf = new ArrayBuffer(84 + totalTris * 50);
+  const view = new DataView(buf);
+  const head = "CARDIS mesh export";
+  for (let i = 0; i < head.length; i++) view.setUint8(i, head.charCodeAt(i));
+  view.setUint32(80, totalTris, true);
+
+  const p0 = new THREE.Vector3();
+  const p1 = new THREE.Vector3();
+  const p2 = new THREE.Vector3();
+
+  let offset = 84;
+  let processed = 0;
+  for (const item of exportScene.items) {
+    throwIfAborted(signal);
+    const data = extractIndexedMeshData(item.geometry);
+    const { positions, indices, triangleCount } = data;
+    const m = item.matrix;
+
+    for (let t = 0; t < triangleCount; t++) {
+      const i0 = indices[3 * t] * 3;
+      const i1 = indices[3 * t + 1] * 3;
+      const i2 = indices[3 * t + 2] * 3;
+
+      p0.set(positions[i0], positions[i0 + 1], positions[i0 + 2]).applyMatrix4(m);
+      p1.set(positions[i1], positions[i1 + 1], positions[i1 + 2]).applyMatrix4(m);
+      p2.set(positions[i2], positions[i2 + 1], positions[i2 + 2]).applyMatrix4(m);
+
+      const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
+      const vx = p2.x - p0.x, vy = p2.y - p0.y, vz = p2.z - p0.z;
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len;
+      ny /= len;
+      nz /= len;
+
+      view.setFloat32(offset, nx, true); offset += 4;
+      view.setFloat32(offset, ny, true); offset += 4;
+      view.setFloat32(offset, nz, true); offset += 4;
+
+      view.setFloat32(offset, p0.x, true); offset += 4;
+      view.setFloat32(offset, p0.y, true); offset += 4;
+      view.setFloat32(offset, p0.z, true); offset += 4;
+
+      view.setFloat32(offset, p1.x, true); offset += 4;
+      view.setFloat32(offset, p1.y, true); offset += 4;
+      view.setFloat32(offset, p1.z, true); offset += 4;
+
+      view.setFloat32(offset, p2.x, true); offset += 4;
+      view.setFloat32(offset, p2.y, true); offset += 4;
+      view.setFloat32(offset, p2.z, true); offset += 4;
+
+      view.setUint16(offset, 0, true); offset += 2;
+
+      processed += 1;
+      if (processed >= chunkSize) {
+        processed = 0;
+        await maybeYield(true);
+      }
+    }
+    await maybeYield(false);
+  }
+
+  return new Uint8Array(buf);
+}
+
+/**
+ * Cooperative async version of serializeObj with chunked yielding and cancellation.
+ * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {{ signal?: AbortSignal, yieldControl?: () => Promise<void>, chunkSize?: number, yieldIntervalMs?: number }} [options]
+ * @returns {Promise<string>}
+ */
+export async function serializeObjAsync(exportScene, options = {}) {
+  const { signal = null, chunkSize = 16384 } = options;
+  throwIfAborted(signal);
+  if (!exportScene || exportScene.triangleCount <= 0) {
+    throw new Error("No triangles to export");
+  }
+
+  const maybeYield = createYielder(options);
+  const lines = [
+    "# CARDIS Wavefront OBJ export",
+    `# Model: ${exportScene.name}`,
+    `# Triangles: ${exportScene.triangleCount}`,
+  ];
+
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const normalMatrix = new THREE.Matrix3();
+
+  let vertexOffset = 1;
+  let normalOffset = 1;
+  let processed = 0;
+
+  for (let idx = 0; idx < exportScene.items.length; idx++) {
+    throwIfAborted(signal);
+    const item = exportScene.items[idx];
+    const data = extractIndexedMeshData(item.geometry);
+    if (data.triangleCount === 0) continue;
+
+    const groupName = sanitizeObjName(item.name, idx);
+    lines.push(`o ${groupName}`);
+    lines.push(`g ${groupName}`);
+
+    const m = item.matrix;
+    const hasNormals = !!data.normals;
+    if (hasNormals) normalMatrix.getNormalMatrix(m);
+
+    const { positions, normals, indices, vertexCount, triangleCount } = data;
+
+    for (let i = 0; i < vertexCount; i++) {
+      v.set(positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]).applyMatrix4(m);
+      lines.push(`v ${fmtObjNum(v.x)} ${fmtObjNum(v.y)} ${fmtObjNum(v.z)}`);
+      processed += 1;
+      if (processed >= chunkSize) {
+        processed = 0;
+        await maybeYield(true);
+      }
+    }
+
+    if (hasNormals) {
+      for (let i = 0; i < vertexCount; i++) {
+        n.set(normals[3 * i], normals[3 * i + 1], normals[3 * i + 2])
+          .applyMatrix3(normalMatrix)
+          .normalize();
+        lines.push(`vn ${fmtObjNum(n.x)} ${fmtObjNum(n.y)} ${fmtObjNum(n.z)}`);
+        processed += 1;
+        if (processed >= chunkSize) {
+          processed = 0;
+          await maybeYield(true);
+        }
+      }
+      for (let t = 0; t < triangleCount; t++) {
+        const a = indices[3 * t] + vertexOffset;
+        const b = indices[3 * t + 1] + vertexOffset;
+        const c = indices[3 * t + 2] + vertexOffset;
+        const na = indices[3 * t] + normalOffset;
+        const nb = indices[3 * t + 1] + normalOffset;
+        const nc = indices[3 * t + 2] + normalOffset;
+        lines.push(`f ${a}//${na} ${b}//${nb} ${c}//${nc}`);
+        processed += 1;
+        if (processed >= chunkSize) {
+          processed = 0;
+          await maybeYield(true);
+        }
+      }
+      normalOffset += vertexCount;
+    } else {
+      for (let t = 0; t < triangleCount; t++) {
+        const a = indices[3 * t] + vertexOffset;
+        const b = indices[3 * t + 1] + vertexOffset;
+        const c = indices[3 * t + 2] + vertexOffset;
+        lines.push(`f ${a} ${b} ${c}`);
+        processed += 1;
+        if (processed >= chunkSize) {
+          processed = 0;
+          await maybeYield(true);
+        }
+      }
+    }
+
+    vertexOffset += vertexCount;
+    await maybeYield(false);
+  }
+
+  throwIfAborted(signal);
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * Cooperative async version of serializeGltfDocument with yielding and cancellation.
+ * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {{ signal?: AbortSignal, yieldControl?: () => Promise<void>, chunkSize?: number, yieldIntervalMs?: number }} [options]
+ * @returns {Promise<{ gltf: Object, binaryBuffer: Uint8Array }>}
+ */
+export async function serializeGltfDocumentAsync(exportScene, options = {}) {
+  const { signal = null, chunkSize = 32 } = options;
+  throwIfAborted(signal);
+  if (!exportScene || exportScene.triangleCount <= 0) {
+    throw new Error("No triangles to export");
+  }
+
+  const maybeYield = createYielder(options);
+  const chunks = [];
+  let byteLength = 0;
+
+  const bufferViews = [];
+  const accessors = [];
+  const meshes = [];
+  const nodes = [];
+  const materials = [];
+
+  let coloredMaterialIdx = -1;
+  let plainMaterialIdx = -1;
+
+  function getMaterialIndex(hasColor) {
+    if (hasColor) {
+      if (coloredMaterialIdx === -1) {
+        coloredMaterialIdx = materials.length;
+        materials.push({
+          name: "CATIA_Native_Colors",
+          pbrMetallicRoughness: {
+            baseColorFactor: WHITE_BASE_COLOR,
+            metallicFactor: 0.1,
+            roughnessFactor: 0.65,
+          },
+          doubleSided: true,
+        });
+      }
+      return coloredMaterialIdx;
+    }
+    if (plainMaterialIdx === -1) {
+      plainMaterialIdx = materials.length;
+      materials.push({
+        name: "CARDIS_Default",
+        pbrMetallicRoughness: {
+          baseColorFactor: DEFAULT_BASE_COLOR,
+          metallicFactor: 0.1,
+          roughnessFactor: 0.65,
+        },
+        doubleSided: true,
+      });
+    }
+    return plainMaterialIdx;
+  }
+
+  function appendBufferView(typedArray, target) {
+    const pad = align4(byteLength) - byteLength;
+    if (pad > 0) {
+      chunks.push(new Uint8Array(pad));
+      byteLength += pad;
+    }
+    const raw = new Uint8Array(
+      typedArray.buffer,
+      typedArray.byteOffset,
+      typedArray.byteLength,
+    );
+    const viewIndex = bufferViews.length;
+    bufferViews.push({
+      buffer: 0,
+      byteOffset: byteLength,
+      byteLength: raw.byteLength,
+      target,
+    });
+    chunks.push(raw);
+    byteLength += raw.byteLength;
+    return viewIndex;
+  }
+
+  const meshByKey = new Map();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+
+  for (let i = 0; i < exportScene.items.length; i++) {
+    throwIfAborted(signal);
+    const item = exportScene.items[i];
+    let meshIndex = meshByKey.get(item.geometryKey);
+
+    if (meshIndex === undefined) {
+      const data = extractIndexedMeshData(item.geometry);
+      if (data.triangleCount === 0) continue;
+
+      const posView = appendBufferView(data.positions, GLTF_ARRAY_BUFFER);
+      const posAccessor = accessors.length;
+      accessors.push({
+        bufferView: posView,
+        byteOffset: 0,
+        componentType: GLTF_FLOAT,
+        count: data.vertexCount,
+        type: "VEC3",
+        min: data.min,
+        max: data.max,
+      });
+
+      const attributes = { POSITION: posAccessor };
+
+      if (data.normals) {
+        const normView = appendBufferView(data.normals, GLTF_ARRAY_BUFFER);
+        const normAccessor = accessors.length;
+        accessors.push({
+          bufferView: normView,
+          byteOffset: 0,
+          componentType: GLTF_FLOAT,
+          count: data.vertexCount,
+          type: "VEC3",
+        });
+        attributes.NORMAL = normAccessor;
+      }
+
+      const hasColor = !!data.colors;
+      if (hasColor) {
+        const colView = appendBufferView(data.colors, GLTF_ARRAY_BUFFER);
+        const colAccessor = accessors.length;
+        accessors.push({
+          bufferView: colView,
+          byteOffset: 0,
+          componentType: GLTF_FLOAT,
+          count: data.vertexCount,
+          type: "VEC3",
+        });
+        attributes.COLOR_0 = colAccessor;
+      }
+
+      const useUint16 = data.vertexCount <= 65535;
+      const indexArray = useUint16 ? new Uint16Array(data.indices) : data.indices;
+      const idxView = appendBufferView(indexArray, GLTF_ELEMENT_ARRAY_BUFFER);
+      const idxAccessor = accessors.length;
+      accessors.push({
+        bufferView: idxView,
+        byteOffset: 0,
+        componentType: useUint16 ? GLTF_UNSIGNED_SHORT : GLTF_UNSIGNED_INT,
+        count: data.indices.length,
+        type: "SCALAR",
+        min: [0],
+        max: [data.vertexCount - 1],
+      });
+
+      meshIndex = meshes.length;
+      meshes.push({
+        name: item.partNumber || item.name,
+        primitives: [
+          {
+            attributes,
+            indices: idxAccessor,
+            mode: GLTF_TRIANGLES,
+            material: getMaterialIndex(hasColor),
+          },
+        ],
+      });
+      meshByKey.set(item.geometryKey, meshIndex);
+    }
+
+    const node = {
+      name: item.name,
+      mesh: meshIndex,
+    };
+
+    if (item.matrix) {
+      item.matrix.decompose(pos, quat, scale);
+      quat.normalize();
+      const hasTranslation =
+        Math.abs(pos.x) > 1e-9 || Math.abs(pos.y) > 1e-9 || Math.abs(pos.z) > 1e-9;
+      const hasRotation =
+        Math.abs(quat.x) > 1e-9 ||
+        Math.abs(quat.y) > 1e-9 ||
+        Math.abs(quat.z) > 1e-9 ||
+        Math.abs(Math.abs(quat.w) - 1) > 1e-9;
+      const hasScale =
+        Math.abs(scale.x - 1) > 1e-6 ||
+        Math.abs(scale.y - 1) > 1e-6 ||
+        Math.abs(scale.z - 1) > 1e-6;
+
+      if (hasTranslation) node.translation = [pos.x, pos.y, pos.z];
+      if (hasRotation) node.rotation = [quat.x, quat.y, quat.z, quat.w];
+      if (hasScale) node.scale = [scale.x, scale.y, scale.z];
+    }
+
+    nodes.push(node);
+
+    if ((i + 1) % chunkSize === 0) {
+      await maybeYield(true);
+    } else {
+      await maybeYield(false);
+    }
+  }
+
+  throwIfAborted(signal);
+  const finalPad = align4(byteLength) - byteLength;
+  if (finalPad > 0) {
+    chunks.push(new Uint8Array(finalPad));
+    byteLength += finalPad;
+  }
+
+  const binaryBuffer = new Uint8Array(byteLength);
+  let writePos = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    binaryBuffer.set(chunks[i], writePos);
+    writePos += chunks[i].byteLength;
+    if ((i + 1) % 64 === 0) {
+      await maybeYield(false);
+    }
+  }
+
+  const gltf = {
+    asset: {
+      version: "2.0",
+      generator: "CARDIS browser viewer",
+    },
+    scene: 0,
+    scenes: [
+      {
+        name: exportScene.name,
+        nodes: nodes.map((_, idx) => idx),
+      },
+    ],
+    nodes,
+    meshes,
+    materials,
+    accessors,
+    bufferViews,
+    buffers: [{ byteLength: binaryBuffer.byteLength }],
+  };
+
+  return { gltf, binaryBuffer };
+}
+
+/**
+ * Cooperative async base64 encoder for large binary buffers.
+ */
+async function uint8ToBase64Async(bytes, options = {}) {
+  const { signal = null, chunkSize = 8 } = options;
+  const CHUNK_SIZE = 30720; // divisible by 3 -> no intermediate '=' padding
+  const maybeYield = createYielder(options);
+  const parts = [];
+  let chunksSinceYield = 0;
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    throwIfAborted(signal);
+    const slice = bytes.subarray(i, Math.min(i + CHUNK_SIZE, bytes.length));
+    let binary = "";
+    for (let j = 0; j < slice.length; j++) {
+      binary += String.fromCharCode(slice[j]);
+    }
+    parts.push(btoa(binary));
+    chunksSinceYield += 1;
+    if (chunksSinceYield >= chunkSize) {
+      chunksSinceYield = 0;
+      await maybeYield(true);
+    } else {
+      await maybeYield(false);
+    }
+  }
+  return parts.join("");
+}
+
+/**
+ * Cooperative async version of serializeGlb.
+ * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {{ signal?: AbortSignal, yieldControl?: () => Promise<void>, chunkSize?: number, yieldIntervalMs?: number }} [options]
+ * @returns {Promise<Uint8Array>}
+ */
+export async function serializeGlbAsync(exportScene, options = {}) {
+  const { signal = null } = options;
+  const { gltf, binaryBuffer } = await serializeGltfDocumentAsync(exportScene, options);
+  throwIfAborted(signal);
+  const encoder = new TextEncoder();
+  const jsonBytes = encoder.encode(JSON.stringify(gltf));
+  const jsonPaddedLen = align4(jsonBytes.byteLength);
+  const binPaddedLen = align4(binaryBuffer.byteLength);
+
+  const totalLen = 12 + 8 + jsonPaddedLen + 8 + binPaddedLen;
+  const out = new Uint8Array(totalLen);
+  const view = new DataView(out.buffer);
+
+  view.setUint32(0, GLB_MAGIC, true);
+  view.setUint32(4, GLB_VERSION, true);
+  view.setUint32(8, totalLen, true);
+
+  view.setUint32(12, jsonPaddedLen, true);
+  view.setUint32(16, GLB_CHUNK_JSON, true);
+  out.set(jsonBytes, 20);
+  for (let i = jsonBytes.byteLength; i < jsonPaddedLen; i++) {
+    out[20 + i] = 0x20;
+  }
+
+  const binHeaderOffset = 20 + jsonPaddedLen;
+  view.setUint32(binHeaderOffset, binPaddedLen, true);
+  view.setUint32(binHeaderOffset + 4, GLB_CHUNK_BIN, true);
+  out.set(binaryBuffer, binHeaderOffset + 8);
+
+  return out;
+}
+
+/**
+ * Cooperative async version of serializeGltfJson.
+ * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {{ signal?: AbortSignal, yieldControl?: () => Promise<void>, chunkSize?: number, yieldIntervalMs?: number }} [options]
+ * @returns {Promise<string>}
+ */
+export async function serializeGltfJsonAsync(exportScene, options = {}) {
+  const { signal = null } = options;
+  const { gltf, binaryBuffer } = await serializeGltfDocumentAsync(exportScene, options);
+  const base64 = await uint8ToBase64Async(binaryBuffer, options);
+  throwIfAborted(signal);
+  gltf.buffers[0].uri = `data:application/octet-stream;base64,${base64}`;
+  return JSON.stringify(gltf, null, 2);
+}
+
+/**
  * Serializes an exportScene into downloadable bytes + MIME metadata.
  *
  * @param {ReturnType<typeof collectExportScene>} exportScene
@@ -952,5 +1508,41 @@ export function exportSceneToBytes(exportScene, format) {
     bytes = new TextEncoder().encode(serializeGltfJson(exportScene));
   }
 
+  return { bytes, mime: meta.mime, extension: meta.extension };
+}
+
+/**
+ * Cooperative async version of exportSceneToBytes with chunked yielding and
+ * AbortSignal cancellation support.
+ *
+ * @param {ReturnType<typeof collectExportScene>} exportScene
+ * @param {"stl"|"obj"|"glb"|"gltf"} format
+ * @param {{ signal?: AbortSignal, yieldControl?: () => Promise<void>, chunkSize?: number, yieldIntervalMs?: number }} [options]
+ * @returns {Promise<{ bytes: Uint8Array, mime: string, extension: string }>}
+ */
+export async function exportSceneToBytesAsync(exportScene, format, options = {}) {
+  const { signal = null } = options;
+  throwIfAborted(signal);
+  const key = String(format || "stl").toLowerCase();
+  const meta = FORMAT_META[key];
+  if (!meta) {
+    throw new Error(`Unsupported export format: ${format}`);
+  }
+  if (!exportScene || exportScene.triangleCount <= 0) {
+    throw new Error("No triangles to export");
+  }
+
+  let bytes;
+  if (key === "stl") {
+    bytes = await serializeStlBinaryAsync(exportScene, options);
+  } else if (key === "obj") {
+    bytes = new TextEncoder().encode(await serializeObjAsync(exportScene, options));
+  } else if (key === "glb") {
+    bytes = await serializeGlbAsync(exportScene, options);
+  } else {
+    bytes = new TextEncoder().encode(await serializeGltfJsonAsync(exportScene, options));
+  }
+
+  throwIfAborted(signal);
   return { bytes, mime: meta.mime, extension: meta.extension };
 }

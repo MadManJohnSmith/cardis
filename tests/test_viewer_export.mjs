@@ -33,8 +33,10 @@ import {
   serializeGlb,
   serializeGltfJson,
   exportSceneToBytes,
+  exportSceneToBytesAsync,
+  isExportAbortError,
 } from "../site/viewer/export.js";
-import { formatScopeSummary } from "../site/viewer/export_dialog.js";
+import { createExportDialog, formatScopeSummary } from "../site/viewer/export_dialog.js";
 
 function makeTriangleGeometry(offsetX = 0, triColors = null) {
   const vertices = new Float32Array([
@@ -370,6 +372,246 @@ function decodeDataUri(uri) {
   validateGltf2(parsedJson, decodedBin);
   assert.equal(parsedJson.nodes.length, 2);
   assert.equal(parsedJson.meshes.length, 1, "Both visible Bolt_M8 instances share 1 mesh");
+}
+
+// --- Test 4: Cooperative async serialization matches sync bytes, yields, and supports AbortSignal ---
+{
+  const triColors = new Uint8Array([255, 0, 0, 0, 128, 255]);
+  const geom = makeTriangleGeometry(0, triColors);
+  const meshGroup = new THREE.Group();
+  meshGroup.add(new THREE.Mesh(geom, new THREE.MeshStandardMaterial()));
+  const scene = collectExportScene({
+    mode: "part",
+    modelName: "AsyncPart.CATPart",
+    meshObject: meshGroup,
+    scope: "entire",
+  });
+
+  for (const format of ["stl", "obj", "glb", "gltf"]) {
+    let yields = 0;
+    const syncOut = exportSceneToBytes(scene, format);
+    const asyncOut = await exportSceneToBytesAsync(scene, format, {
+      chunkSize: 1,
+      yieldIntervalMs: 0,
+      yieldControl: async () => {
+        yields += 1;
+      },
+    });
+    assert.equal(asyncOut.extension, syncOut.extension);
+    assert.equal(asyncOut.mime, syncOut.mime);
+    assert.deepEqual(asyncOut.bytes, syncOut.bytes, `async ${format} must match sync bytes`);
+    assert.ok(yields >= 1, `async ${format} should yield cooperatively`);
+  }
+
+  // Pre-aborted signal throws AbortError immediately
+  const preAborted = new AbortController();
+  preAborted.abort();
+  await assert.rejects(
+    () => exportSceneToBytesAsync(scene, "glb", { signal: preAborted.signal }),
+    (err) => isExportAbortError(err),
+  );
+
+  // Mid-flight abort during yielding throws AbortError
+  const midController = new AbortController();
+  let midYields = 0;
+  await assert.rejects(
+    () =>
+      exportSceneToBytesAsync(scene, "obj", {
+        signal: midController.signal,
+        chunkSize: 1,
+        yieldIntervalMs: 0,
+        yieldControl: async () => {
+          midYields += 1;
+          if (midYields >= 2) midController.abort();
+        },
+      }),
+    (err) => isExportAbortError(err),
+  );
+  assert.ok(midYields >= 2, "mid-flight abort should occur after cooperative yields");
+}
+
+// --- Test 5: Export dialog native <dialog> lifecycle, error persistence, and mid-export cancel ---
+{
+  function makeEventTarget() {
+    const listeners = new Map();
+    return {
+      listeners,
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, ev = {}) {
+        const list = listeners.get(type) || [];
+        const eventObj = {
+          type,
+          target: this,
+          defaultPrevented: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+          stopPropagation() {},
+          ...ev,
+        };
+        for (const fn of list) fn(eventObj);
+        return eventObj;
+      },
+    };
+  }
+
+  function makeMockControl(extra = {}) {
+    const et = makeEventTarget();
+    return {
+      ...et,
+      disabled: false,
+      hidden: false,
+      textContent: "",
+      focused: false,
+      focus() {
+        this.focused = true;
+      },
+      ...extra,
+    };
+  }
+
+  const formatGlb = makeMockControl({ checked: true, value: "glb" });
+  const formatStl = makeMockControl({ checked: false, value: "stl" });
+  const scopeEntire = makeMockControl({ checked: true, value: "entire" });
+  const scopeVisible = makeMockControl({ checked: false, value: "visible" });
+  const closeBtn = makeMockControl();
+  const cancelBtn = makeMockControl();
+  const confirmBtn = makeMockControl();
+  const summaryEl = makeMockControl();
+  const errorEl = makeMockControl({ hidden: true });
+  const statusEl = makeMockControl({ hidden: true });
+  const triggerBtn = makeMockControl();
+
+  let showModalCalls = 0;
+  let closeCalls = 0;
+  const modal = {
+    ...makeEventTarget(),
+    open: false,
+    attrs: {},
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    },
+    showModal() {
+      showModalCalls += 1;
+      this.open = true;
+    },
+    close() {
+      closeCalls += 1;
+      this.open = false;
+      this.dispatch("close");
+    },
+    querySelector(sel) {
+      const map = {
+        ".export-dialog-card": null,
+        "#export-close": closeBtn,
+        "#export-cancel": cancelBtn,
+        "#export-confirm": confirmBtn,
+        "#export-summary": summaryEl,
+        "#export-error": errorEl,
+        "#export-status": statusEl,
+      };
+      return map[sel] ?? null;
+    },
+    querySelectorAll(sel) {
+      if (sel === 'input[name="export-format"]') return [formatGlb, formatStl];
+      if (sel === 'input[name="export-scope"]') return [scopeEntire, scopeVisible];
+      return [];
+    },
+  };
+
+  const sampleScene = {
+    name: "TestBracket",
+    mode: "part",
+    scope: "entire",
+    unitKind: "part",
+    items: [],
+    totalCount: 1,
+    includedCount: 1,
+    triangleCount: 12,
+    hasColors: false,
+  };
+
+  let mode = "throw";
+  let releasePendingExport = null;
+  const dialog = createExportDialog({
+    modal,
+    triggerBtn,
+    collectScene: (scope) => ({ ...sampleScene, scope }),
+    triggerDownload: () => {},
+    exportScene: async (_scene, _format, { signal } = {}) => {
+      if (mode === "throw") {
+        throw new Error("Simulated allocation failure");
+      }
+      if (mode === "hang") {
+        return await new Promise((resolve, reject) => {
+          releasePendingExport = resolve;
+          if (signal) {
+            signal.addEventListener("abort", () => {
+              const err = new Error("Export cancelled");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        });
+      }
+      return { bytes: new Uint8Array([1, 2, 3]), mime: "model/gltf-binary", extension: "glb" };
+    },
+  });
+
+  // Open uses native showModal()
+  dialog.open(triggerBtn);
+  assert.equal(showModalCalls, 1);
+  assert.equal(dialog.isOpen(), true);
+
+  // Export failure keeps #export-error visible after paint and across refresh()
+  confirmBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(errorEl.hidden, false, "export error banner must remain visible");
+  assert.match(errorEl.textContent, /Simulated allocation failure/);
+  dialog.refresh();
+  assert.equal(errorEl.hidden, false, "refresh() must not wipe active export error");
+
+  // Changing format clears the export error
+  formatGlb.checked = false;
+  formatStl.checked = true;
+  formatStl.dispatch("change");
+  assert.equal(errorEl.hidden, true, "changing format clears export error");
+
+  // Trigger error again, then verify changing scope clears it
+  confirmBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(errorEl.hidden, false);
+  scopeEntire.checked = false;
+  scopeVisible.checked = true;
+  scopeVisible.dispatch("change");
+  assert.equal(errorEl.hidden, true, "changing scope clears export error");
+
+  // Busy export: native cancel event is prevented, Cancel button aborts cleanly
+  mode = "hang";
+  confirmBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(modal.attrs["aria-busy"], "true");
+  assert.equal(cancelBtn.disabled, false, "Cancel must remain enabled while busy");
+  const cancelEv = modal.dispatch("cancel");
+  assert.equal(cancelEv.defaultPrevented, true, "Escape cancel must be blocked while busy");
+  assert.equal(dialog.isOpen(), true);
+
+  cancelBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(modal.attrs["aria-busy"], "false", "Cancel button aborts busy export");
+  assert.equal(errorEl.hidden, true, "Aborting export does not show an error alert");
+  assert.equal(dialog.isOpen(), true, "Dialog stays open after cancelling in-flight export");
+
+  // Closing via native close() restores focus to triggerBtn
+  triggerBtn.focused = false;
+  dialog.close();
+  assert.equal(closeCalls, 1);
+  assert.equal(dialog.isOpen(), false);
+  assert.equal(triggerBtn.focused, true, "Closing dialog restores focus to trigger");
+  assert.ok(releasePendingExport !== null);
 }
 
 console.log("ALL VIEWER EXPORT TESTS PASSED");

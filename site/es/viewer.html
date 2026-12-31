@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html df6ddf65a77d4079">
+<meta name="cardis:translation-of" content="viewer/viewer.html 3ad57c15bc464dec">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -341,6 +341,135 @@
           </div>
         </div>
       </dialog>
+      <dialog id="export-modal" class="export-modal" aria-labelledby="export-dialog-title">
+        <div class="export-dialog-card">
+          <div class="export-dialog-head">
+            <h2 id="export-dialog-title">Exportar modelo 3D</h2>
+            <button id="export-close" type="button" class="export-close-btn" aria-label="Cerrar el diálogo de exportación">&times;</button>
+          </div>
+          <p class="dim export-dialog-lede">Se genera en tu navegador: no se sube nada. Las coordenadas conservan las unidades del archivo (probablemente mm).</p>
+          <fieldset class="export-fieldset">
+            <legend>Formato</legend>
+            <div class="export-options-grid">
+              <label class="export-option">
+                <input type="radio" name="export-format" value="glb" checked>
+                <span class="export-option-title">glTF 2.0 binario <code>.glb</code></span>
+                <span class="export-option-desc dim">Jerarquía, transformaciones, mallas compartidas y colores originales</span>
+              </label>
+              <label class="export-option">
+                <input type="radio" name="export-format" value="gltf">
+                <span class="export-option-title">glTF 2.0 JSON <code>.gltf</code></span>
+                <span class="export-option-desc dim">JSON autónomo con búfer incrustado y colores</span>
+              </label>
+              <label class="export-option">
+                <input type="radio" name="export-format" value="stl">
+                <span class="export-option-title">STL binario <code>.stl</code></span>
+                <span class="export-option-desc dim">Triángulos combinados para impresión 3D</span>
+              </label>
+              <label class="export-option">
+                <input type="radio" name="export-format" value="obj">
+                <span class="export-option-title">Wavefront OBJ <code>.obj</code></span>
+                <span class="export-option-desc dim">Malla combinada con grupos nombrados por instancia</span>
+              </label>
+            </div>
+          </fieldset>
+          <fieldset class="export-fieldset">
+            <legend>Alcance</legend>
+            <div class="export-scope-row">
+              <label class="export-scope-option">
+                <input type="radio" name="export-scope" value="entire" checked>
+                <span>Modelo completo</span>
+              </label>
+              <label class="export-scope-option">
+                <input type="radio" name="export-scope" value="visible">
+                <span>Solo visibles</span>
+              </label>
+            </div>
+          </fieldset>
+          <div class="export-summary-box">
+            <span class="export-summary-label dim">Resumen de la selección</span>
+            <span id="export-summary" class="export-summary-val" aria-live="polite">0 triángulos</span>
+          </div>
+          <p id="export-error" class="export-error" role="alert" hidden></p>
+          <p id="export-status" class="export-status dim" role="status" aria-live="polite" hidden></p>
+          <div class="export-dialog-actions">
+            <button id="export-cancel" type="button">Cancelar</button>
+            <button id="export-confirm" type="button" class="export-primary-btn">Descargar</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="url-modal" class="modal-backdrop" aria-labelledby="url-modal-title">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2 id="url-modal-title">Abrir desde URL</h2>
+            <button id="url-modal-close" class="modal-close" type="button" aria-label="Cerrar ventana">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+          <p class="modal-desc">Pega una o más URLs públicas HTTPS (una por línea) de un <strong>.CATPart</strong>, un <strong>.CATProduct</strong> con sus piezas o un archivo <strong>.zip</strong>. Tu navegador descarga los archivos directamente.</p>
+          <div class="modal-field">
+            <label for="url-modal-input">URLs del modelo (una por línea)</label>
+            <textarea id="url-modal-input" class="modal-textarea" rows="4" spellcheck="false" placeholder="https://example.com/ensamble.CATProduct&#10;https://example.com/pieza1.CATPart"></textarea>
+          </div>
+          <p id="url-modal-error" class="modal-error" role="alert" hidden></p>
+          <div class="modal-actions">
+            <button id="url-modal-cancel" class="modal-btn" type="button">Cancelar</button>
+            <button id="url-modal-load" class="modal-btn modal-btn-primary" type="button">Cargar</button>
+          </div>
+          <p class="modal-foot">El servidor remoto debe permitir peticiones entre orígenes (CORS). Solo se permiten URLs HTTPS.</p>
+        </div>
+      </dialog>
+      <dialog id="share-modal" class="modal-backdrop" aria-labelledby="share-modal-title">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2 id="share-modal-title">Compartir vista</h2>
+            <button id="share-modal-close" class="modal-close" type="button" aria-label="Cerrar ventana">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+          <div id="share-modal-hosted">
+            <p class="modal-desc">Comparte este modelo alojado con la configuración actual de tu vista.</p>
+            <div class="share-options">
+              <label class="share-check">
+                <input id="share-include-camera" type="checkbox" checked>
+                <span>Incluir ángulo de cámara actual</span>
+              </label>
+              <label class="share-check">
+                <input id="share-include-cut" type="checkbox">
+                <span>Incluir corte de sección</span>
+              </label>
+            </div>
+            <div class="modal-field">
+              <label for="share-direct-link">Enlace directo</label>
+              <div class="copy-row">
+                <input id="share-direct-link" class="modal-input" type="text" readonly>
+                <button id="share-copy-link" class="modal-btn modal-btn-accent" type="button">Copiar</button>
+              </div>
+            </div>
+            <div class="modal-field">
+              <label for="share-embed-code">Código iframe para insertar</label>
+              <div class="copy-row copy-row-top">
+                <textarea id="share-embed-code" class="modal-textarea modal-embed" rows="4" readonly></textarea>
+                <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button">Copiar</button>
+              </div>
+            </div>
+            <p id="share-modal-status" class="modal-status" role="status" aria-live="polite" hidden></p>
+            <p class="modal-foot">Los archivos locales se quedan en tu equipo y nunca se suben.</p>
+          </div>
+          <div id="share-modal-local" class="share-local-notice" hidden>
+            <p class="modal-desc">Los archivos locales se quedan en tu equipo y nunca se suben, así que no pueden generar un enlace ni un código para insertar.</p>
+            <p class="modal-desc">Para compartir o insertar un modelo, alójalo en una URL pública HTTPS y ábrelo con <strong>Abrir desde URL</strong>.</p>
+            <div class="modal-actions">
+              <button id="share-open-url-btn" class="modal-btn modal-btn-accent" type="button">Abrir desde URL</button>
+              <button id="share-local-close" class="modal-btn" type="button">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
     </section>
 
     <aside class="side">
@@ -500,138 +629,6 @@
         </div>
       </section>
     </aside>
-
-    <div id="export-modal" class="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-dialog-title" hidden>
-      <div class="export-dialog-card">
-        <div class="export-dialog-head">
-          <h2 id="export-dialog-title">Exportar modelo 3D</h2>
-          <button id="export-close" type="button" class="export-close-btn" aria-label="Cerrar el diálogo de exportación">&times;</button>
-        </div>
-        <p class="dim export-dialog-lede">Se genera en tu navegador: no se sube nada. Las coordenadas conservan las unidades del archivo (probablemente mm).</p>
-        <fieldset class="export-fieldset">
-          <legend>Formato</legend>
-          <div class="export-options-grid">
-            <label class="export-option">
-              <input type="radio" name="export-format" value="glb" checked>
-              <span class="export-option-title">glTF 2.0 binario <code>.glb</code></span>
-              <span class="export-option-desc dim">Jerarquía, transformaciones, mallas compartidas y colores originales</span>
-            </label>
-            <label class="export-option">
-              <input type="radio" name="export-format" value="gltf">
-              <span class="export-option-title">glTF 2.0 JSON <code>.gltf</code></span>
-              <span class="export-option-desc dim">JSON autónomo con búfer incrustado y colores</span>
-            </label>
-            <label class="export-option">
-              <input type="radio" name="export-format" value="stl">
-              <span class="export-option-title">STL binario <code>.stl</code></span>
-              <span class="export-option-desc dim">Triángulos combinados para impresión 3D</span>
-            </label>
-            <label class="export-option">
-              <input type="radio" name="export-format" value="obj">
-              <span class="export-option-title">Wavefront OBJ <code>.obj</code></span>
-              <span class="export-option-desc dim">Malla combinada con grupos nombrados por instancia</span>
-            </label>
-          </div>
-        </fieldset>
-        <fieldset class="export-fieldset">
-          <legend>Alcance</legend>
-          <div class="export-scope-row">
-            <label class="export-scope-option">
-              <input type="radio" name="export-scope" value="entire" checked>
-              <span>Modelo completo</span>
-            </label>
-            <label class="export-scope-option">
-              <input type="radio" name="export-scope" value="visible">
-              <span>Solo visibles</span>
-            </label>
-          </div>
-        </fieldset>
-        <div class="export-summary-box">
-          <span class="export-summary-label dim">Resumen de la selección</span>
-          <span id="export-summary" class="export-summary-val" aria-live="polite">0 triángulos</span>
-        </div>
-        <p id="export-error" class="export-error" role="alert" hidden></p>
-        <p id="export-status" class="export-status dim" role="status" aria-live="polite" hidden></p>
-        <div class="export-dialog-actions">
-          <button id="export-cancel" type="button">Cancelar</button>
-          <button id="export-confirm" type="button" class="export-primary-btn">Descargar</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="url-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="url-modal-title" hidden>
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2 id="url-modal-title">Abrir desde URL</h2>
-        <button id="url-modal-close" class="modal-close" type="button" aria-label="Cerrar ventana">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </button>
-      </div>
-      <p class="modal-desc">Pega una o más URLs públicas HTTPS (una por línea) de un <strong>.CATPart</strong>, un <strong>.CATProduct</strong> con sus piezas o un archivo <strong>.zip</strong>. Tu navegador descarga los archivos directamente.</p>
-      <div class="modal-field">
-        <label for="url-modal-input">URLs del modelo (una por línea)</label>
-        <textarea id="url-modal-input" class="modal-textarea" rows="4" spellcheck="false" placeholder="https://example.com/ensamble.CATProduct&#10;https://example.com/pieza1.CATPart"></textarea>
-      </div>
-      <p id="url-modal-error" class="modal-error" role="alert" hidden></p>
-      <div class="modal-actions">
-        <button id="url-modal-cancel" class="modal-btn" type="button">Cancelar</button>
-        <button id="url-modal-load" class="modal-btn modal-btn-primary" type="button">Cargar</button>
-      </div>
-      <p class="modal-foot">El servidor remoto debe permitir peticiones entre orígenes (CORS). Solo se permiten URLs HTTPS.</p>
-    </div>
-  </div>
-
-  <div id="share-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" hidden>
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2 id="share-modal-title">Compartir vista</h2>
-        <button id="share-modal-close" class="modal-close" type="button" aria-label="Cerrar ventana">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </button>
-      </div>
-      <div id="share-modal-hosted">
-        <p class="modal-desc">Comparte este modelo alojado con la configuración actual de tu vista.</p>
-        <div class="share-options">
-          <label class="share-check">
-            <input id="share-include-camera" type="checkbox" checked>
-            <span>Incluir ángulo de cámara actual</span>
-          </label>
-          <label class="share-check">
-            <input id="share-include-cut" type="checkbox">
-            <span>Incluir corte de sección</span>
-          </label>
-        </div>
-        <div class="modal-field">
-          <label for="share-direct-link">Enlace directo</label>
-          <div class="copy-row">
-            <input id="share-direct-link" class="modal-input" type="text" readonly>
-            <button id="share-copy-link" class="modal-btn modal-btn-accent" type="button">Copiar</button>
-          </div>
-        </div>
-        <div class="modal-field">
-          <label for="share-embed-code">Código iframe para insertar</label>
-          <div class="copy-row copy-row-top">
-            <textarea id="share-embed-code" class="modal-textarea modal-embed" rows="4" readonly></textarea>
-            <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button">Copiar</button>
-          </div>
-        </div>
-        <p id="share-modal-status" class="modal-status" role="status" aria-live="polite" hidden></p>
-        <p class="modal-foot">Los archivos locales se quedan en tu equipo y nunca se suben.</p>
-      </div>
-      <div id="share-modal-local" class="share-local-notice" hidden>
-        <p class="modal-desc">Los archivos locales se quedan en tu equipo y nunca se suben, así que no pueden generar un enlace ni un código para insertar.</p>
-        <p class="modal-desc">Para compartir o insertar un modelo, alójalo en una URL pública HTTPS y ábrelo con <strong>Abrir desde URL</strong>.</p>
-        <div class="modal-actions">
-          <button id="share-open-url-btn" class="modal-btn modal-btn-accent" type="button">Abrir desde URL</button>
-          <button id="share-local-close" class="modal-btn" type="button">Cerrar</button>
-        </div>
-      </div>
-    </div>
   </div>
 
 </main>

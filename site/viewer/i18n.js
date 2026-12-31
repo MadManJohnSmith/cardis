@@ -38,6 +38,7 @@
     [/^Decoding S42 mesh view: (\d+)\/(\d+) parts \((\d+)%\)…$/, "Decodificando la vista del S42: $1/$2 piezas ($3%)…"],
     [/^Export…$/, "Exportar…"],
     [/^Exporting…$/, "Exportando…"],
+    [/^Cancelling…$/, "Cancelando…"],
     [/^No visible triangles to export\. Show at least one part or switch to Entire model\.$/, "No hay triángulos visibles para exportar. Muestra al menos una pieza o cambia a Modelo completo."],
     [/^No exportable triangles are currently loaded\.$/, "No hay triángulos exportables cargados en este momento."],
     [/^Export failed: (.+)$/, "Error al exportar: $1"],

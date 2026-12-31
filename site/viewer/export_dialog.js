@@ -3,14 +3,38 @@
    (Entire model vs Visible only), live triangle/scope summary, zero-triangle
    guard, active exporting state, and keyboard accessibility (Escape, focus trap). */
 
-import { baseExportName, exportSceneToBytes } from "./export.js";
+import {
+  baseExportName,
+  exportSceneToBytesAsync,
+  isExportAbortError,
+} from "./export.js";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
+ * Returns true if a click event landed on a native <dialog>'s ::backdrop
+ * outside its content bounding box.
+ * @param {HTMLDialogElement} dialog
+ * @param {MouseEvent} ev
+ * @returns {boolean}
+ */
+function isBackdropClick(dialog, ev) {
+  if (ev.target !== dialog) return false;
+  if (typeof dialog.getBoundingClientRect !== "function") return true;
+  const rect = dialog.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return true;
+  return (
+    ev.clientX < rect.left ||
+    ev.clientX > rect.right ||
+    ev.clientY < rect.top ||
+    ev.clientY > rect.bottom
+  );
+}
+
+/**
  * Yields to the browser so the active "Exporting…" state paints before
- * synchronous serialization runs on large assemblies.
+ * serialization runs on large assemblies.
  * @returns {Promise<void>}
  */
 function nextPaint() {
@@ -44,16 +68,18 @@ export function formatScopeSummary(scene) {
  * Creates the Export modal dialog controller.
  *
  * @param {Object} opts
- * @param {HTMLElement|null} opts.modal
+ * @param {HTMLDialogElement|null} opts.modal
  * @param {HTMLElement|null} opts.triggerBtn
  * @param {(scope: "entire"|"visible") => ReturnType<import("./export.js").collectExportScene>|null} opts.collectScene
  * @param {(blob: Blob, filename: string) => void} [opts.triggerDownload]
+ * @param {(scene: any, format: string, options?: { signal?: AbortSignal }) => Promise<{ bytes: Uint8Array, mime: string, extension: string }> | { bytes: Uint8Array, mime: string, extension: string }} [opts.exportScene]
  */
 export function createExportDialog({
   modal,
   triggerBtn,
   collectScene,
   triggerDownload = defaultTriggerDownload,
+  exportScene = exportSceneToBytesAsync,
 }) {
   if (!modal) {
     return {
@@ -75,7 +101,10 @@ export function createExportDialog({
   const scopeInputs = Array.from(modal.querySelectorAll('input[name="export-scope"]'));
 
   let busy = false;
+  let hasExportError = false;
+  let activeAbortController = null;
   let lastTrigger = triggerBtn || null;
+  let pendingFocusRestore = false;
 
   function selectedFormat() {
     const checked = formatInputs.find((i) => i.checked);
@@ -88,7 +117,7 @@ export function createExportDialog({
   }
 
   function isOpen() {
-    return !modal.hidden;
+    return Boolean(modal.open);
   }
 
   function setError(msg) {
@@ -109,7 +138,8 @@ export function createExportDialog({
       input.disabled = busy;
     }
     if (closeBtn) closeBtn.disabled = busy;
-    if (cancelBtn) cancelBtn.disabled = busy;
+    // Keep Cancel enabled while busy so large exports can be cancelled mid-flight.
+    if (cancelBtn) cancelBtn.disabled = false;
     if (confirmBtn) confirmBtn.disabled = busy;
     modal.setAttribute("aria-busy", busy ? "true" : "false");
   }
@@ -120,6 +150,7 @@ export function createExportDialog({
     const scene = collectScene ? collectScene(scope) : null;
 
     if (!scene || scene.triangleCount <= 0) {
+      hasExportError = false;
       if (summaryEl) {
         summaryEl.textContent = scene
           ? formatScopeSummary(scene)
@@ -137,15 +168,37 @@ export function createExportDialog({
     if (summaryEl) {
       summaryEl.textContent = formatScopeSummary(scene);
     }
-    setError("");
+    if (!hasExportError) {
+      setError("");
+    }
     if (confirmBtn) confirmBtn.disabled = busy;
+  }
+
+  function finalizeClose() {
+    hasExportError = false;
+    setStatusText("");
+    setError("");
+    if (pendingFocusRestore) {
+      pendingFocusRestore = false;
+      if (lastTrigger && typeof lastTrigger.focus === "function") {
+        lastTrigger.focus();
+      }
+    }
   }
 
   function open(invoker = null) {
     if (invoker) lastTrigger = invoker;
-    modal.hidden = false;
+    hasExportError = false;
+    pendingFocusRestore = true;
     setStatusText("");
     setError("");
+    if (!isOpen()) {
+      if (typeof modal.showModal === "function") {
+        modal.showModal();
+      } else {
+        modal.open = true;
+      }
+    }
     refresh();
     // Move focus to the checked format radio or close button for keyboard navigation
     const focusTarget =
@@ -159,12 +212,23 @@ export function createExportDialog({
 
   function close() {
     if (busy || !isOpen()) return;
-    modal.hidden = true;
-    setStatusText("");
-    setError("");
-    if (lastTrigger && typeof lastTrigger.focus === "function") {
-      lastTrigger.focus();
+    if (typeof modal.close === "function") {
+      modal.close();
+    } else {
+      modal.open = false;
+      finalizeClose();
     }
+  }
+
+  function cancelOrClose() {
+    if (busy) {
+      if (activeAbortController && !activeAbortController.signal.aborted) {
+        setStatusText("Cancelling…");
+        activeAbortController.abort();
+      }
+      return;
+    }
+    close();
   }
 
   async function onConfirm() {
@@ -178,54 +242,87 @@ export function createExportDialog({
       return;
     }
 
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    activeAbortController = controller;
+    hasExportError = false;
     setBusy(true);
     setError("");
     setStatusText("Exporting…");
 
     try {
       await nextPaint();
-      const { bytes, mime, extension } = exportSceneToBytes(scene, format);
+      if (controller && controller.signal.aborted) {
+        const abortErr = new Error("Export cancelled");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+      const { bytes, mime, extension } = await exportScene(scene, format, {
+        signal: controller ? controller.signal : undefined,
+      });
+      if (controller && controller.signal.aborted) {
+        const abortErr = new Error("Export cancelled");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
       const filename = `${baseExportName(scene.name)}.${extension}`;
       const blob = new Blob([bytes], { type: mime });
       triggerDownload(blob, filename);
+      activeAbortController = null;
       setBusy(false);
       close();
     } catch (err) {
+      activeAbortController = null;
       setBusy(false);
       setStatusText("");
+      if (isExportAbortError(err)) {
+        hasExportError = false;
+        setError("");
+        return;
+      }
+      hasExportError = true;
       setError(`Export failed: ${err && err.message ? err.message : String(err)}`);
-      refresh();
     }
   }
 
   // Event listeners
   for (const input of scopeInputs) {
-    input.addEventListener("change", refresh);
+    input.addEventListener("change", () => {
+      hasExportError = false;
+      setError("");
+      refresh();
+    });
   }
   for (const input of formatInputs) {
     input.addEventListener("change", () => {
+      hasExportError = false;
       setError("");
       refresh();
     });
   }
   if (closeBtn) closeBtn.addEventListener("click", close);
-  if (cancelBtn) cancelBtn.addEventListener("click", close);
+  if (cancelBtn) cancelBtn.addEventListener("click", cancelOrClose);
   if (confirmBtn) confirmBtn.addEventListener("click", onConfirm);
 
-  // Backdrop click closes the modal
-  modal.addEventListener("click", (ev) => {
-    if (ev.target === modal) close();
+  // Intercept native Escape cancel while serialization is busy
+  modal.addEventListener("cancel", (ev) => {
+    if (busy) {
+      ev.preventDefault();
+    }
   });
 
-  // Keyboard handling: Escape to close, Tab/Shift+Tab focus trap
+  // Clean up state and restore focus whenever the native dialog closes
+  modal.addEventListener("close", () => {
+    finalizeClose();
+  });
+
+  // Backdrop click closes the modal when not busy
+  modal.addEventListener("click", (ev) => {
+    if (isBackdropClick(modal, ev)) close();
+  });
+
+  // Keep Tab/Shift+Tab cycling strictly inside the dialog
   modal.addEventListener("keydown", (ev) => {
     if (!isOpen()) return;
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      close();
-      return;
-    }
     if (ev.key === "Tab") {
       const container = card || modal;
       const focusable = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
