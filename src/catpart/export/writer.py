@@ -45,8 +45,10 @@ def resolve_export_format(
 
     When ``fmt`` is provided it takes precedence and must be one of
     :data:`SUPPORTED_FORMATS`. Otherwise, if ``out_path`` carries a
-    supported suffix (``.ply``, ``.stl``, ``.obj``, ``.glb``, case-
-    insensitive), that format is selected. Defaults to ``"ply"``.
+    non-empty suffix it must match one of :data:`SUPPORTED_FORMATS`
+    (``.ply``, ``.stl``, ``.obj``, ``.glb``, case-insensitive); an
+    unrecognized suffix raises :class:`ValueError`. Extensionless paths
+    and ``out_path=None`` default to ``"ply"``.
     """
     if fmt is not None:
         normalized = fmt.lower()
@@ -57,9 +59,16 @@ def resolve_export_format(
             )
         return normalized
     if out_path is not None:
-        suffix = Path(out_path).suffix.lower().lstrip(".")
-        if suffix in _FORMAT_WRITERS:
-            return suffix
+        raw_suffix = Path(out_path).suffix
+        if raw_suffix:
+            suffix = raw_suffix.lower().lstrip(".")
+            if suffix in _FORMAT_WRITERS:
+                return suffix
+            supported = ", ".join(SUPPORTED_FORMATS)
+            raise ValueError(
+                f"unsupported export suffix {raw_suffix!r}; expected one of: "
+                f"{supported} (or pass --format to override)"
+            )
     return "ply"
 
 
@@ -309,7 +318,8 @@ def export_mesh(path, out_path, *, fmt: str | None = None) -> dict:
 
     Supports binary PLY (default), binary STL, ASCII OBJ, and binary glTF
     2.0 (GLB). The target format is selected via ``fmt`` or inferred from
-    ``out_path``'s suffix (defaulting to ``"ply"``).
+    ``out_path``'s suffix (extensionless paths default to ``"ply"``;
+    unrecognized suffixes raise :class:`ValueError`).
 
     Single-part ``.CATPart`` inputs return the ``export-summary-v1`` dict
     unchanged. ``.CATProduct`` assemblies are detected via container kind
