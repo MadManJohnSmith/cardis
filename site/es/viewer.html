@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html df6ddf65a77d4079">
+<meta name="cardis:translation-of" content="viewer/viewer.html c60d5127c012f245">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -156,6 +156,11 @@
           <button id="view-left" type="button" disabled>Izquierda</button>
           <button id="view-right" type="button" disabled>Derecha</button>
           <button id="projection-toggle" type="button" aria-pressed="false" title="Alternar proyección ortográfica (O)" disabled>Orto</button>
+          <span class="views-toolbar-sep" aria-hidden="true"></span>
+          <button id="up-z" type="button" aria-pressed="true" title="Establecer eje Z hacia arriba" disabled>Z arriba</button>
+          <button id="up-y" type="button" aria-pressed="false" title="Establecer eje Y hacia arriba" disabled>Y arriba</button>
+          <button id="up-flip" type="button" aria-pressed="false" title="Invertir eje vertical" disabled>Invertir</button>
+          <button id="orbit-mode-toggle" type="button" aria-pressed="false" title="Alternar órbita libre (K)" disabled>Órbita libre</button>
         </div>
         <button id="axes-toggle" type="button" aria-pressed="false">Ejes de origen</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
@@ -247,6 +252,7 @@
           <div><dt>F</dt><dd>Encuadrar el modelo</dd></div>
           <div><dt>1–7</dt><dd>Vistas iso, frente, atrás, arriba, abajo, izquierda y derecha</dd></div>
           <div><dt>O</dt><dd>Proyección ortográfica / perspectiva</dd></div>
+          <div><dt>K</dt><dd>Órbita libre / eje vertical fijo</dd></div>
           <div><dt>W</dt><dd>Alambre</dd></div>
           <div><dt>E</dt><dd>Aristas</dd></div>
           <div><dt>A</dt><dd>Ejes de origen</dd></div>
