@@ -24,12 +24,6 @@ import {
   escapeHtml,
   formatCoordinate,
   normalizeStatus,
-  renderBadgeHtml,
-  renderTransformTableHtml,
-  renderSummaryBarHtml,
-  renderRootRowHtml,
-  renderTreeNodeHtml,
-  renderInspectorHtml,
   createBadgeElement,
   createRootRowElement,
   createTreeNodeElement,
@@ -167,19 +161,20 @@ check("1.3: normalizeStatus robustness across casing, whitespace, null/undefined
   assert.equal(normalizeStatus("UNDECODABLE"), STATUS_UNDECODABLE);
 });
 
-check("1.4: renderBadgeHtml and createBadgeElement produce semantically equivalent output", () => {
+check("1.4: createBadgeElement renders canonical labels, classes, tooltips, and descriptions", () => {
   const doc = createMinimalDocument();
 
   for (const status of [STATUS_PLACED, STATUS_IDENTITY, STATUS_UNRESOLVED, STATUS_UNDECODABLE]) {
-    const html = renderBadgeHtml(status);
     const el = createBadgeElement(status, {}, doc);
+    const descEl = createBadgeElement(status, { includeDescription: true }, doc);
 
     const cfg = BADGE_CONFIG[status];
-    assert.ok(html.includes(cfg.label), `HTML must contain ${cfg.label}`);
     assert.equal(el.textContent, cfg.label, `Element must have text ${cfg.label}`);
     assert.equal(el.getAttribute("data-status"), status);
     assert.equal(el.title, cfg.tooltip);
     assert.ok(el.classList.contains(cfg.badgeClass));
+    assert.ok(descEl.textContent.includes(cfg.label), `Descriptive badge must contain ${cfg.label}`);
+    assert.ok(descEl.querySelector(".badge-desc.sr-only").textContent.includes(cfg.tooltip));
   }
 });
 
@@ -352,17 +347,6 @@ console.log("--- Section 3: Anti-Masking Invariant — Undecodable Placements --
 check("3.1: Undecodable placements NEVER output origin identity coordinates table in HTML or DOM", () => {
   const doc = createMinimalDocument();
 
-  // Test renderTransformTableHtml
-  const undecodableHtml = renderTransformTableHtml(null, STATUS_UNDECODABLE, {
-    detail: "R15 legacy reference tags undecoded",
-  });
-  assert.ok(undecodableHtml.includes("inspector-notice bad"), "Must render bad inspector notice");
-  assert.ok(undecodableHtml.includes("Placement unavailable"), "Must display plain placement unavailable title");
-  assert.ok(undecodableHtml.includes("hidden from the 3D view rather than placed at the origin"), "Must state plain anti-masking notice");
-  assert.ok(undecodableHtml.includes("R15 legacy reference tags undecoded"), "Must show refusal detail");
-  assert.equal(undecodableHtml.includes("<table"), false, "MUST NOT render any <table> for undecodable placement!");
-  assert.equal(undecodableHtml.includes("0.0000 mm"), false, "MUST NOT contain 0.0000 mm coordinates!");
-
   // Test createInspectorElement
   const undecodableRec = {
     instance_name: "LegacyShaft.1",
@@ -376,18 +360,21 @@ check("3.1: Undecodable placements NEVER output origin identity coordinates tabl
   const inspectorEl = createInspectorElement(undecodableRec, {}, doc);
   assert.ok(inspectorEl.querySelector(".badge-undecodable"), "Inspector must show badge-undecodable");
   assert.ok(inspectorEl.querySelector(".inspector-notice.bad"), "Inspector must have .inspector-notice.bad");
+  assert.ok(inspectorEl.textContent.includes("Placement unavailable"), "Must display plain placement unavailable title");
+  assert.ok(inspectorEl.textContent.includes("hidden from the 3D view rather than placed at the origin"), "Must state plain anti-masking notice");
+  assert.ok(inspectorEl.textContent.includes("R15 80 ... e8/e7 carrier unmapped"), "Must show refusal detail");
   assert.equal(inspectorEl.querySelectorAll("table").length, 0, "Inspector element must have 0 tables");
+  assert.equal(inspectorEl.innerHTML.includes("0.0000 mm"), false, "MUST NOT contain 0.0000 mm coordinates!");
 });
 
 check("3.2: Contrast test: Resolved & Identity explicitly renders Origin Identity Table", () => {
   const doc = createMinimalDocument();
 
-  const identityHtml = renderTransformTableHtml(null, STATUS_IDENTITY);
-  assert.ok(identityHtml.includes("Placed at origin"), "Must explain origin placement");
-  assert.ok(identityHtml.includes("aria-label=\"Identity coordinates table\""), "Must have identity table");
-  assert.ok(identityHtml.includes("0.0000 mm"), "Identity table must render 0.0000 mm");
-  assert.ok(identityHtml.includes("Rotation (deg)"), "Identity table must render Rotation (deg)");
-  assert.ok(identityHtml.includes("0.0°"), "Identity table must render 0.0 deg rotation");
+  const identityTable = createTransformTableElement(null, doc, true);
+  assert.equal(identityTable.getAttribute("aria-label"), "Identity coordinates table", "Must have identity table");
+  assert.ok(identityTable.textContent.includes("0.0000 mm"), "Identity table must render 0.0000 mm");
+  assert.ok(identityTable.textContent.includes("Rotation (deg)"), "Identity table must render Rotation (deg)");
+  assert.ok(identityTable.textContent.includes("0.0°"), "Identity table must render 0.0 deg rotation");
 
   const identityRec = {
     instance_name: "DefaultOrigin.1",
@@ -400,9 +387,12 @@ check("3.2: Contrast test: Resolved & Identity explicitly renders Origin Identit
   const inspectorEl = createInspectorElement(identityRec, {}, doc);
   assert.ok(inspectorEl.querySelector(".badge-identity"), "Must have badge-identity");
   assert.ok(inspectorEl.querySelector(".inspector-notice.info"), "Must have .inspector-notice.info");
+  assert.ok(inspectorEl.textContent.includes("Placed at origin"), "Must explain origin placement");
   const table = inspectorEl.querySelector("table.transform-table");
   assert.ok(table, "Identity element MUST render transform table");
   assert.equal(table.getAttribute("aria-label"), "Identity coordinates table");
+  assert.ok(table.textContent.includes("0.0000 mm"), "Identity inspector table must render 0.0000 mm");
+  assert.ok(table.textContent.includes("0.0°"), "Identity inspector table must render 0.0 deg rotation");
   const techDetails = inspectorEl.querySelector("details.tech-details");
   assert.ok(techDetails, "Identity inspector must include collapsed Technical details");
   assert.ok(techDetails.innerHTML.includes("Q<sub>w</sub>") && techDetails.innerHTML.includes("1.0000"));
@@ -412,13 +402,13 @@ check("3.3: Resolved & Placed renders Spatial Coordinates Table with XYZ degrees
   const doc = createMinimalDocument();
   const transform = [12.34567, -45.6789, 789.0123, 0.70710678, 0.0, 0.70710678, 0.0];
 
-  const placedHtml = renderTransformTableHtml(transform, STATUS_PLACED);
-  assert.ok(placedHtml.includes("aria-label=\"Spatial coordinates table\""));
-  assert.ok(placedHtml.includes("12.3457 mm"), "X formatted to 4 decimals");
-  assert.ok(placedHtml.includes("-45.6789 mm"), "Y formatted to 4 decimals");
-  assert.ok(placedHtml.includes("789.0123 mm"), "Z formatted to 4 decimals");
-  assert.ok(placedHtml.includes("Rotation (deg)"));
-  assert.ok(placedHtml.includes("90.0°"), "Y rotation formatted in degrees");
+  const placedTable = createTransformTableElement(transform, doc, false);
+  assert.equal(placedTable.getAttribute("aria-label"), "Spatial coordinates table");
+  assert.ok(placedTable.textContent.includes("12.3457 mm"), "X formatted to 4 decimals");
+  assert.ok(placedTable.textContent.includes("-45.6789 mm"), "Y formatted to 4 decimals");
+  assert.ok(placedTable.textContent.includes("789.0123 mm"), "Z formatted to 4 decimals");
+  assert.ok(placedTable.textContent.includes("Rotation (deg)"));
+  assert.ok(placedTable.textContent.includes("90.0°"), "Y rotation formatted in degrees");
 
   const placedRec = {
     instance_name: "SpatialWing.1",
@@ -443,16 +433,18 @@ check("3.3: Resolved & Placed renders Spatial Coordinates Table with XYZ degrees
 console.log("--- Section 4: Hierarchical Instance Tree & DOM Event Pipeline ---");
 
 check("4.1: Root product row displays filename, version, count, and pluralization grammar", () => {
+  const doc = createMinimalDocument();
+
   // Test singular instance
-  const singleHtml = renderRootRowHtml({ name: "Single.CATProduct" }, { total: 1, placed: 1, identity: 0, unresolved: 0, undecodable: 0 });
-  assert.ok(singleHtml.includes("1 instance</span>"), "Must render '1 instance' (singular)");
-  assert.ok(singleHtml.includes("Single.CATProduct"));
+  const singleEl = createRootRowElement({ name: "Single.CATProduct" }, { total: 1, placed: 1, identity: 0, unresolved: 0, undecodable: 0 }, doc);
+  assert.ok(singleEl.textContent.includes("1 instance "), "Must render '1 instance' (singular)");
+  assert.ok(singleEl.textContent.includes("Single.CATProduct"));
 
   // Test plural instances with version
-  const pluralHtml = renderRootRowHtml({ name: "Car.CATProduct", detectedVersion: "V5R21" }, { total: 5, placed: 3, identity: 1, unresolved: 1, undecodable: 0 });
-  assert.ok(pluralHtml.includes("5 instances</span>"), "Must render '5 instances' (plural)");
-  assert.ok(pluralHtml.includes("(V5R21)"), "Must render version tag");
-  assert.ok(pluralHtml.includes("(3 placed, 1 identity, 1 unresolved, 0 undecodable)"));
+  const pluralEl = createRootRowElement({ name: "Car.CATProduct", detectedVersion: "V5R21" }, { total: 5, placed: 3, identity: 1, unresolved: 1, undecodable: 0 }, doc);
+  assert.ok(pluralEl.textContent.includes("5 instances "), "Must render '5 instances' (plural)");
+  assert.ok(pluralEl.textContent.includes("(V5R21)"), "Must render version tag");
+  assert.ok(pluralEl.textContent.includes("(3 placed, 1 identity, 1 unresolved, 0 undecodable)"));
 });
 
 check("4.2: Tree node selection dispatches DOM event, invokes callback, and manages selection classes", () => {
@@ -684,10 +676,6 @@ check("5.2: Inspector renders pairing rules (triple, desc_block, bare_pair) and 
 
 check("5.3: Empty inspector state renders proper placeholder guidance", () => {
   const doc = createMinimalDocument();
-  const emptyHtml = renderInspectorHtml(null);
-  assert.ok(emptyHtml.includes("inspector-empty"));
-  assert.ok(emptyHtml.includes("Select a part in the tree to view its position and orientation."));
-
   const el = createInspectorElement(null, {}, doc);
   assert.ok(el.querySelector(".inspector-empty"));
   assert.ok(el.textContent.includes("Select a part in the tree to view its position and orientation."));
@@ -865,22 +853,24 @@ check("7.1: Malicious strings in instance names and part numbers are fully neutr
   assert.equal(escapedPn.includes("<img"), false);
   assert.ok(escapedPn.includes("&quot;&gt;&lt;img"));
 
-  // In tree HTML rendering
-  const treeHtml = renderTreeNodeHtml({
+  const doc = createMinimalDocument();
+
+  // In tree DOM rendering
+  const treeEl = createTreeNodeElement({
     instance_name: maliciousName,
     part_number: maliciousPn,
     placement_status: STATUS_PLACED,
-  });
-  assert.equal(treeHtml.includes("<script>"), false);
-  assert.equal(treeHtml.includes("<img"), false);
+  }, {}, doc);
+  assert.equal(treeEl.innerHTML.includes("<script>"), false);
+  assert.equal(treeEl.innerHTML.includes("<img"), false);
 
-  // In root row HTML rendering
-  const rootHtml = renderRootRowHtml({
+  // In root row DOM rendering
+  const rootEl = createRootRowElement({
     name: maliciousName,
     detectedVersion: maliciousVer,
-  });
-  assert.equal(rootHtml.includes("<script>"), false);
-  assert.equal(rootHtml.includes("<CATIA>"), false);
+  }, {}, doc);
+  assert.equal(rootEl.innerHTML.includes("<script>"), false);
+  assert.equal(rootEl.innerHTML.includes("<CATIA>"), false);
 });
 
 // =============================================================================
