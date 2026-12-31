@@ -10,8 +10,10 @@ import {
   applyAspectLock,
   clampCreaseAngle,
   clampSnapshotDimensions,
+  clampXrayOpacity,
   computePreviewDimensions,
   computeSnapshotLimits,
+  computeXrayEdgeOpacity,
   formatSnapshotCaption,
   loadDisplaySettings,
   normalizeDisplaySettings,
@@ -86,6 +88,8 @@ test("localStorage display settings load, save, normalize, and survive storage e
     lightingPreset: "bright",
     edgeColor: "#223344",
     creaseAngleDeg: 42,
+    xrayEnabled: false,
+    xrayOpacity: 30,
   });
 
   // Corrupted JSON and throwing storage must fall back cleanly
@@ -190,6 +194,125 @@ test("AssemblyScene.setEdgeColor and setEdgeAngle update material color and rebu
   assert.ok(entry.edges, "rebuilt edges geometry should exist");
   assert.ok(entry.edges.attributes.position.count < countAt28, "higher crease angle should produce fewer edges");
   assert.ok(updatedCalls >= 2, "onEdgesUpdated should fire after edge slices");
+
+  assembly.dispose();
+});
+
+test("clampXrayOpacity, computeXrayEdgeOpacity, and X-ray persistence normalize bounds cleanly", () => {
+  assert.equal(DEFAULT_DISPLAY_SETTINGS.xrayEnabled, false);
+  assert.equal(DEFAULT_DISPLAY_SETTINGS.xrayOpacity, 30);
+
+  assert.equal(clampXrayOpacity(30), 30);
+  assert.equal(clampXrayOpacity(0), 10);
+  assert.equal(clampXrayOpacity(-25), 10);
+  assert.equal(clampXrayOpacity(100), 90);
+  assert.equal(clampXrayOpacity(44.6), 45);
+  assert.equal(clampXrayOpacity("invalid", 30), 30);
+
+  assert.equal(computeXrayEdgeOpacity(false, 0.3), 0.85);
+  assert.equal(computeXrayEdgeOpacity(true, 1.0), 0.85);
+  assert.ok(computeXrayEdgeOpacity(true, 0.3) < 0.85 && computeXrayEdgeOpacity(true, 0.3) >= 0.35);
+
+  assert.deepEqual(
+    normalizeDisplaySettings({ xrayEnabled: true, xrayOpacity: 5 }),
+    { ...DEFAULT_DISPLAY_SETTINGS, xrayEnabled: true, xrayOpacity: 10 },
+  );
+  assert.deepEqual(
+    normalizeDisplaySettings({ xrayEnabled: 1, xrayOpacity: 95 }),
+    { ...DEFAULT_DISPLAY_SETTINGS, xrayEnabled: true, xrayOpacity: 90 },
+  );
+
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, v),
+  };
+  saveDisplaySettings(mockStorage, { ...DEFAULT_DISPLAY_SETTINGS, xrayEnabled: true, xrayOpacity: 45 });
+  const loaded = loadDisplaySettings(mockStorage);
+  assert.equal(loaded.xrayEnabled, true);
+  assert.equal(loaded.xrayOpacity, 45);
+});
+
+test("AssemblyScene global X-ray preserves shared GeometryPool materials and syncs with Ghost Others", async () => {
+  const threeScene = new THREE.Scene();
+  const assembly = new AssemblyScene(threeScene, {
+    xrayEnabled: false,
+    xrayOpacity: 0.3,
+  });
+
+  const box = new THREE.BoxGeometry(10, 10, 10);
+  const catalog = {
+    resolvePart: (partNumber) =>
+      partNumber === "SharedBox" ? { getGeometry: async () => ({ geometry: box }) } : null,
+  };
+  const doc = {
+    instances: [
+      {
+        instance_name: "Box.1",
+        part_number: "SharedBox",
+        placement_status: "placed",
+        transform: [0, 0, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Box.2",
+        part_number: "SharedBox",
+        placement_status: "placed",
+        transform: [20, 0, 0, 1, 0, 0, 0],
+      },
+    ],
+  };
+  await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+
+  const inst1 = assembly.getInstance("Box.1");
+  const inst2 = assembly.getInstance("Box.2");
+  const mesh1 = inst1.children.find((c) => c.isMesh);
+  const mesh2 = inst2.children.find((c) => c.isMesh);
+  const origMat = mesh1.material;
+  assert.equal(mesh2.material, origMat, "instances initially share GeometryPool material");
+  assert.equal(origMat.transparent, false);
+  assert.equal(origMat.depthWrite, true);
+
+  // Enable global X-ray at 40%
+  assembly.setXray(true, 0.4);
+  assert.notEqual(mesh1.material, origMat, "X-ray uses cached clone instead of mutating shared material");
+  assert.equal(mesh1.material, mesh2.material, "shared base material reuses one cached X-ray clone");
+  assert.equal(mesh1.material.transparent, true);
+  assert.equal(mesh1.material.opacity, 0.4);
+  assert.equal(mesh1.material.depthWrite, false);
+  assert.equal(origMat.transparent, false, "original GeometryPool material stays opaque");
+  assert.equal(origMat.depthWrite, true, "original GeometryPool material keeps depthWrite=true");
+  assert.ok(assembly.edgesMaterial.opacity < 0.85, "edges opacity scales down in X-ray mode");
+
+  // Activate Ghost Others on Box.1 while X-ray is active: Box.1 stays opaque, Box.2 uses ghostMaterial at 40%
+  assembly.ghostOthers("Box.1", true);
+  assert.equal(mesh1.material, origMat, "selected instance stays opaque during Ghost Others");
+  assert.equal(mesh2.material, assembly.ghostMaterial, "unselected instance uses shared ghostMaterial");
+  assert.equal(assembly.ghostMaterial.opacity, 0.4, "ghostMaterial opacity syncs with user opacity");
+
+  // Update opacity to 25% while Ghost Others is active
+  assembly.setXray(true, 0.25);
+  assert.equal(mesh1.material, origMat, "selected instance remains opaque after opacity update");
+  assert.equal(assembly.ghostMaterial.opacity, 0.25, "ghostMaterial updates live to 25%");
+
+  // Clear Ghost Others -> restores active X-ray state at 25%
+  assembly.clearGhosting();
+  assert.equal(mesh1.material.transparent, true);
+  assert.equal(mesh1.material.opacity, 0.25);
+  assert.equal(mesh2.material.opacity, 0.25);
+
+  // Turn X-ray off -> restores original opaque materials with depthWrite=true
+  assembly.setXray(false);
+  assert.equal(mesh1.material, origMat);
+  assert.equal(mesh2.material, origMat);
+  assert.equal(mesh1.material.transparent, false);
+  assert.equal(mesh1.material.depthWrite, true);
+  assert.equal(assembly.edgesMaterial.opacity, 0.85);
+
+  // clear() disposes cached X-ray clones cleanly
+  assembly.setXray(true, 0.3);
+  assert.equal(assembly._xrayMaterialCache.size, 1);
+  assembly.clear();
+  assert.equal(assembly._xrayMaterialCache.size, 0, "clear() disposes and empties cached X-ray materials");
 
   assembly.dispose();
 });

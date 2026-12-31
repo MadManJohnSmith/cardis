@@ -104,7 +104,9 @@ import {
   applyAspectLock,
   clampCreaseAngle,
   clampSnapshotDimensions,
+  clampXrayOpacity,
   computePreviewDimensions,
+  computeXrayEdgeOpacity,
   formatSnapshotCaption,
   loadDisplaySettings,
   resolveBackgroundColor,
@@ -185,6 +187,7 @@ const els = {
   displayLabelText: document.getElementById("display-label-text"),
   curvesBtn: document.getElementById("curve-toggle"),
   wireBtn: document.getElementById("wire-toggle"),
+  xrayBtn: document.getElementById("xray-toggle"),
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
@@ -446,6 +449,8 @@ const assemblyScene = new AssemblyScene(scene, {
   defaultMaterial: null,
   applyRootBasis: true,
   edgeThresholdAngle: displaySettings.creaseAngleDeg,
+  xrayEnabled: displaySettings.xrayEnabled,
+  xrayOpacity: displaySettings.xrayOpacity / 100,
   onEdgesUpdated: requestRender,
 });
 assemblyScene.setEdgeColor(displaySettings.edgeColor);
@@ -736,6 +741,7 @@ function setModelControlsEnabled(enabled) {
   const controls = [
     els.edgesBtn,
     els.wireBtn,
+    els.xrayBtn,
     els.shadingBtn,
     els.materialBtn,
     ...Object.values(els.viewButtons),
@@ -996,6 +1002,8 @@ function buildMesh(vertices, triangles, triColors = null) {
   hasNativeTriColors = !!geometry.getAttribute("color");
   const preset = MATERIAL_PRESETS[materialPreset] || MATERIAL_PRESETS.native;
   const useVertColors = hasNativeTriColors && materialPreset === "native";
+  const xrayOn = Boolean(displaySettings.xrayEnabled);
+  const xrayAlpha = displaySettings.xrayOpacity / 100;
   solidMaterial = new THREE.MeshStandardMaterial({
     color: useVertColors ? 0xffffff : preset.color,
     vertexColors: useVertColors,
@@ -1003,6 +1011,9 @@ function buildMesh(vertices, triangles, triColors = null) {
     roughness: preset.roughness,
     wireframe: showWireframe,
     flatShading: showEvenShading,
+    transparent: xrayOn,
+    opacity: xrayOn ? xrayAlpha : 1.0,
+    depthWrite: !xrayOn,
     side: THREE.DoubleSide, // open shells are legitimate (G3 F6)
   });
   // A Group holding the surface mesh(es): one mesh when the Bodies
@@ -1028,7 +1039,7 @@ function buildMesh(vertices, triangles, triColors = null) {
     new THREE.LineBasicMaterial({
       color: displaySettings.edgeColor,
       transparent: true,
-      opacity: 0.85,
+      opacity: computeXrayEdgeOpacity(xrayOn, xrayAlpha),
     }),
   );
   edgesObject.visible = showEdges;
@@ -1913,6 +1924,9 @@ function refreshToggles(curveCount) {
   els.curvesBtn.disabled = curveCount === 0;
   els.curvesBtn.setAttribute("aria-pressed", showCurves ? "true" : "false");
   els.wireBtn.setAttribute("aria-pressed", showWireframe ? "true" : "false");
+  if (els.xrayBtn) {
+    els.xrayBtn.setAttribute("aria-pressed", displaySettings.xrayEnabled ? "true" : "false");
+  }
   els.edgesBtn.setAttribute("aria-pressed", showEdges ? "true" : "false");
   els.shadingBtn.setAttribute("aria-pressed", showEvenShading ? "true" : "false");
   els.materialBtn.setAttribute("aria-pressed", materialPreset === "native" ? "true" : "false");
@@ -1933,6 +1947,8 @@ const viewerState = {
   curveCount: 0,
   curvesVisible: false,
   wireframe: false,
+  xrayEnabled: displaySettings.xrayEnabled,
+  xrayOpacity: displaySettings.xrayOpacity,
   edgesVisible: true,
   evenShading: false, // flat shading: every fragment shades front-facing
   shading: "smooth", // "smooth" | "flat" (the material state)
@@ -1953,6 +1969,8 @@ const viewerState = {
 function publishState() {
   viewerState.curvesVisible = showCurves;
   viewerState.wireframe = showWireframe;
+  viewerState.xrayEnabled = displaySettings.xrayEnabled;
+  viewerState.xrayOpacity = displaySettings.xrayOpacity;
   viewerState.edgesVisible = showEdges;
   viewerState.evenShading = showEvenShading;
   viewerState.shading = showEvenShading ? "flat" : "smooth";
@@ -2373,10 +2391,7 @@ function applyMaterialPreset(name) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
+        const targetMat = assemblyScene.getOriginalMaterial(child);
         if (!targetMat) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
@@ -2388,6 +2403,7 @@ function applyMaterialPreset(name) {
       }
     });
   }
+  assemblyScene.syncXrayMaterialProperties();
   requestRender();
   publishState();
 }
@@ -2401,10 +2417,7 @@ function applyEvenShading(on) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
+        const targetMat = assemblyScene.getOriginalMaterial(child);
         if (targetMat && targetMat.flatShading !== showEvenShading) {
           targetMat.flatShading = showEvenShading;
           targetMat.needsUpdate = true;
@@ -2412,6 +2425,7 @@ function applyEvenShading(on) {
       }
     });
   }
+  assemblyScene.syncXrayMaterialProperties();
   requestRender();
 }
 
@@ -3205,6 +3219,12 @@ els.wireBtn.addEventListener("click", () => {
   publishState();
 });
 
+if (els.xrayBtn) {
+  els.xrayBtn.addEventListener("click", () => {
+    setXrayState(!displaySettings.xrayEnabled);
+  });
+}
+
 els.edgesBtn.addEventListener("click", () => {
   showEdges = !showEdges;
   refreshEdgesVisibility();
@@ -3835,6 +3855,8 @@ const displayBgColorInput = document.getElementById("display-bg-color");
 const displayEdgeColorInput = document.getElementById("display-edge-color");
 const displayEdgeAngleInput = document.getElementById("display-edge-angle");
 const displayEdgeAngleValue = document.getElementById("display-edge-angle-value");
+const displayOpacityInput = document.getElementById("display-opacity");
+const displayOpacityValue = document.getElementById("display-opacity-value");
 let edgeRebuildTimerId = null;
 
 function applyBackground() {
@@ -3866,6 +3888,52 @@ function applyEdgeColor() {
   assemblyScene.setEdgeColor(displaySettings.edgeColor);
   publishState();
   requestRender();
+}
+
+function applyXray() {
+  const xrayOn = Boolean(displaySettings.xrayEnabled);
+  const alpha = clampXrayOpacity(displaySettings.xrayOpacity) / 100;
+  if (solidMaterial) {
+    solidMaterial.transparent = xrayOn;
+    solidMaterial.opacity = xrayOn ? alpha : 1.0;
+    solidMaterial.depthWrite = !xrayOn;
+    solidMaterial.needsUpdate = true;
+  }
+  if (edgesObject && edgesObject.material) {
+    edgesObject.material.opacity = computeXrayEdgeOpacity(xrayOn, alpha);
+  }
+  assemblyScene.setXray(xrayOn, alpha);
+  publishState();
+  requestRender();
+  if (snapshotDialog && snapshotDialog.open) {
+    updateSnapshotPreview();
+  }
+}
+
+function setXrayState(enabled, opacityPct = null) {
+  const nextEnabled = Boolean(enabled);
+  const nextOpacity =
+    opacityPct === null ? displaySettings.xrayOpacity : clampXrayOpacity(opacityPct, displaySettings.xrayOpacity);
+  displaySettings = {
+    ...displaySettings,
+    xrayEnabled: nextEnabled,
+    xrayOpacity: nextOpacity,
+  };
+  saveDisplaySettings(safeLocalStorage(), displaySettings);
+  syncDisplayControls();
+  refreshToggles(viewerState.curveCount);
+  applyXray();
+}
+
+function stepOpacity(deltaPct) {
+  if (els.xrayBtn && els.xrayBtn.disabled) return;
+  const currentPct = displaySettings.xrayEnabled ? displaySettings.xrayOpacity : 100;
+  const nextPct = currentPct + deltaPct;
+  if (nextPct >= 100) {
+    setXrayState(false);
+  } else {
+    setXrayState(true, clampXrayOpacity(nextPct, displaySettings.xrayOpacity));
+  }
 }
 
 function rebuildPartEdges(angleDeg) {
@@ -3955,6 +4023,16 @@ function syncDisplayControls() {
   if (displayEdgeAngleValue) {
     displayEdgeAngleValue.textContent = `${displaySettings.creaseAngleDeg}°`;
   }
+  const effectiveOpacityPct = displaySettings.xrayEnabled ? displaySettings.xrayOpacity : 100;
+  if (displayOpacityInput) {
+    displayOpacityInput.value = String(effectiveOpacityPct);
+  }
+  if (displayOpacityValue) {
+    displayOpacityValue.textContent = `${effectiveOpacityPct}%`;
+  }
+  if (els.xrayBtn) {
+    els.xrayBtn.setAttribute("aria-pressed", displaySettings.xrayEnabled ? "true" : "false");
+  }
 }
 
 function setBackgroundPreset(preset, customHex = null) {
@@ -4039,6 +4117,17 @@ if (displayToggle && displayPopover) {
       syncDisplayControls();
       publishState();
       scheduleEdgeAngleRebuild(angle);
+    });
+  }
+  if (displayOpacityInput) {
+    displayOpacityInput.addEventListener("input", () => {
+      const raw = Math.round(Number(displayOpacityInput.value));
+      if (!Number.isFinite(raw)) return;
+      if (raw >= 100) {
+        setXrayState(false);
+      } else {
+        setXrayState(true, clampXrayOpacity(raw, displaySettings.xrayOpacity));
+      }
     });
   }
 }
@@ -5275,6 +5364,9 @@ document.addEventListener("keydown", (ev) => {
     case "view-right": click("view-right"); break;
     case "projection-toggle": click("projection-toggle"); break;
     case "wire-toggle": click("wire-toggle"); break;
+    case "xray-toggle": click("xray-toggle"); break;
+    case "opacity-down": stepOpacity(-10); break;
+    case "opacity-up": stepOpacity(10); break;
     case "edges-toggle": click("edges-toggle"); break;
     case "axes-toggle": click("axes-toggle"); break;
     case "section-toggle": click("section-toggle"); break;

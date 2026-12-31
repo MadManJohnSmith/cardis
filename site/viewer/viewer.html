@@ -104,6 +104,7 @@
       <div class="controls">
         <button id="edges-toggle" type="button" aria-pressed="true" disabled>Edges</button>
         <button id="wire-toggle" type="button" aria-pressed="false" disabled>Wireframe</button>
+        <button id="xray-toggle" type="button" aria-pressed="false" title="Toggle X-ray translucency (X)" disabled>X-ray</button>
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
         <button id="shading-toggle" type="button" aria-pressed="false" disabled>Even shading</button>
         <button id="material-toggle" type="button" aria-pressed="true" disabled>Native colors</button>
@@ -141,6 +142,14 @@
                 <span id="display-edge-angle-value" class="display-angle-value">28°</span>
               </div>
               <input type="range" id="display-edge-angle" class="display-angle-slider" min="0" max="90" step="1" value="28" aria-label="Crease angle threshold in degrees">
+            </div>
+            <div class="display-group display-group-sep">
+              <div class="display-row">
+                <label class="display-label-head" for="display-opacity">Opacity</label>
+                <span id="display-opacity-value" class="display-angle-value">100%</span>
+              </div>
+              <input type="range" id="display-opacity" class="display-angle-slider" min="10" max="100" step="5" value="100" aria-label="Model opacity percentage">
+              <span class="display-shortcut-hint">Shortcut: X · [ / ]</span>
             </div>
           </div>
         </div>
@@ -246,6 +255,8 @@
           <div><dt>1–7</dt><dd>Iso, front, back, top, bottom, left, right views</dd></div>
           <div><dt>O</dt><dd>Orthographic / perspective projection</dd></div>
           <div><dt>W</dt><dd>Wireframe</dd></div>
+          <div><dt>X</dt><dd>X-ray translucency</dd></div>
+          <div><dt>[ / ]</dt><dd>Decrease or increase opacity by 10%</dd></div>
           <div><dt>E</dt><dd>Edges</dd></div>
           <div><dt>A</dt><dd>Origin axes</dd></div>
           <div><dt>S</dt><dd>Section cut</dd></div>
