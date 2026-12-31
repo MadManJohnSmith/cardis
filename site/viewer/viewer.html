@@ -320,13 +320,18 @@
               </label>
             </div>
             <div class="snapshot-display-bar">
-              <span class="snapshot-label">Viewport display</span>
-              <div class="snapshot-swatches" role="group" aria-label="Viewport background">
+              <span class="snapshot-label">Snapshot background</span>
+              <div class="snapshot-swatches" role="group" aria-label="Snapshot background">
                 <button type="button" class="display-swatch-btn" data-snap-bg="theme" aria-pressed="true"><span class="swatch-dot swatch-theme" aria-hidden="true"></span>Theme</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="dark" aria-pressed="false"><span class="swatch-dot swatch-dark" aria-hidden="true"></span>Dark</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="light" aria-pressed="false"><span class="swatch-dot swatch-light" aria-hidden="true"></span>Light</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="white" aria-pressed="false"><span class="swatch-dot swatch-white" aria-hidden="true"></span>White</button>
+                <label class="display-color-pill" for="snapshot-bg-color">
+                  <input type="color" id="snapshot-bg-color" value="#111214" aria-label="Custom snapshot background color">
+                  <span>Custom</span>
+                </label>
               </div>
+              <p class="snapshot-bg-note">Applies to this snapshot only. Cancel keeps your live viewport unchanged.</p>
             </div>
           </div>
         </div>
@@ -599,10 +604,13 @@
             <input id="share-include-camera" type="checkbox" checked>
             <span>Include current camera angle</span>
           </label>
-          <label class="share-check">
-            <input id="share-include-cut" type="checkbox">
-            <span>Include section cut</span>
-          </label>
+          <div class="share-cut-option">
+            <label class="share-check">
+              <input id="share-include-cut" type="checkbox" aria-describedby="share-cut-hint">
+              <span>Include section cut</span>
+            </label>
+            <p id="share-cut-hint" class="share-option-hint" hidden>Turn on Section cut in the toolbar to include a cut plane.</p>
+          </div>
         </div>
         <div class="modal-field">
           <label for="share-direct-link">Direct link</label>
