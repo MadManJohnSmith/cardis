@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import sys
 from pathlib import Path
@@ -131,3 +132,18 @@ def test_scan_part_uses_occt_nested_pairs_for_non_mesh_roads(monkeypatch, tmp_pa
 def test_dyn939_check_passes_without_occt() -> None:
     mod = _load_dyn939()
     assert mod.check() == 0
+
+
+def test_check_rejects_a_nested_capped_row_with_wall_as_solid_zero(monkeypatch, tmp_path) -> None:
+    mod = _load_dyn939()
+    with mod.base.OUT.open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    row = next(r for r in rows if r["wall_as_solid"] == "1")
+    row["wall_as_solid"] = "0"
+    tampered = tmp_path / "nested.csv"
+    with tampered.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, mod.HEADER, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    monkeypatch.setattr(mod.base, "OUT", tampered)
+    assert mod.check() == 1

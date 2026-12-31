@@ -282,11 +282,7 @@ def check() -> int:
         failures.append("the rows are not the exact parts with more than one solid")
     for row in rows:
         nested, caps = int(row["nested_pairs"]) > 0, int(row["planar_caps"]) > 0
-        if row["wall_as_solid"] not in {"0", "1"}:
-            failures.append(f"{row['sha256'][:12]}: invalid wall_as_solid {row['wall_as_solid']!r}")
-        elif (row["wall_as_solid"] == "1" and not (nested and caps)) or nested != (
-            float(row["max_inside_share"]) > 0
-        ):
+        if row["wall_as_solid"] != str(int(nested and caps)) or nested != (float(row["max_inside_share"]) > 0):
             failures.append(f"{row['sha256'][:12]}: columns disagree")
         if row["sha256"] in parts and row["n_solids"] != parts[row["sha256"]]["n_solids"]:
             failures.append(f"{row['sha256'][:12]}: n_solids differs from the run")
