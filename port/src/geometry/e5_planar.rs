@@ -38,6 +38,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::PI;
 
 use super::{
+    e5_tokens::{self, TagMode},
     grid, mesh,
     torus::{TorusBasis, torus_basis, torus_point},
 };
@@ -810,58 +811,11 @@ fn linked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
 }
 
 fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
-    if offset >= payload.len() {
-        return None;
-    }
-    let tag = payload[offset];
-    let len = payload.len();
-    let byte = |at: usize| u32::from(payload[at]);
-    if tag >= 0x80 {
-        return Some((u32::from(tag - 0x80), offset + 1));
-    }
-    if tag == 0x08 && offset + 2 <= len {
-        return Some((byte(offset + 1), offset + 2));
-    }
-    if tag == 0x10 && offset + 2 <= len {
-        return Some((byte(offset + 1) << 8, offset + 2));
-    }
-    if tag == 0x18 && offset + 3 <= len {
-        return Some((byte(offset + 1) | byte(offset + 2) << 8, offset + 3));
-    }
-    if tag == 0x30 && offset + 3 <= len {
-        return Some(((byte(offset + 1) | byte(offset + 2) << 8) << 8, offset + 3));
-    }
-    if tag == 0x38 && offset + 4 <= len {
-        return Some((
-            byte(offset + 1) | byte(offset + 2) << 8 | byte(offset + 3) << 16,
-            offset + 4,
-        ));
-    }
-    if tag == 0x78 && offset + 5 <= len {
-        return Some((
-            byte(offset + 1)
-                | byte(offset + 2) << 8
-                | byte(offset + 3) << 16
-                | byte(offset + 4) << 24,
-            offset + 5,
-        ));
-    }
-    None
+    e5_tokens::compact(payload, offset, TagMode::E5Planar)
 }
 
 fn references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
-    let (count_u32, mut offset) = reference_token(payload, 0)?;
-    let count = count_u32 as usize;
-    if count > payload.len() - offset {
-        return None;
-    }
-    let mut result = Vec::with_capacity(count);
-    for _ in 0..count {
-        let (value, next) = reference_token(payload, offset)?;
-        offset = next;
-        result.push(value);
-    }
-    Some((result, offset))
+    e5_tokens::references(payload, TagMode::E5Planar)
 }
 
 type Layout = (Vec<f64>, Vec<u32>);

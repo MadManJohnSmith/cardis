@@ -25,7 +25,7 @@ import struct
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from catpart.geometry import e5_planar, grid
+from catpart.geometry import e5_planar, e5_tokens, grid
 from catpart.geometry.surface import _packed_lane
 
 Point3 = tuple[float, float, float]
@@ -526,26 +526,6 @@ def _step(payload: bytes, at: int) -> tuple[int, int] | None:
     return -int.from_bytes(payload[at + 1 : at + 1 + width], "little"), at + 1 + width
 
 
-def _identity(payload: bytes, at: int) -> tuple[int, int] | None:
-    """A reference by id, and where it ends."""
-    if at >= len(payload):
-        return None
-    tag = payload[at]
-    at += 1
-    if tag >= 0x80:
-        return tag - 0x80, at
-    if tag & 0x07 or not tag:
-        return None
-    value = 0
-    for index in range(4):
-        if tag & (8 << index):
-            if at >= len(payload):
-                return None
-            value |= payload[at] << (8 * index)
-            at += 1
-    return value, at
-
-
 class _Run:
     """One chain of records, and how its references are followed."""
 
@@ -570,7 +550,7 @@ class _Run:
         ends, and whether it is an id.  Its class has to be one of ``classes``."""
         payload = self.payload(index)
         if payload[at : at + 1] == bytes([_ONE_ID]):
-            reference = _identity(payload, at + 1)
+            reference = e5_tokens.compact(payload, at + 1, mode=e5_tokens.TagMode.ALL)
             if reference is not None:
                 for record_class in classes:
                     target = self.by_id.get((record_class, reference[0]))

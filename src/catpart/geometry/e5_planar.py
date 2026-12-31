@@ -35,7 +35,7 @@ import dataclasses
 import math
 import struct
 
-from catpart.geometry import grid, mesh
+from catpart.geometry import e5_tokens, grid, mesh
 
 
 FACE = 0x00
@@ -439,50 +439,11 @@ def _records_in(data, container) -> dict[int, tuple[int, bytes]] | None:
 
 
 def _reference_token(payload: bytes, offset: int) -> tuple[int, int] | None:
-    if offset >= len(payload):
-        return None
-    tag = payload[offset]
-    if tag >= 0x80:
-        return tag - 0x80, offset + 1
-    if tag == 0x08 and offset + 2 <= len(payload):
-        return payload[offset + 1], offset + 2
-    if tag == 0x10 and offset + 2 <= len(payload):
-        return payload[offset + 1] << 8, offset + 2
-    if tag == 0x18 and offset + 3 <= len(payload):
-        return payload[offset + 1] | payload[offset + 2] << 8, offset + 3
-    if tag == 0x30 and offset + 3 <= len(payload):
-        return (payload[offset + 1] | payload[offset + 2] << 8) << 8, offset + 3
-    if tag == 0x38 and offset + 4 <= len(payload):
-        return (
-            payload[offset + 1] | payload[offset + 2] << 8 | payload[offset + 3] << 16,
-            offset + 4,
-        )
-    if tag == 0x78 and offset + 5 <= len(payload):
-        return (
-            payload[offset + 1]
-            | payload[offset + 2] << 8
-            | payload[offset + 3] << 16
-            | payload[offset + 4] << 24,
-            offset + 5,
-        )
-    return None
+    return e5_tokens.compact(payload, offset, mode=e5_tokens.TagMode.E5_PLANAR)
 
 
 def _references(payload: bytes) -> tuple[list[int], int] | None:
-    parsed_count = _reference_token(payload, 0)
-    if parsed_count is None:
-        return None
-    count, offset = parsed_count
-    if count > len(payload) - offset:
-        return None
-    result = []
-    for _ in range(count):
-        parsed = _reference_token(payload, offset)
-        if parsed is None:
-            return None
-        value, offset = parsed
-        result.append(value)
-    return result, offset
+    return e5_tokens.references(payload, mode=e5_tokens.TagMode.E5_PLANAR)
 
 
 def _parameter_layouts(
