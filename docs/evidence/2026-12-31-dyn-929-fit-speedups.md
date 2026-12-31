@@ -54,6 +54,8 @@ python $B --check
 
 Both sides end 49 [derived: 63 - 14] of the 63 old timeouts inside 300 s.
 
+All 988 exact parts of dyn-939 that were run are still `exact_ok` on `main`.
+
 No part ends differently on the two sides. The gain in time is small. It was
 measured once, so a few percent may be noise.
 
