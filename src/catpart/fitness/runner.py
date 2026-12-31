@@ -1315,8 +1315,30 @@ def run_fitness(
                     roundtrips.append(roundtrip)
                     continue
 
-                try:
-                    with _open_mapped(file_path) as data:
+                with contextlib.ExitStack() as file_stack:
+                    try:
+                        data = file_stack.enter_context(_open_mapped(file_path))
+                    except OSError as exc:
+                        if use_buffer_l1:
+                            classification, error, output = (
+                                CLASS_CRASH,
+                                f"{type(exc).__name__}: {exc}",
+                                None,
+                            )
+                        else:
+                            classification, error, output = classify_file(file_path)
+                        if row["kind"] == L2_POPULATION_KIND:
+                            if use_in_memory_l2:
+                                l2 = _l2_failure("unreadable-file", str(exc))
+                                l2["coverage"] = None
+                            else:
+                                assert ply_path is not None
+                                l2 = measure_l2(file_path, ply_path)
+                                l2["coverage"] = _l2_coverage(l2, ply_path)
+                        else:
+                            l2 = None
+                        roundtrip = roundtrip_io_error(str(exc))
+                    else:
                         if use_buffer_l1:
                             classification, error, output = _classify_buffer(data)
                         else:
@@ -1386,26 +1408,6 @@ def run_fitness(
                             l2 = None
 
                         roundtrip = measure_roundtrip_buffer(data)
-                except OSError as exc:
-                    if use_buffer_l1:
-                        classification, error, output = (
-                            CLASS_CRASH,
-                            f"{type(exc).__name__}: {exc}",
-                            None,
-                        )
-                    else:
-                        classification, error, output = classify_file(file_path)
-                    if row["kind"] == L2_POPULATION_KIND:
-                        if use_in_memory_l2:
-                            l2 = _l2_failure("unreadable-file", str(exc))
-                            l2["coverage"] = None
-                        else:
-                            assert ply_path is not None
-                            l2 = measure_l2(file_path, ply_path)
-                            l2["coverage"] = _l2_coverage(l2, ply_path)
-                    else:
-                        l2 = None
-                    roundtrip = roundtrip_io_error(str(exc))
 
                 results.append((row, classification, error, output, l2))
                 roundtrips.append(roundtrip)

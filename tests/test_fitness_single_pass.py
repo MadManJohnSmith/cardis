@@ -375,3 +375,58 @@ def test_single_pass_handles_empty_unreadable_and_emit_crash(
     assert block["parts_eligible"] == 2
     assert block["parts_exact"] == 1
     assert block["refusals"] == {"emit-crash:RuntimeError": 1}
+
+
+def test_exact_step_scratch_write_enospc_aborts_run(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import errno
+    import pytest
+
+    good_dev = build_fixture("part", seed=31, variant="geometry")
+    good_ho = build_fixture("part", seed=32, variant="geometry")
+    rows = []
+    for name, split, data in (("dev-a", "dev", good_dev), ("ho-a", "held-out", good_ho)):
+        row = manifest_row(name, split, data, kind="part")
+        rows.append(row)
+        target = tmp_path / row["local_path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    manifest = write_manifest(tmp_path, rows)
+    occ, script = fake_tools(tmp_path)
+
+    # 1. ENOSPC during step_path.write_text must propagate and abort the run.
+    orig_write_text = Path.write_text
+
+    def enospc_step_write(self: Path, data: str, *args, **kwargs):
+        if self.suffix == ".stp":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return orig_write_text(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", enospc_step_write)
+    with pytest.raises(OSError) as exc_info:
+        run_fitness(manifest, occ_python=occ, validator_script=script)
+    assert exc_info.value.errno == errno.ENOSPC
+    assert not (tmp_path / "fitness" / "history.jsonl").exists()
+    monkeypatch.undo()
+
+    # 2. ENOSPC during exact_batch_fh.write must also propagate and abort the run.
+    orig_open = Path.open
+
+    class _EnospcBatchFile:
+        def write(self, _text: str) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def close(self) -> None:
+            pass
+
+    def enospc_batch_open(self: Path, *args, **kwargs):
+        if self.name == "exact-batch.jsonl" and args and "w" in args[0]:
+            return _EnospcBatchFile()
+        return orig_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", enospc_batch_open)
+    with pytest.raises(OSError) as exc_info:
+        run_fitness(manifest, occ_python=occ, validator_script=script)
+    assert exc_info.value.errno == errno.ENOSPC
+    assert not (tmp_path / "fitness" / "history.jsonl").exists()
