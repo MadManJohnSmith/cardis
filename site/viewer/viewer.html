@@ -76,7 +76,8 @@
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
       <div id="scene-wrap" class="scene-wrap">
-        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
+        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = - Enter Space Escape Home"></canvas>
+        <div id="measure-reticle" class="measure-reticle" aria-hidden="true" hidden></div>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view"></div>
         <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
           <div class="scene-loader-card">
@@ -178,6 +179,9 @@
               <button type="button" data-unit="in" aria-pressed="false">in</button>
             </span>
             <span class="measure-sep" aria-hidden="true"></span>
+            <button id="measure-aim" type="button" class="measure-tool-btn" aria-pressed="false">Aim reticle</button>
+            <button id="measure-pick" type="button" class="measure-tool-btn">Pick point</button>
+            <span class="measure-sep" aria-hidden="true"></span>
             <button id="measure-clear" type="button" class="measure-clear">Clear</button>
           </span>
           <button id="share-view" type="button" disabled>Share view</button>
@@ -186,7 +190,7 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)</span>
+          <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps) · in Measure mode: Enter/Space picks, Home centers reticle, Esc cancels</span>
       </div>
       <div id="section-panel" class="section-panel" hidden>
         <div class="section-panel-head">
@@ -240,8 +244,10 @@
           </select>
         </div>
         <dl>
-          <div><dt>Arrows</dt><dd>Orbit the model (focus the 3D view; Shift for finer steps)</dd></div>
+          <div><dt>Arrows</dt><dd>Orbit the model, or nudge the reticle when Aim reticle is active (focus the 3D view; Shift for finer steps)</dd></div>
           <div><dt>+ / -</dt><dd>Zoom in or out (focus the 3D view; Shift for finer steps)</dd></div>
+          <div><dt>Enter / Space</dt><dd>Pick point or face under the reticle (in Measure mode, with 3D view focused)</dd></div>
+          <div><dt>Home / Esc</dt><dd>Center the reticle / cancel a pending first pick (in Measure mode)</dd></div>
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
           <div><dt>1–7</dt><dd>Iso, front, back, top, bottom, left, right views</dd></div>
           <div><dt>O</dt><dd>Orthographic / perspective projection</dd></div>

@@ -687,4 +687,49 @@ function newCamera() {
   assert.equal(orbit.readout().transitioning, false, "transition cancelled on keyboard orbit");
 }
 
+/* ---- 12. shouldHandleKey guard (reticle aim mode yields Arrows) -- */
+
+{
+  const listeners = new Map();
+  const mockCanvas = {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    getBoundingClientRect: () => ({ width: 640, height: 420 }),
+    clientHeight: 420,
+    height: 420,
+  };
+  let reticleAim = true;
+  const cam = newCamera();
+  const orbit = createCadOrbit(cam, mockCanvas, {
+    shouldHandleKey: (ev) =>
+      !(
+        reticleAim &&
+        (ev.key === "ArrowLeft" ||
+          ev.key === "ArrowRight" ||
+          ev.key === "ArrowUp" ||
+          ev.key === "ArrowDown")
+      ),
+  });
+  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
+
+  const fire = (key) => {
+    let prevented = false;
+    for (const fn of listeners.get("keydown") || []) {
+      fn({ key, preventDefault() { prevented = true; } });
+    }
+    return prevented;
+  };
+
+  const before = orbit.pose();
+  assert.equal(fire("ArrowLeft"), false, "ArrowLeft yielded when shouldHandleKey returns false");
+  assert.deepEqual(orbit.pose(), before, "pose unchanged when ArrowLeft yielded");
+  assert.equal(fire("+"), true, "zoom + still handled while Arrows are yielded");
+  assert.ok(orbit.pose().radius < before.radius, "zoom + decreased radius");
+
+  reticleAim = false;
+  assert.equal(fire("ArrowLeft"), true, "ArrowLeft orbits again once guard returns true");
+}
+
 console.log("test_viewer_cadviews: all checks passed");

@@ -9,14 +9,21 @@ import * as THREE from "../site/viewer/three.module.min.js";
 import {
   EXPLODED_VIEW_WARNING,
   PARALLEL_TOLERANCE_DEG,
+  RETICLE_NDC_LIMIT,
+  RETICLE_STEP_COARSE,
+  RETICLE_STEP_FINE,
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
   convertLength,
   formatLength,
   formatMeasurementRow,
+  formatRemoveMeasurementLabel,
+  formatReticleStatus,
   formatSizeReadout,
   measurePrompt,
+  nextMeasureFocusTarget,
+  nudgeReticleNdc,
   unitAssumptionNote,
   worldFaceNormal,
 } from "../site/viewer/measure.js";
@@ -173,4 +180,65 @@ test("formatMeasurementRow formats all modes across units and preserves exploded
   assert.match(measurePrompt("distance", 0), /first point/);
   assert.match(measurePrompt("angle", 1), /second face/);
   assert.match(measurePrompt("parallel", 1), /parallel face/);
+});
+
+test("measurePrompt describes both pointer and keyboard picking", () => {
+  for (const mode of ["distance", "angle", "parallel"]) {
+    assert.match(measurePrompt(mode, 0), /Enter\/Space/);
+    assert.match(measurePrompt(mode, 1), /Enter\/Space/);
+    assert.match(measurePrompt(mode, 1), /Esc cancels/);
+  }
+});
+
+test("nudgeReticleNdc steps coarse and fine and clamps within viewport limits", () => {
+  const right = nudgeReticleNdc({ x: 0, y: 0 }, "ArrowRight", false);
+  assert.ok(Math.abs(right.x - RETICLE_STEP_COARSE) < EPS);
+  assert.equal(right.y, 0);
+
+  const fineUp = nudgeReticleNdc({ x: 0, y: 0 }, "ArrowUp", true);
+  assert.equal(fineUp.x, 0);
+  assert.ok(Math.abs(fineUp.y - RETICLE_STEP_FINE) < EPS);
+
+  const leftClamp = nudgeReticleNdc({ x: -RETICLE_NDC_LIMIT, y: 0 }, "ArrowLeft", false);
+  assert.equal(leftClamp.x, -RETICLE_NDC_LIMIT);
+
+  const downClamp = nudgeReticleNdc({ x: 0, y: -RETICLE_NDC_LIMIT }, "ArrowDown", false);
+  assert.equal(downClamp.y, -RETICLE_NDC_LIMIT);
+
+  assert.equal(nudgeReticleNdc({ x: 0, y: 0 }, "Enter", false), null);
+});
+
+test("formatReticleStatus announces hit coordinates, part names, units, and misses", () => {
+  assert.equal(formatReticleStatus(null, "mm"), "Reticle off model");
+  assert.equal(
+    formatReticleStatus({ point: { x: 25.4, y: 0, z: -12.7 } }, "mm"),
+    "Reticle on model (25.4, 0, -12.7 mm)",
+  );
+  assert.equal(
+    formatReticleStatus({ point: { x: 25.4, y: 50.8, z: 0 }, partName: "Hull.1" }, "in"),
+    "Reticle on Hull.1 (1, 2, 0 in)",
+  );
+});
+
+test("formatRemoveMeasurementLabel and nextMeasureFocusTarget support accessible flattened rows", () => {
+  assert.equal(
+    formatRemoveMeasurementLabel(1, "Distance · 40 mm (dx 40 × dy 0 × dz 0)"),
+    "Remove measurement 1: Distance · 40 mm (dx 40 × dy 0 × dz 0)",
+  );
+
+  // Removing middle item moves focus to the next item (now at the same index).
+  assert.deepEqual(
+    nextMeasureFocusTarget([{ id: 1 }, { id: 3 }], 1),
+    { type: "select", id: 3 },
+  );
+  // Removing last item moves focus to the previous item.
+  assert.deepEqual(
+    nextMeasureFocusTarget([{ id: 1 }, { id: 2 }], 2),
+    { type: "select", id: 2 },
+  );
+  // Removing the final remaining item moves focus back to #measure-toggle.
+  assert.deepEqual(
+    nextMeasureFocusTarget([], 0),
+    { type: "toggle" },
+  );
 });
