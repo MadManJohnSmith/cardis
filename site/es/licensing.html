@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Licencia — CARDIS</title>
-<meta name="cardis:translation-of" content="licensing.html 93007d163472664d">
+<meta name="cardis:translation-of" content="licensing.html d5145652dacaa465">
 <meta name="description" content="Licencia comercial de CARDIS sin obligaciones AGPL: comparación AGPL-3.0 vs. Comercial, soporte y SLA opcionales, preguntas frecuentes y formulario de solicitud.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -145,22 +145,24 @@
         <p class="lic-form-sub">Cuéntanos sobre tu equipo y tu despliegue para recibir una cotización a medida.</p>
 
         <form class="lic-form" id="licensing-inquiry-form" method="GET" action="mailto:alandanielsalas@gmail.com" data-contact="alandanielsalas@gmail.com" novalidate>
+          <p class="lic-form-req">Todos los campos son obligatorios salvo los marcados como opcionales.</p>
+
           <div class="lic-field">
             <label for="business-email">Correo corporativo</label>
             <input id="business-email" name="business_email" type="email" autocomplete="email" placeholder="tu@empresa.com" required aria-describedby="err-business-email">
-            <span class="field-error" id="err-business-email" role="alert"></span>
+            <span class="field-error" id="err-business-email"></span>
           </div>
 
           <div class="lic-field">
             <label for="full-name">Nombre completo</label>
             <input id="full-name" name="full_name" type="text" autocomplete="name" placeholder="Alex Rivera" required aria-describedby="err-full-name">
-            <span class="field-error" id="err-full-name" role="alert"></span>
+            <span class="field-error" id="err-full-name"></span>
           </div>
 
           <div class="lic-field">
             <label for="company-name">Empresa</label>
             <input id="company-name" name="company_name" type="text" autocomplete="organization" placeholder="Acme Aeroespacial" required aria-describedby="err-company-name">
-            <span class="field-error" id="err-company-name" role="alert"></span>
+            <span class="field-error" id="err-company-name"></span>
           </div>
 
           <div class="lic-row-2">
@@ -172,7 +174,7 @@
                 <option value="26-100">26–100</option>
                 <option value="100+">100+</option>
               </select>
-              <span class="field-error" id="err-team-size" role="alert"></span>
+              <span class="field-error" id="err-team-size"></span>
             </div>
 
             <div class="lic-field">
@@ -183,7 +185,7 @@
                 <option value="SaaS / Web service">SaaS / Servicio web</option>
                 <option value="Embedded SDK">SDK embebido</option>
               </select>
-              <span class="field-error" id="err-deployment-model" role="alert"></span>
+              <span class="field-error" id="err-deployment-model"></span>
             </div>
           </div>
 
@@ -195,11 +197,11 @@
               <option value="Python & Rust / WebAssembly">Python y Rust / WebAssembly</option>
               <option value="Browser viewer">Visor en el navegador</option>
             </select>
-            <span class="field-error" id="err-target-runtime" role="alert"></span>
+            <span class="field-error" id="err-target-runtime"></span>
           </div>
 
           <div class="lic-field">
-            <label for="project-details">Detalles del proyecto</label>
+            <label for="project-details">Detalles del proyecto <span class="lic-opt">(opcional)</span></label>
             <textarea id="project-details" name="project_details" rows="3" placeholder="Describe brevemente tu flujo con CATIA V5, plataformas objetivo o plazos..."></textarea>
           </div>
 

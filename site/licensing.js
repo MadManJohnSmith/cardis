@@ -19,6 +19,9 @@
         companyRequired: "Ingresa el nombre de tu empresa.",
         selectRequired: "Selecciona una opción.",
         mailSubject: "Solicitud de licencia comercial de CARDIS",
+        errorSummaryOne: "Corrige 1 campo obligatorio: ",
+        errorSummaryMany: "Corrige {count} campos obligatorios. ",
+        confirmReady: "Borrador de correo listo. Tu cliente de correo debería abrirse con la solicitud prellenada.",
       }
     : {
         emailRequired: "Enter your business email.",
@@ -27,6 +30,9 @@
         companyRequired: "Enter your company name.",
         selectRequired: "Select an option.",
         mailSubject: "CARDIS Commercial Licensing Inquiry",
+        errorSummaryOne: "Please fix 1 required field: ",
+        errorSummaryMany: "Please fix {count} required fields. ",
+        confirmReady: "Email draft ready. Your email client should open with a pre-filled inquiry.",
       };
 
   var emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -88,16 +94,34 @@
     if (f.err) f.err.textContent = msg;
   }
 
+  function announce(message, options) {
+    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(message, options);
+    }
+  }
+
   function validateAll() {
     var firstInvalid = null;
+    var firstMsg = "";
+    var invalidCount = 0;
     for (var i = 0; i < fields.length; i++) {
       var f = fields[i];
       if (!f.el) continue;
       var msg = f.validate((f.el.value || "").trim());
       setError(f, msg);
-      if (msg && !firstInvalid) firstInvalid = f.el;
+      if (msg) {
+        invalidCount++;
+        if (!firstInvalid) {
+          firstInvalid = f.el;
+          firstMsg = msg;
+        }
+      }
     }
-    return firstInvalid;
+    return {
+      firstInvalid: firstInvalid,
+      firstMsg: firstMsg,
+      invalidCount: invalidCount,
+    };
   }
 
   fields.forEach(function (f) {
@@ -136,9 +160,14 @@
     event.preventDefault();
     if (confirmBox) confirmBox.hidden = true;
 
-    var firstInvalid = validateAll();
-    if (firstInvalid) {
-      firstInvalid.focus();
+    var validation = validateAll();
+    if (validation.firstInvalid) {
+      var summary =
+        validation.invalidCount === 1
+          ? copy.errorSummaryOne + validation.firstMsg
+          : copy.errorSummaryMany.replace("{count}", String(validation.invalidCount)) + validation.firstMsg;
+      announce(summary, { assertive: true });
+      validation.firstInvalid.focus();
       return;
     }
 
@@ -158,6 +187,7 @@
       confirmBox.hidden = false;
       confirmBox.focus();
     }
+    announce(copy.confirmReady);
     window.location.href = mailtoUrl;
   });
 })();

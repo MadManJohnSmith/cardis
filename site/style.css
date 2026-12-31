@@ -777,7 +777,7 @@ ul.search-hits mark { background: var(--tint); color: var(--ink); border-radius:
 .lic-main { display: flex; flex-direction: column; gap: 42px; }
 .lic-main section { margin-top: 0; }
 
-.lic-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.lic-sec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .lic-sec-head h2, .lic-main h2 { font-size: 21px; letter-spacing: -.015em; line-height: 1.2; font-weight: 700; }
 .lic-sec-meta { font-size: 12.5px; color: var(--ink-faint); white-space: nowrap; }
 
@@ -809,8 +809,10 @@ ul.search-hits mark { background: var(--tint); color: var(--ink); border-radius:
 .lic-form-card h2 { font-size: 21px; letter-spacing: -.015em; line-height: 1.2; font-weight: 700; }
 .lic-form-sub { margin-top: 6px; margin-bottom: 22px; color: var(--ink-dim); font-size: 14.5px; line-height: 1.55; }
 .lic-form { display: flex; flex-direction: column; gap: 16px; }
-.lic-field { display: flex; flex-direction: column; gap: 6px; }
-.lic-field label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-dim); }
+.lic-form-req { font-size: 13px; color: var(--ink-dim); line-height: 1.45; margin: -6px 0 0; }
+.lic-field { display: flex; flex-direction: column; }
+.lic-field label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-dim); margin-bottom: 6px; }
+.lic-opt { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink-dim); }
 .lic-field input, .lic-field select, .lic-field textarea {
   width: 100%; border: 1px solid var(--card-edge); border-radius: 10px; background: var(--bg-soft);
   color: var(--ink); font: 14.5px/1.45 var(--sans); padding: 10px 13px; transition: border-color .15s ease;
@@ -820,8 +822,8 @@ ul.search-hits mark { background: var(--tint); color: var(--ink); border-radius:
 .lic-field input::placeholder, .lic-field textarea::placeholder { color: var(--ink-faint); }
 .lic-field input:focus, .lic-field select:focus, .lic-field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--tint); }
 .lic-field [aria-invalid="true"] { border-color: var(--bad); }
-.lic-field .field-error { color: var(--bad); font-size: 13px; line-height: 1.4; min-height: 0; }
-.lic-field .field-error:empty { display: none; }
+.lic-field .field-error { color: var(--bad); font-size: 13px; line-height: 1.4; min-height: 0; margin-top: 6px; }
+.lic-field .field-error:empty { margin-top: 0; }
 .lic-row-2 { display: grid; grid-template-columns: 1fr; gap: 14px; }
 @media (min-width: 520px) { .lic-row-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .lic-submit { width: 100%; cursor: pointer; font-family: var(--sans); margin-top: 4px; }
