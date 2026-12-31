@@ -473,29 +473,33 @@ def test_batch_directory_discovery_non_recursive_and_case_insensitive(
     nested = root / "sub"
     nested.mkdir(parents=True)
 
-    top_part = root / "first.catpart"
-    top_product = root / "second.CATPRODUCT"
+    top_part_lower = root / "first.catpart"
+    top_part_upper = root / "second.CATPART"
+    top_product = root / "third.CATPRODUCT"
     ignored_txt = root / "notes.txt"
     nested_part = nested / "deep.CATPart"
 
-    top_part.write_bytes(build_fixture("part", seed=3, variant="geometry"))
-    top_product.write_bytes(build_fixture("part", seed=4, variant="geometry"))
+    top_part_lower.write_bytes(build_fixture("part", seed=3, variant="geometry"))
+    top_part_upper.write_bytes(build_fixture("part", seed=4, variant="geometry"))
+    top_product.write_bytes(build_fixture("product", seed=4))
     ignored_txt.write_text("not a cad file")
     nested_part.write_bytes(build_fixture("part", seed=5, variant="geometry"))
 
     code = main_export([str(root)])
     captured = capsys.readouterr()
     assert code == 0, captured.err
-    assert captured.err == ""
+    assert "skipped 1 .CATProduct" in captured.err
+    assert "cardis assembly" in captured.err
 
     records = json.loads(captured.out)
     assert isinstance(records, list)
     assert [r["path"] for r in records] == [
-        str(top_part),
-        str(top_product),
+        str(top_part_lower),
+        str(top_part_upper),
     ]
-    assert top_part.with_suffix(".ply").is_file()
-    assert top_product.with_suffix(".ply").is_file()
+    assert top_part_lower.with_suffix(".ply").is_file()
+    assert top_part_upper.with_suffix(".ply").is_file()
+    assert not top_product.with_suffix(".ply").exists()
     assert not nested_part.with_suffix(".ply").exists()
 
 
