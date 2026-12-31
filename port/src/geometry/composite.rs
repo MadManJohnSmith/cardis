@@ -92,7 +92,7 @@
 //! ``PLANE_TOL = 2e-3`` coplanarity, ``NOISE_REL = 1e-5`` re-listing
 //! matching with the exact ``max(1.0, abs(...), ...)`` scale). All of
 //! it is IEEE-exact ``+ - * /`` and comparisons on f64 widened once
-//! from f32 (``f32_widen`` — the twin's ``struct.unpack('<f')`` exact
+//! from f32 (``f32_le_widen`` — the twin's ``struct.unpack('<f')`` exact
 //! widening); expression shape copies the Python verbatim (no
 //! reassociation, no factoring). The plane law's
 //! ``nn = (n0**2 + n1**2 + n2**2) ** 0.5`` is the one non-``+ - * /``
@@ -116,6 +116,8 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Serialize, Serializer, ser::SerializeMap};
+
+use crate::bytes::{f32_le_widen, read_p1g_zeropad, read_p1g_zeropad_checked};
 
 use super::errors::{ExportError, UNDECODED_VARIANT};
 use super::facets;
@@ -576,12 +578,6 @@ pub struct CompositeDecode {
     pub relist_forced: u32,
 }
 
-/// The twin's ``_f32`` (composite.py:222): the ONE widening point —
-/// an f32 load, widened to f64 exactly (spec §2.2).
-fn f32_widen(data: &[u8], pos: usize) -> f64 {
-    f32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as f64
-}
-
 /// The twin's ``_nice`` (composite.py:226-235): the stage-3b walk's
 /// finite/plausible predicate — ``v == v and abs(v) < 1e9``. The
 /// table-driven walk needs no pruning predicate (the table fixes the
@@ -591,37 +587,6 @@ fn f32_widen(data: &[u8], pos: usize) -> f64 {
 /// checks.
 pub(crate) fn nice(v: f64) -> bool {
     v.is_finite() && v.abs() < 1e9
-}
-
-/// The twin's ``read_count`` (P1g): one byte, ``ff`` escapes to u32le.
-/// Returns ``(value, next_pos)``. The escape branch reads a SHORT
-/// slice when the payload ends inside the count — Python's
-/// ``int.from_bytes`` parses what is there (a smaller value, next
-/// ``pos`` still ``pos + 5``); the port mirrors that. A ``pos`` past
-/// the payload is the twin's uncaught ``IndexError`` (an unclassified
-/// crash the compared populations never reach) — this flavor panics;
-/// :fn:`read_count_checked` returns ``None`` where the twin catches.
-fn read_count(data: &[u8], pos: usize) -> (u32, usize) {
-    if data[pos] == 0xFF {
-        let end = (pos + 5).min(data.len());
-        let mut value: u32 = 0;
-        for (i, b) in data[pos + 1..end].iter().enumerate() {
-            value |= u32::from(*b) << (8 * i);
-        }
-        (value, pos + 5)
-    } else {
-        (u32::from(data[pos]), pos + 1)
-    }
-}
-
-/// :fn:`read_count` where the twin catches ``(IndexError,
-/// struct.error)``: ``None`` on a ``pos`` past the payload.
-fn read_count_checked(data: &[u8], pos: usize) -> Option<(u32, usize)> {
-    if pos >= data.len() {
-        None
-    } else {
-        Some(read_count(data, pos))
-    }
 }
 
 /// The twin's f64-triple set membership: Python's set hashes
@@ -661,8 +626,8 @@ fn find_list_node(data: &[u8], lo: usize, hi: usize) -> Option<(usize, usize, u3
         // A node that ends inside its two counts is not a list node.
         if let Some(tok) = find(payload, LIST_TOKEN, 0, payload.len())
             && tok <= 64
-            && let Some((c1, p)) = read_count_checked(payload, tok + 5)
-            && let Some((c2, p)) = read_count_checked(payload, p)
+            && let Some((c1, p)) = read_p1g_zeropad_checked(payload, tok + 5)
+            && let Some((c2, p)) = read_p1g_zeropad_checked(payload, p)
             && p <= payload.len()
             && (1..=MAX_ELEMENT_COUNT).contains(&c1)
             && best.is_none_or(|(bplo, bphi, _, _)| phi - plo > bphi - bplo)
@@ -706,9 +671,9 @@ fn layout(
     // The twin's count reads are uncaught (see find_list_node) — the
     // panicking flavor mirrors them; both are unreachable here (the
     // callers validated the counts on the same payload).
-    let (_, np) = read_count(payload, p);
+    let (_, np) = read_p1g_zeropad(payload, p);
     p = np;
-    let (_, np) = read_count(payload, p);
+    let (_, np) = read_p1g_zeropad(payload, p);
     p = np;
     while p + 4 <= payload.len() && payload[p..p + 4] == [0u8; 4] {
         p += 4;
@@ -735,7 +700,7 @@ fn layout(
             ),
         ));
     }
-    let (write_count, region_start) = read_count(payload, count_pos);
+    let (write_count, region_start) = read_p1g_zeropad(payload, count_pos);
     let region_end = region_start + 4 * write_count as usize;
     if region_end > payload.len() {
         return Err(ExportError::new(
@@ -777,11 +742,9 @@ fn table_slots(
 /// initial LCP state is the origin (P1i subsumed): partial writes
 /// carry the previous element's coordinates and only the WRITTEN
 /// values are nice-checked.
-// The twin's origin initialization (`x = y = z = 0.0`) is the P1i law:
-// a region opening with partial writes reads the origin state. The
-// lint fires when the first element overwrites before a read — the
-// initialization stays (mirroring the twin), the warning is noise.
-#[allow(unused_assignments)]
+// The P1i origin initialization (`x = y = 0.0`) is read when a region opens
+// with partial writes (shape 1 or 2); every non-zero shape writes `z`, so
+// `z` is bound per iteration.
 fn decode_region(
     payload: &[u8],
     element_count: u32,
@@ -802,7 +765,7 @@ fn decode_region(
     let region_end = region_start + 4 * write_count as usize;
     let mut pos = region_start;
     // the initial LCP state is the origin (P1i subsumed)
-    let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
+    let (mut x, mut y) = (0.0f64, 0.0f64);
     let mut elements = Vec::with_capacity(slots.len());
     for (i, v) in slots.iter().enumerate() {
         let shape = SHAPES[*v as usize];
@@ -823,23 +786,19 @@ fn decode_region(
                 ),
             ));
         }
-        let vals: [f64; 3] = match shape {
+        let z = match shape {
             3 => {
-                x = f32_widen(payload, pos);
-                y = f32_widen(payload, pos + 4);
-                z = f32_widen(payload, pos + 8);
-                [x, y, z]
+                x = f32_le_widen(payload, pos);
+                y = f32_le_widen(payload, pos + 4);
+                f32_le_widen(payload, pos + 8)
             }
             2 => {
-                y = f32_widen(payload, pos);
-                z = f32_widen(payload, pos + 4);
-                [x, y, z]
+                y = f32_le_widen(payload, pos);
+                f32_le_widen(payload, pos + 4)
             }
-            _ => {
-                z = f32_widen(payload, pos);
-                [x, y, z]
-            }
+            _ => f32_le_widen(payload, pos),
         };
+        let vals = [x, y, z];
         // The twin checks only the WRITTEN vals: shape 3 -> (x, y, z),
         // shape 2 -> (y, z), shape 1 -> (z,).
         let written = match shape {
@@ -1261,9 +1220,9 @@ fn parse_strip_records(
                 continue;
             }
             normal = Some((
-                f32_widen(data, o + hlen + 4),
-                f32_widen(data, o + hlen + 8),
-                f32_widen(data, o + hlen + 12),
+                f32_le_widen(data, o + hlen + 4),
+                f32_le_widen(data, o + hlen + 8),
+                f32_le_widen(data, o + hlen + 12),
             ));
         }
         if mk == 0x49 {
@@ -1599,21 +1558,21 @@ fn parse_escaped_extended_records(
         let mut b3 = 0u32;
         let mut b4 = 0u32;
         if mk & 1 != 0 {
-            let Some((value, next)) = read_count_checked(data, p) else {
+            let Some((value, next)) = read_p1g_zeropad_checked(data, p) else {
                 continue;
             };
             ty = value;
             p = next;
         }
         if mk & 2 != 0 {
-            let Some((value, next)) = read_count_checked(data, p) else {
+            let Some((value, next)) = read_p1g_zeropad_checked(data, p) else {
                 continue;
             };
             b3 = value;
             p = next;
         }
         if mk & 4 != 0 {
-            let Some((value, next)) = read_count_checked(data, p) else {
+            let Some((value, next)) = read_p1g_zeropad_checked(data, p) else {
                 continue;
             };
             b4 = value;
@@ -1633,9 +1592,9 @@ fn parse_escaped_extended_records(
                 continue;
             }
             let nm = Some((
-                f32_widen(data, p),
-                f32_widen(data, p + 4),
-                f32_widen(data, p + 8),
+                f32_le_widen(data, p),
+                f32_le_widen(data, p + 4),
+                f32_le_widen(data, p + 8),
             ));
             p += 12;
             nm
@@ -1908,9 +1867,9 @@ pub(crate) fn parse_extended_facet_records(
         ]);
         let normal = if has_normal {
             Some((
-                f32_widen(data, n_off + 4),
-                f32_widen(data, n_off + 8),
-                f32_widen(data, n_off + 12),
+                f32_le_widen(data, n_off + 4),
+                f32_le_widen(data, n_off + 8),
+                f32_le_widen(data, n_off + 12),
             ))
         } else {
             None
@@ -2150,7 +2109,7 @@ fn readings_at(
             if p + 5 > stop {
                 return Vec::new();
             }
-            (*value, p) = read_count(data, p);
+            (*value, p) = read_p1g_zeropad(data, p);
         }
     }
     let [ty, b3, b4] = head;
@@ -2827,8 +2786,8 @@ fn scan_token_nodes(data: &[u8], lo: usize, hi: usize) -> Vec<TokenNode> {
             let p = tok + 5;
             // The twin catches (IndexError, struct.error) around
             // BOTH reads — an unreadable count skips the node.
-            let first = read_count_checked(payload, p);
-            let second = first.and_then(|(_, p2)| read_count_checked(payload, p2));
+            let first = read_p1g_zeropad_checked(payload, p);
+            let second = first.and_then(|(_, p2)| read_p1g_zeropad_checked(payload, p2));
             if let (Some((c1, _)), Some(_)) = (first, second)
                 && 0 < c1
                 && c1 <= MAX_ELEMENT_COUNT
@@ -2879,6 +2838,7 @@ fn rep_node_positions(nodes: &[TokenNode], groups: &[PoolGroup]) -> Vec<Option<u
 /// coordinate; returns the best (smallest) relative delta, or
 /// ``None`` when ``pts`` is empty. The scale is the twin's exact
 /// ``max(1.0, abs(...), abs(...), abs(...))`` expression.
+#[cfg(test)]
 fn tol_match(v: (f64, f64, f64), pts: &[(f64, f64, f64)]) -> Option<f64> {
     let scale = 1.0f64.max(v.0.abs()).max(v.1.abs()).max(v.2.abs());
     let mut best: Option<f64> = None;
@@ -2891,6 +2851,115 @@ fn tol_match(v: (f64, f64, f64), pts: &[(f64, f64, f64)]) -> Option<f64> {
         }
     }
     best
+}
+
+/// Sorted-axis spatial index for noise-aware vertex matching — the
+/// twin's ``_tol_unmatched`` lookup strategy (commit 60760b9a).
+/// Deduplicates finite points with :fn:`vkey`, picks the coordinate
+/// axis with the widest span, sorts once along that axis, and narrows
+/// candidates with binary search while checking the verbatim ``f64``
+/// per-coordinate relative tolerance predicate.
+struct TolMatchIndex {
+    axis: usize,
+    pts: Vec<(f64, f64, f64)>,
+    keys: Vec<f64>,
+}
+
+impl TolMatchIndex {
+    #[inline]
+    fn axis_coord(p: (f64, f64, f64), axis: usize) -> f64 {
+        match axis {
+            0 => p.0,
+            1 => p.1,
+            _ => p.2,
+        }
+    }
+
+    fn from_pts(pts: &[(f64, f64, f64)]) -> Self {
+        let mut seen: HashSet<(u64, u64, u64)> = HashSet::with_capacity(pts.len());
+        let mut finite_pts: Vec<(f64, f64, f64)> = Vec::with_capacity(pts.len());
+        for &p in pts {
+            if p.0.is_finite() && p.1.is_finite() && p.2.is_finite() && seen.insert(vkey(p)) {
+                finite_pts.push(p);
+            }
+        }
+        if finite_pts.is_empty() {
+            return Self {
+                axis: 0,
+                pts: finite_pts,
+                keys: Vec::new(),
+            };
+        }
+
+        let (mut min0, mut max0) = (finite_pts[0].0, finite_pts[0].0);
+        let (mut min1, mut max1) = (finite_pts[0].1, finite_pts[0].1);
+        let (mut min2, mut max2) = (finite_pts[0].2, finite_pts[0].2);
+        for &(x, y, z) in &finite_pts[1..] {
+            if x < min0 {
+                min0 = x;
+            } else if x > max0 {
+                max0 = x;
+            }
+            if y < min1 {
+                min1 = y;
+            } else if y > max1 {
+                max1 = y;
+            }
+            if z < min2 {
+                min2 = z;
+            } else if z > max2 {
+                max2 = z;
+            }
+        }
+        let span0 = max0 - min0;
+        let span1 = max1 - min1;
+        let span2 = max2 - min2;
+        let axis = if span0 >= span1 && span0 >= span2 {
+            0
+        } else if span1 >= span2 {
+            1
+        } else {
+            2
+        };
+
+        finite_pts
+            .sort_by(|a, b| Self::axis_coord(*a, axis).total_cmp(&Self::axis_coord(*b, axis)));
+        let keys: Vec<f64> = finite_pts
+            .iter()
+            .map(|&p| Self::axis_coord(p, axis))
+            .collect();
+        Self {
+            axis,
+            pts: finite_pts,
+            keys,
+        }
+    }
+
+    fn has_match(&self, v: (f64, f64, f64), tol: f64) -> bool {
+        if self.pts.is_empty()
+            || !v.0.is_finite()
+            || !v.1.is_finite()
+            || !v.2.is_finite()
+            || !tol.is_finite()
+            || tol < 0.0
+        {
+            return false;
+        }
+        let scale = 1.0f64.max(v.0.abs()).max(v.1.abs()).max(v.2.abs());
+        let margin = (tol * (1.0 + 1e-12) + 1e-12) * scale;
+        let center = Self::axis_coord(v, self.axis);
+        let lo = self.keys.partition_point(|&k| k < center - margin);
+        let hi = self.keys.partition_point(|&k| k <= center + margin);
+        for &p in &self.pts[lo..hi] {
+            if (p.0 - v.0).abs() / scale <= tol
+                && (p.1 - v.1).abs() / scale <= tol
+                && (p.2 - v.2).abs() / scale <= tol
+            {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// One law-decoded rep of the per-rep decomposition (the twin's
@@ -3091,10 +3160,8 @@ fn parse_per_rep(
         if !unmatched.is_empty() {
             // noise-aware absorption (stage-4b R3): the verbatim
             // misses may be double-rounding re-listings
-            unmatched.retain(|v| match tol_match(*v, &d.pts) {
-                None => true,
-                Some(best) => best > NOISE_REL,
-            });
+            let idx = TolMatchIndex::from_pts(&d.pts);
+            unmatched.retain(|&v| !idx.has_match(v, NOISE_REL));
         }
         if !unmatched.is_empty() {
             reps_unexported.push(format!(
@@ -3840,10 +3907,10 @@ fn region_decode_with_extent(
             let Some(tok) = find(payload, LIST_TOKEN, 0, payload.len()) else {
                 return Err(orig);
             };
-            let Some((_c1, mut q)) = read_count_checked(payload, tok + 5) else {
+            let Some((_c1, mut q)) = read_p1g_zeropad_checked(payload, tok + 5) else {
                 return Err(orig);
             };
-            let Some((_c2, q2)) = read_count_checked(payload, q) else {
+            let Some((_c2, q2)) = read_p1g_zeropad_checked(payload, q) else {
                 return Err(orig);
             };
             q = q2;
@@ -3893,8 +3960,8 @@ fn region_decode_with_extent(
 /// middle's silence.
 fn container_decode(payload: &[u8], element_count: u32) -> Option<(Vec<Element>, RegionInfo)> {
     let tok = find(payload, LIST_TOKEN, 0, payload.len())?;
-    let (_c1, mut q) = read_count_checked(payload, tok + 5)?;
-    let (_c2, q2) = read_count_checked(payload, q)?;
+    let (_c1, mut q) = read_p1g_zeropad_checked(payload, tok + 5)?;
+    let (_c2, q2) = read_p1g_zeropad_checked(payload, q)?;
     q = q2;
     if payload.get(q..q + 4)? != b"\x00\x00\x00\x01" {
         return None;
@@ -3906,9 +3973,9 @@ fn container_decode(payload: &[u8], element_count: u32) -> Option<(Vec<Element>,
     }
     let mut elements: Vec<Element> = Vec::with_capacity(element_count as usize);
     for k in 0..element_count as usize {
-        let x = f32_widen(payload, start + 12 * k);
-        let y = f32_widen(payload, start + 12 * k + 4);
-        let z = f32_widen(payload, start + 12 * k + 8);
+        let x = f32_le_widen(payload, start + 12 * k);
+        let y = f32_le_widen(payload, start + 12 * k + 4);
+        let z = f32_le_widen(payload, start + 12 * k + 8);
         if !nice(x) || !nice(y) || !nice(z) {
             return None;
         }
@@ -4922,9 +4989,9 @@ fn walk_mismatch(payload: &[u8], elem_decl: u32) -> Option<&'static str> {
     let tok = find(payload, LIST_TOKEN, 0, payload.len())?;
     // unreachable behind find_list_node, kept total
     let mut p = tok + 5;
-    let (_, np) = read_count_checked(payload, p)?; // unreadable declared counts
+    let (_, np) = read_p1g_zeropad_checked(payload, p)?; // unreadable declared counts
     p = np;
-    let (_, np) = read_count_checked(payload, p)?;
+    let (_, np) = read_p1g_zeropad_checked(payload, p)?;
     p = np;
     while p + 4 <= payload.len() && payload[p..p + 4] == [0u8; 4] {
         p += 4;
@@ -4934,7 +5001,7 @@ fn walk_mismatch(payload: &[u8], elem_decl: u32) -> Option<&'static str> {
     if count_pos >= payload.len() {
         return Some("layout: the 2-bit table runs past the payload");
     }
-    let (write_count, region_start) = read_count_checked(payload, count_pos)?; // unreadable write count
+    let (write_count, region_start) = read_p1g_zeropad_checked(payload, count_pos)?; // unreadable write count
     let region_end = region_start + 4 * write_count as usize;
     if region_end > payload.len() {
         return Some("layout: the declared write count overruns the payload");
@@ -5045,9 +5112,9 @@ fn decode_raw_array(
     let mut nicec = 0u32;
     let span = &payload[start..start + 12 * elem_decl as usize];
     for triple in span.as_chunks::<12>().0 {
-        let x = f32_widen(triple, 0);
-        let y = f32_widen(triple, 4);
-        let z = f32_widen(triple, 8);
+        let x = f32_le_widen(triple, 0);
+        let y = f32_le_widen(triple, 4);
+        let z = f32_le_widen(triple, 8);
         if raw_nice(x) && raw_nice(y) && raw_nice(z) {
             nicec += 1;
         }
@@ -5092,7 +5159,7 @@ fn decode_raw_array(
     };
     // The escape byte's count runs past the payload: open, named —
     // recorded only when readable (the twin's try/except pass).
-    if let Some((count3, _after)) = read_count_checked(payload, trail_at) {
+    if let Some((count3, _after)) = read_p1g_zeropad_checked(payload, trail_at) {
         info.raw_count3 = Some(count3);
     }
     Ok((points, info))
@@ -5309,18 +5376,15 @@ fn token_counts_end(payload: &[u8]) -> Option<usize> {
         return None;
     }
     let p = tok + 5;
-    let (_, np) = read_count_checked(payload, p)?;
-    let (_, np) = read_count_checked(payload, np)?;
+    let (_, np) = read_p1g_zeropad_checked(payload, p)?;
+    let (_, np) = read_p1g_zeropad_checked(payload, np)?;
     Some(np)
 }
 
-/// One walk-exact zero-block extent candidate — the twin's
-/// ``_table_decode_extents`` result tuples ``(e, elements,
-/// region_end_rel, write_count)``.
+/// One walk-exact zero-block extent candidate — the decoded payload
+/// fields ``(elements, region_end_rel, write_count)`` of the twin's
+/// ``_table_decode_extents`` result tuples.
 struct TableExtent {
-    /// The extent (the number of zero groups the table starts after).
-    #[allow(dead_code)]
-    extent: usize,
     /// The decoded element space.
     elements: Vec<Element>,
     /// The payload-relative region end.
@@ -5353,8 +5417,6 @@ struct TableExtent {
 ///
 /// Returns the unique walk-exact extent, ``Err(())`` when several
 /// decode (ambiguous), or ``None``.
-// ``(n + 3) / 4`` is the twin's expression shape (see layout).
-#[allow(clippy::manual_div_ceil, clippy::type_complexity)]
 fn table_decode_extents(
     payload: &[u8],
     element_count: u32,
@@ -5376,7 +5438,6 @@ fn table_decode_extents(
             continue;
         };
         results.push(TableExtent {
-            extent: e,
             elements,
             region_end_rel,
             write_count,
@@ -5404,7 +5465,7 @@ fn walk_table_region(
     if table_start + table_len >= payload.len() {
         return None;
     }
-    let (write_count, region_start) = read_count_checked(payload, table_start + table_len)?;
+    let (write_count, region_start) = read_p1g_zeropad_checked(payload, table_start + table_len)?;
     if write_count > 3 * element_count {
         return None;
     }
@@ -5415,8 +5476,7 @@ fn walk_table_region(
     let mut pos = region_start;
     let mut elements: Vec<Element> = Vec::with_capacity(element_count as usize);
     // the initial LCP state is the origin (P1i)
-    #[allow(unused_assignments)]
-    let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
+    let (mut x, mut y) = (0.0f64, 0.0f64);
     for i in 0..element_count as usize {
         let v = (payload[table_start + i / 4] >> (2 * (i % 4))) & 3;
         let shape = SHAPES[v as usize];
@@ -5427,20 +5487,18 @@ fn walk_table_region(
         if pos + 4 * shape > region_end {
             return None;
         }
-        match shape {
+        let z = match shape {
             3 => {
-                x = f32_widen(payload, pos);
-                y = f32_widen(payload, pos + 4);
-                z = f32_widen(payload, pos + 8);
+                x = f32_le_widen(payload, pos);
+                y = f32_le_widen(payload, pos + 4);
+                f32_le_widen(payload, pos + 8)
             }
             2 => {
-                y = f32_widen(payload, pos);
-                z = f32_widen(payload, pos + 4);
+                y = f32_le_widen(payload, pos);
+                f32_le_widen(payload, pos + 4)
             }
-            _ => {
-                z = f32_widen(payload, pos);
-            }
-        }
+            _ => f32_le_widen(payload, pos),
+        };
         // the written values only (the twin's vals construction)
         let vals = [x, y, z];
         let written = match shape {
@@ -5548,9 +5606,9 @@ fn raw_escape_probe(payload: &[u8], element_count: u32) -> Option<(usize, f64, f
     let mut nicec = 0u32;
     let mut xs: Vec<f64> = Vec::with_capacity(element_count as usize);
     for k in 0..element_count as usize {
-        let x = f32_widen(payload, s + 12 * k);
-        let y = f32_widen(payload, s + 12 * k + 4);
-        let z = f32_widen(payload, s + 12 * k + 8);
+        let x = f32_le_widen(payload, s + 12 * k);
+        let y = f32_le_widen(payload, s + 12 * k + 4);
+        let z = f32_le_widen(payload, s + 12 * k + 8);
         if raw_nice(x) && raw_nice(y) && raw_nice(z) {
             nicec += 1;
         }
@@ -5617,9 +5675,8 @@ fn region_absorbs(pts: &[(f64, f64, f64)], poolv: &[(f64, f64, f64)]) -> bool {
         return true;
     }
     if pset.len() <= 10_000 {
-        missing
-            .iter()
-            .all(|&v| matches!(tol_match(v, pts), Some(best) if best <= NOISE_REL))
+        let idx = TolMatchIndex::from_pts(pts);
+        missing.iter().all(|&v| idx.has_match(v, NOISE_REL))
     } else {
         false
     }
@@ -5640,7 +5697,7 @@ fn flat_reading(
             .as_chunks::<12>()
             .0
             .iter()
-            .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+            .map(|t| (f32_le_widen(t, 0), f32_le_widen(t, 4), f32_le_widen(t, 8)))
             .collect();
         if pts.iter().all(|&(x, y, z)| nice(x) && nice(y) && nice(z)) {
             return Some(pts);
@@ -5687,7 +5744,7 @@ fn decode_node_mixedwrite(
             .as_chunks::<12>()
             .0
             .iter()
-            .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+            .map(|t| (f32_le_widen(t, 0), f32_le_widen(t, 4), f32_le_widen(t, 8)))
             .collect();
         // Fase 3 L2 (#72, the S6 Dodge store anatomy): the raw-vs-flat
         // absorption tiebreak — the raw claim loses when a flat reading
@@ -5730,9 +5787,9 @@ fn decode_node_mixedwrite(
         let mut ok = true;
         let mut xs: Vec<f64> = Vec::with_capacity(element_count as usize);
         for k in 0..element_count as usize {
-            let x = f32_widen(payload, s + 12 * k);
-            let y = f32_widen(payload, s + 12 * k + 4);
-            let z = f32_widen(payload, s + 12 * k + 8);
+            let x = f32_le_widen(payload, s + 12 * k);
+            let y = f32_le_widen(payload, s + 12 * k + 4);
+            let z = f32_le_widen(payload, s + 12 * k + 8);
             if !(nice(x) && nice(y) && nice(z)) {
                 ok = false;
                 break;
@@ -5746,7 +5803,7 @@ fn decode_node_mixedwrite(
                 .as_chunks::<12>()
                 .0
                 .iter()
-                .map(|t| (f32_widen(t, 0), f32_widen(t, 4), f32_widen(t, 8)))
+                .map(|t| (f32_le_widen(t, 0), f32_le_widen(t, 4), f32_le_widen(t, 8)))
                 .collect();
             let pset: HashSet<(u64, u64, u64)> = poolv.iter().copied().map(vkey).collect();
             let hits = pset
@@ -5956,10 +6013,8 @@ fn parse_mixedwrite(
             .filter(|v| !pts_set.contains(&vkey(*v)))
             .collect();
         if !missing.is_empty() && distinct_vals.len() <= 10_000 {
-            missing.retain(|v| match tol_match(*v, &rep.pts) {
-                None => true,
-                Some(best) => best > NOISE_REL,
-            });
+            let idx = TolMatchIndex::from_pts(&rep.pts);
+            missing.retain(|&v| !idx.has_match(v, NOISE_REL));
         }
         let elem = rep.elem as usize;
         if is_forced_surplus(missing.len(), distinct_vals.len(), elem, rep.pts.len()) {
@@ -6332,10 +6387,10 @@ mod tests {
     #[test]
     fn p1g_count_escapes_ff_to_u32le() {
         let data = [0x05u8, 0xFF, 0x11, 0x22, 0x33, 0x44, 0x00];
-        assert_eq!(read_count(&data, 0), (5, 1));
-        assert_eq!(read_count(&data, 1), (0x44332211, 6));
+        assert_eq!(read_p1g_zeropad(&data, 0), (5, 1));
+        assert_eq!(read_p1g_zeropad(&data, 1), (0x44332211, 6));
         // A truncated escape: one count byte, value 0x11.
-        assert_eq!(read_count(&data[..3], 1), (0x11, 6));
+        assert_eq!(read_p1g_zeropad(&data[..3], 1), (0x11, 6));
     }
 
     /// The twin's ``table_slots``: LSB-first 2-bit extraction, one
@@ -6403,8 +6458,10 @@ mod tests {
         let extent = table_decode_extents(&payload, point_count as u32, counts_end)
             .unwrap()
             .unwrap();
-        assert_eq!(extent.extent, 1);
+        assert_eq!(extent.write_count, (3 * point_count) as u32);
+        assert_eq!(extent.region_end_rel, payload.len());
         assert_eq!(extent.elements.len(), point_count);
+        assert_eq!(extent.elements[0].1, Some((1.0, 10.0, 20.0)));
         assert!(extent.elements.iter().all(|e| e.1.is_some()));
     }
 
@@ -6959,6 +7016,182 @@ mod tests {
         assert!(tol_match(far, &pts).unwrap() > NOISE_REL);
         // empty points: None (kept as unmatched)
         assert_eq!(tol_match(noisy, &[]), None);
+    }
+
+    #[test]
+    fn tol_match_index_boundary_and_edge_cases() {
+        // Empty index
+        let empty = TolMatchIndex::from_pts(&[]);
+        assert!(!empty.has_match((1.0, 2.0, 3.0), NOISE_REL));
+
+        // Exact NOISE_REL boundaries at zero, negative, and large scales
+        for base in [0.0f64, -0.25, -1e6, 1e6] {
+            let v = (base, -base, base * 0.5);
+            let scale = 1.0f64.max(v.0.abs()).max(v.1.abs()).max(v.2.abs());
+            let p_in = (v.0 + NOISE_REL * scale * (1.0 - 1e-12), v.1, v.2);
+            let p_out = (v.0 + NOISE_REL * scale * (1.0 + 1e-12), v.1, v.2);
+            let idx_in = TolMatchIndex::from_pts(&[p_in]);
+            let idx_out = TolMatchIndex::from_pts(&[p_out]);
+            assert_eq!(
+                idx_in.has_match(v, NOISE_REL),
+                matches!(tol_match(v, &[p_in]), Some(best) if best <= NOISE_REL)
+            );
+            assert_eq!(
+                idx_out.has_match(v, NOISE_REL),
+                matches!(tol_match(v, &[p_out]), Some(best) if best <= NOISE_REL)
+            );
+        }
+
+        // Planar clouds along each constant axis (widest-axis selection)
+        for const_axis in 0..3 {
+            let mut pts = Vec::with_capacity(50);
+            for i in 0..50 {
+                let mut c = [i as f64, -(i as f64) * 2.0, (i as f64) * 0.5];
+                c[const_axis] = 7.5;
+                pts.push((c[0], c[1], c[2]));
+            }
+            let idx = TolMatchIndex::from_pts(&pts);
+            assert_ne!(idx.axis, const_axis);
+            for &p in &pts {
+                let q = (
+                    p.0 + if const_axis != 0 { 5e-6 } else { 0.0 },
+                    p.1 + if const_axis != 1 { 5e-6 } else { 0.0 },
+                    p.2 + if const_axis != 2 { 5e-6 } else { 0.0 },
+                );
+                assert!(idx.has_match(q, NOISE_REL));
+                assert_eq!(
+                    idx.has_match(q, NOISE_REL),
+                    matches!(tol_match(q, &pts), Some(best) if best <= NOISE_REL)
+                );
+            }
+        }
+
+        // Duplicate points and -0.0 / +0.0 deduplication
+        let dup_pts = [
+            (0.0, 1.0, 2.0),
+            (-0.0, 1.0, 2.0),
+            (0.0, 1.0, 2.0),
+            (5.0, -3.0, 1.0),
+        ];
+        let dup_idx = TolMatchIndex::from_pts(&dup_pts);
+        assert_eq!(dup_idx.pts.len(), 2);
+        assert!(dup_idx.has_match((-0.0, 1.0 + 1e-7, 2.0), NOISE_REL));
+        assert!(!dup_idx.has_match((10.0, 10.0, 10.0), NOISE_REL));
+
+        // Non-finite points in pts or queries must never corrupt ordering or match
+        let pts_with_nonfinite = [
+            (f64::NAN, 0.0, 0.0),
+            (0.0, f64::INFINITY, 0.0),
+            (0.0, 0.0, f64::NEG_INFINITY),
+            (10.0, 20.0, 30.0),
+            (-5.0, 2.0, 1.0),
+        ];
+        let nf_idx = TolMatchIndex::from_pts(&pts_with_nonfinite);
+        assert_eq!(nf_idx.pts.len(), 2);
+        assert!(nf_idx.has_match((10.0 + 1e-7, 20.0, 30.0), NOISE_REL));
+        assert!(!nf_idx.has_match((100.0, 200.0, 300.0), NOISE_REL));
+        assert!(!nf_idx.has_match((f64::NAN, 20.0, 30.0), NOISE_REL));
+        assert!(!nf_idx.has_match((f64::INFINITY, 20.0, 30.0), NOISE_REL));
+        assert!(!nf_idx.has_match((10.0, f64::NEG_INFINITY, 30.0), NOISE_REL));
+
+        let all_nonfinite =
+            TolMatchIndex::from_pts(&[(f64::NAN, f64::NAN, f64::NAN), (f64::INFINITY, 0.0, 0.0)]);
+        assert!(!all_nonfinite.has_match((10.0, 20.0, 30.0), NOISE_REL));
+    }
+
+    #[test]
+    fn tol_match_index_differential_fuzz() {
+        // Deterministic SplitMix64 PRNG (zero external test dependencies).
+        struct Rng(u64);
+        impl Rng {
+            fn next_u64(&mut self) -> u64 {
+                self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = self.0;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^ (z >> 31)
+            }
+            fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
+                let u = (self.next_u64() >> 11) as f64 * (1.0 / ((1u64 << 53) as f64));
+                lo + (hi - lo) * u
+            }
+        }
+        let mut rng = Rng(0x2026_1226_CAFE_BABEu64);
+
+        let scales = [0.05, 1.0, 100.0, 1e6];
+        let boundary_factors = [1.0 - 1e-9, 1.0, 1.0 + 1e-9, 1.0 + 1e-6];
+
+        for _ in 0..150 {
+            let n_pts = (rng.next_u64() % 80) as usize;
+            let scale_exp = scales[(rng.next_u64() as usize) % scales.len()];
+            let planar_axis = match rng.next_u64() % 5 {
+                0 | 1 => None,
+                2 => Some(0usize),
+                3 => Some(1usize),
+                _ => Some(2usize),
+            };
+            let planar_val = if rng.next_u64().is_multiple_of(2) {
+                0.0
+            } else {
+                -42.5
+            };
+            let mut pts = Vec::with_capacity(n_pts + 1);
+            for _ in 0..n_pts {
+                let mut c = [
+                    rng.uniform(-scale_exp, scale_exp),
+                    rng.uniform(-scale_exp, scale_exp),
+                    rng.uniform(-scale_exp, scale_exp),
+                ];
+                if let Some(ax) = planar_axis {
+                    c[ax] = planar_val;
+                }
+                pts.push((c[0], c[1], c[2]));
+            }
+            if !pts.is_empty() && (rng.next_u64() % 10) < 3 {
+                pts.push(pts[0]); // exercise duplicate points
+            }
+
+            let idx = TolMatchIndex::from_pts(&pts);
+            let n_queries = (rng.next_u64() % 60) as usize;
+            for _ in 0..n_queries {
+                let mode = rng.next_u64() % 5;
+                let q = if !pts.is_empty() && mode == 0 {
+                    let p = pts[(rng.next_u64() as usize) % pts.len()];
+                    let sc = 1.0f64.max(p.0.abs()).max(p.1.abs()).max(p.2.abs());
+                    (
+                        p.0 + rng.uniform(-0.9, 0.9) * NOISE_REL * sc,
+                        p.1 + rng.uniform(-0.9, 0.9) * NOISE_REL * sc,
+                        p.2 + rng.uniform(-0.9, 0.9) * NOISE_REL * sc,
+                    )
+                } else if !pts.is_empty() && mode == 1 {
+                    let p = pts[(rng.next_u64() as usize) % pts.len()];
+                    let sc = 1.0f64.max(p.0.abs()).max(p.1.abs()).max(p.2.abs());
+                    let axis = (rng.next_u64() % 3) as usize;
+                    let factor =
+                        boundary_factors[(rng.next_u64() as usize) % boundary_factors.len()];
+                    let sign = if rng.next_u64().is_multiple_of(2) {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let mut c = [p.0, p.1, p.2];
+                    c[axis] += sign * factor * NOISE_REL * sc;
+                    (c[0], c[1], c[2])
+                } else if !pts.is_empty() && mode == 2 {
+                    pts[(rng.next_u64() as usize) % pts.len()]
+                } else {
+                    (
+                        rng.uniform(-scale_exp, scale_exp),
+                        rng.uniform(-scale_exp, scale_exp),
+                        rng.uniform(-scale_exp, scale_exp),
+                    )
+                };
+
+                let expected = matches!(tol_match(q, &pts), Some(best) if best <= NOISE_REL);
+                let got = idx.has_match(q, NOISE_REL);
+                assert_eq!(got, expected, "mismatch for query {q:?}");
+            }
+        }
     }
 
     /// One extended-header record: ``01 mk ty b3 b4 ff | u32le n |

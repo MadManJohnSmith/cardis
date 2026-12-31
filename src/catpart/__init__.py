@@ -13,6 +13,7 @@ from catpart.assembly import build_assembly_graph
 from catpart.cli import build_inspect_report
 from catpart.describe import describe as _describe, to_prompt
 from catpart.diff import diff_versions
+from catpart.export import export_mesh
 from catpart.geometry import build_export
 
 # Not ``describe``: that name is the ``catpart.describe`` subpackage.
@@ -24,5 +25,6 @@ __all__ = [
     "build_inspect_report",
     "describe_file",
     "diff_versions",
+    "export_mesh",
     "to_prompt",
 ]

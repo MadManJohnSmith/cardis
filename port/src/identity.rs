@@ -29,6 +29,8 @@
 //! crate docs in ``lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::bytes::{ascii_printable, find_from, find_strict_end};
+
 /// The 2-byte storage-block tag (twin: :data:`catpart.identity.BLOCK_TAG`).
 pub const BLOCK_TAG: [u8; 2] = [0x34, 0x12];
 /// The storage-block name (twin: :data:`catpart.identity.STORAGE_WORD`).
@@ -54,38 +56,6 @@ pub const NAME_LIMIT: usize = 255;
 /// ``CATUnicodeString`` sits within the block header (twin:
 /// ``catpart.identity._MARKER_WINDOW``).
 const MARKER_WINDOW: usize = 64;
-
-/// ``buf.find(needle, start, end)`` — the first occurrence fully inside
-/// ``haystack[start..end]``, or ``None`` (the twin scans with
-/// :meth:`bytes.find`).
-fn find_between(haystack: &[u8], needle: &[u8], start: usize, end: usize) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(start.min(end));
-    }
-    if end > haystack.len() || start >= end || needle.len() > end - start {
-        return None;
-    }
-    let last = end - needle.len();
-    let mut i = start;
-    while i <= last {
-        if haystack[i] == needle[0] && &haystack[i..i + needle.len()] == needle {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
-}
-
-/// ``buf.find(needle, from)`` over the whole buffer.
-fn find_from(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    find_between(haystack, needle, from, haystack.len())
-}
-
-/// Python :meth:`str.isprintable` on an ASCII-decoded string
-/// (``0x20..=0x7E``; the name decodes as ASCII before the check).
-fn ascii_printable(bytes: &[u8]) -> bool {
-    bytes.iter().all(|&b| (0x20..=0x7e).contains(&b))
-}
 
 fn ascii_string(bytes: &[u8]) -> Option<String> {
     if bytes.iter().all(|&b| b < 0x80) {
@@ -131,7 +101,7 @@ pub fn parse_document_name(data: &[u8]) -> Option<String> {
 /// name1 of the storage block at ``blk``, or ``None`` if malformed
 /// (twin: :func:`catpart.identity._read_name1`).
 fn read_name1(buf: &[u8], blk: usize) -> Option<String> {
-    let bi = find_between(buf, UNICODE_STRING, blk, blk.saturating_add(MARKER_WINDOW))?;
+    let bi = find_strict_end(buf, UNICODE_STRING, blk, blk.saturating_add(MARKER_WINDOW))?;
     if bi + 24 > buf.len() {
         return None;
     }
@@ -154,7 +124,7 @@ fn read_name1(buf: &[u8], blk: usize) -> Option<String> {
 /// name2 of the identity block at ``blk``; ``None`` when
 /// absent/malformed (twin: :func:`catpart.identity._read_name2`).
 fn read_name2(buf: &[u8], blk: usize) -> Option<String> {
-    let bi = find_between(buf, UNICODE_STRING, blk, blk.saturating_add(MARKER_WINDOW))?;
+    let bi = find_strict_end(buf, UNICODE_STRING, blk, blk.saturating_add(MARKER_WINDOW))?;
     if bi + 24 > buf.len() {
         return None;
     }
