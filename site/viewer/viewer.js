@@ -2553,6 +2553,9 @@ function finalizeAssemblyUI(doc, catalog, rootName, counts) {
       };
     }),
   };
+  // setAssembly resets the tree's visibility and isolation; reset the scene too,
+  // or an incremental merge keeps parts hidden that the tree shows as visible.
+  assemblyScene.clearIsolation();
   assemblyUI.setAssembly(uiDoc, catalog);
   const candidates = typeof catalog.getProducts === "function" ? catalog.getProducts() : [];
   if (candidates.length > 1) {
@@ -2884,6 +2887,11 @@ async function handleUploadedInputs(
         if (activeDoc && Array.isArray(activeDoc.instances)) {
           const matchedPartNumbers = findMatchingCandidatePartNumbers(activeDoc, incoming.catalog);
           if (matchedPartNumbers.length === 0) {
+            // With no part missing there is nothing to protect: open what was added.
+            if (Number(before.unresolvedInstances || 0) === 0) {
+              await handleUploadedInputs(inputs, epoch, { allowMerge: false });
+              return;
+            }
             showIngestWarning(
               [zipWarning, "The added files did not supply any missing part."]
                 .filter(Boolean)

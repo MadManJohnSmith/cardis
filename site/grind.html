@@ -248,6 +248,9 @@
       state.kind = btn.getAttribute("data-kind") || "all";
       state.limit = PAGE_SIZE;
       renderTimeline();
+      // The chips are rebuilt on render; keep keyboard focus on the chosen one.
+      var again = chipsEl.querySelector && chipsEl.querySelector('button[data-kind="' + state.kind + '"]');
+      if (again) again.focus();
     });
   }
   if (searchEl && typeof searchEl.addEventListener === "function") {

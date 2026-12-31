@@ -21,7 +21,7 @@ For format compatibility and release coverage, see [Supported formats](supported
 
 A `.CATProduct` stores the assembly hierarchy and transforms, while the 3D geometry lives in separate `.CATPart` files.
 
-- If you drop only a `.CATProduct`, you will see a `missing-product-file` / `missing-file` error or an unresolved-parts banner in the **Assembly structure** panel.
+- If you drop only a `.CATProduct`, the assembly tree opens with an unresolved-parts banner in the **Assembly structure** panel.
 - Click **Add missing parts** in the error panel (or drop the missing `.CATPart` files onto the viewer) to merge them into the open assembly.
 - For multi-file assemblies, the most reliable workflow is to select the `.CATProduct` together with all of its `.CATPart` files, drop the containing folder, or package them into a single `.zip` archive.
 - Parts whose transforms cannot be decoded are marked in the assembly tree rather than silently placed at the origin.
