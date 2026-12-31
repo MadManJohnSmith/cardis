@@ -321,8 +321,12 @@ def _overflowing_e7_part() -> bytes:
     )
 
 
-def _truncated_c8_part() -> bytes:
-    """Build a minimal V5_CFV2 .CATPart with a malformed 80-byte framed plane record."""
+def _malformed_plane_part() -> bytes:
+    """Build a minimal V5_CFV2 .CATPart with a malformed 80-byte framed plane record.
+
+    The plane is refused before it is a ``0xC8`` record; the unit tests of
+    ``_extent`` cover the length guard of that class.
+    """
     rec1 = bytes([0xB2, 0x03, 0x27, 80, 1]) + b"\x80" + b"\x00" * 79
     rec2 = bytes([0xB2, 0x03, 0x18, 11, 2]) + b"\x81\x81\x04" + b"\x00" * 8
     rec3 = bytes([0xB2, 0x03, 0x37, 1, 3]) + b"\x80"
@@ -359,7 +363,7 @@ def _cyclic_curve_part() -> bytes:
     ("name", "raw"),
     [
         ("overflow_e7", _overflowing_e7_part()),
-        ("truncated_c8", _truncated_c8_part()),
+        ("malformed_plane", _malformed_plane_part()),
         ("cyclic_curve", _cyclic_curve_part()),
     ],
 )

@@ -400,6 +400,11 @@ def test_short_line_and_edge_helpers_handle_malformed_records() -> None:
     # _close with empty ids or short/malformed PARAMETER payload does not raise.
     recs = {1: (fs.PARAMETER, b"\x81\x81\x00\x00"), 2: (fs.PARAMETER, b"")}
     fs._close(recs, 1, [])
+    # A record long enough to reach the first id, so that no ids is what stops it.
+    open_end = b"\x81\x81" + b"\0" * 4 + struct.pack("<di", *fs._AFTER)
+    closing = {1: (fs.PARAMETER, open_end)}
+    fs._close(closing, 1, [])
+    assert closing == {1: (fs.PARAMETER, open_end)}
     fs._close(recs, 1, [99])
     fs._close(recs, 2, [99])
     # _edges with malformed or wrong-arity EDGE references does not raise.
@@ -521,5 +526,6 @@ def test_read_framed_records_fails_closed_on_e7_count_overflow() -> None:
 def test_multiplicities_below_the_degree_are_refused(monkeypatch, builder) -> None:
     lane = (5, (0.0, 1.0), (1, 1), 0, 0)
     monkeypatch.setattr(fs, "_lane", lambda tail, at, by_id: lane)
-    tail = b"\x01" + b"\0" * 200 if builder == "_pole_form" else b"\0" * 200
+    # For the surface, two negative lanes multiply to 16 poles that fit this tail.
+    tail = b"\x01" + b"\0" * 200 if builder == "_pole_form" else b"\0" * (2 + 24 * 16 + 152)
     assert getattr(fs, builder)(0, tail, False) is None

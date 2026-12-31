@@ -895,10 +895,10 @@ fn decode_export_overflowing_framed_e7_count_fails_closed() {
     assert_eq!(error_class(&err), "missing-geometry-store");
 }
 
-/// Regression test: a malformed 80-byte framed plane record must fail
-/// closed with `missing-geometry-store` instead of trapping in WASM.
+/// A framed plane with a malformed tail is refused. It does not reach the
+/// `0xC8` length guard, which the unit tests of `surface_extent` cover.
 #[wasm_bindgen_test]
-fn decode_export_truncated_framed_c8_fails_closed() {
+fn decode_export_malformed_framed_plane_fails_closed() {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"V5_CFV2\0");
     bytes.extend_from_slice(&[0u8; 24]);
