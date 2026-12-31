@@ -144,61 +144,63 @@
         <p class="lic-form-sub">Tell us about your team and deployment to receive a tailored quote.</p>
 
         <form class="lic-form" id="licensing-inquiry-form" method="GET" action="mailto:alandanielsalas@gmail.com" data-contact="alandanielsalas@gmail.com" novalidate>
+          <p class="lic-form-req-note">Fields marked with <span class="lic-req">*</span> are required.</p>
+
           <div class="lic-field">
-            <label for="business-email">Business email</label>
+            <label for="business-email">Business email <span class="lic-req" aria-hidden="true">*</span></label>
             <input id="business-email" name="business_email" type="email" autocomplete="email" placeholder="you@company.com" required aria-describedby="err-business-email">
-            <span class="field-error" id="err-business-email" role="alert"></span>
+            <span class="field-error" id="err-business-email"></span>
           </div>
 
           <div class="lic-field">
-            <label for="full-name">Full name</label>
+            <label for="full-name">Full name <span class="lic-req" aria-hidden="true">*</span></label>
             <input id="full-name" name="full_name" type="text" autocomplete="name" placeholder="Alex Rivera" required aria-describedby="err-full-name">
-            <span class="field-error" id="err-full-name" role="alert"></span>
+            <span class="field-error" id="err-full-name"></span>
           </div>
 
           <div class="lic-field">
-            <label for="company-name">Company name</label>
+            <label for="company-name">Company name <span class="lic-req" aria-hidden="true">*</span></label>
             <input id="company-name" name="company_name" type="text" autocomplete="organization" placeholder="Acme Aerospace" required aria-describedby="err-company-name">
-            <span class="field-error" id="err-company-name" role="alert"></span>
+            <span class="field-error" id="err-company-name"></span>
           </div>
 
           <div class="lic-row-2">
             <div class="lic-field">
-              <label for="team-size">Team size</label>
+              <label for="team-size">Team size <span class="lic-req" aria-hidden="true">*</span></label>
               <select id="team-size" name="team_size" required aria-describedby="err-team-size">
                 <option value="1-5">1–5</option>
                 <option value="6-25">6–25</option>
                 <option value="26-100">26–100</option>
                 <option value="100+">100+</option>
               </select>
-              <span class="field-error" id="err-team-size" role="alert"></span>
+              <span class="field-error" id="err-team-size"></span>
             </div>
 
             <div class="lic-field">
-              <label for="deployment-model">Deployment model</label>
+              <label for="deployment-model">Deployment model <span class="lic-req" aria-hidden="true">*</span></label>
               <select id="deployment-model" name="deployment_model" required aria-describedby="err-deployment-model">
                 <option value="Desktop">Desktop</option>
                 <option value="On-premise">On-premise</option>
                 <option value="SaaS / Web service">SaaS / Web service</option>
                 <option value="Embedded SDK">Embedded SDK</option>
               </select>
-              <span class="field-error" id="err-deployment-model" role="alert"></span>
+              <span class="field-error" id="err-deployment-model"></span>
             </div>
           </div>
 
           <div class="lic-field">
-            <label for="target-runtime">Target runtime</label>
+            <label for="target-runtime">Target runtime <span class="lic-req" aria-hidden="true">*</span></label>
             <select id="target-runtime" name="target_runtime" required aria-describedby="err-target-runtime">
               <option value="Python">Python library / CLI</option>
               <option value="Rust / WebAssembly">Rust / WebAssembly</option>
               <option value="Python & Rust / WebAssembly">Both Python and Rust / WebAssembly</option>
               <option value="Browser viewer">Browser viewer</option>
             </select>
-            <span class="field-error" id="err-target-runtime" role="alert"></span>
+            <span class="field-error" id="err-target-runtime"></span>
           </div>
 
           <div class="lic-field">
-            <label for="project-details">Project details</label>
+            <label for="project-details">Project details <span class="lic-opt">(optional)</span></label>
             <textarea id="project-details" name="project_details" rows="3" placeholder="Briefly describe your CATIA V5 workflow, target platforms, or timeline..."></textarea>
           </div>
 
@@ -229,7 +231,7 @@
 </main>
 
 <!-- chrome:footer -->
-<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#viewer-manual">User guide</a></li><li><a href="docs.html#supported-formats">Supported formats</a></li><li><a href="docs.html#troubleshooting">Troubleshooting</a></li><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 </div>
 <script src="common.js"></script>

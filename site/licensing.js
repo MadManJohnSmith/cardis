@@ -38,6 +38,14 @@
         copyDraftDone: "Solicitud copiada al portapapeles.",
         copyEmailDone: "Correo copiado: " + contact,
         copyFailed: "No se pudo copiar automáticamente. Selecciona y copia el texto del borrador.",
+        draftReady: "Borrador de correo listo.",
+        errorSummary: function (count, firstMsg) {
+          return (
+            (count === 1
+              ? "1 error en el formulario. "
+              : count + " errores en el formulario. ") + firstMsg
+          );
+        },
       }
     : {
         emailRequired: "Enter your business email.",
@@ -61,12 +69,26 @@
         copyDraftDone: "Inquiry copied to clipboard.",
         copyEmailDone: "Email address copied: " + contact,
         copyFailed: "Could not copy automatically. Select and copy the draft text above.",
+        draftReady: "Email draft ready.",
+        errorSummary: function (count, firstMsg) {
+          return (
+            (count === 1
+              ? "1 form error. "
+              : count + " form errors. ") + firstMsg
+          );
+        },
       };
 
   var currentDraftText = "";
   var copyDraftLabel = copyDraftBtn ? copyDraftBtn.textContent : "";
   var copyEmailLabel = copyEmailBtn ? copyEmailBtn.textContent : "";
   var buttonTimers = { draft: 0, email: 0 };
+
+  function announce(msg, opts) {
+    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(msg, opts);
+    }
+  }
 
   var emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -129,14 +151,22 @@
 
   function validateAll() {
     var firstInvalid = null;
+    var firstMessage = "";
+    var errorCount = 0;
     for (var i = 0; i < fields.length; i++) {
       var f = fields[i];
       if (!f.el) continue;
       var msg = f.validate((f.el.value || "").trim());
       setError(f, msg);
-      if (msg && !firstInvalid) firstInvalid = f.el;
+      if (msg) {
+        errorCount += 1;
+        if (!firstInvalid) {
+          firstInvalid = f.el;
+          firstMessage = msg;
+        }
+      }
     }
-    return firstInvalid;
+    return { firstInvalid: firstInvalid, count: errorCount, firstMessage: firstMessage };
   }
 
   fields.forEach(function (f) {
@@ -301,9 +331,10 @@
     if (confirmBox) confirmBox.hidden = true;
     resetCopyState();
 
-    var firstInvalid = validateAll();
-    if (firstInvalid) {
-      firstInvalid.focus();
+    var validation = validateAll();
+    if (validation.firstInvalid) {
+      announce(copy.errorSummary(validation.count, validation.firstMessage), { assertive: true });
+      validation.firstInvalid.focus();
       return;
     }
 
@@ -325,6 +356,7 @@
       confirmBox.hidden = false;
       confirmBox.focus();
     }
+    announce(copy.draftReady);
     window.location.href = draft.mailtoUrl;
   });
 })();
