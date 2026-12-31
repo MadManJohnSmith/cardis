@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import test from "node:test";
 
 import {
+  DEFAULT_PACK_PREFETCH_CONCURRENCY,
   createMeshPackReader,
 } from "../site/viewer/flat_assembly_loader.js";
 
@@ -148,4 +150,77 @@ test("createMeshPackReader skips cross-origin pack URLs during prefetch and hand
   // Failed pack buffer entry is cleaned up when remaining reaches 0.
   assert.equal(reader.meshPackBuffers.size, 0);
   reader.dispose();
+});
+
+test("embed.js reuses createMeshPackReader with consumer counting, same-origin checks, and finally disposal", () => {
+  const embedSrc = readFileSync(new URL("../site/viewer/embed.js", import.meta.url), "utf8");
+  assert.match(embedSrc, /import\s*\{\s*createMeshPackReader\s*\}\s*from\s*["']\.\/flat_assembly_loader\.js["']/);
+  assert.match(embedSrc, /const\s+meshPackConsumers\s*=\s*new Map\(\)/);
+  assert.match(embedSrc, /packUrl\.origin\s*!==\s*manifestUrl\.origin/);
+  assert.match(embedSrc, /const\s+meshPackReader\s*=\s*createMeshPackReader\(/);
+  assert.match(embedSrc, /finally\s*\{\s*meshPackReader\.dispose\(\);/);
+  assert.equal(embedSrc.includes("const meshPackBuffers = new Map()"), false);
+});
+
+test("createMeshPackReader parallel prefetching reduces wall-clock load time vs serial consumption", async () => {
+  assert.equal(DEFAULT_PACK_PREFETCH_CONCURRENCY, 4);
+  const manifestUrl = new URL("https://viewer.test/assets/s42/assembly.json");
+  const packCount = 4;
+  const delayMs = 40;
+  const meshPacks = [];
+  const meshPackConsumers = new Map();
+  const payloads = new Map();
+
+  for (let i = 0; i < packCount; i += 1) {
+    const relUrl = `meshes/pack-00${i}.meshpack`;
+    const absHref = new URL(relUrl, manifestUrl).href;
+    const raw = new Uint8Array([i, i + 1, i + 2, i + 3]);
+    const gz = gzipSync(raw);
+    payloads.set(absHref, gz);
+    meshPacks.push({ url: relUrl, compression: "gzip", sha256: sha256Hex(gz) });
+    meshPackConsumers.set(absHref, 2);
+  }
+
+  async function runSequentialConsumption(concurrency) {
+    let maxInFlight = 0;
+    let inFlight = 0;
+    const reader = createMeshPackReader({
+      manifestUrl,
+      meshPacks,
+      meshPackConsumers,
+      concurrency,
+      fetchImpl: async (url) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          await new Promise((r) => setTimeout(r, delayMs));
+          const gz = payloads.get(url.href);
+          return { ok: true, status: 200, arrayBuffer: async () => toArrayBuffer(gz) };
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    });
+    const t0 = performance.now();
+    try {
+      for (let i = 0; i < packCount; i += 1) {
+        const packUrl = new URL(`meshes/pack-00${i}.meshpack`, manifestUrl);
+        await reader.readMeshPack(packUrl);
+        await reader.readMeshPack(packUrl);
+      }
+    } finally {
+      reader.dispose();
+    }
+    return { elapsedMs: performance.now() - t0, maxInFlight };
+  }
+
+  const serial = await runSequentialConsumption(1);
+  const parallel = await runSequentialConsumption(DEFAULT_PACK_PREFETCH_CONCURRENCY);
+
+  assert.equal(serial.maxInFlight, 1);
+  assert.equal(parallel.maxInFlight, 4);
+  assert.ok(
+    parallel.elapsedMs < serial.elapsedMs * 0.65,
+    `expected parallel pack prefetch (${parallel.elapsedMs.toFixed(1)}ms) to be significantly faster than serial (${serial.elapsedMs.toFixed(1)}ms)`,
+  );
 });

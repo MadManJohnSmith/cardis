@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DEFAULT_REMOTE_FETCH_CONCURRENCY,
   REMOTE_FETCH_LIMITS,
   RemoteFetchError,
   buildDirectLink,
@@ -363,5 +364,218 @@ test("buildEmbedSnippet sanitizes URLs and escapes HTML attribute injection atte
   assert.throws(
     () => buildEmbedSnippet("javascript:alert(1)"),
     (err) => err instanceof RemoteFetchError && err.error_class === "invalid-url-scheme",
+  );
+});
+
+test("fetchRemoteModels caps concurrency, preserves input order, and reports monotonic progress", async () => {
+  assert.equal(DEFAULT_REMOTE_FETCH_CONCURRENCY, 4);
+
+  const urls = Array.from({ length: 6 }, (_, i) => `https://example.com/?id=${i}`);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const progressEvents = [];
+
+  // Later URLs resolve faster than earlier URLs to test out-of-order completion.
+  const delaysMs = [60, 45, 30, 15, 10, 5];
+
+  const { files, urls: returnedUrls } = await fetchRemoteModels(urls, {
+    concurrency: 3,
+    onProgress: (ev) => progressEvents.push(ev),
+    fetchImpl: async (url) => {
+      const idx = Number(new URL(url).searchParams.get("id"));
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        await new Promise((r) => setTimeout(r, delaysMs[idx]));
+        return new Response(new Uint8Array([idx + 1, idx + 2]), {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        });
+      } finally {
+        inFlight -= 1;
+      }
+    },
+  });
+
+  assert.equal(maxInFlight, 3);
+  assert.deepEqual(returnedUrls, urls);
+  assert.equal(files.length, 6);
+  for (let i = 0; i < 6; i += 1) {
+    // Fallback filenames use the original 0-based input index (model-1..model-6).
+    assert.equal(files[i].name, `model-${i + 1}.CATPart`);
+    const bytes = new Uint8Array(await files[i].arrayBuffer());
+    assert.deepEqual(bytes, new Uint8Array([i + 1, i + 2]));
+  }
+
+  // Progress indices must be strictly monotonic 1..6.
+  assert.deepEqual(
+    progressEvents.map((e) => e.index),
+    [1, 2, 3, 4, 5, 6],
+  );
+  assert.ok(progressEvents.every((e) => e.total === 6 && typeof e.url === "string"));
+});
+
+test("fetchRemoteModels aborts sibling in-flight fetches on HTTP error, oversized concurrent batch, and external signal", async () => {
+  // 1. HTTP error aborts sibling in-flight request
+  let siblingAbortedOnHttp = false;
+  await assert.rejects(
+    () => fetchRemoteModels(
+      ["https://example.com/slow.CATPart", "https://example.com/missing.CATPart"],
+      {
+        concurrency: 2,
+        fetchImpl: async (url, init) => {
+          if (url.endsWith("missing.CATPart")) {
+            await new Promise((r) => setTimeout(r, 10));
+            return new Response("not found", { status: 404, statusText: "Not Found" });
+          }
+          return new Promise((_resolve, reject) => {
+            init.signal.addEventListener("abort", () => {
+              siblingAbortedOnHttp = true;
+              reject(new DOMException("Aborted", "AbortError"));
+            }, { once: true });
+          });
+        },
+      },
+    ),
+    (err) => err instanceof RemoteFetchError && err.error_class === "remote-http-error" && err.status === 404,
+  );
+  assert.equal(siblingAbortedOnHttp, true);
+
+  // 2. Concurrent Content-Length headers exceeding maxTotalBytes abort siblings
+  let siblingAbortedOnHeaderTotal = false;
+  await assert.rejects(
+    () => fetchRemoteModels(
+      [
+        "https://example.com/a.CATPart",
+        "https://example.com/b.CATPart",
+        "https://example.com/c.CATPart",
+      ],
+      {
+        concurrency: 3,
+        maxFileBytes: 100,
+        maxTotalBytes: 150,
+        fetchImpl: async (url, init) => {
+          if (url.endsWith("c.CATPart")) {
+            return new Promise((_resolve, reject) => {
+              init.signal.addEventListener("abort", () => {
+                siblingAbortedOnHeaderTotal = true;
+                reject(new DOMException("Aborted", "AbortError"));
+              }, { once: true });
+            });
+          }
+          if (url.endsWith("b.CATPart")) {
+            await new Promise((r) => setTimeout(r, 10));
+          }
+          return new Response(new Uint8Array(90), {
+            status: 200,
+            headers: { "content-length": "90" },
+          });
+        },
+      },
+    ),
+    (err) => err instanceof RemoteFetchError && err.error_class === "remote-size-limit",
+  );
+  assert.equal(siblingAbortedOnHeaderTotal, true);
+
+  // 3. Concurrent streaming bodies exceeding maxTotalBytes abort siblings
+  let siblingAbortedOnStreamTotal = false;
+  await assert.rejects(
+    () => fetchRemoteModels(
+      ["https://example.com/s1.CATPart", "https://example.com/s2.CATPart"],
+      {
+        concurrency: 2,
+        maxFileBytes: 100,
+        maxTotalBytes: 120,
+        fetchImpl: async (url, init) => {
+          if (url.endsWith("s1.CATPart")) {
+            init.signal.addEventListener("abort", () => {
+              siblingAbortedOnStreamTotal = true;
+            }, { once: true });
+            const stream = new ReadableStream({
+              async start(controller) {
+                controller.enqueue(new Uint8Array(70));
+                await new Promise((r) => setTimeout(r, 60));
+                if (!init.signal.aborted) {
+                  controller.enqueue(new Uint8Array(10));
+                  controller.close();
+                }
+              },
+            });
+            return new Response(stream, { status: 200 });
+          }
+          await new Promise((r) => setTimeout(r, 15));
+          const stream = new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(70));
+              controller.close();
+            },
+          });
+          return new Response(stream, { status: 200 });
+        },
+      },
+    ),
+    (err) => err instanceof RemoteFetchError && err.error_class === "remote-size-limit",
+  );
+  assert.equal(siblingAbortedOnStreamTotal, true);
+
+  // 4. External AbortSignal pre-aborted makes zero fetches
+  const preAborted = new AbortController();
+  preAborted.abort(new Error("user cancelled"));
+  let calledWhenPreAborted = false;
+  await assert.rejects(
+    () => fetchRemoteModels(["https://example.com/a.CATPart"], {
+      signal: preAborted.signal,
+      fetchImpl: async () => {
+        calledWhenPreAborted = true;
+        return new Response("ok");
+      },
+    }),
+    (err) => err instanceof RemoteFetchError && err.error_class === "remote-cors-error",
+  );
+  assert.equal(calledWhenPreAborted, false);
+
+  // 5. External AbortSignal mid-flight aborts in-flight fetches
+  const externalController = new AbortController();
+  let abortedByExternal = false;
+  setTimeout(() => externalController.abort(new Error("navigated away")), 15);
+  await assert.rejects(
+    () => fetchRemoteModels(["https://example.com/a.CATPart", "https://example.com/b.CATPart"], {
+      signal: externalController.signal,
+      fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          abortedByExternal = true;
+          reject(new DOMException("Aborted", "AbortError"));
+        }, { once: true });
+      }),
+    }),
+    (err) => err instanceof RemoteFetchError && err.error_class === "remote-cors-error",
+  );
+  assert.equal(abortedByExternal, true);
+});
+
+test("fetchRemoteModels parallel pool reduces wall-clock fetch latency compared to serial execution", async () => {
+  const urls = [
+    "https://example.com/asm.CATProduct",
+    "https://example.com/p1.CATPart",
+    "https://example.com/p2.CATPart",
+    "https://example.com/p3.CATPart",
+  ];
+  const delayMs = 40;
+  const makeDelayedFetch = () => async () => {
+    await new Promise((r) => setTimeout(r, delayMs));
+    return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
+  };
+
+  const tSerial0 = performance.now();
+  await fetchRemoteModels(urls, { concurrency: 1, fetchImpl: makeDelayedFetch() });
+  const serialMs = performance.now() - tSerial0;
+
+  const tParallel0 = performance.now();
+  await fetchRemoteModels(urls, { fetchImpl: makeDelayedFetch() });
+  const parallelMs = performance.now() - tParallel0;
+
+  assert.ok(
+    parallelMs < serialMs * 0.65,
+    `expected parallel fetch (${parallelMs.toFixed(1)}ms) to be significantly faster than serial (${serialMs.toFixed(1)}ms)`,
   );
 });
