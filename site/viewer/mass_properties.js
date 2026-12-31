@@ -135,8 +135,17 @@ export function formatPoint(pointMm, unit = DEFAULT_UNIT) {
   return `(${fmtNum(x, cfg.lengthDecimals)}, ${fmtNum(y, cfg.lengthDecimals)}, ${fmtNum(z, cfg.lengthDecimals)}) ${cfg.label}`;
 }
 
-export function formatMass(grams) {
+const GRAMS_PER_OUNCE = 28.349523125;
+const GRAMS_PER_POUND = 453.59237;
+
+export function formatMass(grams, unit = DEFAULT_UNIT) {
   if (typeof grams !== "number" || !Number.isFinite(grams) || grams < 0) return "—";
+  if (unit === "in") {
+    if (grams >= GRAMS_PER_POUND) {
+      return `${fmtNum(grams / GRAMS_PER_POUND, 2)} lb`;
+    }
+    return `${fmtNum(grams / GRAMS_PER_OUNCE, 2)} oz`;
+  }
   if (grams >= 1000.0) {
     return `${fmtNum(grams / 1000.0, 2)} kg`;
   }
@@ -376,5 +385,63 @@ export function computeAssemblyMassRollup(
     excludedUnavailable,
     excludedTotal,
     totalInstances: instances.length,
+  };
+}
+
+/**
+ * Builds a JSON-serializable snapshot of an assembly's mass rollup in the
+ * selected unit and material density for the Assembly Mode "Copy JSON" action.
+ */
+export function buildAssemblyMassRollupSnapshot({
+  productName = null,
+  rollup = null,
+  unit = DEFAULT_UNIT,
+  materialId = DEFAULT_MATERIAL_ID,
+  densityGcm3 = DEFAULT_DENSITY_GCM3,
+}) {
+  const cfg = getUnitConfig(unit);
+  const preset = getMaterialPreset(materialId);
+  const validDensity =
+    typeof densityGcm3 === "number" && Number.isFinite(densityGcm3) && densityGcm3 > 0
+      ? densityGcm3
+      : null;
+  const hasSolids = Boolean(rollup && rollup.includedSolidCount > 0 && typeof rollup.totalVolume === "number");
+  const massGrams = hasSolids && validDensity !== null
+    ? computeMassGrams(rollup.totalVolume, validDensity)
+    : null;
+
+  return {
+    product: productName,
+    unit: cfg.id,
+    material: {
+      preset: preset ? preset.id : "custom",
+      label: preset ? preset.label : "Custom",
+      density_g_cm3: validDensity,
+    },
+    surface_area:
+      rollup && typeof rollup.totalSurfaceArea === "number" && Number.isFinite(rollup.totalSurfaceArea)
+        ? rollup.totalSurfaceArea * cfg.areaFactor
+        : null,
+    total_volume: hasSolids ? rollup.totalVolume * cfg.volumeFactor : null,
+    world_center_of_gravity:
+      hasSolids && Array.isArray(rollup.worldCentroid)
+        ? [
+            rollup.worldCentroid[0] * cfg.lengthFactor,
+            rollup.worldCentroid[1] * cfg.lengthFactor,
+            rollup.worldCentroid[2] * cfg.lengthFactor,
+          ]
+        : null,
+    mass_g: massGrams,
+    mass_display: formatMass(massGrams, cfg.id),
+    included_solid_count: rollup ? rollup.includedSolidCount : 0,
+    included_surface_count: rollup ? rollup.includedSurfaceCount : 0,
+    excluded: {
+      unresolved: rollup ? rollup.excludedUnresolved : 0,
+      undecodable: rollup ? rollup.excludedUndecodable : 0,
+      open_shell: rollup ? rollup.excludedOpenShell : 0,
+      unavailable: rollup ? rollup.excludedUnavailable : 0,
+      total: rollup ? rollup.excludedTotal : 0,
+    },
+    total_instances: rollup ? rollup.totalInstances : 0,
   };
 }

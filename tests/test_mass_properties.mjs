@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_DENSITY_GCM3,
   MATERIAL_PRESETS,
+  buildAssemblyMassRollupSnapshot,
   buildMassPropertiesSnapshot,
   computeAssemblyMassRollup,
   computeMassGrams,
@@ -328,4 +329,270 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   assert.equal(ui.lastMassRollup, null);
   assert.equal(rollupHost.hidden, true);
   assert.equal(rollupHost.children.length, 0);
+});
+
+function findByClass(node, className) {
+  const out = [];
+  if (!node) return out;
+  const cls = String(node.className || "").split(/\s+/);
+  if (cls.includes(className)) out.push(node);
+  if (Array.isArray(node.children)) {
+    for (const c of node.children) {
+      out.push(...findByClass(c, className));
+    }
+  }
+  return out;
+}
+
+test("formatMass formats imperial oz and lb when unit is in, and metric g/kg for mm and cm", () => {
+  // 324.0 g -> 11.43 oz in imperial, 324.0 g in mm/cm
+  assert.equal(formatMass(324.0, "mm"), "324.0 g");
+  assert.equal(formatMass(324.0, "cm"), "324.0 g");
+  assert.equal(formatMass(324.0, "in"), "11.43 oz");
+
+  // 503.49 g (~1.11 lb) -> 1.11 lb in imperial, 503.5 g in metric
+  assert.equal(formatMass(503.49, "in"), "1.11 lb");
+  assert.equal(formatMass(503.49, "mm"), "503.5 g");
+
+  // 1920 g -> 4.23 lb in imperial, 1.92 kg in metric
+  assert.equal(formatMass(1920, "in"), "4.23 lb");
+  assert.equal(formatMass(1920, "cm"), "1.92 kg");
+
+  // Invalid or null mass -> em dash
+  assert.equal(formatMass(null, "in"), "—");
+  assert.equal(formatMass(-5, "in"), "—");
+});
+
+test("createInspectorElement omits duplicate .inspector-geometry and respects imperial mass and null density", () => {
+  const el = createInspectorElement(
+    {
+      instance_name: "Bracket.1",
+      part_number: "Bracket_6061",
+      placement_status: "placed",
+      vertex_count: 6242,
+      triangle_count: 12480,
+      transform: [0, 0, 0, 1, 0, 0, 0],
+    },
+    {
+      summary: {
+        bounding_box: { min: [0, 0, 0], max: [120, 80, 40] },
+        mass_properties: {
+          surface_area: 31122.5,
+          volume: 187140,
+          centroid: [60, 40, 20],
+          volume_valid: true,
+          volume_invalid_reason: null,
+        },
+      },
+      unit: "in",
+      densityGcm3: 2.7,
+    },
+  );
+
+  // No legacy .inspector-geometry section
+  assert.equal(findByClass(el, "inspector-geometry").length, 0);
+  assert.equal(findByClass(el, "inspector-mass-section").length, 1);
+
+  const text = el.textContent;
+  // Vertex and triangle counts appear once in header
+  assert.equal((text.match(/6,242/g) || []).length, 1);
+  assert.equal((text.match(/12,480/g) || []).length, 1);
+  // Imperial mass in lb (~1.11 lb for 187.14 cm3 * 2.70 g/cm3 = 505.28 g = 1.11 lb)
+  assert.match(text, /1\.11 lb/);
+
+  // Explicit null density renders em dash for Mass rather than falling back to 2.70
+  const invalidDensityEl = createInspectorElement(
+    {
+      instance_name: "Bracket.1",
+      part_number: "Bracket_6061",
+      placement_status: "placed",
+      transform: [0, 0, 0, 1, 0, 0, 0],
+    },
+    {
+      summary: {
+        bounding_box: { min: [0, 0, 0], max: [120, 80, 40] },
+        mass_properties: {
+          surface_area: 31122.5,
+          volume: 187140,
+          centroid: [60, 40, 20],
+          volume_valid: true,
+          volume_invalid_reason: null,
+        },
+      },
+      unit: "in",
+      densityGcm3: null,
+    },
+  );
+  const invalidText = collectText(invalidDensityEl);
+  assert.doesNotMatch(invalidText, /1\.11 lb/);
+  assert.match(invalidText, /Mass\s+—/);
+});
+
+test("createAssemblyMassRollupElement supports custom density validation, CoG toggle, and Copy JSON error handling", async () => {
+  const pool = new GeometryPool();
+  pool.set("SolidPart", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+  const rollup = computeAssemblyMassRollup(
+    [{ instance_name: "Solid.1", part_number: "SolidPart", placement_status: "identity", transform: null }],
+    pool,
+    2.7,
+  );
+
+  let cogToggled = 0;
+  let lastCopied = null;
+  let densityUpdates = [];
+
+  const el = createAssemblyMassRollupElement(rollup, {
+    productName: "DemoAsm",
+    unit: "in",
+    materialId: "aluminum-6061",
+    densityGcm3: 2.7,
+    cogMarkerVisible: false,
+    onDensityInput: (density, raw) => densityUpdates.push({ density, raw }),
+    onToggleCogMarker: () => {
+      cogToggled += 1;
+    },
+    copyText: async (text) => {
+      lastCopied = JSON.parse(text);
+    },
+  });
+
+  // Includes custom material preset
+  const matSelect = findByClass(el, "assembly-mass-select")[0];
+  assert.ok(matSelect, "material select must exist");
+  const optionValues = matSelect.children.map((o) => o.value);
+  assert.ok(optionValues.includes("custom"), "custom material preset must be available");
+
+  // Initial imperial mass: 324 g = 11.43 oz
+  assert.match(collectText(el), /11\.43 oz/);
+
+  // Clearing density input sets mass to — and shows inline validation error
+  const densityInput = findByClass(el, "assembly-mass-density")[0];
+  const densityError = findByClass(el, "mass-density-error")[0];
+  assert.equal(densityError.hidden, true);
+  densityInput.value = "";
+  densityInput.dispatchEvent({ type: "input", target: densityInput });
+  assert.equal(densityError.hidden, false);
+  assert.equal(densityInput.getAttribute("aria-invalid"), "true");
+  assert.equal(densityUpdates[0].density, null);
+  assert.doesNotMatch(collectText(el), /11\.43 oz/);
+
+  // Entering positive custom density restores valid mass
+  densityInput.value = "5.40";
+  densityInput.dispatchEvent({ type: "input", target: densityInput });
+  assert.equal(densityError.hidden, true);
+  assert.equal(densityUpdates[1].density, 5.4);
+  // 120 cm3 * 5.40 g/cm3 = 648 g = 1.43 lb
+  assert.match(collectText(el), /1\.43 lb/);
+
+  // CoG toggle button is enabled and fires callback
+  const cogBtn = findByClass(el, "assembly-cog-toggle")[0];
+  assert.equal(cogBtn.disabled, false);
+  cogBtn.dispatchEvent({ type: "click", target: cogBtn });
+  assert.equal(cogToggled, 1);
+
+  // Copy JSON resolves -> shows "Copied" and exports updated custom density snapshot
+  const copyBtn = findByClass(el, "assembly-copy-json")[0];
+  copyBtn.dispatchEvent({ type: "click", target: copyBtn });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(copyBtn.textContent, "Copied");
+  assert.equal(lastCopied.product, "DemoAsm");
+  assert.equal(lastCopied.unit, "in");
+  assert.equal(lastCopied.material.preset, "custom");
+  assert.equal(lastCopied.material.density_g_cm3, 5.4);
+  assert.equal(lastCopied.mass_display, "1.43 lb");
+
+  // Copy JSON failure -> shows "Copy failed" instead of "Copied"
+  const failEl = createAssemblyMassRollupElement(rollup, {
+    productName: "DemoAsm",
+    unit: "mm",
+    densityGcm3: 2.7,
+    copyText: async () => {
+      throw new Error("Permission denied");
+    },
+  });
+  const failCopyBtn = findByClass(failEl, "assembly-copy-json")[0];
+  failCopyBtn.dispatchEvent({ type: "click", target: failCopyBtn });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(failCopyBtn.textContent, "Copy failed");
+  assert.match(failCopyBtn.className, /copy-failed/);
+});
+
+test("buildAssemblyMassRollupSnapshot and AssemblyUI.setMassUnit synchronize units and CoG marker", () => {
+  const pool = new GeometryPool();
+  pool.set("Cube", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [10, 10, 10] },
+      mass_properties: {
+        surface_area: 600,
+        volume: 1000,
+        centroid: [5, 5, 5],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const unitEvents = [];
+  const cogEvents = [];
+  const rollupHost = {
+    hidden: false,
+    children: [],
+    replaceChildren(...nodes) {
+      this.children = nodes;
+    },
+  };
+  const ui = new AssemblyUI({
+    scene: { geometryPool: pool },
+    massRollupContainer: rollupHost,
+    onUnitChange: (u) => unitEvents.push(u),
+    onCogMarkerChange: (vis, centroid) => cogEvents.push({ vis, centroid }),
+  });
+
+  ui.setAssembly({
+    product_name: "SyncAsm",
+    instances: [
+      { instance_name: "Cube.1", part_number: "Cube", placement_status: "identity", transform: null },
+    ],
+  });
+
+  // Silent sync from external Part/Measure control does not re-emit onUnitChange
+  ui.setMassUnit("in", { silent: true });
+  assert.equal(ui.massUnit, "in");
+  assert.equal(unitEvents.length, 0);
+
+  // User unit change inside AssemblyUI emits onUnitChange
+  ui.setMassUnit("cm");
+  assert.equal(ui.massUnit, "cm");
+  assert.deepEqual(unitEvents, ["cm"]);
+
+  // CoG toggle emits world centroid
+  ui.setCogMarkerVisible(true);
+  const lastCog = cogEvents[cogEvents.length - 1];
+  assert.equal(lastCog.vis, true);
+  assert.deepEqual(lastCog.centroid, [5, 5, 5]);
+
+  // Snapshot with null density withholds mass
+  const snap = buildAssemblyMassRollupSnapshot({
+    productName: "SyncAsm",
+    rollup: ui.lastMassRollup,
+    unit: "in",
+    materialId: "custom",
+    densityGcm3: null,
+  });
+  assert.equal(snap.mass_g, null);
+  assert.equal(snap.mass_display, "—");
+  assert.equal(snap.included_solid_count, 1);
 });

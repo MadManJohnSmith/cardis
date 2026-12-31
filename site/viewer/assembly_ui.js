@@ -27,12 +27,6 @@
    Compatible with browser DOM and headless environments.
 */
 
-import {
-  formatArea,
-  formatDimensions,
-  formatVolume,
-} from "./geometry_metrics.js";
-
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
 import { computeEulerDegrees } from "./assembly_scene.js";
@@ -41,6 +35,7 @@ import {
   DEFAULT_MATERIAL_ID,
   DEFAULT_UNIT,
   MATERIAL_PRESETS,
+  buildAssemblyMassRollupSnapshot,
   computeAssemblyMassRollup,
   computeMassGrams,
   formatArea as formatMassArea,
@@ -825,60 +820,6 @@ export function renderTreeNodeHtml(instance, options = {}) {
 }
 
 /**
- * Renders the Geometry metrics section HTML for the Instance Inspector.
- *
- * @param {Object|null} metrics
- * @param {boolean} [loading=false]
- * @returns {string}
- */
-export function renderGeometryMetricsHtml(metrics, loading = false) {
-  if (loading) {
-    return `
-      <div class="inspector-section inspector-geometry">
-        <div class="section-title">Geometry</div>
-        <p class="dim">Computing geometric properties…</p>
-      </div>
-    `;
-  }
-  if (!metrics) return "";
-  const verts = Number(metrics.vertexCount || 0).toLocaleString("en-US");
-  const tris = Number(metrics.triangleCount || 0).toLocaleString("en-US");
-  const dims = formatDimensions(metrics.dimensions, true);
-  const area = formatArea(metrics.surfaceArea);
-  const volText = formatVolume(metrics);
-  const volClass = metrics.volume === null ? "kv-val geom-unavailable" : "kv-val";
-
-  return `
-    <div class="inspector-section inspector-geometry">
-      <div class="section-title">Geometry</div>
-      <div class="inspector-kv">
-        <div class="kv-row">
-          <span class="kv-key">Vertices</span>
-          <span class="kv-val"><code>${escapeHtml(verts)}</code></span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-key">Triangles</span>
-          <span class="kv-val"><code>${escapeHtml(tris)}</code></span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-key">Dimensions (X × Y × Z)</span>
-          <span class="kv-val"><code>${escapeHtml(dims)}</code></span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-key">Surface area</span>
-          <span class="kv-val"><code>${escapeHtml(area)}</code></span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-key">Enclosed volume</span>
-          <span class="${volClass}"><code>${escapeHtml(volText)}</code></span>
-        </div>
-      </div>
-      <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
-    </div>
-  `;
-}
-
-/**
  * Generates HTML string for the Instance Inspector sidebar panel.
  *
  * @param {Object} instance - ProductInstanceRecord
@@ -940,8 +881,6 @@ export function renderInspectorHtml(instance, options = {}) {
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
     : null;
   const detail = instance.classification_detail || options.classificationDetail || "";
-  const metrics = options.metrics || instance.geometry_metrics || null;
-  const geomHtml = renderGeometryMetricsHtml(metrics, !!options.metricsLoading);
   const quatHtml = normStatus === STATUS_PLACED
     ? renderQuaternionTableHtml(instance.transform)
     : normStatus === STATUS_IDENTITY
@@ -974,7 +913,6 @@ export function renderInspectorHtml(instance, options = {}) {
           <span class="kv-val">${escapeHtml(statusLabel)}</span>
         </div>
       </div>
-      ${geomHtml}
       <div class="inspector-section">
         <div class="section-title">Position &amp; orientation</div>
         ${renderTransformTableHtml(instance.transform, normStatus, { detail })}
@@ -1954,56 +1892,6 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   appendKvRow(kv, "Placement", statusLabel, false);
   content.appendChild(kv);
 
-  // Geometry metrics section (when cached or computing for resolved parts)
-  const metrics = options.metrics || instance.geometry_metrics || null;
-  if (options.metricsLoading || metrics) {
-    const geomSection = d.createElement("div");
-    geomSection.className = "inspector-section inspector-geometry";
-    const geomTitle = d.createElement("div");
-    geomTitle.className = "section-title";
-    geomTitle.textContent = "Geometry";
-    geomSection.appendChild(geomTitle);
-
-    if (options.metricsLoading && !metrics) {
-      const p = d.createElement("p");
-      p.className = "dim";
-      p.textContent = "Computing geometric properties…";
-      geomSection.appendChild(p);
-    } else if (metrics) {
-      const gkv = d.createElement("div");
-      gkv.className = "inspector-kv";
-
-      function addGeomRow(k, v, unavailable = false) {
-        const row = d.createElement("div");
-        row.className = "kv-row";
-        const keyEl = d.createElement("span");
-        keyEl.className = "kv-key";
-        keyEl.textContent = k;
-        const valEl = d.createElement("span");
-        valEl.className = unavailable ? "kv-val geom-unavailable" : "kv-val";
-        const code = d.createElement("code");
-        code.textContent = v;
-        valEl.appendChild(code);
-        row.appendChild(keyEl);
-        row.appendChild(valEl);
-        gkv.appendChild(row);
-      }
-
-      addGeomRow("Vertices", Number(metrics.vertexCount || 0).toLocaleString("en-US"));
-      addGeomRow("Triangles", Number(metrics.triangleCount || 0).toLocaleString("en-US"));
-      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true));
-      addGeomRow("Surface area", formatArea(metrics.surfaceArea));
-      addGeomRow("Enclosed volume", formatVolume(metrics), metrics.volume === null);
-      geomSection.appendChild(gkv);
-
-      const note = d.createElement("p");
-      note.className = "geom-unit-note dim";
-      note.textContent = "Computed in browser from decoded mesh (file units, most likely mm).";
-      geomSection.appendChild(note);
-    }
-    content.appendChild(geomSection);
-  }
-
   // Section
   const section = d.createElement("div");
   section.className = "inspector-section";
@@ -2094,9 +1982,11 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     null;
   const unit = options.unit || DEFAULT_UNIT;
   const densityGcm3 =
-    typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3)
-      ? options.densityGcm3
-      : DEFAULT_DENSITY_GCM3;
+    options.densityGcm3 === undefined
+      ? DEFAULT_DENSITY_GCM3
+      : typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3) && options.densityGcm3 > 0
+        ? options.densityGcm3
+        : null;
 
   if (
     (normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY) &&
@@ -2127,7 +2017,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
           appendKvRow(massKv, "World CoG", formatPoint(worldCog, unit), true);
         }
         const massG = computeMassGrams(instMassProps.volume, densityGcm3);
-        appendKvRow(massKv, "Mass", formatMass(massG), true);
+        appendKvRow(massKv, "Mass", formatMass(massG, unit), true);
       } else {
         appendKvRow(massKv, "Volume", "—", true);
         appendKvRow(massKv, "Mass", "—", true);
@@ -2267,9 +2157,15 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   const unit = options.unit || DEFAULT_UNIT;
   const materialId = options.materialId || DEFAULT_MATERIAL_ID;
   const densityGcm3 =
-    typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3)
-      ? options.densityGcm3
-      : DEFAULT_DENSITY_GCM3;
+    options.densityGcm3 === undefined
+      ? DEFAULT_DENSITY_GCM3
+      : typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3) && options.densityGcm3 > 0
+        ? options.densityGcm3
+        : null;
+  const densityInvalid = densityGcm3 === null;
+  const cogMarkerVisible = Boolean(options.cogMarkerVisible);
+  const hasSolids = Boolean(rollup && rollup.includedSolidCount > 0);
+  const canShowCog = Boolean(hasSolids && rollup && Array.isArray(rollup.worldCentroid) && rollup.worldCentroid.length >= 3);
 
   const strip = d.createElement("div");
   strip.className = "assembly-mass-rollup";
@@ -2302,29 +2198,62 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
     unitGroup.appendChild(btn);
   }
   controls.appendChild(unitGroup);
+  head.appendChild(controls);
+  strip.appendChild(head);
+
+  const materialRow = d.createElement("div");
+  materialRow.className = "assembly-mass-material-row";
 
   const matSelect = d.createElement("select");
   matSelect.className = "assembly-mass-select";
   matSelect.setAttribute("aria-label", "Assembly material preset");
   for (const preset of MATERIAL_PRESETS) {
-    if (preset.id === "custom") continue;
     const opt = d.createElement("option");
     opt.value = preset.id;
-    opt.textContent = `${preset.label} (${preset.densityGcm3.toFixed(2)} g/cm³)`;
+    opt.textContent =
+      typeof preset.densityGcm3 === "number"
+        ? `${preset.label} (${preset.densityGcm3.toFixed(2)} g/cm³)`
+        : preset.label;
     if (preset.id === materialId) opt.selected = true;
     matSelect.appendChild(opt);
   }
-  if (typeof options.onMaterialChange === "function") {
-    matSelect.addEventListener("change", (ev) => {
-      const p = getMaterialPreset(ev.target.value);
-      if (p && typeof p.densityGcm3 === "number") {
-        options.onMaterialChange(p.id, p.densityGcm3);
-      }
-    });
+
+  const densityWrap = d.createElement("div");
+  densityWrap.className = densityInvalid ? "mass-density-wrap is-invalid" : "mass-density-wrap";
+
+  const densityInput = d.createElement("input");
+  densityInput.className = "mass-density-input assembly-mass-density";
+  densityInput.type = "number";
+  densityInput.setAttribute("step", "0.01");
+  densityInput.setAttribute("min", "0.01");
+  densityInput.setAttribute("aria-label", "Assembly material density in g/cm3");
+  densityInput.value =
+    options.densityInputValue !== undefined
+      ? String(options.densityInputValue)
+      : densityGcm3 !== null
+        ? densityGcm3.toFixed(2)
+        : "";
+  if (densityInvalid) {
+    densityInput.setAttribute("aria-invalid", "true");
   }
-  controls.appendChild(matSelect);
-  head.appendChild(controls);
-  strip.appendChild(head);
+
+  const densityUnit = d.createElement("span");
+  densityUnit.className = "mass-density-unit";
+  densityUnit.textContent = "g/cm³";
+
+  densityWrap.appendChild(densityInput);
+  densityWrap.appendChild(densityUnit);
+
+  materialRow.appendChild(matSelect);
+  materialRow.appendChild(densityWrap);
+  strip.appendChild(materialRow);
+
+  const densityError = d.createElement("p");
+  densityError.className = "mass-density-error";
+  densityError.setAttribute("role", "alert");
+  densityError.textContent = "Enter a positive density (g/cm³).";
+  densityError.hidden = !densityInvalid;
+  strip.appendChild(densityError);
 
   const dl = d.createElement("dl");
   dl.className = "assembly-mass-grid";
@@ -2339,9 +2268,9 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
     row.appendChild(dt);
     row.appendChild(dd);
     dl.appendChild(row);
+    return dd;
   }
 
-  const hasSolids = rollup && rollup.includedSolidCount > 0;
   addMetric(
     "Surface area",
     rollup && rollup.totalSurfaceArea !== null ? formatMassArea(rollup.totalSurfaceArea, unit) : "—",
@@ -2352,14 +2281,132 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
   );
   addMetric(
     "World CoG",
-    hasSolids && rollup.worldCentroid ? formatPoint(rollup.worldCentroid, unit) : "—",
+    canShowCog ? formatPoint(rollup.worldCentroid, unit) : "—",
   );
-  addMetric(
+  const totalMassDd = addMetric(
     "Total mass",
-    hasSolids ? formatMass(computeMassGrams(rollup.totalVolume, densityGcm3)) : "—",
+    hasSolids && !densityInvalid ? formatMass(computeMassGrams(rollup.totalVolume, densityGcm3), unit) : "—",
     true,
   );
   strip.appendChild(dl);
+
+  let currentDensity = densityGcm3;
+  let currentMaterialId = materialId;
+
+  function applyDensityValidation(rawValue) {
+    const parsed = Number.parseFloat(rawValue);
+    const valid = Number.isFinite(parsed) && parsed > 0;
+    currentDensity = valid ? parsed : null;
+    currentMaterialId = "custom";
+    matSelect.value = "custom";
+    densityWrap.className = valid ? "mass-density-wrap" : "mass-density-wrap is-invalid";
+    if (valid) {
+      densityInput.removeAttribute("aria-invalid");
+    } else {
+      densityInput.setAttribute("aria-invalid", "true");
+    }
+    densityError.hidden = valid;
+    totalMassDd.textContent =
+      hasSolids && valid ? formatMass(computeMassGrams(rollup.totalVolume, parsed), unit) : "—";
+    if (typeof options.onDensityInput === "function") {
+      options.onDensityInput(currentDensity, rawValue);
+    } else if (typeof options.onMaterialChange === "function") {
+      options.onMaterialChange("custom", currentDensity);
+    }
+  }
+
+  matSelect.addEventListener("change", (ev) => {
+    const nextId = ev.target.value;
+    const p = getMaterialPreset(nextId);
+    currentMaterialId = p ? p.id : "custom";
+    if (p && typeof p.densityGcm3 === "number") {
+      currentDensity = p.densityGcm3;
+      densityInput.value = p.densityGcm3.toFixed(2);
+      densityWrap.className = "mass-density-wrap";
+      densityInput.removeAttribute("aria-invalid");
+      densityError.hidden = true;
+      totalMassDd.textContent = hasSolids
+        ? formatMass(computeMassGrams(rollup.totalVolume, p.densityGcm3), unit)
+        : "—";
+      if (typeof options.onMaterialChange === "function") {
+        options.onMaterialChange(p.id, p.densityGcm3);
+      }
+    } else {
+      if (typeof options.onMaterialChange === "function") {
+        options.onMaterialChange("custom", currentDensity);
+      }
+    }
+  });
+
+  densityInput.addEventListener("input", (ev) => {
+    applyDensityValidation(ev.target.value);
+  });
+
+  const actions = d.createElement("div");
+  actions.className = "mass-actions assembly-mass-actions";
+
+  const cogBtn = d.createElement("button");
+  cogBtn.type = "button";
+  cogBtn.className = "mass-action-btn assembly-cog-toggle";
+  cogBtn.disabled = !canShowCog;
+  cogBtn.setAttribute("aria-pressed", cogMarkerVisible && canShowCog ? "true" : "false");
+  cogBtn.textContent = "Show CoG marker";
+  cogBtn.addEventListener("click", () => {
+    if (cogBtn.disabled) return;
+    if (typeof options.onToggleCogMarker === "function") {
+      options.onToggleCogMarker();
+    }
+  });
+  actions.appendChild(cogBtn);
+
+  const copyBtn = d.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "mass-action-btn assembly-copy-json";
+  copyBtn.textContent = "Copy JSON";
+  let copyResetTimer = null;
+  copyBtn.addEventListener("click", async () => {
+    const defaultLabel = copyBtn.getAttribute("data-default-label") || copyBtn.textContent || "Copy JSON";
+    copyBtn.setAttribute("data-default-label", defaultLabel);
+    if (copyResetTimer) {
+      clearTimeout(copyResetTimer);
+      copyResetTimer = null;
+    }
+    const snapshot = buildAssemblyMassRollupSnapshot({
+      productName: options.productName || null,
+      rollup,
+      unit,
+      materialId: currentMaterialId,
+      densityGcm3: currentDensity,
+    });
+    const text = JSON.stringify(snapshot, null, 2);
+    const writeText =
+      typeof options.copyText === "function"
+        ? options.copyText
+        : typeof navigator !== "undefined" &&
+            navigator.clipboard &&
+            typeof navigator.clipboard.writeText === "function"
+          ? (val) => navigator.clipboard.writeText(val)
+          : null;
+    try {
+      if (!writeText) {
+        throw new Error("Clipboard unavailable");
+      }
+      await writeText(text);
+      copyBtn.className = "mass-action-btn assembly-copy-json";
+      copyBtn.textContent = "Copied";
+    } catch {
+      copyBtn.className = "mass-action-btn assembly-copy-json copy-failed";
+      copyBtn.textContent = "Copy failed";
+    }
+    copyResetTimer = setTimeout(() => {
+      copyBtn.className = "mass-action-btn assembly-copy-json";
+      copyBtn.textContent = defaultLabel;
+      copyResetTimer = null;
+    }, 1500);
+  });
+  actions.appendChild(copyBtn);
+
+  strip.appendChild(actions);
 
   const excludedParts = [];
   if (rollup) {
@@ -2514,8 +2561,14 @@ export class AssemblyUI {
     /** @type {string} Active material preset id for assembly mass properties */
     this.massMaterialId = DEFAULT_MATERIAL_ID;
 
-    /** @type {number} Active material density (g/cm3) for assembly mass properties */
+    /** @type {number|null} Active material density (g/cm3) for assembly mass properties */
     this.massDensityGcm3 = DEFAULT_DENSITY_GCM3;
+
+    /** @type {string} Raw density input text preserved while editing */
+    this.massDensityInputValue = DEFAULT_DENSITY_GCM3.toFixed(2);
+
+    /** @type {boolean} Whether the 3D world CoG marker is visible in Assembly Mode */
+    this.showCogMarker = false;
 
     /** @type {Object|null} Latest computed assembly mass rollup */
     this.lastMassRollup = null;
@@ -2766,6 +2819,48 @@ export class AssemblyUI {
   }
 
   /**
+   * Synchronizes the active display unit for assembly mass rollup & inspector.
+   *
+   * @param {string} nextUnit
+   * @param {{ silent?: boolean }} [opts={}]
+   */
+  setMassUnit(nextUnit, opts = {}) {
+    if (!nextUnit || nextUnit === this.massUnit) return;
+    this.massUnit = nextUnit;
+    if (this.currentDocument && !this.isFlatPreview) {
+      this.renderMassRollup();
+      const selected = this.getSelectedInstance();
+      if (selected) this.renderInspector(selected);
+    }
+    if (!opts.silent && typeof this.options.onUnitChange === "function") {
+      this.options.onUnitChange(this.massUnit);
+    }
+  }
+
+  /**
+   * Sets the assembly world CoG marker visibility state.
+   *
+   * @param {boolean} visible
+   * @param {{ silent?: boolean }} [opts={}]
+   */
+  setCogMarkerVisible(visible, opts = {}) {
+    this.showCogMarker = Boolean(visible);
+    if (this.currentDocument && !this.isFlatPreview) {
+      this.renderMassRollup();
+    }
+    if (!opts.silent && typeof this.options.onCogMarkerChange === "function") {
+      const centroid =
+        this.showCogMarker &&
+        this.lastMassRollup &&
+        this.lastMassRollup.includedSolidCount > 0 &&
+        Array.isArray(this.lastMassRollup.worldCentroid)
+          ? this.lastMassRollup.worldCentroid
+          : null;
+      this.options.onCogMarkerChange(Boolean(centroid), centroid);
+    }
+  }
+
+  /**
    * Computes and renders the assembly mass rollup strip across placed and
    * identity instances using GeometryPool's cached mass_properties.
    *
@@ -2774,6 +2869,10 @@ export class AssemblyUI {
   renderMassRollup() {
     if (this.isFlatPreview) {
       this.lastMassRollup = null;
+      this.showCogMarker = false;
+      if (typeof this.options.onCogMarkerChange === "function") {
+        this.options.onCogMarkerChange(false, null);
+      }
       if (this.massRollupContainer) {
         this.massRollupContainer.replaceChildren();
         this.massRollupContainer.hidden = true;
@@ -2784,26 +2883,59 @@ export class AssemblyUI {
     const pool = this.scene && this.scene.geometryPool ? this.scene.geometryPool : null;
     const rollup = computeAssemblyMassRollup(instances, pool, this.massDensityGcm3);
     this.lastMassRollup = rollup;
+    const hasWorldCog = Boolean(
+      rollup &&
+      rollup.includedSolidCount > 0 &&
+      Array.isArray(rollup.worldCentroid) &&
+      rollup.worldCentroid.length >= 3,
+    );
+    if (!hasWorldCog) {
+      this.showCogMarker = false;
+    }
+    if (typeof this.options.onCogMarkerChange === "function") {
+      this.options.onCogMarkerChange(this.showCogMarker && hasWorldCog, hasWorldCog ? rollup.worldCentroid : null);
+    }
     if (!this.massRollupContainer) return rollup;
 
+    const productName =
+      (this.currentDocument && (this.currentDocument.product_name || this.currentDocument.title)) || null;
     const el = createAssemblyMassRollupElement(
       rollup,
       {
+        productName,
         unit: this.massUnit,
         materialId: this.massMaterialId,
         densityGcm3: this.massDensityGcm3,
+        densityInputValue: this.massDensityInputValue,
+        cogMarkerVisible: this.showCogMarker && hasWorldCog,
+        copyText: this.options.copyText,
         onUnitChange: (nextUnit) => {
-          this.massUnit = nextUnit;
-          this.renderMassRollup();
-          const selected = this.getSelectedInstance();
-          if (selected) this.renderInspector(selected);
+          this.setMassUnit(nextUnit);
         },
         onMaterialChange: (nextMatId, nextDensity) => {
           this.massMaterialId = nextMatId;
           this.massDensityGcm3 = nextDensity;
+          if (typeof nextDensity === "number" && Number.isFinite(nextDensity) && nextDensity > 0) {
+            this.massDensityInputValue = nextDensity.toFixed(2);
+          }
           this.renderMassRollup();
           const selected = this.getSelectedInstance();
           if (selected) this.renderInspector(selected);
+        },
+        onDensityInput: (nextDensity, rawValue) => {
+          this.massMaterialId = "custom";
+          this.massDensityGcm3 = nextDensity;
+          this.massDensityInputValue = rawValue;
+          this.lastMassRollup = computeAssemblyMassRollup(
+            Array.from(this.instanceMap.values()),
+            this.scene && this.scene.geometryPool ? this.scene.geometryPool : null,
+            this.massDensityGcm3,
+          );
+          const selected = this.getSelectedInstance();
+          if (selected) this.renderInspector(selected);
+        },
+        onToggleCogMarker: () => {
+          this.setCogMarkerVisible(!this.showCogMarker);
         },
       },
       this.doc,
@@ -3246,51 +3378,9 @@ export class AssemblyUI {
       densityGcm3: this.massDensityGcm3,
     };
 
-    const cachedMetrics =
-      pn && this.scene && typeof this.scene.getPartMetrics === "function"
-        ? this.scene.getPartMetrics(pn)
-        : null;
-
-    if (cachedMetrics) {
-      this.inspectorContainer.replaceChildren(
-        createInspectorElement(record, { ...baseOpts, metrics: cachedMetrics }, this.doc),
-      );
-      return;
-    }
-
-    const hasGeometry =
-      !!(
-        pn &&
-        this.scene &&
-        this.scene.geometryPool &&
-        typeof this.scene.geometryPool.has === "function" &&
-        this.scene.geometryPool.has(pn) &&
-        typeof this.scene.ensurePartMetrics === "function"
-      );
-
     this.inspectorContainer.replaceChildren(
-      createInspectorElement(record, { ...baseOpts, metricsLoading: hasGeometry }, this.doc),
+      createInspectorElement(record, baseOpts, this.doc),
     );
-
-    if (hasGeometry) {
-      const targetId = record.instance_name;
-      this.scene
-        .ensurePartMetrics(pn)
-        .then((metrics) => {
-          if (
-            !metrics ||
-            !this.inspectorContainer ||
-            this.selectedInstanceId !== targetId ||
-            this.instanceMap.get(targetId) !== record
-          ) {
-            return;
-          }
-          this.inspectorContainer.replaceChildren(
-            createInspectorElement(record, { ...baseOpts, metrics }, this.doc),
-          );
-        })
-        .catch(() => {});
-    }
   }
 
   /**

@@ -244,40 +244,51 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
     part_number: "Bracket",
     placement_status: STATUS_PLACED,
     pairing_rule: "triple",
+    vertex_count: 8,
+    triangle_count: 10,
     transform: [10, 20, 30, 1, 0, 0, 0],
   };
-  const openMetrics = {
-    vertexCount: 8,
-    triangleCount: 10,
-    dimensions: [10, 20, 30],
-    surfaceArea: 1900,
-    volume: null,
-    closureStatus: "open-shell",
-    volumeUnavailableReason: "open shell",
+  const openSummary = {
+    bounding_box: { min: [0, 0, 0], max: [10, 20, 30] },
+    mass_properties: {
+      surface_area: 1900,
+      volume: null,
+      centroid: null,
+      volume_valid: false,
+      volume_invalid_reason: "open-shell",
+    },
   };
 
-  // 1. HTML string renderer
-  const html = renderInspectorHtml(instance, { metrics: openMetrics });
-  assert.ok(html.includes("Geometry"));
-  assert.ok(html.includes("Vertices"));
-  assert.ok(html.includes("Triangles"));
-  assert.ok(html.includes("10.0 × 20.0 × 30.0 mm"));
-  assert.ok(html.includes("1,900.0 mm²"));
-  assert.ok(html.includes("Unavailable (open shell)"));
+  // 1. HTML string renderer keeps mesh counts once and omits legacy .inspector-geometry
+  const html = renderInspectorHtml(instance, { summary: openSummary });
+  assert.ok(!html.includes("inspector-geometry"));
+  assert.ok(html.includes("Mesh Vertices"));
+  assert.ok(html.includes("Mesh Triangles"));
 
-  // 2. DOM element renderer
+  // 2. DOM element renderer shows Rust/WASM properties once with anti-masking notice
   const doc = createMinimalDocument();
-  const el = createInspectorElement(instance, { metrics: openMetrics }, doc);
-  assert.ok(el.innerHTML.includes("Geometry"));
-  assert.ok(el.innerHTML.includes("Unavailable (open shell)"));
+  const el = createInspectorElement(instance, { summary: openSummary }, doc);
+  assert.ok(!el.innerHTML.includes("inspector-geometry"));
+  assert.ok(el.textContent.includes("Geometric & mass properties"));
+  assert.ok(el.textContent.includes("10.0 × 20.0 × 30.0 mm"));
+  assert.ok(el.textContent.includes("1,900.0 mm²"));
+  assert.ok(el.textContent.includes("Open shell"));
 
-  // 3. Full AssemblyUI + AssemblyScene integration
+  // 3. Full AssemblyUI + AssemblyScene integration using WASM summary.mass_properties
   const scene = new AssemblyScene(null);
   const { vertices, triangles } = makeBoxMesh(2, 4, 6);
   scene.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
     vertex_count: 8,
     triangle_count: 12,
     mesh: { manifold: true, closed: true },
+    bounding_box: { min: [0, 0, 0], max: [2, 4, 6] },
+    mass_properties: {
+      surface_area: 88,
+      volume: 48,
+      centroid: [1, 2, 3],
+      volume_valid: true,
+      volume_invalid_reason: null,
+    },
   });
   scene.addInstance(instance);
 
@@ -295,15 +306,14 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
   });
 
   ui.selectInstance("Bracket.1");
-  // Wait for async ensurePartMetrics to resolve and refresh the inspector
-  await scene.ensurePartMetrics("Bracket");
-  await new Promise((resolve) => setTimeout(resolve, 10));
 
   const rendered = inspectorContainer.innerHTML;
-  assert.ok(rendered.includes("Geometry"), "inspector must render Geometry section");
-  assert.ok(rendered.includes("2.0 × 4.0 × 6.0 mm"), "inspector must show dimensions");
-  assert.ok(rendered.includes("88.0 mm²"), "inspector must show surface area");
-  assert.ok(rendered.includes("48.0 mm³"), "inspector must show enclosed volume");
+  const renderedText = inspectorContainer.textContent;
+  assert.ok(!rendered.includes("inspector-geometry"), "legacy duplicate Geometry section must be absent");
+  assert.ok(renderedText.includes("Geometric & mass properties"), "inspector must render unified properties section");
+  assert.ok(renderedText.includes("2.0 × 4.0 × 6.0 mm"), "inspector must show extents");
+  assert.ok(renderedText.includes("88.0 mm²"), "inspector must show surface area");
+  assert.ok(renderedText.includes("48.0 mm³"), "inspector must show enclosed volume");
 
   scene.dispose();
 });
