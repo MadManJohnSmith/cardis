@@ -86,6 +86,15 @@ export function formatOffset(value) {
 }
 
 /**
+ * Formats a model-unit section offset with units for slider aria-valuetext.
+ */
+export function formatSectionValueText(value, unit = "mm") {
+  const formatted = formatOffset(value);
+  const suffix = typeof unit === "string" ? unit.trim() : "";
+  return suffix ? `${formatted} ${suffix}` : formatted;
+}
+
+/**
  * Computes plane normal and constant for a single axis at a given offset.
  * Unflipped keeps geometry with coord <= offset (normal = -axis, constant = +offset).
  * Flipped keeps geometry with coord >= offset (normal = +axis, constant = -offset).

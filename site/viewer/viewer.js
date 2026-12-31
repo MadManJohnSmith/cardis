@@ -91,6 +91,7 @@ import {
   decodeSectionCut,
   encodeSectionCut,
   formatOffset,
+  formatSectionValueText,
   offsetToSlider,
   resetSectionState,
   resolveAxisOffset,
@@ -837,7 +838,10 @@ function clearScene() {
       syncSectionUI(currentFit());
     }
   }
-  if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
+  if (els.sectionBtn) {
+    els.sectionBtn.setAttribute("aria-pressed", "false");
+    els.sectionBtn.setAttribute("aria-expanded", "false");
+  }
   if (els.sectionPanel) els.sectionPanel.hidden = true;
   renderer.clippingPlanes = [];
   if (typeof clearShareMsg === "function") clearShareMsg();
@@ -3745,13 +3749,17 @@ const sectionHelpers = Object.fromEntries(
 );
 
 function syncSectionUI(fit, skipOffsetAxis = null) {
-  if (sectionBtn) sectionBtn.setAttribute("aria-pressed", String(sectionState.open));
+  if (sectionBtn) {
+    sectionBtn.setAttribute("aria-pressed", String(sectionState.open));
+    sectionBtn.setAttribute("aria-expanded", String(sectionState.open));
+  }
   if (sectionPanel) sectionPanel.hidden = !sectionState.open;
   if (sectionShowPlanes) sectionShowPlanes.checked = sectionState.showPlanes;
   for (const axis of SECTION_AXES) {
     const ax = sectionState.axes[axis];
     const ctrl = sectionControls[axis];
     if (!ctrl) continue;
+    const val = resolveAxisOffset(ax, axis, fit);
     if (ctrl.row) ctrl.row.classList.toggle("is-disabled", !ax.enabled);
     if (ctrl.enable) ctrl.enable.checked = ax.enabled;
     if (ctrl.flip) {
@@ -3761,11 +3769,11 @@ function syncSectionUI(fit, skipOffsetAxis = null) {
     if (ctrl.slider) {
       ctrl.slider.disabled = !ax.enabled;
       ctrl.slider.value = String(ax.slider);
+      ctrl.slider.setAttribute("aria-valuetext", formatSectionValueText(val));
     }
     if (ctrl.offset) {
       ctrl.offset.disabled = !ax.enabled;
       if (skipOffsetAxis !== axis) {
-        const val = resolveAxisOffset(ax, axis, fit);
         ctrl.offset.value = formatOffset(val);
       }
     }
