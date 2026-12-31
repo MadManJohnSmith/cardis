@@ -195,3 +195,85 @@ def test_open_shell_and_empty_mesh() -> None:
     assert props_empty["volume_valid"] is False
     assert props_empty["volume_invalid_reason"] == "empty-mesh"
     assert props_empty["surface_area"] == 0.0
+
+
+def test_multi_cavity_cube_exact_properties() -> None:
+    meshes: list[Mesh] = [_box_mesh(0.0, 0.0, 0.0, 100.0, 100.0, 100.0)]
+    cavity_vol_sum = 0.0
+    cavity_mx_sum = 0.0
+    cavity_my_sum = 0.0
+    cavity_mz_sum = 0.0
+    cavity_area_sum = 0.0
+    idx = 0
+    for ix in range(3):
+        for iy in range(3):
+            for iz in range(3):
+                x0 = 5.0 + ix * 32.0
+                y0 = 5.0 + iy * 32.0
+                z0 = 5.0 + iz * 32.0
+                side = 8.0 + (idx % 3) * 2.0
+                vc, tc = _box_mesh(x0, y0, z0, x0 + side, y0 + side, z0 + side)
+                meshes.append((vc, tc if idx % 2 == 0 else _invert(tc)))
+                vol = side * side * side
+                cavity_vol_sum += vol
+                cavity_mx_sum += vol * (x0 + 0.5 * side)
+                cavity_my_sum += vol * (y0 + 0.5 * side)
+                cavity_mz_sum += vol * (z0 + 0.5 * side)
+                cavity_area_sum += 6.0 * side * side
+                idx += 1
+
+    v, t = _combine(meshes)
+    props = _compute(v, t)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    expected_vol = 1_000_000.0 - cavity_vol_sum
+    expected_area = 60_000.0 + cavity_area_sum
+    assert math.isclose(props["volume"], expected_vol, abs_tol=1e-6)
+    assert math.isclose(props["surface_area"], expected_area, abs_tol=1e-6)
+    cx, cy, cz = props["centroid"]
+    assert math.isclose(cx, (1_000_000.0 * 50.0 - cavity_mx_sum) / expected_vol, abs_tol=1e-9)
+    assert math.isclose(cy, (1_000_000.0 * 50.0 - cavity_my_sum) / expected_vol, abs_tol=1e-9)
+    assert math.isclose(cz, (1_000_000.0 * 50.0 - cavity_mz_sum) / expected_vol, abs_tol=1e-9)
+
+
+def test_nested_island_depth_two_exact_properties() -> None:
+    outer = _box_mesh(0.0, 0.0, 0.0, 20.0, 20.0, 20.0)
+    vc, tc = _box_mesh(2.0, 2.0, 2.0, 18.0, 18.0, 18.0)
+    island = _box_mesh(5.0, 5.0, 5.0, 13.0, 13.0, 13.0)
+    v, t = _combine([outer, (vc, _invert(tc)), island])
+
+    props = _compute(v, t)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    expected_vol = 8000.0 - 4096.0 + 512.0
+    expected_c = (8000.0 * 10.0 - 4096.0 * 10.0 + 512.0 * 9.0) / expected_vol
+    assert math.isclose(props["volume"], expected_vol, abs_tol=1e-9)
+    assert all(math.isclose(c, expected_c, abs_tol=1e-9) for c in props["centroid"])
+
+
+def test_boundary_probe_fallback_classifies_containment() -> None:
+    from catpart.export.properties import _classify_point_in_component
+
+    outer = _box_mesh(0.0, 0.0, 0.0, 10.0, 0.1, 10.0)
+    z0 = 2e-11
+    inner = _box_mesh(4.0, 0.02, z0, 6.0, 0.06, 5.0)
+    v, t = _combine([outer, inner])
+
+    a, b, c = t[12]
+    p0 = (
+        (v[a][0] + v[b][0] + v[c][0]) / 3.0,
+        (v[a][1] + v[b][1] + v[c][1]) / 3.0,
+        (v[a][2] + v[b][2] + v[c][2]) / 3.0,
+    )
+    assert (
+        _classify_point_in_component(
+            p0, v, t, list(range(12)), [0.0, 0.0, 0.0], [10.0, 0.1, 10.0]
+        )
+        == "boundary"
+    )
+
+    props = _compute(v, t)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    expected_vol = 10.0 - 2.0 * 0.04 * (5.0 - z0)
+    assert math.isclose(props["volume"], expected_vol, abs_tol=1e-9)

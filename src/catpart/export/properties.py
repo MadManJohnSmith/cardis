@@ -705,15 +705,16 @@ def compute_mass_properties_from_flags(
         for j in range(k):
             if i == j:
                 continue
-            if not _aabbs_overlap(
+            if comp_data[i]["abs_vol"] >= comp_data[j][
+                "abs_vol"
+            ] or not _aabb_contained_in(
                 comp_data[i]["min"],
                 comp_data[i]["max"],
                 comp_data[j]["min"],
                 comp_data[j]["max"],
             ):
                 continue
-            saw_inside = False
-            saw_outside = False
+            classified = False
             for p in comp_data[i]["probe_points"]:
                 cls = _classify_point_in_component(
                     p,
@@ -724,24 +725,14 @@ def compute_mass_properties_from_flags(
                     comp_data[j]["max"],
                 )
                 if cls == "inside":
-                    saw_inside = True
-                elif cls == "outside":
-                    saw_outside = True
-                else:
-                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
-            if saw_inside and saw_outside:
+                    contains[j][i] = True
+                    classified = True
+                    break
+                if cls == "outside":
+                    classified = True
+                    break
+            if not classified:
                 return _invalid_mass_properties(surface_area, "ambiguous-shells")
-            if saw_inside:
-                if comp_data[i]["abs_vol"] >= comp_data[j][
-                    "abs_vol"
-                ] or not _aabb_contained_in(
-                    comp_data[i]["min"],
-                    comp_data[i]["max"],
-                    comp_data[j]["min"],
-                    comp_data[j]["max"],
-                ):
-                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
-                contains[j][i] = True
 
     for i in range(k):
         for j in range(i + 1, k):

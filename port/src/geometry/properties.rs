@@ -517,6 +517,7 @@ fn classify_point_in_component(
     vertices: &[(f64, f64, f64)],
     triangles: &[(u32, u32, u32)],
     comp: &ComponentData,
+    omega_terms: &mut Vec<f64>,
 ) -> PointClass {
     if p[0] < comp.min[0]
         || p[0] > comp.max[0]
@@ -528,7 +529,8 @@ fn classify_point_in_component(
         return PointClass::Outside;
     }
 
-    let mut omega_terms: Vec<f64> = Vec::with_capacity(comp.tri_indices.len());
+    omega_terms.clear();
+    omega_terms.reserve(comp.tri_indices.len());
     for &tri_idx in &comp.tri_indices {
         let (ia, ib, ic) = triangles[tri_idx];
         let (vax, vay, vaz) = vertices[ia as usize];
@@ -564,7 +566,7 @@ fn classify_point_in_component(
         omega_terms.push(2.0 * num.atan2(denom));
     }
 
-    let winding = fsum(&omega_terms) / (4.0 * PI);
+    let winding = fsum(omega_terms) / (4.0 * PI);
     if !winding.is_finite() {
         return PointClass::Boundary;
     }
@@ -806,45 +808,50 @@ pub fn compute_mass_properties_from_flags(
 
     // contains[outer][inner] == true iff inner component is strictly inside outer component.
     let mut contains = vec![vec![false; k]; k];
+    let max_tris = comp_data
+        .iter()
+        .map(|c| c.tri_indices.len())
+        .max()
+        .unwrap_or(0);
+    let mut omega_terms: Vec<f64> = Vec::with_capacity(max_tris);
     for i in 0..k {
         for j in 0..k {
             if i == j {
                 continue;
             }
-            if !aabbs_overlap(
-                comp_data[i].min,
-                comp_data[i].max,
-                comp_data[j].min,
-                comp_data[j].max,
-            ) {
+            if comp_data[i].abs_vol >= comp_data[j].abs_vol
+                || !aabb_contained_in(
+                    comp_data[i].min,
+                    comp_data[i].max,
+                    comp_data[j].min,
+                    comp_data[j].max,
+                )
+            {
                 continue;
             }
-            let mut saw_inside = false;
-            let mut saw_outside = false;
+            let mut classified = false;
             for &p in &comp_data[i].probe_points {
-                match classify_point_in_component(p, vertices, triangles, &comp_data[j]) {
-                    PointClass::Inside => saw_inside = true,
-                    PointClass::Outside => saw_outside = true,
-                    PointClass::Boundary => {
-                        return invalid_mass_properties(surface_area, "ambiguous-shells");
+                match classify_point_in_component(
+                    p,
+                    vertices,
+                    triangles,
+                    &comp_data[j],
+                    &mut omega_terms,
+                ) {
+                    PointClass::Inside => {
+                        contains[j][i] = true;
+                        classified = true;
+                        break;
                     }
+                    PointClass::Outside => {
+                        classified = true;
+                        break;
+                    }
+                    PointClass::Boundary => {}
                 }
             }
-            if saw_inside && saw_outside {
+            if !classified {
                 return invalid_mass_properties(surface_area, "ambiguous-shells");
-            }
-            if saw_inside {
-                if comp_data[i].abs_vol >= comp_data[j].abs_vol
-                    || !aabb_contained_in(
-                        comp_data[i].min,
-                        comp_data[i].max,
-                        comp_data[j].min,
-                        comp_data[j].max,
-                    )
-                {
-                    return invalid_mass_properties(surface_area, "ambiguous-shells");
-                }
-                contains[j][i] = true;
             }
         }
     }
@@ -1236,5 +1243,124 @@ mod tests {
             props.volume_invalid_reason.as_deref(),
             Some("ambiguous-shells")
         );
+    }
+
+    #[test]
+    fn multi_cavity_cube_exact_properties() {
+        // Outer 100x100x100 cube containing a 3x3x3 grid of 27 cavities (alternating winding).
+        let mut meshes = vec![box_mesh(0.0, 0.0, 0.0, 100.0, 100.0, 100.0)];
+        let mut cavity_vol_sum = 0.0;
+        let mut cavity_mx_sum = 0.0;
+        let mut cavity_my_sum = 0.0;
+        let mut cavity_mz_sum = 0.0;
+        let mut cavity_area_sum = 0.0;
+        let mut idx = 0usize;
+        for ix in 0..3 {
+            for iy in 0..3 {
+                for iz in 0..3 {
+                    let x0 = 5.0 + (ix as f64) * 32.0;
+                    let y0 = 5.0 + (iy as f64) * 32.0;
+                    let z0 = 5.0 + (iz as f64) * 32.0;
+                    let side = 8.0 + ((idx % 3) as f64) * 2.0;
+                    let (vc, tc) = box_mesh(x0, y0, z0, x0 + side, y0 + side, z0 + side);
+                    let tc = if idx.is_multiple_of(2) {
+                        tc
+                    } else {
+                        invert_winding(&tc)
+                    };
+                    meshes.push((vc, tc));
+                    let vol = side * side * side;
+                    cavity_vol_sum += vol;
+                    cavity_mx_sum += vol * (x0 + 0.5 * side);
+                    cavity_my_sum += vol * (y0 + 0.5 * side);
+                    cavity_mz_sum += vol * (z0 + 0.5 * side);
+                    cavity_area_sum += 6.0 * side * side;
+                    idx += 1;
+                }
+            }
+        }
+        let (v, t) = combine_meshes(&meshes);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(props.volume_valid);
+        assert_eq!(props.volume_invalid_reason, None);
+        let expected_vol = 1_000_000.0 - cavity_vol_sum;
+        let expected_area = 60_000.0 + cavity_area_sum;
+        assert!((props.volume.unwrap() - expected_vol).abs() < 1e-6);
+        assert!((props.surface_area - expected_area).abs() < 1e-6);
+        let c = props.centroid.unwrap();
+        assert!((c[0] - (1_000_000.0 * 50.0 - cavity_mx_sum) / expected_vol).abs() < 1e-9);
+        assert!((c[1] - (1_000_000.0 * 50.0 - cavity_my_sum) / expected_vol).abs() < 1e-9);
+        assert!((c[2] - (1_000_000.0 * 50.0 - cavity_mz_sum) / expected_vol).abs() < 1e-9);
+    }
+
+    #[test]
+    fn nested_island_depth_two_exact_properties() {
+        // Depth 0: outer 20x20x20 cube (vol 8000, centroid (10, 10, 10))
+        // Depth 1: inward-wound 16x16x16 cavity [2, 18]^3 (vol 4096, centroid (10, 10, 10))
+        // Depth 2: off-center outward-wound 8x8x8 solid island [5, 13]^3 (vol 512, centroid (9, 9, 9))
+        let outer = box_mesh(0.0, 0.0, 0.0, 20.0, 20.0, 20.0);
+        let (vc, tc) = box_mesh(2.0, 2.0, 2.0, 18.0, 18.0, 18.0);
+        let cavity = (vc, invert_winding(&tc));
+        let island = box_mesh(5.0, 5.0, 5.0, 13.0, 13.0, 13.0);
+        let (v, t) = combine_meshes(&[outer, cavity, island]);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(props.volume_valid);
+        assert_eq!(props.volume_invalid_reason, None);
+        let expected_vol = 8000.0 - 4096.0 + 512.0;
+        let expected_c = (8000.0 * 10.0 - 4096.0 * 10.0 + 512.0 * 9.0) / expected_vol;
+        assert!((props.volume.unwrap() - expected_vol).abs() < 1e-9);
+        let c = props.centroid.unwrap();
+        assert!((c[0] - expected_c).abs() < 1e-9);
+        assert!((c[1] - expected_c).abs() < 1e-9);
+        assert!((c[2] - expected_c).abs() < 1e-9);
+    }
+
+    #[test]
+    fn boundary_probe_fallback_classifies_containment() {
+        // Outer thin-aspect box [0, 10] x [0, 0.1] x [0, 10] and disjoint inner cavity
+        // whose first triangle (-Z face at z = 2e-11 > 1e-11 intersection tol) triggers
+        // PointClass::Boundary against the outer -Z face while later probe points classify Inside.
+        let outer = box_mesh(0.0, 0.0, 0.0, 10.0, 0.1, 10.0);
+        let z0 = 2e-11;
+        let inner = box_mesh(4.0, 0.02, z0, 6.0, 0.06, 5.0);
+        let (v, t) = combine_meshes(&[outer, inner]);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        // Verify the first probe point of the inner shell actually hits PointClass::Boundary.
+        let outer_comp = ComponentData {
+            tri_indices: (0..12).collect(),
+            abs_vol: 10.0,
+            pos_mx: 0.0,
+            pos_my: 0.0,
+            pos_mz: 0.0,
+            min: [0.0, 0.0, 0.0],
+            max: [10.0, 0.1, 10.0],
+            probe_points: Vec::new(),
+        };
+        let (a, b, c) = t[12];
+        let p0 = [
+            (v[a as usize].0 + v[b as usize].0 + v[c as usize].0) / 3.0,
+            (v[a as usize].1 + v[b as usize].1 + v[c as usize].1) / 3.0,
+            (v[a as usize].2 + v[b as usize].2 + v[c as usize].2) / 3.0,
+        ];
+        let mut scratch = Vec::new();
+        assert_eq!(
+            classify_point_in_component(p0, &v, &t, &outer_comp, &mut scratch),
+            PointClass::Boundary
+        );
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(props.volume_valid);
+        assert_eq!(props.volume_invalid_reason, None);
+        let inner_vol = 2.0 * 0.04 * (5.0 - z0);
+        let expected_vol = 10.0 - inner_vol;
+        assert!((props.volume.unwrap() - expected_vol).abs() < 1e-9);
     }
 }
