@@ -182,9 +182,12 @@ pub(crate) fn ascii_replace(bytes: &[u8]) -> String {
 /// the twin's :func:`catpart.geometry.store.block_name`. Returns
 /// ``("", false)`` where the twin returns ``("", False)``.
 pub fn block_name(data: &[u8], blk: usize) -> (String, bool) {
-    let bi = match find(data, b"CATUnicodeString", blk, blk + 64) {
+    let bi = match find(data, b"CATUnicodeString", blk, blk.saturating_add(64)) {
         Some(bi) => bi,
         None => return (String::new(), false),
+    };
+    let Some(name_start) = bi.checked_add(24).filter(|&end| end <= data.len()) else {
+        return (String::new(), false);
     };
     if slice_clamped(data, bi + 16, bi + 22) != [0xa0, 0x02, 0x00, 0x00, 0x00, 0x00]
         || data[bi + 22] != 0x34
@@ -192,7 +195,10 @@ pub fn block_name(data: &[u8], blk: usize) -> (String, bool) {
         return (String::new(), false);
     }
     let ln = data[bi + 23] as usize;
-    let name = slice_clamped(data, bi + 24, bi + 24 + ln);
+    let Some(name_end) = bi.checked_add(24 + ln) else {
+        return (String::new(), false);
+    };
+    let name = slice_clamped(data, name_start, name_end);
     if name.len() != ln {
         return (String::new(), false);
     }
@@ -803,5 +809,25 @@ mod tests {
         let blocks = valid_blocks(&data);
         assert_eq!(blocks.len(), 3);
         assert!(blocks.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    #[test]
+    fn block_name_rejects_truncated_header_at_22_and_23() {
+        let mut trunc72 = Vec::new();
+        trunc72.extend_from_slice(b"V5_CFV2\x00");
+        trunc72.extend_from_slice(&[0u8; 24]);
+        trunc72.extend_from_slice(b"CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00");
+        assert_eq!(trunc72.len(), 72);
+
+        let mut trunc73 = trunc72.clone();
+        trunc73.push(0x34);
+        assert_eq!(trunc73.len(), 73);
+
+        for payload in [&trunc72, &trunc73] {
+            assert_eq!(block_name(payload, 32), (String::new(), false));
+            assert!(valid_blocks(payload).is_empty());
+            let err = crate::geometry::export::export_data(payload).unwrap_err();
+            assert_eq!(err.error_class, "missing-geometry-store");
+        }
     }
 }
