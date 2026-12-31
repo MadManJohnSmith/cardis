@@ -33,17 +33,17 @@ from catpart.brep.exact_solid import (
     ExactSolidError,
     EdgeCurveGeometry,
     FaceSurface,
+    _add_curve_geometry,
     _arc_sense_and_cover,
     _build_edge_curve,
     _conic_intersection,
-    _emit_curve_geometry,
     _parallel_cylinder_lines,
     _ref_direction,
     _sampled_line_on_surfaces,
     _spline_surface_tolerance,
     _unwrapped_angles,
-    _Writer,
 )
+from catpart.brep.step_entities import StepEntityArena
 
 Point = tuple[float, float, float]
 
@@ -145,19 +145,16 @@ def test_emitted_ellipse_uses_its_major_axis() -> None:
         semi_axis_1=10.0,
         semi_axis_2=2.0,
     )
-    writer = _Writer()
-    _emit_curve_geometry(writer, curve)
+    arena = StepEntityArena("ellipse")
+    curve_ref = _add_curve_geometry(arena, curve)
     import re
 
-    body = next(line for line in writer.lines if "=ELLIPSE(" in line)
+    body = arena.body(curve_ref)
+    assert body.startswith("ELLIPSE(")
     placement_ref = int(re.search(r"ELLIPSE\('',#(\d+)", body).group(1))
-    placement_body = next(
-        line for line in writer.lines if line.startswith(f"#{placement_ref}=")
-    )
+    placement_body = arena.body(placement_ref)
     direction_ref = int(re.findall(r"#(\d+)", placement_body)[-1])
-    direction_body = next(
-        line for line in writer.lines if line.startswith(f"#{direction_ref}=")
-    )
+    direction_body = arena.body(direction_ref)
     values = [
         float(value)
         for value in re.search(
@@ -436,12 +433,11 @@ def test_written_ellipse_vertices_satisfy_the_emitted_conic() -> None:
         semi_axis_1=semi_1,
         semi_axis_2=semi_2,
     )
-    writer = _Writer()
-    _emit_curve_geometry(writer, curve)
+    arena = StepEntityArena("ellipse")
+    curve_ref = _add_curve_geometry(arena, curve)
     import csv  # noqa: F401 - keep the module imports honest under ruff
 
-    text = "\n".join(writer.lines)
-    assert "ELLIPSE(" in text
+    assert arena.body(curve_ref).startswith("ELLIPSE(")
     # The two vertices are on the emitted ellipse by construction; this
     # is exactly what the pre-fix rotated placement broke.
     for point in (start, end):

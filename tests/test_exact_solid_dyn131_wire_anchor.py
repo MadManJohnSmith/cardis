@@ -36,13 +36,13 @@ from catpart.brep.exact_solid import (
     ExactSolidError,
     FaceGroup,
     FaceSurface,
+    _add_shell,
     _audit_shell_wires,
     _build_edge_curve,
-    _Writer,
-    _emit_shell,
     build_shell_topology,
     extract_closed_components,
 )
+from catpart.brep.step_entities import StepEntityArena
 from catpart.brep.exact_types import ExactStepExport  # noqa: F401  (type context)
 
 Point = tuple[float, float, float]
@@ -275,10 +275,10 @@ class _Tetrahedron:
 def test_shell_wire_audit_passes_a_closed_tetrahedron() -> None:
     topology = _Tetrahedron().topology()
     _audit_shell_wires(topology)
-    writer = _Writer()
-    shell_ref = _emit_shell(writer, topology)
-    assert shell_ref
-    assert any("CLOSED_SHELL" in line for line in writer.lines)
+    arena = StepEntityArena("tetrahedron")
+    shell_ref = _add_shell(arena, topology)
+    assert shell_ref >= 1
+    assert arena.body(shell_ref).startswith("CLOSED_SHELL(")
 
 
 def test_shell_wire_audit_refuses_an_open_loop() -> None:
@@ -296,7 +296,7 @@ def test_shell_wire_audit_refuses_an_open_loop() -> None:
         _audit_shell_wires(broken)
     assert info.value.refusal == "shell-wire-unclosed"
     with pytest.raises(ExactSolidError):
-        _emit_shell(_Writer(), broken)
+        _add_shell(StepEntityArena("broken"), broken)
 
 
 def test_shell_wire_audit_refuses_a_flipped_edge_use() -> None:

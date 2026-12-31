@@ -22,6 +22,7 @@ import pytest
 
 from catpart.brep import graph as G
 from catpart.brep import step_export as S
+from catpart.brep.step_entities import StepEntityArena
 from catpart.geometry import facets, store
 from catpart.geometry.errors import ExportError
 
@@ -1050,9 +1051,13 @@ def test_step_schema_identifiers(cube, step_options):
 def test_cylinder_writer_path_is_exercised_directly():
     # CYLINDRICAL_SURFACE is unreachable through both face modes (F1), but
     # §4.1 pins the entity, so the writer path is tested directly.
-    writer = S._Writer()
-    reference = S._emit_surface(
-        writer,
+    arena = StepEntityArena(
+        point_digits=S.POOL_DIGITS,
+        derived_digits=S.DERIVED_DIGITS,
+        intern=False,
+    )
+    reference = S._add_surface(
+        arena,
         G.SurfaceReading(
             entity="CYLINDRICAL_SURFACE",
             label="candidate",
@@ -1062,10 +1067,11 @@ def test_cylinder_writer_path_is_exercised_directly():
             radius=4.5,
         ),
     )
-    assert reference.startswith("#")
-    assert writer.counts["CYLINDRICAL_SURFACE"] == 1
-    assert writer.counts["AXIS2_PLACEMENT_3D"] == 1
-    assert "CYLINDRICAL_SURFACE('',#4,4.5)" in "\n".join(writer.lines)
+    assert isinstance(reference, int) and reference >= 1
+    counts = arena.counts()
+    assert counts["CYLINDRICAL_SURFACE"] == 1
+    assert counts["AXIS2_PLACEMENT_3D"] == 1
+    assert arena.body(reference) == "CYLINDRICAL_SURFACE('',#4,4.5)"
 
 
 def test_step_never_emits_the_refused_surface_entities(cube, step_options):

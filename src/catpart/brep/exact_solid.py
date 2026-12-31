@@ -92,10 +92,9 @@ from catpart.brep.spline_geometry import (
     surface_normal as _bspline_normal,
 )
 from catpart.brep.step_entities import (
-    _Writer,
-    _real,
+    StepEntityArena,
+    StepEntityError,
     _ref_direction,
-    _step_string,
 )
 
 
@@ -5773,67 +5772,17 @@ def build_shell_topology(
 
 
 # ---------------------------------------------------------------------------
-# STEP writer
+# STEP arena adapters
 # ---------------------------------------------------------------------------
 
 
-def _emit_point(writer: _Writer, position: Point) -> str:
-    coordinates = ",".join(_real(component) for component in position)
-    return writer.add("CARTESIAN_POINT", f"CARTESIAN_POINT('',({coordinates}))")
-
-
-def _emit_direction(writer: _Writer, vector: Point) -> str:
-    unit = _unit(vector)
-    if unit is None:
-        raise ExactSolidError("corner-refit-exceeded", "zero-length STEP direction")
-    coordinates = ",".join(_real(component) for component in unit)
-    return writer.add("DIRECTION", f"DIRECTION('',({coordinates}))")
-
-
-def _emit_placement(
-    writer: _Writer,
+def _add_revolution_profile(
+    arena: StepEntityArena,
+    profile: Mapping[str, Any],
     origin: Point,
     axis: Point,
-    reference: Point | None = None,
-) -> str:
-    """Emit an ``AXIS2_PLACEMENT_3D``.
-
-    The reference direction is free for a PLANE or CYLINDRICAL_SURFACE,
-    but an ``ELLIPSE`` is parameterized from its placement's X axis: its
-    major axis.  Passing the conic reference here is what keeps the
-    emitted ellipse the one the chain vertices lie on (a near-tangent
-    plane/cylinder can have a ``10^5``-mm major axis, so an arbitrary
-    reference frame put every vertex far off the emitted ellipse and
-    inflated whole solids).
-    """
-    point_ref = _emit_point(writer, origin)
-    axis_ref = _emit_direction(writer, axis)
-    if reference is None:
-        reference_unit = _ref_direction(axis)
-    else:
-        axis_unit = _unit(axis)
-        if axis_unit is None:
-            raise ExactSolidError(
-                "corner-refit-exceeded", "zero-length placement axis"
-            )
-        reference_unit = _unit(
-            _sub(reference, _scale(axis_unit, _dot(axis_unit, reference)))
-        )
-        if reference_unit is None:
-            raise ExactSolidError(
-                "corner-refit-exceeded", "zero-length conic reference direction"
-            )
-    reference_ref = _emit_direction(writer, reference_unit)
-    return writer.add(
-        "AXIS2_PLACEMENT_3D",
-        f"AXIS2_PLACEMENT_3D('',{point_ref},{axis_ref},{reference_ref})",
-    )
-
-
-def _emit_revolution_profile(
-    writer: _Writer, profile: Mapping[str, Any], origin: Point, axis: Point
-) -> str:
-    """Emit the meridian generatrix in world coordinates."""
+) -> int:
+    """Add the meridian generatrix in world coordinates to ``arena``."""
     reference = _ref_direction(axis)
     kind = profile.get("kind")
     if kind == "line":
@@ -5854,12 +5803,10 @@ def _emit_revolution_profile(
                 "revolution-profile-degenerate",
                 "revolution line profile has a zero direction",
             )
-        point_ref = _emit_point(writer, start)
-        direction_ref = _emit_direction(writer, unit_direction)
-        vector_ref = writer.add(
-            "VECTOR", f"VECTOR('',{direction_ref},{_real(length)})"
-        )
-        return writer.add("LINE", f"LINE('',{point_ref},{vector_ref})")
+        try:
+            return arena.line(start, unit_direction, length)
+        except StepEntityError as exc:
+            raise ExactSolidError("revolution-profile-degenerate", str(exc)) from exc
     if kind == "circle":
         local_center = profile["center"]
         radius = float(profile["radius"])
@@ -5873,49 +5820,24 @@ def _emit_revolution_profile(
                 "revolution-profile-degenerate",
                 "revolution profile plane is degenerate",
             )
-        placement = _emit_placement(writer, center, normal, reference)
-        return writer.add(
-            "CIRCLE", f"CIRCLE('',{placement},{_real(radius)})"
-        )
+        try:
+            return arena.circle(center, normal, radius, reference)
+        except StepEntityError as exc:
+            raise ExactSolidError("revolution-profile-degenerate", str(exc)) from exc
     if kind == "bspline":
         points = _profile_world_control_points(profile, origin, axis)
-        point_refs = [_emit_point(writer, point) for point in points]
-        multiplicities = ",".join(
-            str(int(value)) for value in profile["multiplicities"]
-        )
-        knots = ",".join(_real(float(value)) for value in profile["knots"])
-        return writer.add(
-            "B_SPLINE_CURVE_WITH_KNOTS",
-            f"B_SPLINE_CURVE_WITH_KNOTS('',{int(profile['degree'])},"
-            f"({','.join(point_refs)}),.UNSPECIFIED.,.F.,.F.,"
-            f"({multiplicities}),({knots}),.UNSPECIFIED.)",
-        )
+        try:
+            return arena.b_spline_curve_with_knots(
+                int(profile["degree"]),
+                points,
+                profile["multiplicities"],
+                profile["knots"],
+            )
+        except StepEntityError as exc:
+            raise ExactSolidError("revolution-profile-degenerate", str(exc)) from exc
     raise ExactSolidError(
         "revolution-profile-degenerate",
         f"unsupported revolution profile kind {kind!r}",
-    )
-
-
-_SURFACE_FORM_ENUM = {
-    "planar": ".PLANAR.",
-    "cylindrical": ".CYLINDRICAL.",
-    "conical": ".CONICAL.",
-    "spherical": ".SPHERICAL.",
-    "toroidal": ".TOROIDAL.",
-    "general": ".UNSPECIFIED.",
-    "unspecified": ".UNSPECIFIED.",
-}
-
-
-def _emit_axis1_placement(
-    writer: _Writer, origin: Point, axis: Point
-) -> str:
-    """Emit the ``AXIS1_PLACEMENT`` STEP requires for a revolution axis."""
-    point_ref = _emit_point(writer, origin)
-    axis_ref = _emit_direction(writer, axis)
-    return writer.add(
-        "AXIS1_PLACEMENT",
-        f"AXIS1_PLACEMENT('',{point_ref},{axis_ref})",
     )
 
 
@@ -6000,128 +5922,52 @@ def _sphere_axis(face: FaceTopology, topology: ShellTopology) -> Point:
     return max(SPHERE_AXES, key=clearance)
 
 
-def _emit_surface(
-    writer: _Writer,
+def _add_surface(
+    arena: StepEntityArena,
     surface: FaceSurface,
     seam: Point | None = None,
     sphere_axis: Point = SPHERE_AXES[0],
-) -> str:
-    """Emit the surface of one ``ADVANCED_FACE``.
+) -> int:
+    """Add the surface of one ``ADVANCED_FACE`` to ``arena``.
 
     ``seam`` is the placement X axis of a cylinder (``None``: the default).
     """
-    if surface.entity == "PLANE":
-        normal, offset = _plane_equation(surface)
-        # STEP's PLANE passes through the AXIS2_PLACEMENT_3D location;
-        # ``n . x = offset`` gives ``offset * n`` as that point.  Using
-        # ``-offset * n`` (the convention for ``n . x + d = 0``) would
-        # move every face by twice its signed distance from the origin.
-        origin = _scale(normal, offset)
-        placement = _emit_placement(writer, origin, normal)
-        return writer.add("PLANE", f"PLANE('',{placement})")
-    if surface.entity == "CYLINDRICAL_SURFACE":
-        origin, axis, radius = _cylinder_equation(surface)
-        placement = _emit_placement(writer, origin, axis, seam)
-        return writer.add(
-            "CYLINDRICAL_SURFACE",
-            f"CYLINDRICAL_SURFACE('',{placement},{_real(radius)})",
-        )
-    if surface.entity == "CONICAL_SURFACE":
-        origin, axis, radius, semi_angle = _cone_equation(surface)
-        if radius <= 0.0:
-            # AP214's radius is a positive length; a fitted apex origin
-            # (radius exactly zero) is the same infinite cone seen from
-            # one reference plane farther along the axis.
-            shift = 1.0 / math.tan(semi_angle)
-            origin = _add(origin, _scale(axis, shift))
-            radius = 1.0
-        placement = _emit_placement(writer, origin, axis)
-        return writer.add(
-            "CONICAL_SURFACE",
-            f"CONICAL_SURFACE('',{placement},{_real(radius)},"
-            f"{_real(semi_angle)})",
-        )
-    if surface.entity == "SPHERICAL_SURFACE":
-        center, radius = _sphere_equation(surface)
-        # Any placement axis is a valid sphere parameterization.
-        placement = _emit_placement(writer, center, sphere_axis)
-        return writer.add(
-            "SPHERICAL_SURFACE",
-            f"SPHERICAL_SURFACE('',{placement},{_real(radius)})",
-        )
-    if surface.entity == "TOROIDAL_SURFACE":
-        origin, axis, major, minor = _torus_equation(surface)
-        placement = _emit_placement(writer, origin, axis)
-        return writer.add(
-            "TOROIDAL_SURFACE",
-            f"TOROIDAL_SURFACE('',{placement},{_real(major)},"
-            f"{_real(minor)})",
-        )
-    if surface.entity == "SURFACE_OF_REVOLUTION":
-        params = surface.params
-        origin = tuple(float(value) for value in params["origin"])
-        axis = tuple(float(value) for value in params["axis"])
-        profile = params["profile"]
-        placement = _emit_axis1_placement(writer, origin, axis)
-        curve = _emit_revolution_profile(writer, profile, origin, axis)
-        # Part 21 lists the inherited ``swept_curve`` before the
-        # subtype's own ``axis_position`` (the order CATIA writes).
-        return writer.add(
-            "SURFACE_OF_REVOLUTION",
-            f"SURFACE_OF_REVOLUTION('',{curve},{placement})",
-        )
-    if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-        params = surface.params
-        u_degree = int(params["u_degree"])
-        v_degree = int(params["v_degree"])
-        grid = [
-            [_emit_point(writer, tuple(float(value) for value in point)) for point in row]
-            for row in params["control_points"]
-        ]
-        grid_text = "(" + ",".join(
-            "(" + ",".join(point for point in row) + ")" for row in grid
-        ) + ")"
-        u_mults = "(" + ",".join(
-            str(int(value)) for value in params["u_multiplicities"]
-        ) + ")"
-        v_mults = "(" + ",".join(
-            str(int(value)) for value in params["v_multiplicities"]
-        ) + ")"
-        u_knots = "(" + ",".join(
-            _real(float(value)) for value in params["u_knots"]
-        ) + ")"
-        v_knots = "(" + ",".join(
-            _real(float(value)) for value in params["v_knots"]
-        ) + ")"
-        form_name = params.get("surface_form")
-        form = _SURFACE_FORM_ENUM.get(
-            str(form_name).lower() if form_name else "", ".UNSPECIFIED."
-        )
-        u_closed = ".T." if params.get("u_closed") else ".F."
-        v_closed = ".T." if params.get("v_closed") else ".F."
-        weights = params.get("weights")
-        if weights is None:
-            return writer.add(
-                "B_SPLINE_SURFACE_WITH_KNOTS",
-                f"B_SPLINE_SURFACE_WITH_KNOTS('',{u_degree},{v_degree},"
-                f"{grid_text},{form},{u_closed},{v_closed},.F.,"
-                f"{u_mults},{v_mults},{u_knots},{v_knots},.UNSPECIFIED.)",
-            )
-        weights_text = "(" + ",".join(
-            "(" + ",".join(_real(float(value)) for value in row) + ")"
-            for row in weights
-        ) + ")"
-        return writer.add(
-            "B_SPLINE_SURFACE_WITH_KNOTS",
-            "( BOUNDED_SURFACE() "
-            f"B_SPLINE_SURFACE({u_degree},{v_degree},{grid_text},"
-            f"{form},{u_closed},{v_closed},.F.) "
-            f"B_SPLINE_SURFACE_WITH_KNOTS({u_mults},{v_mults},"
-            f"{u_knots},{v_knots},.UNSPECIFIED.) "
-            "GEOMETRIC_REPRESENTATION_ITEM() "
-            f"RATIONAL_B_SPLINE_SURFACE({weights_text}) "
-            "REPRESENTATION_ITEM('') SURFACE() )",
-        )
+    try:
+        if surface.entity == "PLANE":
+            normal, offset = _plane_equation(surface)
+            # STEP's PLANE passes through the AXIS2_PLACEMENT_3D location;
+            # ``n . x = offset`` gives ``offset * n`` as that point.
+            origin = _scale(normal, offset)
+            return arena.plane(origin, normal)
+        if surface.entity == "CYLINDRICAL_SURFACE":
+            origin, axis, radius = _cylinder_equation(surface)
+            return arena.cylindrical_surface(origin, axis, radius, seam)
+        if surface.entity == "CONICAL_SURFACE":
+            origin, axis, radius, semi_angle = _cone_equation(surface)
+            if radius <= 0.0:
+                # AP214's radius is a positive length; a fitted apex origin
+                # (radius exactly zero) is the same infinite cone seen from
+                # one reference plane farther along the axis.
+                shift = 1.0 / math.tan(semi_angle)
+                origin = _add(origin, _scale(axis, shift))
+                radius = 1.0
+            return arena.conical_surface(origin, axis, radius, semi_angle)
+        if surface.entity == "SPHERICAL_SURFACE":
+            center, radius = _sphere_equation(surface)
+            return arena.spherical_surface(center, radius, sphere_axis)
+        if surface.entity == "TOROIDAL_SURFACE":
+            origin, axis, major, minor = _torus_equation(surface)
+            return arena.toroidal_surface(origin, axis, major, minor)
+        if surface.entity == "SURFACE_OF_REVOLUTION":
+            params = surface.params
+            origin = tuple(float(value) for value in params["origin"])
+            axis = tuple(float(value) for value in params["axis"])
+            curve = _add_revolution_profile(arena, params["profile"], origin, axis)
+            return arena.surface_of_revolution(origin, axis, curve)
+        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+            return arena.b_spline_surface_with_knots(surface.params)
+    except (StepEntityError, ValueError) as exc:
+        raise ExactSolidError("corner-refit-exceeded", str(exc)) from exc
     raise ExactSolidError(
         "unsupported-surface",
         f"{surface.entity!r}: the exact emitter supports PLANE, "
@@ -6130,89 +5976,59 @@ def _emit_surface(
     )
 
 
-def _emit_curve_geometry(
-    writer: _Writer, curve: EdgeCurveGeometry
-) -> str:
-    """Emit the 3D curve of an ``EDGE_CURVE`` (no pcurves)."""
-    if curve.kind == "LINE":
-        if curve.direction is None:
-            raise ExactSolidError(
-                "corner-refit-exceeded", "line edge has no direction"
+def _add_curve_geometry(
+    arena: StepEntityArena, curve: EdgeCurveGeometry
+) -> int:
+    """Add the 3D curve of an ``EDGE_CURVE`` (no pcurves) to ``arena``."""
+    try:
+        if curve.kind == "LINE":
+            if curve.direction is None:
+                raise ExactSolidError(
+                    "corner-refit-exceeded", "line edge has no direction"
+                )
+            length = _norm(_sub(curve.end, curve.start))
+            if length <= 0.0:
+                raise ExactSolidError(
+                    "corner-refit-exceeded", "line edge has zero length"
+                )
+            return arena.line(curve.start, curve.direction, length)
+        if curve.kind in {"CIRCLE", "ELLIPSE"}:
+            if (
+                curve.center is None
+                or curve.axis is None
+                or curve.reference is None
+                or curve.semi_axis_1 is None
+            ):
+                raise ExactSolidError(
+                    "corner-refit-exceeded", f"{curve.kind} edge is incomplete"
+                )
+            if curve.kind == "CIRCLE":
+                return arena.circle(
+                    curve.center, curve.axis, curve.semi_axis_1, curve.reference
+                )
+            if curve.semi_axis_2 is None:
+                raise ExactSolidError(
+                    "corner-refit-exceeded", "ELLIPSE edge has no minor axis"
+                )
+            return arena.ellipse(
+                curve.center,
+                curve.axis,
+                curve.semi_axis_1,
+                curve.semi_axis_2,
+                curve.reference,
             )
-        length = _norm(_sub(curve.end, curve.start))
-        if length <= 0.0:
-            raise ExactSolidError(
-                "corner-refit-exceeded", "line edge has zero length"
+        if curve.kind == "B_SPLINE":
+            return arena.b_spline_curve_with_knots(
+                curve.degree,
+                curve.control_points,
+                curve.multiplicities,
+                curve.knots,
             )
-        direction_ref = _emit_direction(writer, curve.direction)
-        vector_ref = writer.add(
-            "VECTOR", f"VECTOR('',{direction_ref},{_real(length)})"
-        )
-        point_ref = _emit_point(writer, curve.start)
-        return writer.add("LINE", f"LINE('',{point_ref},{vector_ref})")
-    if curve.kind in {"CIRCLE", "ELLIPSE"}:
-        if (
-            curve.center is None
-            or curve.axis is None
-            or curve.reference is None
-            or curve.semi_axis_1 is None
-        ):
-            raise ExactSolidError(
-                "corner-refit-exceeded", f"{curve.kind} edge is incomplete"
-            )
-        # An ELLIPSE is parameterized from the placement's X axis; use
-        # its major direction so the emitted conic is the chain's one.
-        placement = _emit_placement(
-            writer, curve.center, curve.axis, curve.reference
-        )
-        if curve.kind == "CIRCLE":
-            return writer.add(
-                "CIRCLE",
-                f"CIRCLE('',{placement},{_real(curve.semi_axis_1)})",
-            )
-        if curve.semi_axis_2 is None:
-            raise ExactSolidError(
-                "corner-refit-exceeded", "ELLIPSE edge has no minor axis"
-            )
-        return writer.add(
-            "ELLIPSE",
-            f"ELLIPSE('',{placement},{_real(curve.semi_axis_1)},"
-            f"{_real(curve.semi_axis_2)})",
-        )
-    if curve.kind == "B_SPLINE":
-        point_refs = [
-            _emit_point(writer, point) for point in curve.control_points
-        ]
-        multiplicities = ",".join(
-            str(int(value)) for value in curve.multiplicities
-        )
-        knots = ",".join(_real(value) for value in curve.knots)
-        return writer.add(
-            "B_SPLINE_CURVE_WITH_KNOTS",
-            f"B_SPLINE_CURVE_WITH_KNOTS('',{curve.degree},"
-            f"({','.join(point_refs)}),.UNSPECIFIED.,.F.,.F.,"
-            f"({multiplicities}),({knots}),.UNSPECIFIED.)",
-        )
+    except StepEntityError as exc:
+        raise ExactSolidError("corner-refit-exceeded", str(exc)) from exc
     raise ExactSolidError(
         "edge-spline-exceeded",
         f"{curve.kind}: no edge curve emitter",
-    )
-
-
-def _emit_edge_curve(
-    writer: _Writer,
-    edge: EdgeTopology,
-    curve: EdgeCurveGeometry,
-    vertex_refs: Mapping[int, str],
-    point_refs: Mapping[int, str],
-) -> str:
-    del point_refs  # line geometry now carries its own CARTESIAN_POINT
-    geometry_ref = _emit_curve_geometry(writer, curve)
-    sense = ".T." if curve.same_sense else ".F."
-    return writer.add(
-        "EDGE_CURVE",
-        f"EDGE_CURVE('',{vertex_refs[edge.start]},{vertex_refs[edge.end]},"
-        f"{geometry_ref},{sense})",
     )
 
 
@@ -6267,31 +6083,17 @@ def _audit_shell_wires(topology: ShellTopology) -> None:
             )
 
 
-def _emit_sphere_seam_bound(writer: _Writer, surface: FaceSurface) -> str:
-    """The meridian seam loop of a closed sphere face (N-473).
-
-    ``_emit_surface`` places a sphere on +Z with +X as its reference, so
-    its u = 0 seam is the half circle in the XZ plane through +X.  The
-    circle's axis is -Y, which runs it from the south pole (t = -pi/2)
-    through +X (t = 0) to the north pole (t = pi/2).
-    """
+def _add_sphere_seam_bound(arena: StepEntityArena, surface: FaceSurface) -> int:
+    """The meridian seam loop of a closed sphere face (N-473)."""
     center, radius = _sphere_equation(surface)
-    south = _emit_point(writer, (center[0], center[1], center[2] - radius))
-    north = _emit_point(writer, (center[0], center[1], center[2] + radius))
-    south_ref = writer.add("VERTEX_POINT", f"VERTEX_POINT('',{south})")
-    north_ref = writer.add("VERTEX_POINT", f"VERTEX_POINT('',{north})")
-    placement = _emit_placement(
-        writer, center, (0.0, -1.0, 0.0), (1.0, 0.0, 0.0)
+    south = (center[0], center[1], center[2] - radius)
+    north = (center[0], center[1], center[2] + radius)
+    circle = arena.circle(center, (0.0, -1.0, 0.0), radius, (1.0, 0.0, 0.0))
+    edge = arena.edge_curve(south, north, circle, same_sense=True)
+    loop = arena.edge_loop(
+        (arena.oriented_edge(edge, True), arena.oriented_edge(edge, False))
     )
-    circle = writer.add("CIRCLE", f"CIRCLE('',{placement},{_real(radius)})")
-    edge = writer.add(
-        "EDGE_CURVE",
-        f"EDGE_CURVE('',{south_ref},{north_ref},{circle},.T.)",
-    )
-    forward = writer.add("ORIENTED_EDGE", f"ORIENTED_EDGE('',*,*,{edge},.T.)")
-    backward = writer.add("ORIENTED_EDGE", f"ORIENTED_EDGE('',*,*,{edge},.F.)")
-    loop = writer.add("EDGE_LOOP", f"EDGE_LOOP('',({forward},{backward}))")
-    return writer.add("FACE_OUTER_BOUND", f"FACE_OUTER_BOUND('',{loop},.T.)")
+    return arena.face_outer_bound(loop, orientation=True)
 
 
 def _rims_through_touching_vertices(
@@ -6326,11 +6128,11 @@ def _rims_through_touching_vertices(
     return result
 
 
-def _emit_shell(
-    writer: _Writer,
+def _add_shell(
+    arena: StepEntityArena,
     topology: ShellTopology,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
-) -> str:
+) -> int:
     _audit_shell_wires(topology)
     face_by_index = {face.index: face for face in topology.faces}
     curves: list[EdgeCurveGeometry] = []
@@ -6350,69 +6152,56 @@ def _emit_shell(
 
     curves = _rims_through_touching_vertices(topology, curves)
 
-    vertex_refs: dict[int, str] = {}
-    point_refs: dict[int, str] = {}
+    vertex_refs: dict[int, int] = {}
     for corner in sorted(topology.positions):
         if corner not in topology.corners:
             continue
-        point_ref = _emit_point(writer, topology.positions[corner])
-        point_refs[corner] = point_ref
-        vertex_refs[corner] = writer.add(
-            "VERTEX_POINT", f"VERTEX_POINT('',{point_ref})"
-        )
-    edge_refs: list[str] = []
+        vertex_refs[corner] = arena.vertex_point(topology.positions[corner])
+    edge_refs: list[int] = []
     for edge, curve in zip(topology.edges, curves):
+        curve_ref = _add_curve_geometry(arena, curve)
         edge_refs.append(
-            _emit_edge_curve(writer, edge, curve, vertex_refs, point_refs)
+            arena.edge_curve(
+                vertex_refs[edge.start],
+                vertex_refs[edge.end],
+                curve_ref,
+                same_sense=curve.same_sense,
+            )
         )
 
-    face_refs: list[str] = []
+    face_refs: list[int] = []
     for face in topology.faces:
-        surface_ref = _emit_surface(
-            writer,
+        surface_ref = _add_surface(
+            arena,
             face.surface,
             _seam_reference(face, topology),
             _sphere_axis(face, topology),
         )
-        bounds: list[str] = []
+        bounds: list[int] = []
         if not face.loops and face.surface.entity == "SPHERICAL_SURFACE":
-            bounds.append(_emit_sphere_seam_bound(writer, face.surface))
+            bounds.append(_add_sphere_seam_bound(arena, face.surface))
         for loop in face.loops:
-            oriented_refs: list[str] = []
-            for edge_index, forward in loop.edge_uses:
-                sense = ".T." if forward else ".F."
-                oriented_refs.append(
-                    writer.add(
-                        "ORIENTED_EDGE",
-                        f"ORIENTED_EDGE('',*,*,{edge_refs[edge_index]},{sense})",
-                    )
-                )
-            loop_ref = writer.add(
-                "EDGE_LOOP", f"EDGE_LOOP('',({','.join(oriented_refs)}))"
-            )
-            bound_kind = "FACE_OUTER_BOUND" if loop.is_outer else "FACE_BOUND"
-            bounds.append(
-                writer.add(
-                    bound_kind,
-                    f"{bound_kind}('',{loop_ref},.T.)",
-                )
-            )
-        provenance = face.surface.provenance
-        name = (
-            f"face[{face.face_id}] {provenance} "
-            f"rms={face.surface.rms_mm:.6g} max={face.surface.max_mm:.6g}"
-        )
-        sense = ".T." if face.same_sense else ".F."
+            oriented_refs = [
+                arena.oriented_edge(edge_refs[edge_index], forward)
+                for edge_index, forward in loop.edge_uses
+            ]
+            loop_ref = arena.edge_loop(oriented_refs)
+            if loop.is_outer:
+                bounds.append(arena.face_outer_bound(loop_ref, orientation=True))
+            else:
+                bounds.append(arena.face_bound(loop_ref, orientation=True))
         face_refs.append(
-            writer.add(
-                "ADVANCED_FACE",
-                f"ADVANCED_FACE('{_step_string(name)}',"
-                f"({','.join(bounds)}),{surface_ref},{sense})",
+            arena.advanced_face(
+                face.face_id,
+                face.surface.provenance,
+                bounds,
+                surface_ref,
+                same_sense=face.same_sense,
+                rms_mm=face.surface.rms_mm,
+                max_mm=face.surface.max_mm,
             )
         )
-    return writer.add(
-        "CLOSED_SHELL", f"CLOSED_SHELL('',({','.join(face_refs)}))"
-    )
+    return arena.closed_shell(face_refs)
 
 
 def _make_export(
@@ -7241,7 +7030,12 @@ def _render_data(
                     _validate_curved_fit(points, face, surface)
     chord_tol = _chord_volume_tolerance(solids, points, surface_map)
     has_curved = chord_tol > 1e-6
-    writer = _Writer()
+    arena = StepEntityArena(
+        part_name,
+        uncertainty_mm=uncertainty_mm,
+        length_unit=length_unit,
+        intern=False,
+    )
     annotations: list[str] = [
         f"units: caller-supplied {length_unit} (U2 0/108)",
         "uncertainty: "
@@ -7254,70 +7048,8 @@ def _render_data(
             f"curved-surface chord volume bound: {chord_tol:.6g} (relative)"
         )
 
-    # Product structure, always emitted even for the fallback contract.
-    application_context = writer.add(
-        "APPLICATION_CONTEXT", "APPLICATION_CONTEXT('automotive design')"
-    )
-    writer.add(
-        "APPLICATION_PROTOCOL_DEFINITION",
-        "APPLICATION_PROTOCOL_DEFINITION('international standard',"
-        f"'automotive_design',2000,{application_context})",
-    )
-    product_context = writer.add(
-        "PRODUCT_CONTEXT",
-        f"PRODUCT_CONTEXT('',{application_context},'mechanical')",
-    )
-    product = writer.add(
-        "PRODUCT",
-        f"PRODUCT('{_step_string(part_name)}','{_step_string(part_name)}','',"
-        f"({product_context}))",
-    )
-    formation = writer.add(
-        "PRODUCT_DEFINITION_FORMATION",
-        f"PRODUCT_DEFINITION_FORMATION('','',{product})",
-    )
-    definition_context = writer.add(
-        "PRODUCT_DEFINITION_CONTEXT",
-        f"PRODUCT_DEFINITION_CONTEXT('part definition',{application_context},'design')",
-    )
-    definition = writer.add(
-        "PRODUCT_DEFINITION",
-        f"PRODUCT_DEFINITION('design','',{formation},{definition_context})",
-    )
-    definition_shape = writer.add(
-        "PRODUCT_DEFINITION_SHAPE",
-        f"PRODUCT_DEFINITION_SHAPE('','',{definition})",
-    )
-
-    length_unit_ref = writer.add(
-        "LENGTH_UNIT",
-        "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))",
-    )
-    angle_unit_ref = writer.add(
-        "PLANE_ANGLE_UNIT",
-        "(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))",
-    )
-    solid_angle_unit_ref = writer.add(
-        "SOLID_ANGLE_UNIT",
-        "(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())",
-    )
-    uncertainty_ref = writer.add(
-        "UNCERTAINTY_MEASURE_WITH_UNIT",
-        "UNCERTAINTY_MEASURE_WITH_UNIT("
-        f"LENGTH_MEASURE({_real(uncertainty_mm, 6)}),{length_unit_ref},"
-        "'distance_accuracy_value','confusion accuracy')",
-    )
-    representation_context = writer.add(
-        "GEOMETRIC_REPRESENTATION_CONTEXT",
-        "(GEOMETRIC_REPRESENTATION_CONTEXT(3)"
-        f"GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT(({uncertainty_ref}))"
-        f"GLOBAL_UNIT_ASSIGNED_CONTEXT(({length_unit_ref},{angle_unit_ref},"
-        f"{solid_angle_unit_ref}))REPRESENTATION_CONTEXT('',''))",
-    )
-
     emitted_faces: list[FaceSurface] = []
     shell_count = 0
-    solid_refs: list[str] = []
     next_face_id = max(surface_map, default=-1) + 1
     for solid_index, solid in enumerate(solids):
         outer_groups, outer_surfaces, next_face_id = (
@@ -7329,7 +7061,7 @@ def _render_data(
             points, outer_groups, outer_surfaces
         )
         emitted_faces.extend(face.surface for face in outer_topology.faces)
-        shell_refs = [_emit_shell(writer, outer_topology, store_circles)]
+        shell_refs = [_add_shell(arena, outer_topology, store_circles)]
         shell_count += 1
         for void in solid.voids:
             void_groups, void_surfaces, next_face_id = (
@@ -7341,29 +7073,12 @@ def _render_data(
                 points, void_groups, void_surfaces
             )
             emitted_faces.extend(face.surface for face in void_topology.faces)
-            shell_refs.append(_emit_shell(writer, void_topology, store_circles))
+            shell_refs.append(_add_shell(arena, void_topology, store_circles))
             shell_count += 1
         if solid.voids:
-            oriented = [
-                writer.add(
-                    "ORIENTED_CLOSED_SHELL",
-                    f"ORIENTED_CLOSED_SHELL('',*,{shell_ref},.F.)",
-                )
-                for shell_ref in shell_refs[1:]
-            ]
-            solid_refs.append(
-                writer.add(
-                    "BREP_WITH_VOIDS",
-                    f"BREP_WITH_VOIDS('',{shell_refs[0]},({','.join(oriented)}))",
-                )
-            )
+            arena.brep_with_voids(shell_refs[0], shell_refs[1:])
         else:
-            solid_refs.append(
-                writer.add(
-                    "MANIFOLD_SOLID_BREP",
-                    f"MANIFOLD_SOLID_BREP('',{shell_refs[0]})",
-                )
-            )
+            arena.manifold_solid_brep(shell_refs[0])
         annotations.append(
             f"solid[{solid_index}]: outer={solid.outer.component_id} "
             f"voids={len(solid.voids)} "
@@ -7373,17 +7088,6 @@ def _render_data(
             f"solid[{solid_index}] refit max={outer_topology.max_refit_mm:.6g} mm "
             f"edge max={outer_topology.max_edge_deviation_mm:.6g} mm"
         )
-
-    axis_ref = _emit_placement(writer, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
-    representation = writer.add(
-        "ADVANCED_BREP_SHAPE_REPRESENTATION",
-        "ADVANCED_BREP_SHAPE_REPRESENTATION('',"
-        f"({','.join([*solid_refs, axis_ref])}),{representation_context})",
-    )
-    writer.add(
-        "SHAPE_DEFINITION_REPRESENTATION",
-        f"SHAPE_DEFINITION_REPRESENTATION({definition_shape},{representation})",
-    )
 
     if has_revolution or has_bspline:
         surfaces = ["PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE"]
@@ -7425,28 +7129,14 @@ def _render_data(
             f"catpart exact solid; length_unit={length_unit} is caller-supplied "
             "(U2 0/108); PLANE-only B-Rep emitted by cp-06"
         )
-    lines = [
-        "ISO-10303-21;",
-        "HEADER;",
-        f"FILE_DESCRIPTION(('{_step_string(description)}'),'2;1');",
-        "FILE_NAME("
-        f"'{_step_string(part_name)}.stp','',('catpart'),('catpart'),"
-        "'catpart exact solid','CARDIS','');",
-        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
-        "ENDSEC;",
-        "DATA;",
-        *writer.lines,
-        "ENDSEC;",
-        "END-ISO-10303-21;",
-    ]
-    text = "\n".join(lines) + "\n"
+    text = arena.render(description=description, compact=True)
     annotations.append(
         f"faces={sum(len(solid.outer.faces) for solid in solids)} "
         f"solids={len(solids)}"
     )
     return _make_export(
         text=text,
-        entity_counts=dict(writer.counts),
+        entity_counts=arena.counts(),
         annotations=tuple(annotations),
         refusal=None,
         faces=tuple(emitted_faces),

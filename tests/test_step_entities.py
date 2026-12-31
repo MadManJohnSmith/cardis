@@ -40,7 +40,6 @@ _spec.loader.exec_module(esv)
 from catpart.brep.step_entities import (  # noqa: E402
     StepEntityArena,
     StepEntityError,
-    _Writer,
     _real,
     _ref_direction,
     _step_string,
@@ -131,25 +130,70 @@ class _Edges:
 
 
 def test_shared_writer_add_comment_and_counts() -> None:
-    writer = _Writer()
-    first = writer.add("CARTESIAN_POINT", "CARTESIAN_POINT('',(0.,0.,0.))")
-    writer.comment("separator")
-    second = writer.add("DIRECTION", "DIRECTION('',(0.,0.,1.))")
-    third = writer.add("CARTESIAN_POINT", "CARTESIAN_POINT('',(1.,0.,0.))")
+    arena = StepEntityArena(
+        "subset_part",
+        length_unit="CM",
+        point_digits=9,
+        derived_digits=12,
+        intern=False,
+    )
+    arena.comment("UNIT: caller-supplied CM")
+    p1 = arena.cartesian_point((0.123456789123456, 0.0, 0.0))
+    p2 = arena.cartesian_point((0.123456789123456, 0.0, 0.0))
+    assert p1 != p2
+    assert arena.body(p1) == "CARTESIAN_POINT('',(0.123456789,0.,0.))"
 
-    assert first == "#1"
-    assert second == "#2"
-    assert third == "#3"
-    assert writer.lines == [
-        "#1=CARTESIAN_POINT('',(0.,0.,0.));",
-        "/* separator */",
-        "#2=DIRECTION('',(0.,0.,1.));",
-        "#3=CARTESIAN_POINT('',(1.,0.,0.));",
-    ]
-    assert writer.counts["CARTESIAN_POINT"] == 2
-    assert writer.counts["DIRECTION"] == 1
-    assert writer.counts["PLANE"] == 0
-    assert dict(writer.counts) == {"CARTESIAN_POINT": 2, "DIRECTION": 1}
+    surf = arena.plane((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), point_digits=12)
+    edge = arena.edge_curve(
+        arena.vertex_point(p1),
+        arena.vertex_point(p2),
+        arena.line(p1, (1.0, 0.0, 0.0), 1.5),
+    )
+    loop = arena.edge_loop([arena.oriented_edge(edge)])
+    face = arena.advanced_face(
+        None, None, [arena.face_outer_bound(loop)], surf, name="facet[0] derived_from face[0]"
+    )
+    outer = arena.closed_shell([face])
+    inner = arena.closed_shell([face])
+    arena.brep_with_voids(outer, [inner], oriented_voids=False)
+
+    text = arena.render(
+        description="subset test",
+        file_name="custom",
+        time_stamp="2026-01-01T00:00:00",
+        schema="AP203",
+        product_structure=False,
+        preprocessor="catpart brep graph",
+        originating_system="catpart",
+        compact=True,
+    )
+    assert "FILE_DESCRIPTION(('subset test'),'2;1');" in text
+    assert "FILE_NAME('custom','2026-01-01T00:00:00'" in text
+    assert "FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));" in text
+    assert "/* UNIT: caller-supplied CM */" in text
+    assert "SI_UNIT(.CENTI.,.METRE.)" in text
+    assert "ORIENTED_CLOSED_SHELL" not in text
+    assert "PRODUCT(" not in text
+    assert "#1=CARTESIAN_POINT(" in text
+    counts = arena.counts()
+    assert counts["LENGTH_UNIT"] == 1
+    assert counts["GEOMETRIC_REPRESENTATION_CONTEXT"] == 1
+    assert counts["UNCERTAINTY_MEASURE_WITH_UNIT"] == 1
+    assert counts["BREP_WITH_VOIDS"] == 1
+
+
+def test_arena_compound_context_counts_in_ap214_mode() -> None:
+    arena = StepEntityArena("ap214_counts", length_unit="M")
+    surface = arena.plane((0, 0, 0), (0, 0, 1))
+    _solid_text(arena, [_face(arena, surface)])
+    counts = arena.counts()
+    assert counts["LENGTH_UNIT"] == 1
+    assert counts["PLANE_ANGLE_UNIT"] == 1
+    assert counts["SOLID_ANGLE_UNIT"] == 1
+    assert counts["GEOMETRIC_REPRESENTATION_CONTEXT"] == 1
+    assert counts["UNCERTAINTY_MEASURE_WITH_UNIT"] == 1
+    assert counts["ADVANCED_BREP_SHAPE_REPRESENTATION"] == 1
+    assert counts["PRODUCT_RELATED_PRODUCT_CATEGORY"] == 1
 
 
 def test_shared_real_formatting() -> None:

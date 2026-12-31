@@ -35,7 +35,6 @@ The module stays stdlib + ``catpart.*`` only (``test_import_hygiene``).
 from __future__ import annotations
 
 import math
-from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -71,6 +70,20 @@ _CURVE_FORMS: dict[str, str] = {
     "hyperbolic_arc": ".HYPERBOLIC_ARC.",
     "general": ".UNSPECIFIED.",
     "unspecified": ".UNSPECIFIED.",
+}
+
+
+#: STEP ``SI_UNIT`` suffixes by caller-supplied length unit.
+_UNIT_ENTITIES: dict[str, str] = {
+    "MM": "(.MILLI.,.METRE.)",
+    "CM": "(.CENTI.,.METRE.)",
+    "M": "($,.METRE.)",
+}
+
+#: STEP ``FILE_SCHEMA`` identifiers by schema name.
+_SCHEMA_IDENTIFIERS: dict[str, str] = {
+    "AP214": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+    "AP203": "CONFIG_CONTROL_DESIGN",
 }
 
 
@@ -149,25 +162,6 @@ def _ref_direction(axis: Point) -> Point:
     return reference if reference is not None else (1.0, 0.0, 0.0)
 
 
-class _Writer:
-    """Deterministic instance numbering in emission order."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-        self.counts: Counter[str] = Counter()
-        self._next = 1
-
-    def add(self, entity_type: str, body: str) -> str:
-        reference = f"#{self._next}"
-        self._next += 1
-        self.lines.append(f"{reference}={body};")
-        self.counts[entity_type] += 1
-        return reference
-
-    def comment(self, text: str) -> None:
-        self.lines.append(f"/* {text} */")
-
-
 def _orthonormal_frame(
     axis: Sequence[float], ref_dir: Sequence[float] | None
 ) -> tuple[Point, Point]:
@@ -186,7 +180,7 @@ def _orthonormal_frame(
 
 
 def _enum(table: dict[str, str], value: str | None, fallback: str) -> str:
-    if value is None:
+    if not value:
         return fallback
     key = value.lower()
     if key not in table:
@@ -214,23 +208,42 @@ class StepEntityArena:
         *,
         uncertainty_mm: float = 1e-7,
         length_unit: str = "MM",
+        point_digits: int = 15,
+        derived_digits: int = 15,
+        intern: bool = True,
     ) -> None:
         if not math.isfinite(uncertainty_mm) or uncertainty_mm <= 0.0:
             raise StepEntityError(
                 f"uncertainty_mm must be positive and finite, got {uncertainty_mm!r}"
             )
-        if length_unit.upper() != "MM":
+        unit = length_unit.upper()
+        if unit not in _UNIT_ENTITIES:
             raise StepEntityError(
-                f"length unit {length_unit!r} is not emitted; only 'MM' is supported"
+                f"length unit {length_unit!r} is not emitted; "
+                f"expected one of {sorted(_UNIT_ENTITIES)}"
             )
+        for label, value in (
+            ("point_digits", point_digits),
+            ("derived_digits", derived_digits),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise StepEntityError(f"{label} must be an int >= 1, got {value!r}")
         self.part_name = part_name
         self.uncertainty_mm = float(uncertainty_mm)
+        self.length_unit = unit
+        self.point_digits = point_digits
+        self.derived_digits = derived_digits
+        self._intern = bool(intern)
         self._bodies: list[str] = []
         self._ids: dict[str, int] = {}
+        self._leading_comments: list[str] = []
         self._solid_refs: list[int] = []
         self._axis_ref: int | None = None
         self._product_ref: int = 0
         self._definition_shape: int = 0
+        self._context_ref: int | None = None
+        self._representation_emitted: bool = False
+        self._subset_context_emitted: bool = False
 
     # -- identity ----------------------------------------------------------
 
@@ -238,13 +251,19 @@ class StepEntityArena:
         return len(self._bodies)
 
     def _add(self, body: str) -> int:
-        existing = self._ids.get(body)
-        if existing is not None:
-            return existing
+        if self._intern:
+            existing = self._ids.get(body)
+            if existing is not None:
+                return existing
         identifier = len(self._bodies) + 1
-        self._ids[body] = identifier
+        if self._intern:
+            self._ids[body] = identifier
         self._bodies.append(body)
         return identifier
+
+    def comment(self, text: str) -> None:
+        """Append a leading comment emitted at the start of the DATA section."""
+        self._leading_comments.append(f"/* {text} */")
 
     def body(self, identifier: int) -> str:
         """The record body of ``identifier`` (``#N = body;`` minus wrapper)."""
@@ -263,9 +282,27 @@ class StepEntityArena:
         for body in self._bodies:
             name = body.lstrip()
             if name.startswith("("):
-                for token in ("B_SPLINE_SURFACE_WITH_KNOTS", "RATIONAL_B_SPLINE_SURFACE"):
+                matched = False
+                for token in (
+                    "B_SPLINE_SURFACE_WITH_KNOTS",
+                    "RATIONAL_B_SPLINE_SURFACE",
+                    "B_SPLINE_CURVE_WITH_KNOTS",
+                    "RATIONAL_B_SPLINE_CURVE",
+                ):
                     if token in body:
                         tally[token] = tally.get(token, 0) + 1
+                        matched = True
+                if matched:
+                    continue
+                for token in (
+                    "GEOMETRIC_REPRESENTATION_CONTEXT",
+                    "LENGTH_UNIT",
+                    "PLANE_ANGLE_UNIT",
+                    "SOLID_ANGLE_UNIT",
+                ):
+                    if token in body:
+                        tally[token] = tally.get(token, 0) + 1
+                        break
                 continue
             head = name.split("(", 1)[0].strip()
             tally[head] = tally.get(head, 0) + 1
@@ -273,32 +310,47 @@ class StepEntityArena:
 
     # -- elementary geometry ----------------------------------------------
 
-    def cartesian_point(self, xyz: Sequence[float]) -> int:
+    def cartesian_point(
+        self, xyz: Sequence[float], *, digits: int | None = None
+    ) -> int:
         point = _point(xyz)
-        coordinates = ",".join(_real(component) for component in point)
+        prec = self.point_digits if digits is None else digits
+        coordinates = ",".join(_real(component, prec) for component in point)
         return self._add(f"CARTESIAN_POINT('',({coordinates}))")
 
-    def direction(self, vector: Sequence[float]) -> int:
+    def direction(
+        self, vector: Sequence[float], *, digits: int | None = None
+    ) -> int:
         unit = _unit(_point(vector))
         if unit is None:
             raise StepEntityError(f"direction is degenerate: {tuple(vector)!r}")
-        coordinates = ",".join(_real(component) for component in unit)
+        prec = self.derived_digits if digits is None else digits
+        coordinates = ",".join(_real(component, prec) for component in unit)
         return self._add(f"DIRECTION('',({coordinates}))")
 
-    def vector(self, direction: int, magnitude: float = 1.0) -> int:
+    def vector(
+        self,
+        direction: int,
+        magnitude: float = 1.0,
+        *,
+        digits: int | None = None,
+    ) -> int:
         if not math.isfinite(magnitude) or magnitude <= 0.0:
             raise StepEntityError(f"vector magnitude must be positive, got {magnitude!r}")
-        return self._add(f"VECTOR('',#{direction},{_real(float(magnitude))})")
+        prec = self.derived_digits if digits is None else digits
+        return self._add(f"VECTOR('',#{direction},{_real(float(magnitude), prec)})")
 
     def axis2_placement_3d(
         self,
         origin: Sequence[float],
         axis: Sequence[float],
         ref_dir: Sequence[float] | None = None,
+        *,
+        point_digits: int | None = None,
     ) -> int:
         """An orthonormal ``AXIS2_PLACEMENT_3D`` (float64 Gram-Schmidt)."""
         z, x = _orthonormal_frame(axis, ref_dir)
-        point_ref = self.cartesian_point(origin)
+        point_ref = self.cartesian_point(origin, digits=point_digits)
         axis_ref = self.direction(z)
         ref_ref = self.direction(x)
         return self._add(
@@ -312,12 +364,16 @@ class StepEntityArena:
         origin: Sequence[float],
         normal: Sequence[float],
         ref_dir: Sequence[float] | None = None,
+        *,
+        point_digits: int | None = None,
     ) -> int:
         params: dict[str, Any] = {"origin": _point(origin), "normal": _point(normal)}
         if ref_dir is not None:
             params["ref_dir"] = _point(ref_dir)
         validate_surface_params("PLANE", params)
-        placement = self.axis2_placement_3d(origin, normal, ref_dir)
+        placement = self.axis2_placement_3d(
+            origin, normal, ref_dir, point_digits=point_digits
+        )
         return self._add(f"PLANE('',#{placement})")
 
     def cylindrical_surface(
@@ -326,6 +382,8 @@ class StepEntityArena:
         axis: Sequence[float],
         radius: float,
         ref_dir: Sequence[float] | None = None,
+        *,
+        point_digits: int | None = None,
     ) -> int:
         params: dict[str, Any] = {
             "origin": _point(origin),
@@ -335,9 +393,11 @@ class StepEntityArena:
         if ref_dir is not None:
             params["ref_dir"] = _point(ref_dir)
         validate_surface_params("CYLINDRICAL_SURFACE", params)
-        placement = self.axis2_placement_3d(origin, axis, ref_dir)
+        placement = self.axis2_placement_3d(
+            origin, axis, ref_dir, point_digits=point_digits
+        )
         return self._add(
-            f"CYLINDRICAL_SURFACE('',#{placement},{_real(float(radius))})",
+            f"CYLINDRICAL_SURFACE('',#{placement},{_real(float(radius), self.derived_digits)})",
         )
 
     def conical_surface(
@@ -359,8 +419,8 @@ class StepEntityArena:
         validate_surface_params("CONICAL_SURFACE", params)
         placement = self.axis2_placement_3d(origin, axis, ref_dir)
         return self._add(
-            f"CONICAL_SURFACE('',#{placement},{_real(float(radius))},"
-            f"{_real(float(semi_angle))})",
+            f"CONICAL_SURFACE('',#{placement},{_real(float(radius), self.derived_digits)},"
+            f"{_real(float(semi_angle), self.derived_digits)})",
         )
 
     def spherical_surface(
@@ -375,7 +435,7 @@ class StepEntityArena:
         )
         placement = self.axis2_placement_3d(center, axis, ref_dir)
         return self._add(
-            f"SPHERICAL_SURFACE('',#{placement},{_real(float(radius))})",
+            f"SPHERICAL_SURFACE('',#{placement},{_real(float(radius), self.derived_digits)})",
         )
 
     def toroidal_surface(
@@ -397,8 +457,8 @@ class StepEntityArena:
         validate_surface_params("TOROIDAL_SURFACE", params)
         placement = self.axis2_placement_3d(origin, axis, ref_dir)
         return self._add(
-            f"TOROIDAL_SURFACE('',#{placement},{_real(float(major_radius))},"
-            f"{_real(float(minor_radius))})",
+            f"TOROIDAL_SURFACE('',#{placement},{_real(float(major_radius), self.derived_digits)},"
+            f"{_real(float(minor_radius), self.derived_digits)})",
         )
 
     def axis1_placement(
@@ -434,8 +494,12 @@ class StepEntityArena:
         ) + ")"
         u_mults = "(" + ",".join(str(int(value)) for value in params["u_multiplicities"]) + ")"
         v_mults = "(" + ",".join(str(int(value)) for value in params["v_multiplicities"]) + ")"
-        u_knots = "(" + ",".join(_real(float(value)) for value in params["u_knots"]) + ")"
-        v_knots = "(" + ",".join(_real(float(value)) for value in params["v_knots"]) + ")"
+        u_knots = "(" + ",".join(
+            _real(float(value), self.derived_digits) for value in params["u_knots"]
+        ) + ")"
+        v_knots = "(" + ",".join(
+            _real(float(value), self.derived_digits) for value in params["v_knots"]
+        ) + ")"
         form = _enum(_SURFACE_FORMS, params.get("surface_form"), ".UNSPECIFIED.")
         u_closed = ".T." if params.get("u_closed") else ".F."
         v_closed = ".T." if params.get("v_closed") else ".F."
@@ -449,7 +513,9 @@ class StepEntityArena:
             )
         else:
             weights_text = "(" + ",".join(
-                "(" + ",".join(_real(float(weight)) for weight in row) + ")"
+                "("
+                + ",".join(_real(float(weight), self.derived_digits) for weight in row)
+                + ")"
                 for row in weights
             ) + ")"
             # AP214 complex entity; member order mirrors OCCT's own writer.
@@ -469,11 +535,15 @@ class StepEntityArena:
 
     def line(
         self,
-        origin: Sequence[float],
+        origin: int | Sequence[float],
         direction: Sequence[float],
         magnitude: float = 1.0,
     ) -> int:
-        point_ref = self.cartesian_point(origin)
+        point_ref = (
+            origin
+            if isinstance(origin, int) and not isinstance(origin, bool)
+            else self.cartesian_point(origin)
+        )
         vector_ref = self.vector(self.direction(direction), magnitude)
         return self._add(f"LINE('',#{point_ref},#{vector_ref})")
 
@@ -487,7 +557,9 @@ class StepEntityArena:
         if not math.isfinite(radius) or radius <= 0.0:
             raise StepEntityError(f"circle radius must be > 0, got {radius!r}")
         placement = self.axis2_placement_3d(center, axis, ref_dir)
-        return self._add(f"CIRCLE('',#{placement},{_real(float(radius))})")
+        return self._add(
+            f"CIRCLE('',#{placement},{_real(float(radius), self.derived_digits)})"
+        )
 
     def ellipse(
         self,
@@ -508,8 +580,8 @@ class StepEntityArena:
             )
         placement = self.axis2_placement_3d(center, axis, ref_dir)
         return self._add(
-            f"ELLIPSE('',#{placement},{_real(float(semi_axis_1))},"
-            f"{_real(float(semi_axis_2))})",
+            f"ELLIPSE('',#{placement},{_real(float(semi_axis_1), self.derived_digits)},"
+            f"{_real(float(semi_axis_2), self.derived_digits)})",
         )
 
     def parabola(
@@ -523,7 +595,9 @@ class StepEntityArena:
         if not math.isfinite(focal_dist) or focal_dist <= 0.0:
             raise StepEntityError(f"focal_dist must be > 0, got {focal_dist!r}")
         placement = self.axis2_placement_3d(vertex, axis, ref_dir)
-        return self._add(f"PARABOLA('',#{placement},{_real(float(focal_dist))})")
+        return self._add(
+            f"PARABOLA('',#{placement},{_real(float(focal_dist), self.derived_digits)})"
+        )
 
     def hyperbola(
         self,
@@ -543,8 +617,8 @@ class StepEntityArena:
             raise StepEntityError(f"semi_imag_axis must be > 0, got {semi_imag_axis!r}")
         placement = self.axis2_placement_3d(center, axis, ref_dir)
         return self._add(
-            f"HYPERBOLA('',#{placement},{_real(float(semi_axis))},"
-            f"{_real(float(semi_imag_axis))})",
+            f"HYPERBOLA('',#{placement},{_real(float(semi_axis), self.derived_digits)},"
+            f"{_real(float(semi_imag_axis), self.derived_digits)})",
         )
 
     def b_spline_curve_with_knots(
@@ -587,14 +661,18 @@ class StepEntityArena:
             )
         point_refs = ",".join(f"#{self.cartesian_point(point)}" for point in points)
         mult_text = "(" + ",".join(str(mult) for mult in mults) + ")"
-        knot_text = "(" + ",".join(_real(value) for value in knot_values) + ")"
+        knot_text = "(" + ",".join(
+            _real(value, self.derived_digits) for value in knot_values
+        ) + ")"
         form = _enum(_CURVE_FORMS, curve_form, ".UNSPECIFIED.")
         if weights is not None:
             if len(weights) != len(points) or not all(
                 math.isfinite(w) and w > 0.0 for w in weights
             ):
                 raise StepEntityError("weights must be positive, one for each control point")
-            weight_text = "(" + ",".join(_real(float(w)) for w in weights) + ")"
+            weight_text = "(" + ",".join(
+                _real(float(w), self.derived_digits) for w in weights
+            ) + ")"
             # AP214 complex entity; member order mirrors OCCT's own writer.
             return self._add(
                 f"( BOUNDED_CURVE() B_SPLINE_CURVE({degree},({point_refs}),{form},"
@@ -610,19 +688,31 @@ class StepEntityArena:
 
     # -- topology ----------------------------------------------------------
 
-    def vertex_point(self, xyz: Sequence[float]) -> int:
-        point_ref = self.cartesian_point(xyz)
+    def vertex_point(self, xyz: int | Sequence[float]) -> int:
+        point_ref = (
+            xyz
+            if isinstance(xyz, int) and not isinstance(xyz, bool)
+            else self.cartesian_point(xyz)
+        )
         return self._add(f"VERTEX_POINT('',#{point_ref})")
 
     def edge_curve(
         self,
-        start: Sequence[float],
-        end: Sequence[float],
+        start: int | Sequence[float],
+        end: int | Sequence[float],
         curve: int,
         same_sense: bool = True,
     ) -> int:
-        start_ref = self.vertex_point(start)
-        end_ref = self.vertex_point(end)
+        start_ref = (
+            start
+            if isinstance(start, int) and not isinstance(start, bool)
+            else self.vertex_point(start)
+        )
+        end_ref = (
+            end
+            if isinstance(end, int) and not isinstance(end, bool)
+            else self.vertex_point(end)
+        )
         sense = ".T." if same_sense else ".F."
         return self._add(
             f"EDGE_CURVE('',#{start_ref},#{end_ref},#{curve},{sense})",
@@ -646,31 +736,37 @@ class StepEntityArena:
 
     def advanced_face(
         self,
-        face_id: int,
-        provenance: str,
+        face_id: int | None,
+        provenance: str | None,
         bounds: Iterable[int],
         surface: int,
         same_sense: bool = True,
         *,
         rms_mm: float = 0.0,
         max_mm: float = 0.0,
+        name: str | None = None,
     ) -> int:
-        if provenance not in SURFACE_PROVENANCES:
-            raise StepEntityError(
-                f"provenance {provenance!r} not in {sorted(SURFACE_PROVENANCES)}"
+        if name is None:
+            if face_id is None:
+                raise StepEntityError("face_id is required when name is not provided")
+            if provenance not in SURFACE_PROVENANCES:
+                raise StepEntityError(
+                    f"provenance {provenance!r} not in {sorted(SURFACE_PROVENANCES)}"
+                )
+            if not math.isfinite(rms_mm) or rms_mm < 0.0:
+                raise StepEntityError(f"rms_mm must be >= 0 and finite, got {rms_mm!r}")
+            if not math.isfinite(max_mm) or max_mm < 0.0:
+                raise StepEntityError(f"max_mm must be >= 0 and finite, got {max_mm!r}")
+            face_name = (
+                f"face[{int(face_id)}] {provenance} "
+                f"rms={_name_real(rms_mm)} max={_name_real(max_mm)}"
             )
-        if not math.isfinite(rms_mm) or rms_mm < 0.0:
-            raise StepEntityError(f"rms_mm must be >= 0 and finite, got {rms_mm!r}")
-        if not math.isfinite(max_mm) or max_mm < 0.0:
-            raise StepEntityError(f"max_mm must be >= 0 and finite, got {max_mm!r}")
-        name = (
-            f"face[{int(face_id)}] {provenance} "
-            f"rms={_name_real(rms_mm)} max={_name_real(max_mm)}"
-        )
+        else:
+            face_name = name
         bound_refs = ",".join(f"#{bound}" for bound in bounds)
         sense = ".T." if same_sense else ".F."
         return self._add(
-            f"ADVANCED_FACE('{_step_string(name)}',({bound_refs}),#{surface},{sense})",
+            f"ADVANCED_FACE('{_step_string(face_name)}',({bound_refs}),#{surface},{sense})",
         )
 
     def closed_shell(self, faces: Iterable[int]) -> int:
@@ -683,14 +779,21 @@ class StepEntityArena:
             self._solid_refs.append(solid)
         return solid
 
-    def brep_with_voids(self, outer_shell: int, void_shells: Iterable[int]) -> int:
-        oriented = [
-            self._add(
-                f"ORIENTED_CLOSED_SHELL('',*,#{shell},.F.)",
-            )
-            for shell in void_shells
-        ]
-        refs = ",".join(f"#{shell}" for shell in oriented)
+    def brep_with_voids(
+        self,
+        outer_shell: int,
+        void_shells: Iterable[int],
+        *,
+        oriented_voids: bool = True,
+    ) -> int:
+        if oriented_voids:
+            void_refs = [
+                self._add(f"ORIENTED_CLOSED_SHELL('',*,#{shell},.F.)")
+                for shell in void_shells
+            ]
+        else:
+            void_refs = list(void_shells)
+        refs = ",".join(f"#{shell}" for shell in void_refs)
         solid = self._add(
             f"BREP_WITH_VOIDS('',#{outer_shell},({refs}))",
         )
@@ -701,6 +804,8 @@ class StepEntityArena:
     # -- document ----------------------------------------------------------
 
     def _context(self) -> int:
+        if self._context_ref is not None and not self._intern:
+            return self._context_ref
         application_context = self._add(
             "APPLICATION_CONTEXT('core data for automotive mechanical design processes')",
         )
@@ -730,7 +835,7 @@ class StepEntityArena:
         )
 
         length_unit = self._add(
-            "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))",
+            f"(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT{_UNIT_ENTITIES[self.length_unit]})",
         )
         angle_unit = self._add(
             "(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))",
@@ -751,41 +856,90 @@ class StepEntityArena:
         )
         self._axis_ref = self.axis2_placement_3d((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
         self._definition_shape = definition_shape
+        self._context_ref = representation_context
         return representation_context
 
-    def render(self) -> str:
-        """The complete AP214 STEP text (idempotent)."""
-        representation_context = self._context()
+    def _subset_context(self) -> None:
+        if self._subset_context_emitted and not self._intern:
+            return
+        length_unit = self._add(
+            f"(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT{_UNIT_ENTITIES[self.length_unit]})",
+        )
+        self._add(
+            "(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT"
+            f"((#{length_unit}))REPRESENTATION_CONTEXT('',''))",
+        )
+        self._add(
+            "UNCERTAINTY_MEASURE_WITH_UNIT("
+            f"LENGTH_MEASURE({_real(self.uncertainty_mm, 6)}),#{length_unit},'','')",
+        )
+        self._subset_context_emitted = True
+
+    def render(
+        self,
+        *,
+        description: str | None = None,
+        file_name: str | None = None,
+        time_stamp: str = "",
+        schema: str = "AP214",
+        product_structure: bool = True,
+        preprocessor: str = "catpart exact solid",
+        originating_system: str = "CARDIS",
+        compact: bool = False,
+    ) -> str:
+        """The complete ISO-10303-21 STEP text (idempotent)."""
+        if schema not in _SCHEMA_IDENTIFIERS:
+            raise StepEntityError(
+                f"schema {schema!r} is not supported; "
+                f"expected one of {sorted(_SCHEMA_IDENTIFIERS)}"
+            )
         if not self._solid_refs:
             raise StepEntityError("no solid was assembled; add a MANIFOLD_SOLID_BREP first")
-        if self._axis_ref is None:  # pragma: no cover - _context always sets it
-            raise StepEntityError("representation axis was not emitted")
-        representation = self._add(
-            "ADVANCED_BREP_SHAPE_REPRESENTATION('',"
-            f"({','.join([*(f'#{solid}' for solid in self._solid_refs), f'#{self._axis_ref}'])}),"
-            f"{representation_context})",
+        if product_structure:
+            representation_context = self._context()
+            if self._axis_ref is None:  # pragma: no cover - _context always sets it
+                raise StepEntityError("representation axis was not emitted")
+            if self._intern or not self._representation_emitted:
+                representation = self._add(
+                    "ADVANCED_BREP_SHAPE_REPRESENTATION('',"
+                    f"({','.join([*(f'#{solid}' for solid in self._solid_refs), f'#{self._axis_ref}'])}),"
+                    f"#{representation_context})",
+                )
+                self._add(
+                    f"SHAPE_DEFINITION_REPRESENTATION(#{self._definition_shape},#{representation})",
+                )
+                self._add(
+                    f"PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,#{self._product_ref})",
+                )
+                self._representation_emitted = True
+        else:
+            self._subset_context()
+
+        resolved_description = (
+            description
+            if description is not None
+            else f"catpart exact solid; AP214 B-Rep emitted by cp-08 (part {self.part_name})"
         )
-        self._add(
-            f"SHAPE_DEFINITION_REPRESENTATION(#{self._definition_shape},#{representation})",
+        resolved_file_name = (
+            file_name if file_name is not None else f"{self.part_name}.stp"
         )
-        self._add(
-            f"PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,#{self._product_ref})",
-        )
-        description = (
-            f"catpart exact solid; AP214 B-Rep emitted by cp-08 "
-            f"(part {self.part_name})"
-        )
+        separator = "=" if compact else " = "
         lines = [
             "ISO-10303-21;",
             "HEADER;",
-            f"FILE_DESCRIPTION(('{_step_string(description)}'),'2;1');",
+            f"FILE_DESCRIPTION(('{_step_string(resolved_description)}'),'2;1');",
             "FILE_NAME("
-            f"'{_step_string(self.part_name)}.stp','',('catpart'),('catpart'),"
-            "'catpart exact solid','CARDIS','');",
-            "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+            f"'{_step_string(resolved_file_name)}','{_step_string(time_stamp)}',"
+            f"('catpart'),('catpart'),'{_step_string(preprocessor)}',"
+            f"'{_step_string(originating_system)}','');",
+            f"FILE_SCHEMA(('{_SCHEMA_IDENTIFIERS[schema]}'));",
             "ENDSEC;",
             "DATA;",
-            *(f"#{index} = {body};" for index, body in enumerate(self._bodies, start=1)),
+            *self._leading_comments,
+            *(
+                f"#{index}{separator}{body};"
+                for index, body in enumerate(self._bodies, start=1)
+            ),
             "ENDSEC;",
             "END-ISO-10303-21;",
         ]

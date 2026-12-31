@@ -77,7 +77,12 @@ from catpart.brep.graph import (
     check_invariants,
 )
 from catpart.brep.shell import SHELL_CLOSED, SHELL_NON_MANIFOLD, SHELL_OPEN
-from catpart.brep.step_entities import _Writer, _real, _ref_direction
+from catpart.brep.step_entities import (
+    StepEntityArena,
+    StepEntityError,
+    _UNIT_ENTITIES,
+    _real,  # noqa: F401 - pinned by test_step_real_format_is_pinned
+)
 from catpart.geometry.errors import ExportError
 
 SUPPORTED_ENTITIES = frozenset(
@@ -187,12 +192,6 @@ _REFUSAL_RANK = {name: i for i, name in enumerate(REFUSAL_ORDER)}
 POOL_DIGITS = 9
 #: Derived values (placements, radii) are doubles: 12 digits, no more.
 DERIVED_DIGITS = 12
-
-_UNIT_ENTITIES = {
-    "MM": "(.MILLI.,.METRE.)",
-    "CM": "(.CENTI.,.METRE.)",
-    "M": "($,.METRE.)",
-}
 
 _SURFACE_ENTITIES = ("PLANE", "CYLINDRICAL_SURFACE")
 
@@ -677,128 +676,132 @@ def _surface_emittable(surface: SurfaceReading) -> bool:
     return False
 
 
-def _point(w: _Writer, position, digits: int) -> str:
-    coordinates = ",".join(_real(component, digits) for component in position)
-    return w.add("CARTESIAN_POINT", f"CARTESIAN_POINT('',({coordinates}))")
-
-
-def _direction(w: _Writer, vector) -> str:
-    unit = _normalize(tuple(vector))
-    if unit is None:
-        raise ExportError(
-            "unsupported-surface",
-            "zero-length direction while emitting STEP (design §4.1)",
-        )
-    coordinates = ",".join(_real(component, DERIVED_DIGITS) for component in unit)
-    return w.add("DIRECTION", f"DIRECTION('',({coordinates}))")
-
-
-def _placement(w: _Writer, point, axis, digits: int) -> str:
-    point_ref = _point(w, point, digits)
-    axis_ref = _direction(w, axis)
-    reference_ref = _direction(w, _ref_direction(tuple(axis)))
-    return w.add(
-        "AXIS2_PLACEMENT_3D",
-        f"AXIS2_PLACEMENT_3D('',{point_ref},{axis_ref},{reference_ref})",
-    )
-
-
-def _emit_surface(w: _Writer, surface: SurfaceReading) -> str:
+def _add_surface(arena: StepEntityArena, surface: SurfaceReading) -> int:
     if surface.entity == "PLANE":
-        normal = tuple(surface.normal)
+        normal = _normalize(tuple(surface.normal))
+        if normal is None:
+            raise ExportError(
+                "unsupported-surface",
+                "zero-length direction while emitting STEP (design §4.1)",
+            )
         offset = surface.offset
         point = tuple(-offset * component for component in normal)
-        placement = _placement(w, point, normal, DERIVED_DIGITS)
-        return w.add("PLANE", f"PLANE('',{placement})")
+        try:
+            return arena.plane(point, normal, point_digits=DERIVED_DIGITS)
+        except (StepEntityError, ValueError) as exc:
+            raise ExportError("unsupported-surface", str(exc)) from exc
     if surface.entity == "CYLINDRICAL_SURFACE":
-        placement = _placement(w, surface.axis_point, surface.axis, DERIVED_DIGITS)
-        return w.add(
-            "CYLINDRICAL_SURFACE",
-            f"CYLINDRICAL_SURFACE('',{placement},{_real(surface.radius, DERIVED_DIGITS)})",
-        )
+        axis = _normalize(tuple(surface.axis))
+        if axis is None:
+            raise ExportError(
+                "unsupported-surface",
+                "zero-length direction while emitting STEP (design §4.1)",
+            )
+        try:
+            return arena.cylindrical_surface(
+                surface.axis_point, axis, surface.radius, point_digits=DERIVED_DIGITS
+            )
+        except (StepEntityError, ValueError) as exc:
+            raise ExportError("unsupported-surface", str(exc)) from exc
     raise ExportError(
         "unsupported-surface",
         f"{surface.entity}: no emitter in the pinned subset (design §4.1)",
     )
 
 
-def _emit_edge(w: _Writer, start, end, point_refs: dict[int, str], vertex_refs: dict[int, str]) -> str:
-    direction = _normalize(_sub(end, start))
+def _add_edge(
+    arena: StepEntityArena,
+    start,
+    end,
+    start_point_ref: int,
+    start_vertex_ref: int,
+    end_vertex_ref: int,
+) -> int:
+    delta = _sub(end, start)
+    direction = _normalize(delta)
     if direction is None:
         raise ExportError("face-unplaced", "zero-length edge segment (design §4.1)")
-    length = math.sqrt(sum(component * component for component in _sub(end, start)))
-    direction_ref = _direction(w, direction)
-    vector_ref = w.add("VECTOR", f"VECTOR('',{direction_ref},{_real(length, DERIVED_DIGITS)})")
-    line_ref = w.add("LINE", f"LINE('',{point_refs[0]},{vector_ref})")
-    return w.add(
-        "EDGE_CURVE",
-        f"EDGE_CURVE('',{vertex_refs[0]},{vertex_refs[1]},{line_ref},.T.)",
-    )
+    length = math.sqrt(sum(component * component for component in delta))
+    try:
+        line_ref = arena.line(start_point_ref, direction, length)
+        return arena.edge_curve(start_vertex_ref, end_vertex_ref, line_ref)
+    except StepEntityError as exc:
+        raise ExportError("face-unplaced", str(exc)) from exc
 
 
-def _emit_vertices(w: _Writer, topology: _ShellTopology, vertex_refs: dict[int, str], point_refs: dict[int, str]) -> None:
+def _add_vertices(
+    arena: StepEntityArena,
+    topology: _ShellTopology,
+    vertex_refs: dict[int, int],
+    point_refs: dict[int, int],
+) -> None:
     for vertex_index in sorted(topology.vertices):
-        point_ref = _point(w, topology.vertices[vertex_index], POOL_DIGITS)
+        point_ref = arena.cartesian_point(topology.vertices[vertex_index])
         point_refs[vertex_index] = point_ref
-        vertex_refs[vertex_index] = w.add("VERTEX_POINT", f"VERTEX_POINT('',{point_ref})")
+        vertex_refs[vertex_index] = arena.vertex_point(point_ref)
 
 
-def _emit_exact_shell(
-    w: _Writer,
+def _add_exact_shell(
+    arena: StepEntityArena,
     graph: BodyGraph,
     topology: _ShellTopology,
     *,
     nodes: dict[NodeId, Node] | None = None,
-) -> str:
+) -> int:
     if nodes is None:
         nodes = {node.id: node for node in graph.nodes}
-    vertex_refs: dict[int, str] = {}
-    point_refs: dict[int, str] = {}
-    _emit_vertices(w, topology, vertex_refs, point_refs)
-    edge_refs: dict[NodeId, str] = {}
+    vertex_refs: dict[int, int] = {}
+    point_refs: dict[int, int] = {}
+    _add_vertices(arena, topology, vertex_refs, point_refs)
+    edge_refs: dict[NodeId, int] = {}
     for edge, (start, end) in topology.edges.items():
-        edge_refs[edge] = _emit_edge(
-            w,
+        edge_refs[edge] = _add_edge(
+            arena,
             topology.vertices[start],
             topology.vertices[end],
-            (point_refs[start], point_refs[end]),
-            (vertex_refs[start], vertex_refs[end]),
+            point_refs[start],
+            vertex_refs[start],
+            vertex_refs[end],
         )
-    face_refs: list[str] = []
+    face_refs: list[int] = []
     for face in topology.faces:
         face_node = nodes[face]
         face_data = face_node.data
         loops = topology.loops.get(face, [])
-        oriented_refs = []
-        for loop in loops:
-            for orientation, edge in topology.loop_edges.get(loop, []):
-                sense = ".T." if orientation else ".F."
-                oriented_refs.append(
-                    w.add("ORIENTED_EDGE", f"ORIENTED_EDGE('',*,*,{edge_refs[edge]},{sense})")
-                )
-        loop_ref = w.add("EDGE_LOOP", f"EDGE_LOOP('',({','.join(oriented_refs)}))")
-        bound_ref = w.add("FACE_OUTER_BOUND", f"FACE_OUTER_BOUND('',{loop_ref},.T.)")
-        surface_ref = _emit_surface(w, face_data.surface)
-        same_sense = ".T." if face_data.oriented else ".F."
+        oriented_refs = [
+            arena.oriented_edge(edge_refs[edge], orientation)
+            for loop in loops
+            for orientation, edge in topology.loop_edges.get(loop, [])
+        ]
+        loop_ref = arena.edge_loop(oriented_refs)
+        bound_ref = arena.face_outer_bound(loop_ref, orientation=True)
+        surface_ref = _add_surface(arena, face_data.surface)
         face_refs.append(
-            w.add("ADVANCED_FACE", f"ADVANCED_FACE('',({bound_ref}),{surface_ref},{same_sense})")
+            arena.advanced_face(
+                None,
+                None,
+                (bound_ref,),
+                surface_ref,
+                same_sense=bool(face_data.oriented),
+                name="",
+            )
         )
-    return w.add("CLOSED_SHELL", f"CLOSED_SHELL('',({','.join(face_refs)}))")
+    return arena.closed_shell(face_refs)
 
 
-def _emit_facet_shell(
-    w: _Writer,
+def _add_facet_shell(
+    arena: StepEntityArena,
     graph: BodyGraph,
     topology: _ShellTopology,
     *,
     nodes: dict[NodeId, Node] | None = None,
-) -> str:
+) -> int:
     if nodes is None:
         nodes = {node.id: node for node in graph.nodes}
-    vertex_refs: dict[int, str] = {}
-    point_refs: dict[int, str] = {}
-    _emit_vertices(w, topology, vertex_refs, point_refs)
-    face_refs: list[str] = []
+    vertex_refs: dict[int, int] = {}
+    point_refs: dict[int, int] = {}
+    _add_vertices(arena, topology, vertex_refs, point_refs)
+    face_refs: list[int] = []
     for face in topology.faces:
         face_node = nodes[face]
         face_data = face_node.data
@@ -812,38 +815,45 @@ def _emit_facet_shell(
                     f"face {face.kind}[{face.index}] (design §4.3)",
                 ) from exc
             positions = [topology.vertices[index] for index in indices]
-            normal = _normalize(_cross(_sub(positions[1], positions[0]), _sub(positions[2], positions[0])))
+            normal = _normalize(
+                _cross(_sub(positions[1], positions[0]), _sub(positions[2], positions[0]))
+            )
             if normal is None:
                 raise ExportError(
                     "face-unplaced",
                     f"degenerate triangle in face {face.kind}[{face.index}] (design §4.3)",
                 )
-            placement = _placement(w, positions[0], normal, POOL_DIGITS)
-            surface_ref = w.add("PLANE", f"PLANE('',{placement})")
+            try:
+                surface_ref = arena.plane(positions[0], normal)
+            except (StepEntityError, ValueError) as exc:
+                raise ExportError("face-unplaced", str(exc)) from exc
             oriented_refs = []
             for corner in range(3):
                 a = corner
                 b = (corner + 1) % 3
-                edge_ref = _emit_edge(
-                    w,
+                edge_ref = _add_edge(
+                    arena,
                     positions[a],
                     positions[b],
-                    (point_refs[indices[a]], point_refs[indices[b]]),
-                    (vertex_refs[indices[a]], vertex_refs[indices[b]]),
+                    point_refs[indices[a]],
+                    vertex_refs[indices[a]],
+                    vertex_refs[indices[b]],
                 )
-                oriented_refs.append(
-                    w.add("ORIENTED_EDGE", f"ORIENTED_EDGE('',*,*,{edge_ref},.T.)")
-                )
-            loop_ref = w.add("EDGE_LOOP", f"EDGE_LOOP('',({','.join(oriented_refs)}))")
-            bound_ref = w.add("FACE_OUTER_BOUND", f"FACE_OUTER_BOUND('',{loop_ref},.T.)")
+                oriented_refs.append(arena.oriented_edge(edge_ref, True))
+            loop_ref = arena.edge_loop(oriented_refs)
+            bound_ref = arena.face_outer_bound(loop_ref, orientation=True)
             name = f"facet[{triangle_index}] derived_from {face.kind}[{face.index}]"
             face_refs.append(
-                w.add(
-                    "ADVANCED_FACE",
-                    f"ADVANCED_FACE('{name}',({bound_ref}),{surface_ref},.T.)",
+                arena.advanced_face(
+                    None,
+                    None,
+                    (bound_ref,),
+                    surface_ref,
+                    same_sense=True,
+                    name=name,
                 )
             )
-    return w.add("CLOSED_SHELL", f"CLOSED_SHELL('',({','.join(face_refs)}))")
+    return arena.closed_shell(face_refs)
 
 
 def _description(options: StepOptions) -> str:
@@ -869,26 +879,17 @@ def _render(
 ) -> StepExport:
     if index is None:
         index = _GraphIndex.build(graph)
-    w = _Writer()
     annotations = list(graph.annotations)
     unit = options.length_unit.upper()
-    w.comment(
+    arena = StepEntityArena(
+        header.name,
+        length_unit=unit,
+        point_digits=POOL_DIGITS,
+        derived_digits=DERIVED_DIGITS,
+        intern=False,
+    )
+    arena.comment(
         f"UNIT: caller-supplied {unit}; no model unit system decoded (U2 0/108)"
-    )
-    unit_ref = w.add(
-        "LENGTH_UNIT",
-        f"(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT{_UNIT_ENTITIES[unit]})",
-    )
-    w.add(
-        "GEOMETRIC_REPRESENTATION_CONTEXT",
-        (
-            "(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT"
-            f"(({unit_ref}))REPRESENTATION_CONTEXT('',''))"
-        ),
-    )
-    w.add(
-        "UNCERTAINTY_MEASURE_WITH_UNIT",
-        f"UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-7),{unit_ref},'','')",
     )
     annotations.append(
         f"units: caller-supplied {unit} (no measured model unit); "
@@ -925,7 +926,7 @@ def _render(
     ]
     outer = options.outer_shell if options.outer_shell is not None else closed[0]
     voids = [shell for shell in closed if shell != outer]
-    shell_refs: dict[NodeId, str] = {}
+    shell_refs: dict[NodeId, int] = {}
     for shell in closed:
         topology = (
             topologies[shell]
@@ -933,40 +934,32 @@ def _render(
             else _topology(graph, shell, index=index)
         )
         if options.face_mode == "exact":
-            shell_refs[shell] = _emit_exact_shell(w, graph, topology, nodes=index.nodes)
+            shell_refs[shell] = _add_exact_shell(arena, graph, topology, nodes=index.nodes)
         else:
-            shell_refs[shell] = _emit_facet_shell(w, graph, topology, nodes=index.nodes)
+            shell_refs[shell] = _add_facet_shell(arena, graph, topology, nodes=index.nodes)
     if voids:
-        w.add(
-            "BREP_WITH_VOIDS",
-            f"BREP_WITH_VOIDS('',{shell_refs[outer]},({','.join(shell_refs[shell] for shell in voids)}))",
+        arena.brep_with_voids(
+            shell_refs[outer],
+            (shell_refs[shell] for shell in voids),
+            oriented_voids=False,
         )
     else:
-        w.add("MANIFOLD_SOLID_BREP", f"MANIFOLD_SOLID_BREP('',{shell_refs[outer]})")
+        arena.manifold_solid_brep(shell_refs[outer])
 
-    schema = (
-        "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }"
-        if options.schema == "AP214"
-        else "CONFIG_CONTROL_DESIGN"
+    text = arena.render(
+        description=_description(options),
+        file_name=header.name,
+        time_stamp=header.time_stamp,
+        schema=options.schema,
+        product_structure=False,
+        preprocessor="catpart brep graph",
+        originating_system="catpart",
+        compact=True,
     )
-    lines = [
-        "ISO-10303-21;",
-        "HEADER;",
-        f"FILE_DESCRIPTION(('{_description(options)}'),'2;1');",
-        f"FILE_NAME('{header.name}','{header.time_stamp}',('catpart'),('catpart'),"
-        "'catpart brep graph','catpart','');",
-        f"FILE_SCHEMA(('{schema}'));",
-        "ENDSEC;",
-        "DATA;",
-        *w.lines,
-        "ENDSEC;",
-        "END-ISO-10303-21;",
-    ]
-    text = "\n".join(lines) + "\n"
     return StepExport(
         text=text,
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        entity_counts=dict(w.counts),
+        entity_counts=arena.counts(),
         annotations=tuple(annotations),
         refused=(),
     )
