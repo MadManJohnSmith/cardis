@@ -1373,6 +1373,108 @@ def test_render_step_invokes_topology_once_per_shell_and_is_byte_identical(
     assert multi_export.entity_counts == multi_direct.entity_counts
 
 
+def test_topology_indexed_matches_direct_and_handles_missing_shell(cube):
+    shell_id = G.NodeId("shell", 0)
+    index = S._GraphIndex.build(cube)
+    direct = S._topology(cube, shell_id)
+    indexed = S._topology(cube, shell_id, index=index)
+    assert indexed == direct
+    # Exact ordering matches source arc order.
+    expected_faces = [
+        arc.child
+        for arc in cube.arcs
+        if arc.kind == G.ARC_SHELL_FACE and arc.parent == shell_id
+    ]
+    assert indexed.faces == expected_faces
+    for face in expected_faces:
+        expected_loops = [
+            arc.child
+            for arc in cube.arcs
+            if arc.kind == G.ARC_FACE_LOOP and arc.parent == face
+        ]
+        assert indexed.loops[face] == expected_loops
+        for loop in expected_loops:
+            expected_uses = [
+                (arc.orientation, arc.child)
+                for arc in cube.arcs
+                if arc.kind == G.ARC_LOOP_EDGE and arc.parent == loop
+            ]
+            assert indexed.loop_edges[loop] == expected_uses
+    # Missing/empty shell never raises KeyError.
+    empty = S._topology(cube, G.NodeId("shell", 99), index=index)
+    assert empty.faces == []
+    assert empty.loops == {}
+    assert empty.loop_edges == {}
+    assert empty.edges == {}
+    assert empty.vertices == {}
+    assert empty.vertex_of_rank == {}
+
+
+def test_topology_scales_linearly_on_large_synthetic_graph(cube):
+    import time
+
+    class _CountingArcs:
+        def __init__(self, items):
+            self._items = tuple(items)
+            self.iter_count = 0
+
+        def __iter__(self):
+            self.iter_count += 1
+            return iter(self._items)
+
+        def __len__(self):
+            return len(self._items)
+
+    face_count = 1200
+    prov = cube.nodes[0].provenance
+    shell_id = G.NodeId("shell", 0)
+    body_id = G.NodeId("body", 0)
+    lump_id = G.NodeId("lump", 0)
+
+    nodes: list[G.Node] = [
+        _node(cube, "body", 0),
+        _node(cube, "lump", 0),
+        _node(cube, "shell", 0),
+    ]
+    arcs: list[G.Arc] = [
+        G.Arc(G.ARC_BODY_LUMP, body_id, lump_id, None, prov),
+        G.Arc(G.ARC_LUMP_SHELL, lump_id, shell_id, None, prov),
+    ]
+    sample_face = _node(cube, "face", 0)
+    sample_loop = _node(cube, "loop", 0)
+    for i in range(face_count):
+        face_id = G.NodeId("face", i)
+        loop_id = G.NodeId("loop", i)
+        nodes.append(dataclasses.replace(sample_face, id=face_id))
+        nodes.append(
+            dataclasses.replace(
+                sample_loop,
+                id=loop_id,
+                data=dataclasses.replace(sample_loop.data, face=face_id),
+            )
+        )
+        arcs.append(G.Arc(G.ARC_SHELL_FACE, shell_id, face_id, None, prov))
+        arcs.append(G.Arc(G.ARC_FACE_LOOP, face_id, loop_id, None, prov))
+        for k in range(4):
+            edge_id = G.NodeId("edge", (i + k) % 12)
+            arcs.append(G.Arc(G.ARC_LOOP_EDGE, loop_id, edge_id, k % 2 == 0, prov))
+    nodes.extend(n for n in cube.nodes if n.id.kind in ("edge", "vertex"))
+
+    counting_arcs = _CountingArcs(arcs)
+    assert len(counting_arcs) == 2 + face_count * 6
+    large_graph = dataclasses.replace(cube, nodes=tuple(nodes), arcs=counting_arcs)
+
+    start = time.perf_counter()
+    topology = S._topology(large_graph, shell_id)
+    elapsed = time.perf_counter() - start
+
+    assert counting_arcs.iter_count == 1
+    assert len(topology.faces) == face_count
+    assert len(topology.loops) == face_count
+    assert len(topology.loop_edges) == face_count
+    assert elapsed < 1.0, f"_topology took {elapsed:.3f}s on {face_count} faces"
+
+
 # --------------------------------------------------------------------
 # Committed artifacts (claims CSV + evidence note)
 # --------------------------------------------------------------------
