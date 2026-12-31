@@ -656,8 +656,7 @@ export function buildEmbedSnippet(
     throw new RemoteFetchError("invalid-url-scheme", "Embed URL must use https: or http:.");
   }
   const safeSrc = escapeHtmlAttr(parsed.toString());
-  const trimmedTitle = title == null ? "" : String(title).trim();
-  const safeTitle = escapeHtmlAttr(trimmedTitle || "CARDIS 3D model viewer");
+  const safeTitle = escapeHtmlAttr(String(title ?? "").trim() || "CARDIS 3D model viewer");
   const safeWidth = escapeHtmlAttr(String(width).replace(/[^0-9%pxa-zA-Z]/g, "") || "100%");
   const safeHeight = escapeHtmlAttr(String(height).replace(/[^0-9%pxa-zA-Z]/g, "") || "480");
   return `<iframe\n  src="${safeSrc}"\n  title="${safeTitle}"\n  width="${safeWidth}" height="${safeHeight}" frameborder="0"></iframe>`;
