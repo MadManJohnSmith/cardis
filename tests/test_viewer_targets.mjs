@@ -99,4 +99,3 @@ test("viewer HTML files expose #section-panel as a labeled section landmark with
     );
   }
 });
-

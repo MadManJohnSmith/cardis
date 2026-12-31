@@ -200,4 +200,3 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
     assert baseline_match is not None, "Missing baseline 5.50% badge"
     by, bh = float(baseline_match.group(2)), float(baseline_match.group(4))
     assert by + bh < 282.0, f"Baseline badge bottom ({by + bh}) crosses 0% axis line (282.0)"
-

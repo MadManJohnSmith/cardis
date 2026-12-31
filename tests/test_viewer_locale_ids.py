@@ -26,4 +26,3 @@ def test_section_panel_is_labeled_section_landmark_with_h2_in_both_locales() -> 
             r'<h2\s+id="section-panel-title"\s+class="section-panel-title">[^<]+</h2>',
             html,
         ), f"{rel} missing <h2 id='section-panel-title'> heading"
-
