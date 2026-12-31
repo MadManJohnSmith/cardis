@@ -10,6 +10,7 @@ import {
   decodeSectionCut,
   encodeSectionCut,
   formatOffset,
+  formatSectionValueText,
   offsetToSlider,
   resetSectionState,
   resolveAxisOffset,
@@ -131,4 +132,17 @@ test("computePlaneParams, resolveAxisOffset, and formatOffset handle edge values
   assert.equal(formatOffset(-0), "0.0");
   assert.equal(formatOffset(14.5), "14.5");
   assert.equal(formatOffset(-6.25), "-6.25");
+});
+
+test("formatSectionValueText formats model coordinates with units for slider aria-valuetext", () => {
+  assert.equal(formatSectionValueText(0), "0.0 mm");
+  assert.equal(formatSectionValueText(-0), "0.0 mm");
+  assert.equal(formatSectionValueText(14.5), "14.5 mm");
+  assert.equal(formatSectionValueText(-6.25), "-6.25 mm");
+  assert.equal(formatSectionValueText(125.43), "125.4 mm");
+  assert.equal(formatSectionValueText(Number.NaN), "0.0 mm");
+  assert.equal(formatSectionValueText(Number.POSITIVE_INFINITY), "0.0 mm");
+  assert.equal(formatSectionValueText(Number.NEGATIVE_INFINITY), "0.0 mm");
+  assert.equal(formatSectionValueText(14.5, "in"), "14.5 in");
+  assert.equal(formatSectionValueText(14.5, ""), "14.5");
 });

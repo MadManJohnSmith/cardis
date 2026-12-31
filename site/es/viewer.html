@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html df6ddf65a77d4079">
+<meta name="cardis:translation-of" content="viewer/viewer.html d8eadbb0c5906e2a">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -165,7 +165,7 @@
         </div>
         <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Exportar…</button>
           <button id="save-png" type="button" disabled>Guardar imagen</button>
-          <button id="section-toggle" type="button" aria-pressed="false" aria-controls="section-panel" disabled>Corte de sección</button>
+          <button id="section-toggle" type="button" aria-pressed="false" aria-expanded="false" aria-controls="section-panel" disabled>Corte de sección</button>
           <button id="measure-toggle" type="button" aria-pressed="false" disabled>Medir</button>
           <span id="measure-tools" class="measure-tools" hidden>
             <select id="measure-mode" aria-label="Modo de medición">
@@ -192,7 +192,7 @@
       </div>
       <div id="section-panel" class="section-panel" hidden>
         <div class="section-panel-head">
-          <h3 class="section-panel-title">Planos de sección</h3>
+          <h2 class="section-panel-title">Planos de sección</h2>
           <div class="section-panel-actions">
             <label class="section-show-planes">
               <input type="checkbox" id="section-show-planes" checked>
@@ -206,21 +206,21 @@
             <input type="checkbox" id="section-enable-x" class="section-enable" checked aria-label="Activar plano de sección X">
             <label for="section-enable-x" class="section-axis-label">X</label>
             <button type="button" id="section-flip-x" class="section-flip-btn" aria-pressed="false" aria-label="Invertir plano de sección X">Invertir</button>
-            <input type="range" id="section-slider-x" class="section-slider" min="0" max="1000" value="500" aria-label="Desplazamiento del plano de sección X">
+            <input type="range" id="section-slider-x" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="Desplazamiento del plano de sección X">
             <input type="number" id="section-offset-x" class="section-offset" step="any" value="0.0" aria-label="Desplazamiento numérico del plano de sección X">
           </div>
           <div class="section-row is-disabled" data-axis="y">
             <input type="checkbox" id="section-enable-y" class="section-enable" aria-label="Activar plano de sección Y">
             <label for="section-enable-y" class="section-axis-label">Y</label>
             <button type="button" id="section-flip-y" class="section-flip-btn" aria-pressed="false" aria-label="Invertir plano de sección Y" disabled>Invertir</button>
-            <input type="range" id="section-slider-y" class="section-slider" min="0" max="1000" value="500" aria-label="Desplazamiento del plano de sección Y" disabled>
+            <input type="range" id="section-slider-y" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="Desplazamiento del plano de sección Y" disabled>
             <input type="number" id="section-offset-y" class="section-offset" step="any" value="0.0" aria-label="Desplazamiento numérico del plano de sección Y" disabled>
           </div>
           <div class="section-row is-disabled" data-axis="z">
             <input type="checkbox" id="section-enable-z" class="section-enable" aria-label="Activar plano de sección Z">
             <label for="section-enable-z" class="section-axis-label">Z</label>
             <button type="button" id="section-flip-z" class="section-flip-btn" aria-pressed="false" aria-label="Invertir plano de sección Z" disabled>Invertir</button>
-            <input type="range" id="section-slider-z" class="section-slider" min="0" max="1000" value="500" aria-label="Desplazamiento del plano de sección Z" disabled>
+            <input type="range" id="section-slider-z" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="Desplazamiento del plano de sección Z" disabled>
             <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Desplazamiento numérico del plano de sección Z" disabled>
           </div>
         </div>
