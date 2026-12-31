@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html df6ddf65a77d4079">
+<meta name="cardis:translation-of" content="viewer/viewer.html 8a720aafd059f80f">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -164,6 +164,7 @@
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
         <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Exportar…</button>
+          <button id="compare-open" type="button" aria-haspopup="dialog" aria-controls="compare-modal">Comparar</button>
           <button id="save-png" type="button" disabled>Guardar imagen</button>
           <button id="section-toggle" type="button" aria-pressed="false" aria-controls="section-panel" disabled>Corte de sección</button>
           <button id="measure-toggle" type="button" aria-pressed="false" disabled>Medir</button>
@@ -344,6 +345,91 @@
     </section>
 
     <aside class="side">
+      <!-- Compare Mode Panel -->
+      <section id="compare-panel" class="panel compare-panel" hidden>
+        <div class="compare-head">
+          <h2 id="compare-panel-heading">Comparar revisiones</h2>
+          <button id="compare-exit" type="button" class="compare-exit-btn">Salir</button>
+        </div>
+        <div class="compare-revs" aria-label="Revisiones comparadas">
+          <div class="compare-rev-row">
+            <span class="compare-rev-badge compare-rev-a">A</span>
+            <span id="compare-file-a" class="compare-rev-name">—</span>
+          </div>
+          <div class="compare-rev-row">
+            <span class="compare-rev-badge compare-rev-b">B</span>
+            <span id="compare-file-b" class="compare-rev-name">—</span>
+          </div>
+        </div>
+        <div class="compare-actions">
+          <button id="compare-swap" type="button" class="compare-action-btn">Intercambiar A ↔ B</button>
+          <button id="compare-change-files" type="button" class="compare-action-btn">Elegir archivos…</button>
+        </div>
+        <div class="compare-section">
+          <span class="compare-section-label">Capas visibles</span>
+          <div class="compare-layers" role="group" aria-label="Capas de visibilidad de comparación">
+            <button id="compare-toggle-added" type="button" class="compare-layer-btn" aria-pressed="true">
+              <span class="compare-swatch compare-swatch-added" aria-hidden="true"></span>
+              <span class="compare-layer-label">Agregado (B)</span>
+              <span id="compare-count-added" class="compare-layer-count">0</span>
+            </button>
+            <button id="compare-toggle-removed" type="button" class="compare-layer-btn" aria-pressed="true">
+              <span class="compare-swatch compare-swatch-removed" aria-hidden="true"></span>
+              <span class="compare-layer-label">Eliminado (A)</span>
+              <span id="compare-count-removed" class="compare-layer-count">0</span>
+            </button>
+            <button id="compare-toggle-unchanged" type="button" class="compare-layer-btn" aria-pressed="true">
+              <span class="compare-swatch compare-swatch-unchanged" aria-hidden="true"></span>
+              <span class="compare-layer-label">Sin cambios</span>
+              <span id="compare-count-unchanged" class="compare-layer-count">0</span>
+            </button>
+          </div>
+        </div>
+        <div class="compare-section">
+          <div class="compare-control-head">
+            <label for="compare-tolerance-slider" class="compare-section-label">Tolerancia (mm)</label>
+            <input id="compare-tolerance-input" class="compare-num-input" type="number" min="0" step="0.01" value="0.10" aria-label="Tolerancia de comparación en unidades del archivo">
+          </div>
+          <input id="compare-tolerance-slider" class="compare-slider" type="range" min="0" max="5" step="0.01" value="0.10" aria-label="Control deslizante de tolerancia">
+        </div>
+        <div class="compare-section">
+          <div class="compare-control-head">
+            <label for="compare-opacity-slider" class="compare-section-label">Opacidad sin cambios</label>
+            <span id="compare-opacity-value" class="compare-val-readout">32%</span>
+          </div>
+          <input id="compare-opacity-slider" class="compare-slider" type="range" min="0.05" max="1" step="0.01" value="0.32" aria-label="Opacidad de la geometría sin cambios">
+        </div>
+        <div class="compare-section">
+          <span class="compare-section-label">Diferencias numéricas</span>
+          <dl class="compare-dl">
+            <div class="compare-row">
+              <dt>Desviación máx.</dt>
+              <dd id="compare-max-dev">—</dd>
+            </div>
+            <div class="compare-row">
+              <dt>Caja envolvente Δ</dt>
+              <dd id="compare-delta-bbox">—</dd>
+            </div>
+            <div class="compare-row compare-subrow">
+              <dt>Tamaño A → B</dt>
+              <dd id="compare-bbox-ab">—</dd>
+            </div>
+            <div class="compare-row">
+              <dt>Área superficial Δ</dt>
+              <dd id="compare-delta-area">—</dd>
+            </div>
+            <div class="compare-row">
+              <dt>Volumen encerrado Δ</dt>
+              <dd id="compare-delta-volume">—</dd>
+            </div>
+            <div class="compare-row">
+              <dt>Triángulos Δ</dt>
+              <dd id="compare-delta-tris">—</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
       <!-- Assembly Mode Panels (Phase 6 Spec §6.1 & §6.2) -->
       <section id="assembly-panel" class="panel" hidden>
         <div class="panel-head-row">
@@ -631,6 +717,38 @@
           <button id="share-local-close" class="modal-btn" type="button">Cerrar</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <div id="compare-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="compare-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="compare-modal-title">Comparar dos revisiones .CATPart</h2>
+        <button id="compare-modal-close" class="modal-close" type="button" aria-label="Cerrar ventana">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-desc">Elige la Revisión A (base) y la Revisión B (actualizada) para mostrar la geometría sin cambios en gris translúcido, el material eliminado en rosa y el material agregado en azul. Todo se procesa localmente en tu navegador.</p>
+      <div class="modal-field">
+        <label for="compare-input-a">Revisión A (.CATPart base)</label>
+        <div class="compare-file-row">
+          <input id="compare-input-a" class="compare-file-input" type="file" accept=".CATPart,.catpart">
+          <button id="compare-use-current" class="modal-btn" type="button" hidden>Usar pieza actual</button>
+        </div>
+        <span id="compare-current-a-note" class="dim compare-file-note" hidden></span>
+      </div>
+      <div class="modal-field">
+        <label for="compare-input-b">Revisión B (.CATPart revisada)</label>
+        <input id="compare-input-b" class="compare-file-input" type="file" accept=".CATPart,.catpart">
+      </div>
+      <p id="compare-modal-error" class="modal-error" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button id="compare-modal-cancel" class="modal-btn" type="button">Cancelar</button>
+        <button id="compare-modal-run" class="modal-btn modal-btn-primary" type="button" disabled>Comparar revisiones</button>
+      </div>
+      <p class="modal-foot">Consejo: también puedes arrastrar y soltar dos archivos .CATPart juntos en el visor.</p>
     </div>
   </div>
 

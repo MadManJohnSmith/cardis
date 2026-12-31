@@ -278,6 +278,14 @@
     [/^Excluded from volume\/mass: /, "Excluidas de volumen/masa: "],
     [/(\d+) open-shell\b/g, "$1 cáscara abierta"],
     [/(\d+) without mass data\b/g, "$1 sin datos de masa"],
+    [/^Decoding Revision A and Revision B…$/, "Decodificando Revisión A y Revisión B…"],
+    [/^Comparing meshes in WebAssembly…$/, "Comparando mallas en WebAssembly…"],
+    [/^Compare: (.+) vs (.+) — (\d[\d,]*) added, (\d[\d,]*) removed, (\d[\d,]*) unchanged$/,
+      "Comparación: $1 vs $2 — $3 agregados, $4 eliminados, $5 sin cambios"],
+    [/^Unavailable \(open or non-manifold\)$/, "No disponible (abierta o no variedad)"],
+    [/^Using loaded part: (.+)$/, "Usando pieza cargada: $1"],
+    [/^Please choose both Revision A and Revision B \.CATPart files\.$/, "Elige los archivos .CATPart para Revisión A y Revisión B."],
+    [/^Failed to compare revisions$/, "No se pudieron comparar las revisiones"],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

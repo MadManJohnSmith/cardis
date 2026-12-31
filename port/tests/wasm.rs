@@ -31,7 +31,8 @@ use wasm_bindgen_test::wasm_bindgen_test;
 
 use js_sys::{Array, Float32Array, Object, Reflect, Uint8Array, Uint32Array};
 use port::wasm_boundary::{
-    decode_export, decode_inspect, decode_part, decode_product_structure, wasm_source_digest,
+    compare_meshes, decode_export, decode_inspect, decode_part, decode_product_structure,
+    wasm_source_digest,
 };
 use wasm_bindgen::JsCast;
 
@@ -957,4 +958,50 @@ fn source_digest_matches_compile_time_constant() {
         "expected lowercase hex sha256 digest, got {digest}"
     );
     assert_eq!(digest, port::PORT_SOURCE_DIGEST);
+}
+
+#[wasm_bindgen_test]
+fn compare_meshes_boundary_classifies_identical_and_added_geometry() {
+    let box_a_verts: Vec<f32> = vec![
+        0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 10.0, 0.0,
+        10.0, 10.0, 10.0, 10.0, 0.0, 10.0, 10.0,
+    ];
+    let box_a_tris: Vec<u32> = vec![
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5,
+        3, 0, 4, 3, 4, 7,
+    ];
+
+    let same = compare_meshes(&box_a_verts, &box_a_tris, &box_a_verts, &box_a_tris, 0.05)
+        .expect("identical meshes compare over WASM");
+    let stats = Reflect::get(&same, &JsValue::from_str("stats")).unwrap();
+    assert_eq!(summary_f64(&stats, "unchanged_a_count"), 12.0);
+    assert_eq!(summary_f64(&stats, "removed_count"), 0.0);
+    assert_eq!(summary_f64(&stats, "added_count"), 0.0);
+    let mask_a = Reflect::get(&same, &JsValue::from_str("maskA"))
+        .unwrap()
+        .dyn_into::<Uint8Array>()
+        .expect("maskA is Uint8Array");
+    assert_eq!(mask_a.length(), 12);
+
+    // Add a shifted second box to B so B has 12 unchanged + 12 added triangles.
+    let mut box_b_verts = box_a_verts.clone();
+    box_b_verts.extend_from_slice(&[
+        2.0, 2.0, 15.0, 8.0, 2.0, 15.0, 8.0, 8.0, 15.0, 2.0, 8.0, 15.0, 2.0, 2.0, 20.0, 8.0, 2.0,
+        20.0, 8.0, 8.0, 20.0, 2.0, 8.0, 20.0,
+    ]);
+    let mut box_b_tris = box_a_tris.clone();
+    box_b_tris.extend(box_a_tris.iter().map(|&i| i + 8));
+
+    let diff = compare_meshes(&box_a_verts, &box_a_tris, &box_b_verts, &box_b_tris, 0.05)
+        .expect("diff with added boss succeeds");
+    let diff_stats = Reflect::get(&diff, &JsValue::from_str("stats")).unwrap();
+    assert_eq!(summary_f64(&diff_stats, "unchanged_a_count"), 12.0);
+    assert_eq!(summary_f64(&diff_stats, "removed_count"), 0.0);
+    assert_eq!(summary_f64(&diff_stats, "unchanged_b_count"), 12.0);
+    assert_eq!(summary_f64(&diff_stats, "added_count"), 12.0);
+    assert!(summary_f64(&diff_stats, "max_deviation") >= 9.9);
+
+    let err = compare_meshes(&[0.0, 0.0], &[0, 1, 2], &box_a_verts, &box_a_tris, 0.05)
+        .expect_err("malformed vertex buffer fails cleanly");
+    assert_eq!(error_class(&err), "invalid-mesh-diff-input");
 }

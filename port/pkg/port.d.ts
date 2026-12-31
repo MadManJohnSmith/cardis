@@ -2,6 +2,20 @@
 /* eslint-disable */
 
 /**
+ * Compare two decoded triangle meshes locally in WebAssembly.
+ *
+ * Accepts flat `Float32Array` vertex pools and `Uint32Array` triangle index
+ * buffers for Revision A and Revision B plus a spatial tolerance, and returns
+ * `{ stats, maskA: Uint8Array, maskB: Uint8Array }` where:
+ * - `maskA[i]`: `0` = unchanged, `1` = removed (only in A)
+ * - `maskB[j]`: `0` = unchanged, `1` = added (only in B)
+ *
+ * Temporary Rust vectors are dropped sequentially before allocating each JS
+ * typed array (mirroring `pack_export_outcome`).
+ */
+export function compare_meshes(verts_a: Float32Array | number[], tris_a: Uint32Array | number[], verts_b: Float32Array | number[], tris_b: Uint32Array | number[], tolerance: number): any;
+
+/**
  * The §2.3 export entry: the summary plus the typed-array mesh and the
  * additive curve loops, or the classified error thrown. The PLY has no
  * meaning at this boundary — the viewer consumes the arrays directly.
@@ -45,6 +59,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly compare_meshes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly decode_export: (a: number, b: number, c: number) => void;
     readonly decode_inspect: (a: number, b: number, c: number) => void;
     readonly decode_part: (a: number, b: number) => any;

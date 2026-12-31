@@ -12,12 +12,26 @@
 */
 
 import * as THREE from "./three.module.min.js";
-import init, {
+import init, * as wasmPort from "./pkg/port.js";
+const {
   decode_export,
   decode_inspect,
   decode_part,
   decode_product_structure,
-} from "./pkg/port.js";
+} = wasmPort;
+import {
+  COMPARE_COLORS,
+  DEFAULT_UNCHANGED_OPACITY,
+  computeCombinedBounds,
+  computeCompareDeltas,
+  formatBboxDeltaTriple,
+  formatBboxTriple,
+  formatCompareNumber,
+  formatPercentDelta,
+  formatSignedDelta,
+  splitTrianglesByMask,
+  toleranceConfigForBounds,
+} from "./compare.js";
 import { CHECK_EMPTY_MESH, MAX_DEGENERATE_TRIANGLES, qualityBadges, scoreExport } from "./gate.js";
 import {
   VIEW_NAMES,
@@ -191,6 +205,38 @@ const els = {
   axesBtn: document.getElementById("axes-toggle"),
   exportBtn: document.getElementById("export-open"),
   exportModal: document.getElementById("export-modal"),
+  compareBtn: document.getElementById("compare-open"),
+  comparePanel: document.getElementById("compare-panel"),
+  compareExitBtn: document.getElementById("compare-exit"),
+  compareSwapBtn: document.getElementById("compare-swap"),
+  compareChangeFilesBtn: document.getElementById("compare-change-files"),
+  compareFileA: document.getElementById("compare-file-a"),
+  compareFileB: document.getElementById("compare-file-b"),
+  compareToggleAdded: document.getElementById("compare-toggle-added"),
+  compareToggleRemoved: document.getElementById("compare-toggle-removed"),
+  compareToggleUnchanged: document.getElementById("compare-toggle-unchanged"),
+  compareCountAdded: document.getElementById("compare-count-added"),
+  compareCountRemoved: document.getElementById("compare-count-removed"),
+  compareCountUnchanged: document.getElementById("compare-count-unchanged"),
+  compareToleranceSlider: document.getElementById("compare-tolerance-slider"),
+  compareToleranceInput: document.getElementById("compare-tolerance-input"),
+  compareOpacitySlider: document.getElementById("compare-opacity-slider"),
+  compareOpacityValue: document.getElementById("compare-opacity-value"),
+  compareMaxDev: document.getElementById("compare-max-dev"),
+  compareDeltaBbox: document.getElementById("compare-delta-bbox"),
+  compareBboxAB: document.getElementById("compare-bbox-ab"),
+  compareDeltaArea: document.getElementById("compare-delta-area"),
+  compareDeltaVolume: document.getElementById("compare-delta-volume"),
+  compareDeltaTris: document.getElementById("compare-delta-tris"),
+  compareModal: document.getElementById("compare-modal"),
+  compareModalClose: document.getElementById("compare-modal-close"),
+  compareModalCancel: document.getElementById("compare-modal-cancel"),
+  compareModalRun: document.getElementById("compare-modal-run"),
+  compareModalError: document.getElementById("compare-modal-error"),
+  compareInputA: document.getElementById("compare-input-a"),
+  compareInputB: document.getElementById("compare-input-b"),
+  compareUseCurrent: document.getElementById("compare-use-current"),
+  compareCurrentANote: document.getElementById("compare-current-a-note"),
   savePngBtn: document.getElementById("save-png"),
   measureBtn: document.getElementById("measure-toggle"),
   measureTools: document.getElementById("measure-tools"),
@@ -404,6 +450,13 @@ function setProjection(mode) {
 let meshObject = null;
 let curveGroup = null;
 let displayGroup = null;
+let compareGroup = null;
+let compareLayers = { added: null, removed: null, unchanged: null };
+let compareEdgeOverlays = { added: null, removed: null };
+let compareMaterials = { added: null, removed: null, unchanged: null };
+let compareSession = null;
+let compareTolTimerId = null;
+let lastLoadedPart = null; // { name, bytes } of most recently decoded single .CATPart
 let solidMaterial = null;
 let showCurves = false;
 let showWireframe = false;
@@ -564,6 +617,7 @@ function setUIMode(mode) {
   orbit.setMode(mode);
   orientationGizmo.setMode(mode);
   if (mode === "assembly") {
+    if (els.comparePanel) els.comparePanel.hidden = true;
     if (els.assemblyPanel) els.assemblyPanel.hidden = false;
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
     if (els.explodedToolbar) els.explodedToolbar.hidden = false;
@@ -571,9 +625,23 @@ function setUIMode(mode) {
     if (els.geometryPanel) els.geometryPanel.hidden = true;
     if (els.gatePanel) els.gatePanel.hidden = true;
     if (els.featurePanel) els.featurePanel.hidden = true;
+    if (els.bodiesPanel) els.bodiesPanel.hidden = true;
     if (els.metaPanel) els.metaPanel.hidden = true;
     viewerState.mode = "assembly";
+  } else if (mode === "compare") {
+    if (els.comparePanel) els.comparePanel.hidden = false;
+    if (els.assemblyPanel) els.assemblyPanel.hidden = true;
+    if (els.inspectorPanel) els.inspectorPanel.hidden = true;
+    if (els.explodedToolbar) els.explodedToolbar.hidden = true;
+    if (els.massPanel) els.massPanel.hidden = true;
+    if (els.geometryPanel) els.geometryPanel.hidden = true;
+    if (els.gatePanel) els.gatePanel.hidden = true;
+    if (els.featurePanel) els.featurePanel.hidden = true;
+    if (els.bodiesPanel) els.bodiesPanel.hidden = true;
+    if (els.metaPanel) els.metaPanel.hidden = true;
+    viewerState.mode = "compare";
   } else {
+    if (els.comparePanel) els.comparePanel.hidden = true;
     if (els.assemblyPanel) els.assemblyPanel.hidden = true;
     if (els.inspectorPanel) els.inspectorPanel.hidden = true;
     if (els.explodedToolbar) els.explodedToolbar.hidden = true;
@@ -775,7 +843,7 @@ function clearScene() {
   setExport(null);
   clearMassProperties();
   setModelControlsEnabled(false);
-  for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
+  for (const obj of [meshObject, edgesObject, curveGroup, displayGroup, compareGroup]) {
     if (!obj) continue;
     scene.remove(obj);
     obj.traverse((child) => {
@@ -787,6 +855,15 @@ function clearScene() {
   edgesObject = null;
   curveGroup = null;
   displayGroup = null;
+  compareGroup = null;
+  compareLayers = { added: null, removed: null, unchanged: null };
+  compareEdgeOverlays = { added: null, removed: null };
+  compareMaterials = { added: null, removed: null, unchanged: null };
+  compareSession = null;
+  if (compareTolTimerId !== null) {
+    clearTimeout(compareTolTimerId);
+    compareTolTimerId = null;
+  }
   bodiesComponents = null;
   bodiesDom = null;
   sceneBounds = null;
@@ -1948,6 +2025,7 @@ const viewerState = {
   render: null, // the uploaded buffers' readout (publishRenderReadout)
   massProperties: null,
   assembly: null,
+  compare: null, // active revision comparison state (compare mode only)
 };
 
 function publishState() {
@@ -2031,6 +2109,7 @@ function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } 
   viewerState.display = null;
   viewerState.render = null;
   viewerState.assembly = null;
+  viewerState.compare = null;
   viewerState.bodies = null;
   viewerState.geometryMetrics = null;
   viewerState.featureSelection = null;
@@ -2398,6 +2477,12 @@ function applyEvenShading(on) {
     solidMaterial.flatShading = showEvenShading;
     solidMaterial.needsUpdate = true;
   }
+  for (const mat of Object.values(compareMaterials)) {
+    if (mat) {
+      mat.flatShading = showEvenShading;
+      mat.needsUpdate = true;
+    }
+  }
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
@@ -2438,6 +2523,7 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (isStaleLoad(epoch)) return;
+  lastLoadedPart = { name: file.name, bytes };
   let summary = null;
   let decoded = null;
   let doc = null;
@@ -2979,6 +3065,10 @@ async function handleUploadedInputs(
     } else if (result.hasRootProduct && result.rootProduct) {
       pendingAssemblyCatalog = null;
       await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name, epoch);
+    } else if (result.partsCount === 2 && result.productsCount === 0) {
+      pendingAssemblyCatalog = null;
+      const parts = result.catalog.getParts();
+      await loadCompareParts(parts[0], parts[1], epoch);
     } else if (result.partsCount > 0 && result.productsCount === 0) {
       pendingAssemblyCatalog = null;
       const parts = result.catalog.getParts();
@@ -3199,6 +3289,9 @@ els.curvesBtn.addEventListener("click", () => {
 els.wireBtn.addEventListener("click", () => {
   showWireframe = !showWireframe;
   if (solidMaterial) solidMaterial.wireframe = showWireframe;
+  for (const mat of Object.values(compareMaterials)) {
+    if (mat) mat.wireframe = showWireframe;
+  }
   assemblyScene.setWireframe(showWireframe);
   refreshToggles(viewerState.curveCount);
   requestRender();
@@ -3208,6 +3301,7 @@ els.wireBtn.addEventListener("click", () => {
 els.edgesBtn.addEventListener("click", () => {
   showEdges = !showEdges;
   refreshEdgesVisibility();
+  syncCompareEdgeVisibility();
   assemblyScene.setEdges(showEdges);
   refreshToggles(viewerState.curveCount);
   requestRender();
@@ -3862,6 +3956,11 @@ function applyLighting() {
 function applyEdgeColor() {
   if (edgesObject && edgesObject.material && edgesObject.material.color) {
     edgesObject.material.color.set(displaySettings.edgeColor);
+  }
+  for (const edge of Object.values(compareEdgeOverlays)) {
+    if (edge && edge.material && edge.material.color) {
+      edge.material.color.set(displaySettings.edgeColor);
+    }
   }
   assemblyScene.setEdgeColor(displaySettings.edgeColor);
   publishState();
@@ -4971,12 +5070,17 @@ const shareModalStatus = document.getElementById("share-modal-status");
 let modalReturnFocus = null;
 
 function isAnyModalOpen() {
-  return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
+  return Boolean(
+    (urlModal && !urlModal.hidden) ||
+    (shareModal && !shareModal.hidden) ||
+    (els.compareModal && !els.compareModal.hidden),
+  );
 }
 
 function closeModals({ restoreFocus = true } = {}) {
   if (urlModal) urlModal.hidden = true;
   if (shareModal) shareModal.hidden = true;
+  if (els.compareModal) els.compareModal.hidden = true;
   if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
     modalReturnFocus.focus();
   }
@@ -5284,3 +5388,614 @@ document.addEventListener("keydown", (ev) => {
   }
   ev.preventDefault();
 });
+
+/* ---- Interactive Compare Mode ---- */
+
+const COMPARE_TOL_DEBOUNCE_MS = 120;
+
+function syncCompareEdgeVisibility() {
+  if (!compareSession) return;
+  if (compareEdgeOverlays.added) {
+    compareEdgeOverlays.added.visible = showEdges && compareSession.visibility.added;
+  }
+  if (compareEdgeOverlays.removed) {
+    compareEdgeOverlays.removed.visible = showEdges && compareSession.visibility.removed;
+  }
+}
+
+function disposeCompareGroup() {
+  if (!compareGroup) return;
+  scene.remove(compareGroup);
+  compareGroup.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
+  });
+  compareGroup = null;
+  compareLayers = { added: null, removed: null, unchanged: null };
+  compareEdgeOverlays = { added: null, removed: null };
+  compareMaterials = { added: null, removed: null, unchanged: null };
+}
+
+function setCompareControlsState() {
+  setModelControlsEnabled(true);
+  // Single-part-only tools that conflict with diff classification colors.
+  const disableInCompare = [
+    els.materialBtn,
+    els.curvesBtn,
+    els.exportBtn,
+    els.measureBtn,
+    els.shareBtn,
+  ];
+  for (const btn of disableInCompare) {
+    if (btn) btn.disabled = true;
+  }
+}
+
+function buildCompareLayerMesh(vertices, triangles, material, renderOrder) {
+  if (!triangles || triangles.length === 0) return null;
+  const geom = buildCreaseGeometry(vertices, triangles, displaySettings.creaseAngleDeg, null);
+  const mesh = new THREE.Mesh(geom, material);
+  mesh.renderOrder = renderOrder;
+  return mesh;
+}
+
+function rebuildCompareLayers(maskA, maskB) {
+  if (!compareSession) return;
+  disposeCompareGroup();
+
+  const { partA, partB, unchangedOpacity, visibility } = compareSession;
+  const splitA = splitTrianglesByMask(partA.triangles, maskA);
+  const splitB = splitTrianglesByMask(partB.triangles, maskB);
+
+  const unchangedMat = new THREE.MeshStandardMaterial({
+    color: COMPARE_COLORS.unchanged,
+    metalness: 0.05,
+    roughness: 0.72,
+    transparent: true,
+    opacity: unchangedOpacity,
+    depthWrite: unchangedOpacity >= 0.99,
+    wireframe: showWireframe,
+    flatShading: showEvenShading,
+    side: THREE.DoubleSide,
+  });
+  const removedMat = new THREE.MeshStandardMaterial({
+    color: COMPARE_COLORS.removed,
+    metalness: 0.08,
+    roughness: 0.55,
+    wireframe: showWireframe,
+    flatShading: showEvenShading,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const addedMat = new THREE.MeshStandardMaterial({
+    color: COMPARE_COLORS.added,
+    metalness: 0.08,
+    roughness: 0.55,
+    wireframe: showWireframe,
+    flatShading: showEvenShading,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  compareMaterials = {
+    unchanged: unchangedMat,
+    removed: removedMat,
+    added: addedMat,
+  };
+
+  compareGroup = new THREE.Group();
+  compareGroup.name = "compare-layers";
+
+  const unchangedMesh = buildCompareLayerMesh(partA.vertices, splitA.unchanged, unchangedMat, 1);
+  if (unchangedMesh) {
+    unchangedMesh.name = "compare-unchanged";
+    unchangedMesh.visible = visibility.unchanged;
+    compareGroup.add(unchangedMesh);
+    compareLayers.unchanged = unchangedMesh;
+  }
+
+  const removedMesh = buildCompareLayerMesh(partA.vertices, splitA.changed, removedMat, 2);
+  if (removedMesh) {
+    removedMesh.name = "compare-removed";
+    removedMesh.visible = visibility.removed;
+    compareGroup.add(removedMesh);
+    compareLayers.removed = removedMesh;
+    const removedEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(removedMesh.geometry, displaySettings.creaseAngleDeg),
+      new THREE.LineBasicMaterial({
+        color: displaySettings.edgeColor,
+        transparent: true,
+        opacity: 0.75,
+      }),
+    );
+    removedEdges.name = "compare-removed-edges";
+    compareGroup.add(removedEdges);
+    compareEdgeOverlays.removed = removedEdges;
+  }
+
+  const addedMesh = buildCompareLayerMesh(partB.vertices, splitB.changed, addedMat, 2);
+  if (addedMesh) {
+    addedMesh.name = "compare-added";
+    addedMesh.visible = visibility.added;
+    compareGroup.add(addedMesh);
+    compareLayers.added = addedMesh;
+    const addedEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(addedMesh.geometry, displaySettings.creaseAngleDeg),
+      new THREE.LineBasicMaterial({
+        color: displaySettings.edgeColor,
+        transparent: true,
+        opacity: 0.75,
+      }),
+    );
+    addedEdges.name = "compare-added-edges";
+    compareGroup.add(addedEdges);
+    compareEdgeOverlays.added = addedEdges;
+  }
+
+  syncCompareEdgeVisibility();
+  scene.add(compareGroup);
+}
+
+function renderComparePanel() {
+  if (!compareSession) return;
+  const { partA, partB, tolerance, tolConfig, unchangedOpacity, visibility, stats, deltas } =
+    compareSession;
+
+  if (els.compareFileA) {
+    els.compareFileA.textContent = partA.name;
+    els.compareFileA.title = partA.name;
+  }
+  if (els.compareFileB) {
+    els.compareFileB.textContent = partB.name;
+    els.compareFileB.title = partB.name;
+  }
+  if (els.compareToggleAdded) {
+    els.compareToggleAdded.setAttribute("aria-pressed", String(visibility.added));
+  }
+  if (els.compareToggleRemoved) {
+    els.compareToggleRemoved.setAttribute("aria-pressed", String(visibility.removed));
+  }
+  if (els.compareToggleUnchanged) {
+    els.compareToggleUnchanged.setAttribute("aria-pressed", String(visibility.unchanged));
+  }
+  if (els.compareCountAdded) {
+    els.compareCountAdded.textContent = Number(stats?.added_count || 0).toLocaleString("en");
+  }
+  if (els.compareCountRemoved) {
+    els.compareCountRemoved.textContent = Number(stats?.removed_count || 0).toLocaleString("en");
+  }
+  if (els.compareCountUnchanged) {
+    els.compareCountUnchanged.textContent = Number(stats?.unchanged_a_count || 0).toLocaleString("en");
+  }
+  if (els.compareToleranceSlider) {
+    els.compareToleranceSlider.min = String(tolConfig.min);
+    els.compareToleranceSlider.max = String(tolConfig.max);
+    els.compareToleranceSlider.step = String(tolConfig.step);
+    els.compareToleranceSlider.value = String(Math.min(tolerance, tolConfig.max));
+  }
+  if (els.compareToleranceInput) {
+    els.compareToleranceInput.step = String(tolConfig.step);
+    els.compareToleranceInput.value = Number(tolerance).toFixed(tolConfig.step < 0.05 ? 2 : 2);
+  }
+  if (els.compareOpacitySlider) {
+    els.compareOpacitySlider.value = String(unchangedOpacity);
+  }
+  if (els.compareOpacityValue) {
+    els.compareOpacityValue.textContent = `${Math.round(unchangedOpacity * 100)}%`;
+  }
+
+  if (deltas) {
+    if (els.compareMaxDev) {
+      els.compareMaxDev.textContent = `${formatCompareNumber(deltas.maxDeviation, 3)} mm`;
+    }
+    if (els.compareDeltaBbox) {
+      els.compareDeltaBbox.textContent = `${formatBboxDeltaTriple(deltas.bbox.delta)} mm`;
+    }
+    if (els.compareBboxAB) {
+      els.compareBboxAB.textContent = `${formatBboxTriple(deltas.bbox.sizeA)} → ${formatBboxTriple(deltas.bbox.sizeB)}`;
+    }
+    if (els.compareDeltaArea) {
+      const pct = formatPercentDelta(deltas.surfaceArea.pct);
+      els.compareDeltaArea.textContent = `${formatSignedDelta(deltas.surfaceArea.delta, "mm²", 1)} ${pct}`.trim();
+    }
+    if (els.compareDeltaVolume) {
+      if (deltas.volume.valid) {
+        const pct = formatPercentDelta(deltas.volume.pct);
+        els.compareDeltaVolume.textContent = `${formatSignedDelta(deltas.volume.delta, "mm³", 1)} ${pct}`.trim();
+      } else {
+        els.compareDeltaVolume.textContent = "Unavailable (open or non-manifold)";
+      }
+    }
+    if (els.compareDeltaTris) {
+      const d = deltas.triangles.delta;
+      const sign = d > 0 ? "+" : d < 0 ? "−" : "±";
+      els.compareDeltaTris.textContent =
+        `${sign}${Math.abs(d).toLocaleString("en")} (${deltas.triangles.a.toLocaleString("en")} → ${deltas.triangles.b.toLocaleString("en")})`;
+    }
+  }
+}
+
+function publishCompareState() {
+  if (!compareSession) {
+    viewerState.compare = null;
+    publishState();
+    return;
+  }
+  viewerState.compare = {
+    fileA: compareSession.partA.name,
+    fileB: compareSession.partB.name,
+    tolerance: compareSession.tolerance,
+    unchangedOpacity: compareSession.unchangedOpacity,
+    layers: { ...compareSession.visibility },
+    stats: compareSession.stats,
+    deltas: compareSession.deltas,
+  };
+  publishState();
+}
+
+function reclassifyCompare(nextTolerance) {
+  if (!compareSession) return;
+  const tol = Math.max(0, Number.isFinite(nextTolerance) ? nextTolerance : compareSession.tolerance);
+  compareSession.tolerance = tol;
+
+  const { partA, partB } = compareSession;
+  const diff = wasmPort.compare_meshes(
+    partA.vertices,
+    partA.triangles,
+    partB.vertices,
+    partB.triangles,
+    tol,
+  );
+  compareSession.stats = diff.stats;
+  compareSession.deltas = computeCompareDeltas(
+    diff.stats,
+    partA.massProperties,
+    partB.massProperties,
+  );
+
+  rebuildCompareLayers(diff.maskA, diff.maskB);
+  renderComparePanel();
+  setStatus(
+    `Compare: ${partA.name} vs ${partB.name} — ` +
+      `${diff.stats.added_count.toLocaleString("en")} added, ` +
+      `${diff.stats.removed_count.toLocaleString("en")} removed, ` +
+      `${diff.stats.unchanged_a_count.toLocaleString("en")} unchanged`,
+  );
+  publishCompareState();
+  requestRender();
+}
+
+async function resolveCompareBytes(input) {
+  if (!input) throw { error_class: "compare-error", detail: "Missing revision input" };
+  if (input.bytes instanceof Uint8Array) {
+    return { name: input.name || "part.CATPart", bytes: input.bytes };
+  }
+  if (typeof input.getBytes === "function") {
+    const raw = await input.getBytes();
+    return {
+      name: input.name || "part.CATPart",
+      bytes: raw instanceof Uint8Array ? raw : new Uint8Array(raw),
+    };
+  }
+  if (typeof input.arrayBuffer === "function") {
+    const buf = await input.arrayBuffer();
+    return { name: input.name || "part.CATPart", bytes: new Uint8Array(buf) };
+  }
+  throw { error_class: "compare-error", detail: "Unsupported compare file input" };
+}
+
+async function loadCompareParts(inputA, inputB, epoch = nextLoadEpoch()) {
+  pendingAssemblyCatalog = null;
+  activeCatalog = null;
+  const labelA = inputA?.name || "Revision A";
+  const labelB = inputB?.name || "Revision B";
+  resetBeforeDecode("compare", `${labelA} vs ${labelB}`, { resetPartControls: true });
+  setStatus("Decoding Revision A and Revision B…");
+
+  try {
+    await ensureWasmReady();
+    if (isStaleLoad(epoch)) return;
+
+    const [revA, revB] = await Promise.all([
+      resolveCompareBytes(inputA),
+      resolveCompareBytes(inputB),
+    ]);
+    if (isStaleLoad(epoch)) return;
+
+    const partA = decode_part(revA.bytes);
+    const partB = decode_part(revB.bytes);
+    if (isStaleLoad(epoch)) return;
+
+    if (!partA.export || partA.exportError) {
+      throw partA.exportError || { error_class: "decode-error", detail: `Failed to decode ${revA.name}` };
+    }
+    if (!partB.export || partB.exportError) {
+      throw partB.exportError || { error_class: "decode-error", detail: `Failed to decode ${revB.name}` };
+    }
+    if (partA.export.triangles.length === 0 && partB.export.triangles.length === 0) {
+      throw {
+        error_class: CHECK_EMPTY_MESH,
+        detail: "Neither revision contains drawable 3D surface triangles.",
+      };
+    }
+
+    const decA = partA.export;
+    const decB = partB.export;
+    const tolConfig = toleranceConfigForBounds(
+      decA.summary?.bounding_box || null,
+      decB.summary?.bounding_box || null,
+    );
+    const combined = computeCombinedBounds(
+      decA.summary?.bounding_box || null,
+      decB.summary?.bounding_box || null,
+    );
+
+    compareSession = {
+      partA: {
+        name: revA.name,
+        bytes: revA.bytes,
+        vertices: decA.vertices,
+        triangles: decA.triangles,
+        summary: decA.summary,
+        massProperties: decA.mass_properties || null,
+      },
+      partB: {
+        name: revB.name,
+        bytes: revB.bytes,
+        vertices: decB.vertices,
+        triangles: decB.triangles,
+        summary: decB.summary,
+        massProperties: decB.mass_properties || null,
+      },
+      tolerance: tolConfig.initial,
+      tolConfig,
+      unchangedOpacity: DEFAULT_UNCHANGED_OPACITY,
+      visibility: { added: true, removed: true, unchanged: true },
+      stats: null,
+      deltas: null,
+    };
+
+    lastLoadedPart = { name: revA.name, bytes: revA.bytes };
+    sceneBounds = {
+      center: new THREE.Vector3(combined.center[0], combined.center[1], combined.center[2]),
+      radius: Math.max(combined.radius, 1e-6),
+    };
+    refreshOriginAxes(sceneBounds.radius);
+    orbit.setPreset("iso", {
+      center: sceneBounds.center,
+      radius: sceneBounds.radius,
+    });
+
+    setStatus("Comparing meshes in WebAssembly…");
+    els.canvas.hidden = false;
+    setCompareControlsState();
+    viewerState.status = "loaded";
+    reclassifyCompare(compareSession.tolerance);
+    if (typeof applySection === "function") applySection();
+    resize();
+  } catch (err) {
+    if (isStaleLoad(epoch)) return;
+    clearScene();
+    els.canvas.hidden = true;
+    setUIMode("part");
+    viewerState.status = "failed";
+    viewerState.error = {
+      error_class: (err && err.error_class) || "compare-error",
+      detail: (err && err.detail) || String(err),
+    };
+    showError(viewerState.error.error_class, viewerState.error.detail);
+    setStatus("Failed to compare revisions");
+    publishState();
+  }
+}
+
+function toggleCompareLayer(layerKey) {
+  if (!compareSession) return;
+  const next = !compareSession.visibility[layerKey];
+  compareSession.visibility[layerKey] = next;
+  if (compareLayers[layerKey]) {
+    compareLayers[layerKey].visible = next;
+  }
+  syncCompareEdgeVisibility();
+  renderComparePanel();
+  publishCompareState();
+  requestRender();
+}
+
+function swapCompareRevisions() {
+  if (!compareSession) return;
+  const tmp = compareSession.partA;
+  compareSession.partA = compareSession.partB;
+  compareSession.partB = tmp;
+  viewerState.fileName = `${compareSession.partA.name} vs ${compareSession.partB.name}`;
+  reclassifyCompare(compareSession.tolerance);
+}
+
+async function exitCompareMode() {
+  const restorePart = compareSession?.partA || lastLoadedPart;
+  clearScene();
+  setUIMode("part");
+  if (restorePart && restorePart.bytes) {
+    const file = new File([restorePart.bytes], restorePart.name);
+    await loadFile(file);
+  } else {
+    els.canvas.hidden = true;
+    els.drop.classList.remove("compact");
+    viewerState.status = "idle";
+    viewerState.fileName = null;
+    viewerState.compare = null;
+    setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.");
+    publishState();
+  }
+}
+
+// Compare modal wiring
+let compareModalUseCurrentA = false;
+
+function refreshCompareModalState() {
+  const hasA = compareModalUseCurrentA || Boolean(els.compareInputA?.files?.length);
+  const hasB = Boolean(els.compareInputB?.files?.length);
+  if (els.compareModalRun) {
+    els.compareModalRun.disabled = !(hasA && hasB);
+  }
+}
+
+function openCompareModal(triggerEl = els.compareBtn) {
+  if (!els.compareModal) return;
+  closeModals({ restoreFocus: false });
+  modalReturnFocus = triggerEl || document.activeElement;
+  compareModalUseCurrentA = false;
+  if (els.compareInputA) els.compareInputA.value = "";
+  if (els.compareInputB) els.compareInputB.value = "";
+  if (els.compareModalError) {
+    els.compareModalError.hidden = true;
+    els.compareModalError.textContent = "";
+  }
+  if (els.compareCurrentANote) {
+    els.compareCurrentANote.hidden = true;
+    els.compareCurrentANote.textContent = "";
+  }
+  if (els.compareUseCurrent) {
+    els.compareUseCurrent.hidden = !lastLoadedPart;
+  }
+  refreshCompareModalState();
+  els.compareModal.hidden = false;
+  if (els.compareInputA && typeof els.compareInputA.focus === "function") {
+    els.compareInputA.focus();
+  }
+}
+
+if (els.compareBtn) {
+  els.compareBtn.addEventListener("click", () => openCompareModal(els.compareBtn));
+}
+if (els.compareChangeFilesBtn) {
+  els.compareChangeFilesBtn.addEventListener("click", () => openCompareModal(els.compareChangeFilesBtn));
+}
+if (els.compareModalClose) {
+  els.compareModalClose.addEventListener("click", () => closeModals());
+}
+if (els.compareModalCancel) {
+  els.compareModalCancel.addEventListener("click", () => closeModals());
+}
+if (els.compareModal) {
+  els.compareModal.addEventListener("click", (ev) => {
+    if (ev.target === els.compareModal) closeModals();
+  });
+}
+if (els.compareUseCurrent) {
+  els.compareUseCurrent.addEventListener("click", () => {
+    if (!lastLoadedPart) return;
+    compareModalUseCurrentA = true;
+    if (els.compareInputA) els.compareInputA.value = "";
+    if (els.compareCurrentANote) {
+      els.compareCurrentANote.textContent = `Using loaded part: ${lastLoadedPart.name}`;
+      els.compareCurrentANote.hidden = false;
+    }
+    refreshCompareModalState();
+  });
+}
+if (els.compareInputA) {
+  els.compareInputA.addEventListener("change", () => {
+    if (els.compareInputA.files && els.compareInputA.files.length > 0) {
+      compareModalUseCurrentA = false;
+      if (els.compareCurrentANote) {
+        els.compareCurrentANote.hidden = true;
+        els.compareCurrentANote.textContent = "";
+      }
+    }
+    refreshCompareModalState();
+  });
+}
+if (els.compareInputB) {
+  els.compareInputB.addEventListener("change", refreshCompareModalState);
+}
+if (els.compareModalRun) {
+  els.compareModalRun.addEventListener("click", async () => {
+    const fileA = compareModalUseCurrentA ? lastLoadedPart : els.compareInputA?.files?.[0];
+    const fileB = els.compareInputB?.files?.[0];
+    if (!fileA || !fileB) {
+      if (els.compareModalError) {
+        els.compareModalError.textContent = "Please choose both Revision A and Revision B .CATPart files.";
+        els.compareModalError.hidden = false;
+      }
+      return;
+    }
+    closeModals({ restoreFocus: false });
+    await loadCompareParts(fileA, fileB);
+  });
+}
+
+// Compare sidebar panel wiring
+if (els.compareToggleAdded) {
+  els.compareToggleAdded.addEventListener("click", () => toggleCompareLayer("added"));
+}
+if (els.compareToggleRemoved) {
+  els.compareToggleRemoved.addEventListener("click", () => toggleCompareLayer("removed"));
+}
+if (els.compareToggleUnchanged) {
+  els.compareToggleUnchanged.addEventListener("click", () => toggleCompareLayer("unchanged"));
+}
+if (els.compareSwapBtn) {
+  els.compareSwapBtn.addEventListener("click", swapCompareRevisions);
+}
+if (els.compareExitBtn) {
+  els.compareExitBtn.addEventListener("click", () => {
+    exitCompareMode();
+  });
+}
+
+function scheduleCompareReclassify(rawVal) {
+  const val = Math.max(0, Number(rawVal));
+  if (!Number.isFinite(val)) return;
+  if (compareTolTimerId !== null) clearTimeout(compareTolTimerId);
+  compareTolTimerId = setTimeout(() => {
+    compareTolTimerId = null;
+    reclassifyCompare(val);
+  }, COMPARE_TOL_DEBOUNCE_MS);
+}
+
+if (els.compareToleranceSlider) {
+  els.compareToleranceSlider.addEventListener("input", () => {
+    const val = Number(els.compareToleranceSlider.value);
+    if (els.compareToleranceInput && Number.isFinite(val)) {
+      els.compareToleranceInput.value = val.toFixed(2);
+    }
+    scheduleCompareReclassify(val);
+  });
+}
+if (els.compareToleranceInput) {
+  els.compareToleranceInput.addEventListener("change", () => {
+    const val = Math.max(0, Number(els.compareToleranceInput.value));
+    if (!Number.isFinite(val)) return;
+    if (els.compareToleranceSlider && compareSession) {
+      els.compareToleranceSlider.value = String(Math.min(val, compareSession.tolConfig.max));
+    }
+    if (compareTolTimerId !== null) {
+      clearTimeout(compareTolTimerId);
+      compareTolTimerId = null;
+    }
+    reclassifyCompare(val);
+  });
+}
+if (els.compareOpacitySlider) {
+  els.compareOpacitySlider.addEventListener("input", () => {
+    if (!compareSession) return;
+    const opacity = Math.min(1, Math.max(0.05, Number(els.compareOpacitySlider.value)));
+    if (!Number.isFinite(opacity)) return;
+    compareSession.unchangedOpacity = opacity;
+    if (compareMaterials.unchanged) {
+      compareMaterials.unchanged.opacity = opacity;
+      compareMaterials.unchanged.depthWrite = opacity >= 0.99;
+      compareMaterials.unchanged.needsUpdate = true;
+    }
+    if (els.compareOpacityValue) {
+      els.compareOpacityValue.textContent = `${Math.round(opacity * 100)}%`;
+    }
+    publishCompareState();
+    requestRender();
+  });
+}

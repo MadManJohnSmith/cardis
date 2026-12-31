@@ -92,6 +92,7 @@ use crate::geometry::properties::compute_mass_properties_from_flags;
 // that cannot serialize; ``decode_export``'s empty-file arm, the twin's
 // unclassified ValueError — same runner classification).
 use crate::inspect::{INSPECT_CRASH, build_inspect_document};
+use crate::mesh_diff::{MeshDiffOutcome, compare_meshes as compare_meshes_core};
 use crate::product::parse_product;
 use serde::Serialize;
 use serde_wasm_bindgen::to_value;
@@ -417,4 +418,59 @@ pub fn decode_product_structure(bytes: &[u8]) -> Result<JsValue, JsValue> {
 #[wasm_bindgen]
 pub fn wasm_source_digest() -> String {
     crate::PORT_SOURCE_DIGEST.to_string()
+}
+
+/// Compare two decoded triangle meshes locally in WebAssembly.
+///
+/// Accepts flat `Float32Array` vertex pools and `Uint32Array` triangle index
+/// buffers for Revision A and Revision B plus a spatial tolerance, and returns
+/// `{ stats, maskA: Uint8Array, maskB: Uint8Array }` where:
+/// - `maskA[i]`: `0` = unchanged, `1` = removed (only in A)
+/// - `maskB[j]`: `0` = unchanged, `1` = added (only in B)
+///
+/// Temporary Rust vectors are dropped sequentially before allocating each JS
+/// typed array (mirroring `pack_export_outcome`).
+#[wasm_bindgen]
+pub fn compare_meshes(
+    verts_a: &[f32],
+    tris_a: &[u32],
+    verts_b: &[f32],
+    tris_b: &[u32],
+    tolerance: f32,
+) -> Result<JsValue, JsValue> {
+    let MeshDiffOutcome {
+        stats,
+        mask_a,
+        mask_b,
+    } = compare_meshes_core(verts_a, tris_a, verts_b, tris_b, tolerance)
+        .map_err(|err| classified_error(err.error_class, &err.detail))?;
+
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    let stats_js = stats.serialize(&serializer).map_err(|err| {
+        classified_error(
+            IO_ERROR,
+            &format!("cannot serialize mesh diff stats: {err}"),
+        )
+    })?;
+
+    let mask_a_js = {
+        let arr = Uint8Array::from(mask_a.as_slice());
+        drop(mask_a);
+        arr
+    };
+
+    let mask_b_js = {
+        let arr = Uint8Array::from(mask_b.as_slice());
+        drop(mask_b);
+        arr
+    };
+
+    let result = Object::new();
+    js_sys::Reflect::set(&result, &JsValue::from_str("stats"), &stats_js)
+        .expect("a fresh Object accepts a string-keyed property");
+    js_sys::Reflect::set(&result, &JsValue::from_str("maskA"), &mask_a_js.into())
+        .expect("a fresh Object accepts a string-keyed property");
+    js_sys::Reflect::set(&result, &JsValue::from_str("maskB"), &mask_b_js.into())
+        .expect("a fresh Object accepts a string-keyed property");
+    Ok(result.into())
 }

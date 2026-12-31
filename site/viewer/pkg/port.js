@@ -1,6 +1,58 @@
 /* @ts-self-types="./port.d.ts" */
 
 /**
+ * Compare two decoded triangle meshes locally in WebAssembly.
+ *
+ * Accepts flat `Float32Array` vertex pools and `Uint32Array` triangle index
+ * buffers for Revision A and Revision B plus a spatial tolerance, and returns
+ * `{ stats, maskA: Uint8Array, maskB: Uint8Array }` where:
+ * - `maskA[i]`: `0` = unchanged, `1` = removed (only in A)
+ * - `maskB[j]`: `0` = unchanged, `1` = added (only in B)
+ *
+ * Temporary Rust vectors are dropped sequentially before allocating each JS
+ * typed array (mirroring `pack_export_outcome`).
+ * @param {Float32Array | number[]} verts_a
+ * @param {Uint32Array | number[]} tris_a
+ * @param {Float32Array | number[]} verts_b
+ * @param {Uint32Array | number[]} tris_b
+ * @param {number} tolerance
+ * @returns {any}
+ */
+export function compare_meshes(verts_a, tris_a, verts_b, tris_b, tolerance) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const val5 = +tolerance;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+        try {
+            ptr0 = passArrayF32ToWasm0(verts_a, wasm.__wbindgen_export);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray32ToWasm0(tris_a, wasm.__wbindgen_export);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayF32ToWasm0(verts_b, wasm.__wbindgen_export);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passArray32ToWasm0(tris_b, wasm.__wbindgen_export);
+            len3 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr3) { wasm.__wbindgen_export3(ptr3, len3 * 4, 4); }
+            if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 4, 4); }
+            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        wasm.compare_meshes(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        if (r2) {
+            throw takeFromExternrefTable0(r1);
+        }
+        return takeFromExternrefTable0(r0);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * The §2.3 export entry: the summary plus the typed-array mesh and the
  * additive curve loops, or the classified error thrown. The PLY has no
  * meaning at this boundary — the viewer consumes the arrays directly.
@@ -367,9 +419,23 @@ function handleError(f, args) {
     }
 }
 
+function passArray32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getUint32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayF32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getFloat32ArrayMemory0().set(arg, ptr / 4);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }

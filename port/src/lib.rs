@@ -131,6 +131,7 @@ pub mod geometry;
 pub mod header;
 pub mod identity;
 pub mod inspect;
+pub mod mesh_diff;
 pub mod parametric;
 pub mod product;
 pub mod stream_pieces;

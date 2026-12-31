@@ -1,6 +1,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const compare_meshes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
 export const decode_export: (a: number, b: number, c: number) => void;
 export const decode_inspect: (a: number, b: number, c: number) => void;
 export const decode_part: (a: number, b: number) => any;
