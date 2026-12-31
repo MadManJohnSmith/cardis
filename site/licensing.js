@@ -19,9 +19,14 @@
         companyRequired: "Ingresa el nombre de tu empresa.",
         selectRequired: "Selecciona una opción.",
         mailSubject: "Solicitud de licencia comercial de CARDIS",
-        errorSummaryOne: "Corrige 1 campo obligatorio: ",
-        errorSummaryMany: "Corrige {count} campos obligatorios. ",
-        confirmReady: "Borrador de correo listo. Tu cliente de correo debería abrirse con la solicitud prellenada.",
+        draftReady: "Borrador de correo listo.",
+        errorSummary: function (count, firstMsg) {
+          return (
+            (count === 1
+              ? "1 error en el formulario. "
+              : count + " errores en el formulario. ") + firstMsg
+          );
+        },
       }
     : {
         emailRequired: "Enter your business email.",
@@ -30,10 +35,21 @@
         companyRequired: "Enter your company name.",
         selectRequired: "Select an option.",
         mailSubject: "CARDIS Commercial Licensing Inquiry",
-        errorSummaryOne: "Please fix 1 required field: ",
-        errorSummaryMany: "Please fix {count} required fields. ",
-        confirmReady: "Email draft ready. Your email client should open with a pre-filled inquiry.",
+        draftReady: "Email draft ready.",
+        errorSummary: function (count, firstMsg) {
+          return (
+            (count === 1
+              ? "1 form error. "
+              : count + " form errors. ") + firstMsg
+          );
+        },
       };
+
+  function announce(msg, opts) {
+    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(msg, opts);
+    }
+  }
 
   var emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -94,34 +110,24 @@
     if (f.err) f.err.textContent = msg;
   }
 
-  function announce(message, options) {
-    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
-      window.CARDIS.announceStatus(message, options);
-    }
-  }
-
   function validateAll() {
     var firstInvalid = null;
-    var firstMsg = "";
-    var invalidCount = 0;
+    var firstMessage = "";
+    var errorCount = 0;
     for (var i = 0; i < fields.length; i++) {
       var f = fields[i];
       if (!f.el) continue;
       var msg = f.validate((f.el.value || "").trim());
       setError(f, msg);
       if (msg) {
-        invalidCount++;
+        errorCount += 1;
         if (!firstInvalid) {
           firstInvalid = f.el;
-          firstMsg = msg;
+          firstMessage = msg;
         }
       }
     }
-    return {
-      firstInvalid: firstInvalid,
-      firstMsg: firstMsg,
-      invalidCount: invalidCount,
-    };
+    return { firstInvalid: firstInvalid, count: errorCount, firstMessage: firstMessage };
   }
 
   fields.forEach(function (f) {
@@ -162,11 +168,7 @@
 
     var validation = validateAll();
     if (validation.firstInvalid) {
-      var summary =
-        validation.invalidCount === 1
-          ? copy.errorSummaryOne + validation.firstMsg
-          : copy.errorSummaryMany.replace("{count}", String(validation.invalidCount)) + validation.firstMsg;
-      announce(summary, { assertive: true });
+      announce(copy.errorSummary(validation.count, validation.firstMessage), { assertive: true });
       validation.firstInvalid.focus();
       return;
     }
@@ -187,7 +189,7 @@
       confirmBox.hidden = false;
       confirmBox.focus();
     }
-    announce(copy.confirmReady);
+    announce(copy.draftReady);
     window.location.href = mailtoUrl;
   });
 })();
