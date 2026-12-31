@@ -63,6 +63,7 @@ helpers below (stdlib only, see ``tests/test_import_hygiene.py``).
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 from operator import mul
 
@@ -1137,7 +1138,7 @@ def _azimuth_direction_count(
         return 0
     angles.sort()
     clusters = 1
-    for previous, current in zip(angles, angles[1:]):
+    for previous, current in itertools.pairwise(angles):
         if current - previous > AZIMUTH_DEDUPE_RAD:
             clusters += 1
     if len(angles) > 1 and angles[0] + 2.0 * math.pi - angles[-1] <= AZIMUTH_DEDUPE_RAD:

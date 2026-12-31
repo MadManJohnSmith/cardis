@@ -57,6 +57,7 @@ import contextlib
 import contextvars
 import dataclasses
 import hashlib
+import itertools
 import math
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
@@ -1352,7 +1353,7 @@ def _project_to_intersection(
 
 def _chord_parameters(points: Sequence[Point]) -> list[float]:
     parameters = [0.0]
-    for previous, current in zip(points, points[1:]):
+    for previous, current in itertools.pairwise(points):
         parameters.append(parameters[-1] + _norm(_sub(current, previous)))
     total = parameters[-1]
     if not math.isfinite(total) or total <= 0.0:
@@ -1580,7 +1581,7 @@ def _dense_chain(
     chain = [_point(point) for point in points]
     for _round in range(_DENSE_ROUNDS):
         dense = [chain[0]]
-        for left, right in zip(chain, chain[1:]):
+        for left, right in itertools.pairwise(chain):
             length = _norm(_sub(right, left))
             middle = _scale(_add(left, right), 0.5)
             try:
@@ -3032,7 +3033,7 @@ def _line_parameter(line: dict, point: Point) -> tuple[float, float]:
     spans = sorted(set(knots))
     grid = [
         low + (high - low) * step / LINE_SCAN_STEPS
-        for low, high in zip(spans, spans[1:])
+        for low, high in itertools.pairwise(spans)
         for step in range(LINE_SCAN_STEPS)
     ] + [spans[-1]]
     best = min(range(len(grid)), key=lambda index: distance(grid[index]))
@@ -3153,12 +3154,12 @@ def _ring_parameters(
     spans = sorted(set(knots))
     stops = [
         low + (high - low) * step / RING_LENGTH_STEPS
-        for low, high in zip(spans, spans[1:])
+        for low, high in itertools.pairwise(spans)
         for step in range(RING_LENGTH_STEPS)
     ] + [spans[-1]]
     samples = [_evaluate_spline(control, line["degree"], knots, stop) for stop in stops]
     lengths = [0.0]
-    for before, after in zip(samples, samples[1:]):
+    for before, after in itertools.pairwise(samples):
         lengths.append(lengths[-1] + _norm(_sub(after, before)))
 
     def length(value: float) -> float:
@@ -3175,7 +3176,7 @@ def _ring_parameters(
         for last in choices(points[-1], parameters[-1]):
             chain = [first, *parameters[1:-1], last]
             along = [length(value) for value in chain]
-            steps = [after - before for before, after in zip(along, along[1:])]
+            steps = [after - before for before, after in itertools.pairwise(along)]
             if (min(steps) > 0.0 or max(steps) < 0.0) and (
                 max(map(abs, steps)) <= 0.5 * lengths[-1]
             ):
@@ -3218,7 +3219,7 @@ def _line_curve(
             "control_points": line["control_points"][::-1],
         }
         parameters = [total - value for value in parameters]
-    if any(after <= before for before, after in zip(parameters, parameters[1:])):
+    if any(after <= before for before, after in itertools.pairwise(parameters)):
         return None
     degree = line["degree"]
     control, knots = _trimmed_line(line, parameters[0], parameters[-1])
@@ -3226,7 +3227,7 @@ def _line_curve(
     control[0], control[-1] = points[0], points[-1]
     worst = 0.0
     stops = sorted({*parameters, *knots})
-    for low, high in zip(stops, stops[1:]):
+    for low, high in itertools.pairwise(stops):
         for fraction in (0.25, 0.5, 0.75, 1.0):
             sample = _evaluate_spline(
                 control, degree, knots, low + fraction * (high - low)
@@ -5975,7 +5976,7 @@ def _sphere_axis(face: FaceTopology, topology: ShellTopology) -> Point:
             _segment_distance(pole, start, end)
             for pole in poles
             for chain in chains
-            for start, end in zip(chain, chain[1:])
+            for start, end in itertools.pairwise(chain)
         )
 
     if clearance(SPHERE_AXES[0]) > SPHERE_POLE_CLEARANCE * radius:

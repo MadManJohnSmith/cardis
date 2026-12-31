@@ -4590,7 +4590,7 @@ def decode_raw_array(payload: bytes, elem_decl: int, poolv, *, track_faces: bool
         xs.append(x)
         points.append((x, y, z))
     rate = nicec / elem_decl
-    asc = sum(1 for a, b in zip(xs, xs[1:]) if b >= a - 1e-6) / (elem_decl - 1)
+    asc = sum(1 for a, b in itertools.pairwise(xs) if b >= a - 1e-6) / (elem_decl - 1)
     if rate < RAW_FIT_RATE or asc < RAW_FIT_RATE:
         raise ExportError(
             "undecoded-variant",
@@ -4934,7 +4934,7 @@ def _raw_escape_probe(payload: bytes, element_count: int):
         xs.append(x)
     rate = nicec / element_count
     asc = (
-        sum(1 for a, b in zip(xs, xs[1:]) if b >= a - 1e-6) / (element_count - 1)
+        sum(1 for a, b in itertools.pairwise(xs) if b >= a - 1e-6) / (element_count - 1)
         if element_count > 1
         else 1.0
     )
@@ -5054,7 +5054,7 @@ def _decode_node_mixedwrite(payload: bytes, element_count: int, counts_end: int,
     if pts is not None:
         xs = [p[0] for p in pts]
         asc = (
-            sum(1 for a, b in zip(xs, xs[1:]) if b >= a - 1e-6)
+            sum(1 for a, b in itertools.pairwise(xs) if b >= a - 1e-6)
             / (element_count - 1)
         )
         pset = set(poolv)

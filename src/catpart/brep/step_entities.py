@@ -34,6 +34,7 @@ The module stays stdlib + ``catpart.*`` only (``test_import_hygiene``).
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -539,7 +540,7 @@ class StepEntityArena:
                 raise StepEntityError(f"multiplicities must be int >= 1, got {mult!r}")
         if any(not math.isfinite(value) for value in knot_values):
             raise StepEntityError(f"knots must be finite, got {knot_values!r}")
-        if any(b <= a for a, b in zip(knot_values, knot_values[1:])):
+        if any(b <= a for a, b in itertools.pairwise(knot_values)):
             raise StepEntityError(f"knots must be strictly increasing, got {knot_values!r}")
         total = sum(mults)
         if total != len(points) + degree + 1:
