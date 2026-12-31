@@ -20,13 +20,8 @@ import {
   isFlatPreviewDocument,
   normalizeFlatAssemblyDocument,
   getStatusDescriptionId,
-  renderBadgeHtml,
-  renderTransformTableHtml,
-  renderSummaryBarHtml,
-  renderMissingPartsBannerHtml,
-  renderRootRowHtml,
-  renderTreeNodeHtml,
-  renderInspectorHtml,
+  createBadgeElement,
+  createMissingPartsBannerElement,
   createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
@@ -51,39 +46,45 @@ console.log("Running Assembly UI & Classification Tree test suite (Ticket P3-V5)
 /* Test 1: The 4 Canonical Classification Badges (§4.1, §3.2)                 */
 /* -------------------------------------------------------------------------- */
 test("The 4 Canonical Classification Badges render with exact classes, labels, and colors", () => {
+  const doc = createMinimalDocument();
+
   // 1. Placed (Green #22c55e / var(--color-success))
-  const placedHtml = renderBadgeHtml(STATUS_PLACED);
-  assert.ok(placedHtml.includes("badge-placed"), "Placed badge must have class badge-placed");
-  assert.ok(placedHtml.includes("pill good"), "Placed badge must have class pill good");
-  assert.ok(placedHtml.includes("Placed"), "Placed badge must display label 'Placed'");
-  assert.ok(placedHtml.includes("3D position"), "Placed tooltip must explain 3D position");
+  const placedEl = createBadgeElement(STATUS_PLACED, {}, doc);
+  assert.ok(placedEl.classList.contains("badge-placed"), "Placed badge must have class badge-placed");
+  assert.ok(placedEl.className.includes("pill good"), "Placed badge must have class pill good");
+  assert.equal(placedEl.textContent, "Placed", "Placed badge must display label 'Placed'");
+  assert.ok(placedEl.title.includes("3D position"), "Placed tooltip must explain 3D position");
+  assert.equal(placedEl.getAttribute("data-status"), STATUS_PLACED);
   assert.equal(BADGE_CONFIG[STATUS_PLACED].colorHex, "#22c55e");
   assert.equal(BADGE_CONFIG[STATUS_PLACED].cssVar, "var(--color-success)");
 
   // 2. At origin (Cyan/Blue #06b6d4 / var(--color-info))
-  const identityHtml = renderBadgeHtml(STATUS_IDENTITY);
-  assert.ok(identityHtml.includes("badge-identity"), "Identity badge must have class badge-identity");
-  assert.ok(identityHtml.includes("pill neutral"), "Identity badge must have class pill neutral");
-  assert.ok(identityHtml.includes("At origin"), "Identity badge must display label 'At origin'");
-  assert.ok(identityHtml.includes("origin"), "Identity tooltip must mention origin");
+  const identityEl = createBadgeElement(STATUS_IDENTITY, {}, doc);
+  assert.ok(identityEl.classList.contains("badge-identity"), "Identity badge must have class badge-identity");
+  assert.ok(identityEl.className.includes("pill neutral"), "Identity badge must have class pill neutral");
+  assert.equal(identityEl.textContent, "At origin", "Identity badge must display label 'At origin'");
+  assert.ok(identityEl.title.includes("origin"), "Identity tooltip must mention origin");
+  assert.equal(identityEl.getAttribute("data-status"), STATUS_IDENTITY);
   assert.equal(BADGE_CONFIG[STATUS_IDENTITY].colorHex, "#06b6d4");
   assert.equal(BADGE_CONFIG[STATUS_IDENTITY].cssVar, "var(--color-info)");
 
   // 3. Missing part (Amber/Yellow #f59e0b / var(--color-warning))
-  const unresolvedHtml = renderBadgeHtml(STATUS_UNRESOLVED);
-  assert.ok(unresolvedHtml.includes("badge-unresolved"), "Unresolved badge must have class badge-unresolved");
-  assert.ok(unresolvedHtml.includes("pill warn"), "Unresolved badge must have class pill warn");
-  assert.ok(unresolvedHtml.includes("Missing part"), "Unresolved badge must display label 'Missing part'");
-  assert.ok(unresolvedHtml.includes("not found"), "Unresolved tooltip must mention part file not found");
+  const unresolvedEl = createBadgeElement(STATUS_UNRESOLVED, {}, doc);
+  assert.ok(unresolvedEl.classList.contains("badge-unresolved"), "Unresolved badge must have class badge-unresolved");
+  assert.ok(unresolvedEl.className.includes("pill warn"), "Unresolved badge must have class pill warn");
+  assert.equal(unresolvedEl.textContent, "Missing part", "Unresolved badge must display label 'Missing part'");
+  assert.ok(unresolvedEl.title.includes("not found"), "Unresolved tooltip must mention part file not found");
+  assert.equal(unresolvedEl.getAttribute("data-status"), STATUS_UNRESOLVED);
   assert.equal(BADGE_CONFIG[STATUS_UNRESOLVED].colorHex, "#f59e0b");
   assert.equal(BADGE_CONFIG[STATUS_UNRESOLVED].cssVar, "var(--color-warning)");
 
   // 4. Placement unavailable (Red/Rose #ef4444 / var(--color-danger))
-  const undecodableHtml = renderBadgeHtml(STATUS_UNDECODABLE);
-  assert.ok(undecodableHtml.includes("badge-undecodable"), "Undecodable badge must have class badge-undecodable");
-  assert.ok(undecodableHtml.includes("pill bad"), "Undecodable badge must have class pill bad");
-  assert.ok(undecodableHtml.includes("Placement unavailable"), "Undecodable badge must display label 'Placement unavailable'");
-  assert.ok(undecodableHtml.includes("hidden instead of placed at the origin"), "Undecodable tooltip must explain anti-masking in plain language");
+  const undecodableEl = createBadgeElement(STATUS_UNDECODABLE, {}, doc);
+  assert.ok(undecodableEl.classList.contains("badge-undecodable"), "Undecodable badge must have class badge-undecodable");
+  assert.ok(undecodableEl.className.includes("pill bad"), "Undecodable badge must have class pill bad");
+  assert.equal(undecodableEl.textContent, "Placement unavailable", "Undecodable badge must display label 'Placement unavailable'");
+  assert.ok(undecodableEl.title.includes("hidden instead of placed at the origin"), "Undecodable tooltip must explain anti-masking in plain language");
+  assert.equal(undecodableEl.getAttribute("data-status"), STATUS_UNDECODABLE);
   assert.equal(BADGE_CONFIG[STATUS_UNDECODABLE].colorHex, "#ef4444");
   assert.equal(BADGE_CONFIG[STATUS_UNDECODABLE].cssVar, "var(--color-danger)");
 
@@ -1443,14 +1444,6 @@ test("A11y: aria-pressed stays synchronized on visibility and isolate buttons (D
   assert.equal(isoB.getAttribute("aria-pressed"), "false");
   assert.equal(visA.getAttribute("aria-pressed"), "true");
   assert.equal(visB.getAttribute("aria-pressed"), "true");
-
-  // HTML renderer parity
-  const html = renderTreeNodeHtml(
-    { instance_name: "A.1", part_number: "A", placement_status: STATUS_PLACED },
-    { visible: false, isolated: true, selected: true }
-  );
-  assert.ok(html.includes('class="inst-vis-toggle icon-btn is-hidden" type="button" aria-pressed="false"'));
-  assert.ok(html.includes('class="inst-isolate-btn icon-btn is-isolated" type="button" aria-pressed="true"'));
 });
 
 test("ARIA grid exposes role=grid, aria-labelledby, role=row/gridcell, aria-selected, and aria-pressed", () => {
@@ -1533,7 +1526,7 @@ test("A11y: aria-current='true' marks only the active .node-select-btn (DOM and 
   assert.equal(selA.hasAttribute("aria-current"), false);
   assert.equal(selB.getAttribute("aria-current"), "true");
 
-  // Initial selected state in createTreeNodeElement and renderTreeNodeHtml
+  // Initial selected and unselected states in createTreeNodeElement
   const selectedLi = createTreeNodeElement(
     { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
     { selected: true },
@@ -1541,17 +1534,12 @@ test("A11y: aria-current='true' marks only the active .node-select-btn (DOM and 
   );
   assert.equal(selectedLi.querySelector(".node-select-btn").getAttribute("aria-current"), "true");
 
-  const selectedHtml = renderTreeNodeHtml(
+  const unselectedLi = createTreeNodeElement(
     { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
-    { selected: true }
+    { selected: false },
+    doc
   );
-  assert.ok(selectedHtml.includes('class="node-select-btn" type="button" aria-current="true"'));
-
-  const unselectedHtml = renderTreeNodeHtml(
-    { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
-    { selected: false }
-  );
-  assert.equal(unselectedHtml.includes("aria-current"), false);
+  assert.equal(unselectedLi.querySelector(".node-select-btn").hasAttribute("aria-current"), false);
 });
 
 test("A11y: Status badges, summary chips, aria-describedby descriptions, and status legend expose full text", () => {
@@ -1609,11 +1597,7 @@ test("A11y: Status badges, summary chips, aria-describedby descriptions, and sta
   assert.equal(chipDescs[3].textContent, "Part files missing from the loaded files");
   assert.equal(chipDescs[4].textContent, "Parts whose position could not be read (hidden instead of placed at origin)");
 
-  // 3. Summary HTML renderer also includes .chip-desc.sr-only
-  const summaryHtml = renderSummaryBarHtml({ total: 4, placed: 1, identity: 1, unresolved: 1, undecodable: 1 });
-  assert.ok(summaryHtml.includes('<span class="chip-desc sr-only">Part files missing from the loaded files</span>'));
-
-  // 4. Expandable status legend lists all 4 statuses
+  // 3. Expandable status legend lists all 4 statuses
   const legend = treeContainer.querySelector("details.status-legend");
   assert.ok(legend, "Expandable status legend must be rendered");
   const legendItems = legend.querySelectorAll(".status-legend-item dd");
@@ -1876,12 +1860,13 @@ test("Missing parts banner shows deduplicated listUnresolved count, fires callba
   assert.equal(addCalls.length, 1, "Add missing files click must invoke onAddMissingFiles");
   assert.equal(folderCalls.length, 1, "Select folder click must invoke onSelectMissingFolder");
 
-  // HTML helper parity
-  const bannerHtml = renderMissingPartsBannerHtml(["Seal_Ring"]);
-  assert.ok(bannerHtml.includes("1 missing part not in catalog"));
-  assert.ok(bannerHtml.includes("Add missing files"));
-  assert.ok(bannerHtml.includes("Select folder"));
-  assert.equal(renderMissingPartsBannerHtml([]), "");
+  // Singular and empty banner DOM helper checks
+  const singleBanner = createMissingPartsBannerElement(["Seal_Ring"], doc);
+  assert.equal(singleBanner.count, 1);
+  assert.equal(singleBanner.messageEl.textContent, "1 missing part not in catalog");
+  assert.equal(singleBanner.addBtn.textContent, "Add missing files");
+  assert.equal(singleBanner.folderBtn.textContent, "Select folder");
+  assert.equal(createMissingPartsBannerElement([], doc).count, 0);
 
   // Now register the missing parts and reload — banner must hide
   catalog.register({ name: "Seal_Ring.CATPart", bytes: new Uint8Array([4, 5, 6]) });
@@ -1905,21 +1890,13 @@ test("Unresolved tree rows render inline Browse button in both HTML and DOM fact
     transform: [0, 0, 0, 1, 0, 0, 0],
   };
 
-  // 1. renderTreeNodeHtml
-  const unresolvedHtml = renderTreeNodeHtml(unresolvedInst);
-  assert.ok(unresolvedHtml.includes("inst-browse-btn"), "renderTreeNodeHtml must include .inst-browse-btn for unresolved row");
-  assert.ok(unresolvedHtml.includes(">Browse</button>"), "renderTreeNodeHtml must render Browse label");
-  assert.ok(unresolvedHtml.includes('aria-label="Browse for missing part Seal_Ring"'), "Browse button must have accessible aria-label");
-
-  const placedHtml = renderTreeNodeHtml(placedInst);
-  assert.equal(placedHtml.includes("inst-browse-btn"), false, "Placed row must NOT render Browse button");
-
-  // 2. createTreeNodeElement
+  // 1. createTreeNodeElement
   const doc = createMinimalDocument();
   const unresolvedEl = createTreeNodeElement(unresolvedInst, {}, doc);
   const browseEl = unresolvedEl.querySelector(".inst-browse-btn");
   assert.ok(browseEl, "createTreeNodeElement must render .inst-browse-btn on unresolved row");
   assert.equal(browseEl.textContent, "Browse");
+  assert.equal(browseEl.getAttribute("aria-label"), "Browse for missing part Seal_Ring", "Browse button must have accessible aria-label");
   assert.equal(browseEl.getAttribute("data-instance-id"), "Seal_Ring.1");
   assert.equal(browseEl.getAttribute("data-part-number"), "Seal_Ring");
 
