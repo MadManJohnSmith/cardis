@@ -74,8 +74,6 @@ from catpart.brep.quadric_intersections import (
     solve_corner_svd as _solve_corner_svd,
     unit_gradient as _quadric_unit_gradient,
 )
-from catpart.geometry.mesh import DisjointSet, signed_volume
-
 from catpart.brep.revolution import (
     meridian_coordinates as _meridian_coordinates,
     profile_evaluate as _profile_evaluate,
@@ -91,12 +89,14 @@ from catpart.brep.spline_geometry import (
     surface_nearest as _spline_surface_nearest,
     surface_normal as _bspline_normal,
 )
-from catpart.brep.step_entities import (
-    _Writer,
-    _real,
-    _ref_direction,
-    _step_string,
+from catpart.brep.step_format import (
+    StepWriter as _Writer,
+    assemble_part21,
+    escape_step_string as _step_string,
+    format_step_real as _real,
+    step_ref_direction as _ref_direction,
 )
+from catpart.geometry.mesh import DisjointSet, signed_volume
 
 
 Point = tuple[float, float, float]
@@ -7425,21 +7425,11 @@ def _render_data(
             f"catpart exact solid; length_unit={length_unit} is caller-supplied "
             "(U2 0/108); PLANE-only B-Rep emitted by cp-06"
         )
-    lines = [
-        "ISO-10303-21;",
-        "HEADER;",
-        f"FILE_DESCRIPTION(('{_step_string(description)}'),'2;1');",
-        "FILE_NAME("
-        f"'{_step_string(part_name)}.stp','',('catpart'),('catpart'),"
-        "'catpart exact solid','CARDIS','');",
-        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
-        "ENDSEC;",
-        "DATA;",
-        *writer.lines,
-        "ENDSEC;",
-        "END-ISO-10303-21;",
-    ]
-    text = "\n".join(lines) + "\n"
+    text = assemble_part21(
+        description=_step_string(description),
+        file_name=f"{_step_string(part_name)}.stp",
+        data_lines=writer.lines,
+    )
     annotations.append(
         f"faces={sum(len(solid.outer.faces) for solid in solids)} "
         f"solids={len(solids)}"
