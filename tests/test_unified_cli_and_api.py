@@ -178,11 +178,37 @@ def test_top_level_catpart_public_api_exports() -> None:
         "to_prompt",
         "diff_versions",
         "build_assembly_graph",
+        "export_mesh",
     }
     assert set(catpart.__all__) == expected
     for name in expected:
         assert callable(getattr(catpart, name))
     assert catpart.describe.to_prompt is to_prompt
+
+
+def test_top_level_export_mesh_multi_format_and_strict_suffix(
+    tmp_path: Path, build_fixture
+) -> None:
+    part = tmp_path / "box.CATPart"
+    part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+
+    for ext, magic in (
+        (".ply", b"ply\n"),
+        (".stl", b"CARDIS binary STL"),
+        (".obj", b"# catpart-export:"),
+        (".glb", b"glTF"),
+    ):
+        dst = tmp_path / f"mesh{ext}"
+        summary = catpart.export_mesh(part, dst)
+        assert summary["schema_version"] == 1
+        assert summary["triangle_count"] == 12
+        assert dst.is_file()
+        assert dst.read_bytes().startswith(magic)
+
+    bad_dst = tmp_path / "mesh.gltf"
+    with pytest.raises(ValueError, match=r"\.gltf"):
+        catpart.export_mesh(part, bad_dst)
+    assert not bad_dst.exists()
 
 
 def test_readme_documents_five_cardis_subcommands_and_omits_maintainer_scripts() -> None:
