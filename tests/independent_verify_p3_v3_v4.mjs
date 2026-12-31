@@ -19,7 +19,7 @@ import {
 import {
   unpackZip,
   selectRootProduct,
-  IngestionCoordinator,
+  ingestFiles,
 } from "../site/viewer/ingest.js";
 import {
   AssemblyScene,
@@ -307,23 +307,22 @@ check("2.2: selectRootProduct single vs multi-product disambiguation (§4.3)", (
   assert.equal(resOverride.rootProduct?.name, "SubAssembly_Gripper.CATProduct");
 });
 
-await asyncCheck("2.3: IngestionCoordinator master pipeline handles ZIP archive drop", async () => {
+await asyncCheck("2.3: ingestFiles master pipeline handles ZIP archive drop", async () => {
   const zipBuf = makeZip([
     { path: "Car/MainAssembly_Root.CATProduct", content: "ROOT", method: 8 },
     { path: "Car/Wheel.CATPart", content: "WHEEL_BYTES", method: 8 },
     { path: "Car/Chassis.CATPart", content: "CHASSIS_BYTES", method: 8 },
   ]);
 
-  const coordinator = new IngestionCoordinator();
-  const res = await coordinator.ingest({ name: "CarAssembly.zip", bytes: new Uint8Array(zipBuf) });
+  const res = await ingestFiles({ name: "CarAssembly.zip", bytes: new Uint8Array(zipBuf) });
 
   assert.equal(res.totalFiles, 3);
   assert.equal(res.productsCount, 1);
   assert.equal(res.partsCount, 2);
   assert.equal(res.hasRootProduct, true);
   assert.equal(res.rootProduct?.name, "MainAssembly_Root.CATProduct");
-  assert.equal(coordinator.catalog.resolvePart("Wheel")?.name, "Wheel.CATPart");
-  assert.equal(coordinator.catalog.resolvePart("Chassis")?.name, "Chassis.CATPart");
+  assert.equal(res.catalog.resolvePart("Wheel")?.name, "Wheel.CATPart");
+  assert.equal(res.catalog.resolvePart("Chassis")?.name, "Chassis.CATPart");
 });
 
 // =============================================================================

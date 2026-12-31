@@ -24,12 +24,9 @@ import {
   unpackZip,
   selectRootProduct,
   ingestFiles,
-  IngestionCoordinator,
   traverseFileSystemEntry,
   scanDataTransfer,
   scanFileInput,
-  setupDropZone,
-  preventWindowDropDefaults,
 } from "../site/viewer/ingest.js";
 
 // Helper: In-memory ZIP builder for testing zero-npm unpacker
@@ -468,33 +465,6 @@ test("ingestFiles processes files, unpacks ZIPs, and returns IngestionResult", a
 });
 
 /* -------------------------------------------------------------------------- */
-/* Test 9: IngestionCoordinator Class Lifecycle                               */
-/* -------------------------------------------------------------------------- */
-test("IngestionCoordinator manages persistent catalog state", async () => {
-  const coord = new IngestionCoordinator();
-
-  const fileList = [
-    { name: "MainAssembly.CATProduct", bytes: new Uint8Array([1]) },
-    { name: "AuxAssembly.CATProduct", bytes: new Uint8Array([2]) },
-    { name: "p1.CATPart", bytes: new Uint8Array([3]) },
-  ];
-
-  const res = await coord.ingest(fileList);
-  assert.equal(res.isMultiProduct, true);
-  assert.equal(coord.rootProduct?.name, "MainAssembly.CATProduct");
-
-  // Switch root product
-  const switched = coord.setRootProduct("AuxAssembly");
-  assert.equal(switched?.name, "AuxAssembly.CATProduct");
-  assert.equal(coord.rootProduct?.name, "AuxAssembly.CATProduct");
-
-  // Clear coordinator
-  coord.clear();
-  assert.equal(coord.rootProduct, null);
-  assert.equal(coord.catalog.size, 0);
-});
-
-/* -------------------------------------------------------------------------- */
 /* Test 10: Recursive Directory Traversal & Batching Reader                   */
 /* -------------------------------------------------------------------------- */
 test("traverseFileSystemEntry handles nested directories and batching reader", async () => {
@@ -659,64 +629,6 @@ test("CatalogEntry.getBytes reads bytes lazily from file or buffer", async () =>
   const b2 = await e2.getBytes();
   assert.deepEqual(Array.from(b2), [4, 5, 6, 7]);
   assert.ok(e2.bytes instanceof Uint8Array, "Bytes should be cached after first read");
-});
-
-/* -------------------------------------------------------------------------- */
-/* Test 14: setupDropZone, setupFileInput, and preventWindowDropDefaults      */
-/* -------------------------------------------------------------------------- */
-test("setupDropZone, setupFileInput, and preventWindowDropDefaults attach listeners", async () => {
-  const events = new Map();
-  const mockElement = {
-    classList: {
-      add: () => {},
-      remove: () => {},
-    },
-    addEventListener(name, handler) {
-      events.set(name, handler);
-    },
-    removeEventListener(name) {
-      events.delete(name);
-    },
-  };
-
-  let ingested = null;
-  const cleanup = setupDropZone(mockElement, {
-    onIngest(res) {
-      ingested = res;
-    },
-  });
-
-  assert.ok(events.has("dragover"));
-  assert.ok(events.has("dragleave"));
-  assert.ok(events.has("drop"));
-
-  // Fire mock drop event
-  const dropHandler = events.get("drop");
-  await dropHandler({
-    preventDefault() {},
-    dataTransfer: {
-      files: [{ name: "quick.CATPart", size: 10 }],
-    },
-  });
-
-  assert.ok(ingested);
-  assert.equal(ingested.partsCount, 1);
-
-  // Test cleanup
-  cleanup();
-  assert.equal(events.size, 0);
-
-  // Test preventWindowDropDefaults
-  const winEvents = new Map();
-  const mockWin = {
-    addEventListener: (n, h) => winEvents.set(n, h),
-    removeEventListener: (n) => winEvents.delete(n),
-  };
-  const cleanupWin = preventWindowDropDefaults(mockWin);
-  assert.ok(winEvents.has("dragover"));
-  assert.ok(winEvents.has("drop"));
-  cleanupWin();
-  assert.equal(winEvents.size, 0);
 });
 
 /* -------------------------------------------------------------------------- */
