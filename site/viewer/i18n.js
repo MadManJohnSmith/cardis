@@ -275,6 +275,8 @@
     [/^Mass$/, "Masa"],
     [/^Copy JSON$/, "Copiar JSON"],
     [/^Copied$/, "Copiado"],
+    [/^Copy failed$/, "Error al copiar"],
+    [/^Enter a positive density greater than 0 g\/cm³ to calculate mass\.$/, "Introduce una densidad positiva mayor que 0 g/cm³ para calcular la masa."],
     [/^Excluded from volume\/mass: /, "Excluidas de volumen/masa: "],
     [/(\d+) open-shell\b/g, "$1 cáscara abierta"],
     [/(\d+) without mass data\b/g, "$1 sin datos de masa"],

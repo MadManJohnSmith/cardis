@@ -329,3 +329,29 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   assert.equal(rollupHost.hidden, true);
   assert.equal(rollupHost.children.length, 0);
 });
+
+test("viewer HTML consolidates Part properties into one foldable card without duplicate Technical details", async () => {
+  const { readFileSync } = await import("node:fs");
+  const pages = [
+    new URL("../site/viewer/viewer.html", import.meta.url),
+    new URL("../site/es/viewer.html", import.meta.url),
+  ];
+  for (const pageUrl of pages) {
+    const html = readFileSync(pageUrl, "utf8");
+    assert.ok(!html.includes('id="geometry-panel"'), `${pageUrl.pathname} must not declare #geometry-panel`);
+    assert.match(
+      html,
+      /<section id="mass-panel"[^>]*>\s*<div class="fold">\s*<h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="mass-body">/,
+      `${pageUrl.pathname} #mass-panel must use .fold-toggle disclosure button`,
+    );
+    assert.ok(html.includes('id="mass-closure"'), `${pageUrl.pathname} must include #mass-closure row`);
+    for (const panelId of ["gate-panel", "feature-panel", "meta-panel"]) {
+      const m = html.match(new RegExp(`<section id="${panelId}"[\\s\\S]*?<\\/section>`));
+      assert.ok(m, `${pageUrl.pathname} missing #${panelId}`);
+      assert.ok(
+        !m[0].includes('<details class="tech-details">'),
+        `${pageUrl.pathname} #${panelId} must not declare a static Technical details disclosure`,
+      );
+    }
+  }
+});

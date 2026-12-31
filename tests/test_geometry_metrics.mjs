@@ -180,7 +180,31 @@ test("formatSizeReadout matches viewer toolbar convention", () => {
     formatSizeReadout([142.5, 86, 34.2]),
     "size 142.5 × 86 × 34.2 (file units, most likely mm)",
   );
+  assert.equal(
+    formatSizeReadout([25.4, 50.8, 76.2], "in"),
+    "size 1 × 2 × 3 in (converted from assumed mm)",
+  );
   assert.equal(formatSizeReadout([NaN, 1, 2]), "");
+});
+
+test("geometry_metrics formatters convert dimensions, area, and volume across mm, cm, and in", () => {
+  const dims = [20, 100, 60];
+  assert.equal(formatDimensions(dims, true, "mm"), "20.0 × 100.0 × 60.0 mm");
+  assert.equal(formatDimensions(dims, true, "cm"), "2.0 × 10.0 × 6.0 cm");
+  assert.equal(formatDimensions(dims, true, "in"), "0.7874 × 3.94 × 2.36 in");
+  assert.equal(formatDimensions(dims, false, "cm"), "2.0 × 10.0 × 6.0");
+
+  assert.equal(formatArea(18400, "mm"), "18,400.0 mm²");
+  assert.equal(formatArea(18400, "cm"), "184.0 cm²");
+  assert.equal(formatArea(18400, "in"), "28.52 in²");
+
+  const solid = { volume: 120000, volumeUnavailableReason: null };
+  assert.equal(formatVolume(solid, "mm"), "120,000.0 mm³");
+  assert.equal(formatVolume(solid, "cm"), "120.0 cm³");
+  assert.equal(formatVolume(solid, "in"), "7.32 in³");
+
+  const open = { volume: null, volumeUnavailableReason: "open shell" };
+  assert.equal(formatVolume(open, "in"), "Unavailable (open shell)");
 });
 
 test("GeometryPool caches computed metrics once per unique part across repeated instances", async () => {
