@@ -278,6 +278,9 @@
     [/^Excluded from volume\/mass: /, "Excluidas de volumen/masa: "],
     [/(\d+) open-shell\b/g, "$1 cáscara abierta"],
     [/(\d+) without mass data\b/g, "$1 sin datos de masa"],
+    [/^Hidden line removed \(technical line view\)$/, "Líneas ocultas eliminadas (vista técnica de líneas)"],
+    [/^Hidden line removed$/, "Líneas ocultas eliminadas"],
+    [/^Hidden line$/, "Línea oculta"],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

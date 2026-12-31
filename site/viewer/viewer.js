@@ -100,6 +100,7 @@ import {
   saveShortcutMode,
 } from "./shortcuts.js";
 import {
+  RENDER_MODES,
   SNAPSHOT_PRESETS,
   applyAspectLock,
   clampCreaseAngle,
@@ -108,6 +109,7 @@ import {
   formatSnapshotCaption,
   loadDisplaySettings,
   resolveBackgroundColor,
+  resolveEffectiveEdgeColor,
   resolveLightingPreset,
   resolveThemeName,
   sanitizeHexColor,
@@ -185,6 +187,7 @@ const els = {
   displayLabelText: document.getElementById("display-label-text"),
   curvesBtn: document.getElementById("curve-toggle"),
   wireBtn: document.getElementById("wire-toggle"),
+  hlrBtn: document.getElementById("hlr-toggle"),
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
@@ -405,8 +408,16 @@ let meshObject = null;
 let curveGroup = null;
 let displayGroup = null;
 let solidMaterial = null;
+const hlrMaterial = new THREE.MeshBasicMaterial({
+  color: resolvedBackground,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: 1,
+  polygonOffsetUnits: 1,
+});
 let showCurves = false;
 let showWireframe = false;
+let showHiddenLine = displaySettings.renderMode === RENDER_MODES.hlr;
 let showEdges = true; // CATIA-style crease edges: on by default
 let showEvenShading = false;
 const CREASE_ANGLE_DEG = 28;
@@ -448,7 +459,13 @@ const assemblyScene = new AssemblyScene(scene, {
   edgeThresholdAngle: displaySettings.creaseAngleDeg,
   onEdgesUpdated: requestRender,
 });
-assemblyScene.setEdgeColor(displaySettings.edgeColor);
+assemblyScene.setHlrBackgroundColor(resolvedBackground);
+assemblyScene.setEdgeColor(
+  resolveEffectiveEdgeColor(displaySettings.edgeColor, resolvedBackground, displaySettings.renderMode),
+);
+if (showHiddenLine) {
+  assemblyScene.setHiddenLineRemoved(true);
+}
 
 let activeCatalog = null;
 
@@ -736,6 +753,7 @@ function setModelControlsEnabled(enabled) {
   const controls = [
     els.edgesBtn,
     els.wireBtn,
+    els.hlrBtn,
     els.shadingBtn,
     els.materialBtn,
     ...Object.values(els.viewButtons),
@@ -780,9 +798,13 @@ function clearScene() {
     scene.remove(obj);
     obj.traverse((child) => {
       if (child.geometry) child.geometry.dispose();
-      if (child.material) child.material.dispose();
+      if (child.material && child.material !== hlrMaterial) child.material.dispose();
     });
   }
+  if (solidMaterial && solidMaterial !== hlrMaterial) {
+    solidMaterial.dispose();
+  }
+  solidMaterial = null;
   meshObject = null;
   edgesObject = null;
   curveGroup = null;
@@ -1010,8 +1032,9 @@ function buildMesh(vertices, triangles, triColors = null) {
   // per component once a multi-component labeling lands (each with its
   // own draw range over the shared attributes — no duplicated data).
   meshObject = new THREE.Group();
-  const surface = new THREE.Mesh(geometry, solidMaterial);
+  const surface = new THREE.Mesh(geometry, showHiddenLine ? hlrMaterial : solidMaterial);
   surface.name = "surface";
+  surface.renderOrder = 0;
   meshObject.add(surface);
   scene.add(meshObject);
 
@@ -1026,12 +1049,17 @@ function buildMesh(vertices, triangles, triColors = null) {
   edgesObject = new THREE.LineSegments(
     edgesGeometry,
     new THREE.LineBasicMaterial({
-      color: displaySettings.edgeColor,
+      color: resolveEffectiveEdgeColor(
+        displaySettings.edgeColor,
+        resolvedBackground,
+        displaySettings.renderMode,
+      ),
       transparent: true,
       opacity: 0.85,
     }),
   );
-  edgesObject.visible = showEdges;
+  edgesObject.renderOrder = 1;
+  edgesObject.visible = showEdges || showHiddenLine;
   publishRenderReadout(geometry, edgesGeometry, useVertColors);
   scene.add(edgesObject);
 
@@ -1098,8 +1126,9 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices
         new THREE.BufferAttribute(index.subarray(range.start, range.start + range.count), 1),
       );
       compGeometry.setDrawRange(0, range.count);
-      const mesh = new THREE.Mesh(compGeometry, solidMaterial);
+      const mesh = new THREE.Mesh(compGeometry, showHiddenLine ? hlrMaterial : solidMaterial);
       mesh.name = `body-${k}`;
+      mesh.renderOrder = 0;
       mesh.visible = true;
       meshObject.add(mesh);
       const cm = compMetrics[k] || null;
@@ -1132,7 +1161,7 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices
 function refreshEdgesVisibility() {
   if (!edgesObject) return;
   const allVisible = !bodiesComponents || bodiesComponents.every((comp) => comp.visible);
-  edgesObject.visible = showEdges && allVisible;
+  edgesObject.visible = (showEdges || showHiddenLine) && allVisible;
 }
 
 function renderBodiesPanel() {
@@ -1913,6 +1942,9 @@ function refreshToggles(curveCount) {
   els.curvesBtn.disabled = curveCount === 0;
   els.curvesBtn.setAttribute("aria-pressed", showCurves ? "true" : "false");
   els.wireBtn.setAttribute("aria-pressed", showWireframe ? "true" : "false");
+  if (els.hlrBtn) {
+    els.hlrBtn.setAttribute("aria-pressed", showHiddenLine ? "true" : "false");
+  }
   els.edgesBtn.setAttribute("aria-pressed", showEdges ? "true" : "false");
   els.shadingBtn.setAttribute("aria-pressed", showEvenShading ? "true" : "false");
   els.materialBtn.setAttribute("aria-pressed", materialPreset === "native" ? "true" : "false");
@@ -1933,6 +1965,8 @@ const viewerState = {
   curveCount: 0,
   curvesVisible: false,
   wireframe: false,
+  hiddenLineRemoved: showHiddenLine,
+  renderMode: showHiddenLine ? RENDER_MODES.hlr : RENDER_MODES.shaded,
   edgesVisible: true,
   evenShading: false, // flat shading: every fragment shades front-facing
   shading: "smooth", // "smooth" | "flat" (the material state)
@@ -1953,6 +1987,8 @@ const viewerState = {
 function publishState() {
   viewerState.curvesVisible = showCurves;
   viewerState.wireframe = showWireframe;
+  viewerState.hiddenLineRemoved = showHiddenLine;
+  viewerState.renderMode = showHiddenLine ? RENDER_MODES.hlr : RENDER_MODES.shaded;
   viewerState.edgesVisible = showEdges;
   viewerState.evenShading = showEvenShading;
   viewerState.shading = showEvenShading ? "flat" : "smooth";
@@ -2373,10 +2409,7 @@ function applyMaterialPreset(name) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
+        const targetMat = assemblyScene.getOriginalMaterial(child);
         if (!targetMat) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
@@ -2401,10 +2434,7 @@ function applyEvenShading(on) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
+        const targetMat = assemblyScene.getOriginalMaterial(child);
         if (targetMat && targetMat.flatShading !== showEvenShading) {
           targetMat.flatShading = showEvenShading;
           targetMat.needsUpdate = true;
@@ -3196,14 +3226,58 @@ els.curvesBtn.addEventListener("click", () => {
   publishState();
 });
 
+function applyPartHlrMaterial() {
+  if (!meshObject) return;
+  const targetMat = showHiddenLine ? hlrMaterial : solidMaterial;
+  if (!targetMat) return;
+  meshObject.traverse((child) => {
+    if (child.isMesh) {
+      child.material = targetMat;
+      child.renderOrder = 0;
+    }
+  });
+}
+
+function setHiddenLineMode(enabled, { persist = true } = {}) {
+  showHiddenLine = !!enabled;
+  if (showHiddenLine && showWireframe) {
+    showWireframe = false;
+    if (solidMaterial) solidMaterial.wireframe = false;
+    assemblyScene.setWireframe(false);
+  }
+  displaySettings = {
+    ...displaySettings,
+    renderMode: showHiddenLine ? RENDER_MODES.hlr : RENDER_MODES.shaded,
+  };
+  if (persist) {
+    saveDisplaySettings(safeLocalStorage(), displaySettings);
+  }
+  applyPartHlrMaterial();
+  refreshEdgesVisibility();
+  assemblyScene.setHiddenLineRemoved(showHiddenLine);
+  applyEdgeColor();
+  refreshToggles(viewerState.curveCount);
+  requestRender();
+  publishState();
+}
+
 els.wireBtn.addEventListener("click", () => {
   showWireframe = !showWireframe;
+  if (showWireframe && showHiddenLine) {
+    setHiddenLineMode(false);
+  }
   if (solidMaterial) solidMaterial.wireframe = showWireframe;
   assemblyScene.setWireframe(showWireframe);
   refreshToggles(viewerState.curveCount);
   requestRender();
   publishState();
 });
+
+if (els.hlrBtn) {
+  els.hlrBtn.addEventListener("click", () => {
+    setHiddenLineMode(!showHiddenLine);
+  });
+}
 
 els.edgesBtn.addEventListener("click", () => {
   showEdges = !showEdges;
@@ -3843,6 +3917,17 @@ function applyBackground() {
     displaySettings.customBackground,
     getActiveThemeName(),
   );
+  hlrMaterial.color.set(resolvedBackground);
+  assemblyScene.setHlrBackgroundColor(resolvedBackground);
+  const effectiveEdgeColor = resolveEffectiveEdgeColor(
+    displaySettings.edgeColor,
+    resolvedBackground,
+    displaySettings.renderMode,
+  );
+  if (edgesObject && edgesObject.material && edgesObject.material.color) {
+    edgesObject.material.color.set(effectiveEdgeColor);
+  }
+  assemblyScene.setEdgeColor(effectiveEdgeColor);
   renderer.setClearColor(resolvedBackground, 1);
   if (typeof renderer.setClearAlpha === "function") {
     renderer.setClearAlpha(1);
@@ -3860,10 +3945,15 @@ function applyLighting() {
 }
 
 function applyEdgeColor() {
+  const effectiveEdgeColor = resolveEffectiveEdgeColor(
+    displaySettings.edgeColor,
+    resolvedBackground,
+    displaySettings.renderMode,
+  );
   if (edgesObject && edgesObject.material && edgesObject.material.color) {
-    edgesObject.material.color.set(displaySettings.edgeColor);
+    edgesObject.material.color.set(effectiveEdgeColor);
   }
-  assemblyScene.setEdgeColor(displaySettings.edgeColor);
+  assemblyScene.setEdgeColor(effectiveEdgeColor);
   publishState();
   requestRender();
 }
@@ -4133,6 +4223,10 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(0);
       }
+      if (showHiddenLine) {
+        hlrMaterial.colorWrite = false;
+        assemblyScene.setHlrTransparentPass(true);
+      }
     } else {
       renderer.setClearColor(resolvedBackground, 1);
       if (typeof renderer.setClearAlpha === "function") {
@@ -4144,6 +4238,8 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
     renderer.render(scene, camera);
     return captureFn(w, h);
   } finally {
+    hlrMaterial.colorWrite = true;
+    assemblyScene.setHlrTransparentPass(false);
     renderer.setClearColor(resolvedBackground, 1);
     if (typeof renderer.setClearAlpha === "function") {
       renderer.setClearAlpha(1);
@@ -4171,6 +4267,8 @@ function captureSnapshotBlob(width, height, transparent) {
     const restore = () => {
       if (restored) return;
       restored = true;
+      hlrMaterial.colorWrite = true;
+      assemblyScene.setHlrTransparentPass(false);
       renderer.setClearColor(resolvedBackground, 1);
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(1);
@@ -4193,6 +4291,10 @@ function captureSnapshotBlob(width, height, transparent) {
         renderer.setClearColor(resolvedBackground, 0);
         if (typeof renderer.setClearAlpha === "function") {
           renderer.setClearAlpha(0);
+        }
+        if (showHiddenLine) {
+          hlrMaterial.colorWrite = false;
+          assemblyScene.setHlrTransparentPass(true);
         }
       } else {
         renderer.setClearColor(resolvedBackground, 1);
