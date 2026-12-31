@@ -1806,7 +1806,7 @@ dialog.viewer-dialog::backdrop {
 dialog.viewer-dialog[data-fallback-open="true"] {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--z-export-modal, 1000);
   display: flex;
   flex-direction: column;
 }
