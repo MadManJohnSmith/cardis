@@ -473,9 +473,6 @@ _ACCEL_COVER_TOL_MM = 1e-5
 #: Only faces with at least this many trim edges get the fast path.
 _MIN_ACCEL_EDGES = 12
 
-#: Minimum trim edges before enabling untrimmed-face accel on a B-spline face.
-_MIN_BSPLINE_ACCEL_EDGES = 36
-
 #: Degeneracy threshold (mm) for closed-form torus projection (axis/tube/poles).
 _TORUS_DEGEN_TOL_MM = 1e-6
 
@@ -1539,11 +1536,15 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                 explorer.Next()
             n_edges = len(edges)
 
+            # B-splines (kind == 6) never use untrimmed-face acceleration:
+            # when the untrimmed global closest point lies outside the trim,
+            # a wavy B-spline can still have a closer local minimum inside
+            # the trim than any boundary edge, so boundary fallback is not
+            # guaranteed identical to the authoritative trimmed-face query.
             use_torus_accel = kind == 4 and n_edges > 0
             use_untrimmed_accel = (
                 (n_edges >= _MIN_ACCEL_EDGES and kind in (2, 3))
                 or (n_edges >= _MIN_ACCEL_EDGES * 3 and kind == 5)
-                or (n_edges >= _MIN_BSPLINE_ACCEL_EDGES and kind == 6)
             )
             need_accel = use_torus_accel or use_untrimmed_accel
 
@@ -1655,7 +1656,7 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                             fclass=fclass_cand,
                             u_period=u_per,
                             v_period=v_per,
-                            cost=n_edges + (1000 if kind == 6 else 0),
+                            cost=n_edges,
                         )
                         if _validate_accel(probe):
                             accel = candidate
@@ -1677,7 +1678,7 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                     u_period=u_period,
                     v_period=v_period,
                     torus_frame=torus_frame,
-                    cost=n_edges + (1000 if kind == 6 else 0),
+                    cost=n_edges,
                 )
             )
         return probes

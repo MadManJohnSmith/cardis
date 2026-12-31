@@ -714,8 +714,9 @@ _OCCT_CASES = textwrap.dedent(
     displaced.append([5.0, 5.0, 10.002])
     cases.append(check("displaced_0_002", displaced, faces_of(cube)))
 
-    # Perforated trimmed B-spline face with >= 36 trim edges (exercises high-edge
-    # B-spline untrimmed accel + cached FClass2d + ParOnFaceS2 + edge BVH).
+    # Perforated trimmed B-spline face with >= 36 trim edges: must NOT enable
+    # untrimmed-face accel (a wavy B-spline can have a closer interior local
+    # minimum than any boundary edge), and must still match naive distance.
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
     from OCP.BRepLib import BRepLib
     from OCP.Geom2d import Geom2d_Circle
@@ -747,13 +748,22 @@ _OCCT_CASES = textwrap.dedent(
     if (
         not perf_probes
         or perf_probes[0].kind != 6
-        or len(perf_probes[0].edges) < 36
-        or perf_probes[0].accel is None
-        or perf_probes[0].fclass is None
-        or perf_probes[0].edge_bvh is None
+        or perf_probes[0].accel is not None
+        or perf_probes[0].fclass is not None
+        or perf_probes[0].edge_bvh is not None
+        or not perf_probes[0].sub_boxes
     ):
-        raise RuntimeError("perforated B-spline high-edge accel not enabled")
+        raise RuntimeError("perforated B-spline must not enable untrimmed accel")
     cases.append(check("perforated_bspline", bbox_grid(perf_face, n=4), [perf_face]))
+
+    # High-edge trimmed cylinder (>= 12 trim edges): verify untrimmed accel +
+    # cached FClass2d + ParOnFaceS2 + per-face edge BVH are enabled and exact.
+    holed_cyl_probes = module._prepare_face_probes(faces_of(holed_cylinder))
+    if not holed_cyl_probes or not any(
+        p.kind == 2 and p.accel is not None and p.fclass is not None and p.edge_bvh is not None
+        for p in holed_cyl_probes
+    ):
+        raise RuntimeError("high-edge cylinder accel + fclass + edge_bvh not enabled")
 
     # 12-torus solid/compound (exercises validated closed-form torus projection).
     torus_faces = []

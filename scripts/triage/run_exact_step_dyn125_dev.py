@@ -44,14 +44,14 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # exact_step_validate.py skips dead edge-bbox/tolerance/UVBounds_s setup on
 # PLANE and non-accelerated analytic faces, deduplicates single-solid volume
 # integration when face counts match, caches BRepTopAdaptor_FClass2d and reads
-# ParOnFaceS2 UVs, indexes per-face trim edges with _build_bvh, enables
-# _validate_accel-gated untrimmed accel for >=36-edge B-splines and validated
-# closed-form torus interior projection, and emits per-stage *_ms worker
-# timings (ADR-0006/ADR-0007 tolerances and Rules 1-3 unchanged).
+# ParOnFaceS2 UVs, indexes per-face trim edges with _build_bvh, adds validated
+# closed-form ring torus interior projection (keeping B-splines on the
+# authoritative trimmed-face path), and emits per-stage *_ms worker timings
+# (ADR-0006/ADR-0007 tolerances and Rules 1-3 unchanged).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
     "scripts/triage/exact_step_emitter.py": "c8f446eb0f65550db0f1d4ee4ca3763b835dde57e1612f83b7faebed8d6e6aaf",
-    "scripts/triage/exact_step_validate.py": "ec9d6b759c47f43b14c977e5ad9f030d26919331d1487a1ff1d75dd2c4e4fea7",
+    "scripts/triage/exact_step_validate.py": "a4f945e8b74953ae3d5b94a59b501cd1045de9078b43106f35ecaa10d5164ae0",
     "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
 }
 EXPECTED_PARTS = 1381
