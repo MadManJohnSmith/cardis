@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections import Counter
 from collections.abc import Sequence
 
 
@@ -33,18 +32,52 @@ class MeshStats:
 
 def mesh_stats(triangles: list[tuple[int, int, int]]) -> MeshStats:
     """Edge histogram and closure/orientation invariants (G3 soup_stats)."""
-    edge: Counter[tuple[int, int]] = Counter()
-    directed: Counter[tuple[int, int]] = Counter()
-    for tri in triangles:
-        for e in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
-            edge[tuple(sorted(e))] += 1
-            directed[e] += 1
+    edges: dict[tuple[int, int], int] = {}
+    edges_get = edges.get
+    for a, b, c in triangles:
+        if a <= b:
+            k = (a, b)
+            edges[k] = edges_get(k, 0) + 1
+        else:
+            k = (b, a)
+            edges[k] = edges_get(k, 0) + 0x100000000
+        if b <= c:
+            k = (b, c)
+            edges[k] = edges_get(k, 0) + 1
+        else:
+            k = (c, b)
+            edges[k] = edges_get(k, 0) + 0x100000000
+        if c <= a:
+            k = (c, a)
+            edges[k] = edges_get(k, 0) + 1
+        else:
+            k = (a, c)
+            edges[k] = edges_get(k, 0) + 0x100000000
+
+    manifold = True
+    closed = True
+    oriented = True
+    boundary_edges = 0
+    for (u, v), packed in edges.items():
+        fwd = packed & 0xFFFFFFFF
+        rev = packed >> 32
+        total = fwd + rev
+        if total == 1:
+            boundary_edges += 1
+            closed = False
+        elif total != 2:
+            closed = False
+            if total > 2:
+                manifold = False
+        if oriented and u != v and fwd != rev:
+            oriented = False
+
     return MeshStats(
-        edge_count=len(edge),
-        manifold=all(v <= 2 for v in edge.values()),
-        closed=all(v == 2 for v in edge.values()),
-        oriented=all(directed[(a, b)] == directed[(b, a)] for (a, b) in directed),
-        boundary_edges=sum(1 for v in edge.values() if v == 1),
+        edge_count=len(edges),
+        manifold=manifold,
+        closed=closed,
+        oriented=oriented,
+        boundary_edges=boundary_edges,
     )
 
 
