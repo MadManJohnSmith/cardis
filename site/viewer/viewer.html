@@ -77,7 +77,14 @@
       </p>
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
-        <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view"></div>
+        <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view">
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="front">Front view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="back">Back view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="top">Top view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="bottom">Bottom view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="right">Right view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="left">Left view</button>
+        </div>
         <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
           <div class="scene-loader-card">
             <div id="scene-loader-title" class="scene-loader-title">Loading S42 submarine mesh preview…</div>
@@ -413,8 +420,9 @@
 
       <!-- Part Mode Panels (Phase 5 Preserved) -->
       <section id="mass-panel" class="panel" hidden>
-        <details class="fold" open><summary><h2>Mass properties</h2></summary>
-        <div class="mass-body">
+        <div class="fold">
+          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="mass-body">Mass properties</button></h2>
+          <div id="mass-body" class="fold-body mass-body">
           <div class="mass-unit-row">
             <span class="mass-unit-label">Units</span>
             <div id="mass-unit-toggle" class="unit-toggle" role="group" aria-label="Unit selection">
@@ -463,8 +471,8 @@
             <button id="cog-toggle" type="button" class="mass-action-btn" aria-pressed="false" disabled>Show CoG marker</button>
             <button id="mass-copy-json" type="button" class="mass-action-btn">Copy JSON</button>
           </div>
+          </div>
         </div>
-        </details>
       </section>
       <section id="geometry-panel" class="panel" hidden>
         <div class="fold">
@@ -626,14 +634,14 @@
           <label for="share-direct-link">Direct link</label>
           <div class="copy-row">
             <input id="share-direct-link" class="modal-input" type="text" readonly>
-            <button id="share-copy-link" class="modal-btn modal-btn-accent" type="button">Copy</button>
+            <button id="share-copy-link" class="modal-btn modal-btn-accent" type="button" aria-label="Copy direct link">Copy</button>
           </div>
         </div>
         <div class="modal-field">
           <label for="share-embed-code">Embed iframe snippet</label>
           <div class="copy-row copy-row-top">
             <textarea id="share-embed-code" class="modal-textarea modal-embed" rows="4" readonly></textarea>
-            <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button">Copy</button>
+            <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button" aria-label="Copy embed iframe snippet">Copy</button>
           </div>
         </div>
         <p id="share-modal-status" class="modal-status" role="status" aria-live="polite" hidden></p>

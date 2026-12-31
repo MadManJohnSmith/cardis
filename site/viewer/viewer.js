@@ -26,6 +26,7 @@ import {
   reorderByComponents,
 } from "./cadviews.js";
 import {
+  bindGizmoFaceControls,
   createOrientationGizmo,
   createOriginAxesGroup,
   getGizmoViewportRect,
@@ -3435,6 +3436,9 @@ if (els.gizmoOverlay) {
   });
   els.gizmoOverlay.addEventListener("click", (ev) => {
     ev.stopPropagation();
+    if (ev.target && typeof ev.target.closest === "function" && ev.target.closest("button[data-gizmo-face]")) {
+      return;
+    }
     const ndc = gizmoNdc(ev);
     if (!ndc) return;
     orientationGizmo.syncFromCamera(camera);
@@ -3442,6 +3446,14 @@ if (els.gizmoOverlay) {
     if (!face) return;
     orbit.setPreset(face, currentFit(), () => publishState());
     publishState();
+  });
+  bindGizmoFaceControls(els.gizmoOverlay, {
+    gizmo: orientationGizmo,
+    onRender: () => requestRender(),
+    onSelectFace: (face) => {
+      orbit.setPreset(face, currentFit(), () => publishState());
+      publishState();
+    },
   });
 }
 
