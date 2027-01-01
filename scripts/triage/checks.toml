@@ -1053,6 +1053,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn971_timeout_reasons.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn972_published_metrics.py"
 args = ["--check"]
 corpus_free = true
@@ -1099,6 +1106,27 @@ script = "scripts/triage/build_dyn981_dup_pin_oracle_dev.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn983_l2_no_face.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn984_format_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
 status = "green"
 
 [[check]]
@@ -4359,6 +4387,27 @@ script = "scripts/triage/recount_dyn802_dyn790_via_collect_all_dict_and_tokenize
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn983_l2_no_face.py"
+args = ["--check"]
+corpus_free = false
+seconds = 60.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn984_format_claims.py"
+args = ["--check"]
+corpus_free = false
+seconds = 100.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = false
+seconds = 120.0
 status = "green"
 
 [[check]]
