@@ -3285,7 +3285,8 @@ def _ear_clip_narrow(points: list[Vec2]) -> list[tuple[int, int, int]] | None:
         next_idx[vertex] = order[(pos + 1) % n]
         rank[vertex] = pos
 
-    reflex: set[int] = set()
+    # The remaining vertices by u, to look up those an ear can reach.
+    by_u = sorted((points[vertex][0], vertex) for vertex in order)
     heap: list[tuple[int, int, int, int]] = []
     for vertex in order:
         a = points[prev_idx[vertex]]
@@ -3295,8 +3296,6 @@ def _ear_clip_narrow(points: list[Vec2]) -> list[tuple[int, int, int]] | None:
             width = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
             # Equal arc steps differ in the last bits: compare them rounded.
             heap.append((math.floor(width / width_unit + 0.5), rank[vertex], 0, vertex))
-        else:
-            reflex.add(vertex)
     heapq.heapify(heap)
 
     triangles: list[tuple[int, int, int]] = []
@@ -3328,11 +3327,16 @@ def _ear_clip_narrow(points: list[Vec2]) -> list[tuple[int, int, int]] | None:
             hi_y = max_y + pad
             # A point on the new diagonal would leave a flat remainder.
             blocked = False
-            for candidate in reflex:
+            # Every remaining vertex, not only the reflex ones: a convex one
+            # within ``epsilon`` of the ear's edge blocks it too.
+            for position in range(bisect.bisect_left(by_u, (lo_x, -1)), len(by_u)):
+                x, candidate = by_u[position]
+                if x > hi_x:
+                    break
                 if candidate == prev or candidate == vertex or candidate == foll:
                     continue
                 p = points[candidate]
-                if p[0] < lo_x or p[0] > hi_x or p[1] < lo_y or p[1] > hi_y:
+                if p[1] < lo_y or p[1] > hi_y:
                     continue
                 if (
                     _orientation(a, b, p) >= -epsilon
@@ -3355,7 +3359,7 @@ def _ear_clip_narrow(points: list[Vec2]) -> list[tuple[int, int, int]] | None:
         next_idx[prev] = foll
         prev_idx[foll] = prev
         alive[vertex] = False
-        reflex.discard(vertex)
+        del by_u[bisect.bisect_left(by_u, (points[vertex][0], vertex))]
         remaining_count -= 1
         if remaining_count > 2:
             for neighbor in (prev, foll):
@@ -3364,7 +3368,6 @@ def _ear_clip_narrow(points: list[Vec2]) -> list[tuple[int, int, int]] | None:
                 b = points[neighbor]
                 c = points[next_idx[neighbor]]
                 if _orientation(a, b, c) > epsilon:
-                    reflex.discard(neighbor)
                     width = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
                     heapq.heappush(
                         heap,
@@ -3375,8 +3378,6 @@ def _ear_clip_narrow(points: list[Vec2]) -> list[tuple[int, int, int]] | None:
                             neighbor,
                         ),
                     )
-                else:
-                    reflex.add(neighbor)
     return triangles
 
 
@@ -4255,8 +4256,7 @@ def _ear_clip(
     the first clean result wins, and the original result is kept
     when no rotation cleans up.
     """
-    initial_clips: list[int] = []
-    result = _ear_clip_once(points, vertex_ids, 0, None, initial_clips)
+    result = _ear_clip_once(points, vertex_ids)
     if result is None:
         return None
     scale = max(1.0, *(abs(value) for point in points for value in point))
@@ -4285,17 +4285,10 @@ def _ear_clip(
         best_y = max_y if dx >= 0.0 else min_y
         if dx * (best_y - a[1]) - dy * (best_x - a[0]) <= epsilon:
             return result
-    failed_starts: set[tuple[int, int]] = set()
-    if len(initial_clips) == 2:
-        failed_starts.add((initial_clips[0], initial_clips[1]))
     for rotation in range(1, n):
-        clips: list[int] = []
-        rotated = _ear_clip_once(points, vertex_ids, rotation, failed_starts, clips)
-        if rotated is not None:
-            if clean(rotated):
-                return rotated
-            if len(clips) == 2:
-                failed_starts.add((clips[0], clips[1]))
+        rotated = _ear_clip_once(points, vertex_ids, rotation)
+        if rotated is not None and clean(rotated):
+            return rotated
     return result
 
 
@@ -4303,8 +4296,6 @@ def _ear_clip_once(
     points: list[Vec2],
     vertex_ids: list[int],
     start_offset: int = 0,
-    failed_starts: set[tuple[int, int]] | None = None,
-    first_clips_out: list[int] | None = None,
 ) -> list[tuple[int, int, int]] | None:
     n = len(points)
     if n < 3:
@@ -4329,8 +4320,6 @@ def _ear_clip_once(
     head = start_offset % n
     remaining_count = n
     triangles: list[tuple[int, int, int]] = []
-    first_clip: int | None = None
-    second_clip: int | None = None
     guard = 0
     while remaining_count > 3:
         guard += 1
@@ -4368,12 +4357,6 @@ def _ear_clip_once(
             if blocked:
                 current = following
                 continue
-            if first_clip is None:
-                first_clip = current
-            elif second_clip is None:
-                second_clip = current
-                if failed_starts is not None and (first_clip, current) in failed_starts:
-                    return None
             triangles.append(
                 (vertex_ids[previous], vertex_ids[current], vertex_ids[following])
             )
@@ -4408,8 +4391,6 @@ def _ear_clip_once(
     triangles.append((vertex_ids[i0], vertex_ids[i1], vertex_ids[i2]))
     if _orientation(points[i0], points[i1], points[i2]) <= 0.0:
         return None
-    if first_clips_out is not None and first_clip is not None and second_clip is not None:
-        first_clips_out.extend((first_clip, second_clip))
     return triangles
 
 

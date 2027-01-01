@@ -3752,7 +3752,10 @@ fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
         rank[v] = pos;
     }
 
-    let mut reflex = ReflexSet::new(n);
+    // The remaining vertices by u, to look up those an ear can reach.
+    let by_u_order = |&i: &usize, &j: &usize| points[i][0].total_cmp(&points[j][0]).then(i.cmp(&j));
+    let mut by_u = order.clone();
+    by_u.sort_by(by_u_order);
     let mut heap: BinaryHeap<NarrowEar> = BinaryHeap::with_capacity(n);
     for &v in &order {
         let a = points[prev_idx[v]];
@@ -3767,8 +3770,6 @@ fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
                 version: 0,
                 vertex: v,
             });
-        } else {
-            reflex.insert(v);
         }
     }
 
@@ -3800,18 +3801,24 @@ fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
             let lo_y = min_y - pad;
             let hi_y = max_y + pad;
             // A point on the new diagonal would leave a flat remainder.
-            let blocked = reflex.as_slice().iter().any(|&vertex| {
-                if vertex == prev || vertex == v || vertex == foll {
-                    return false;
-                }
-                let point = &points[vertex];
-                if point[0] < lo_x || point[0] > hi_x || point[1] < lo_y || point[1] > hi_y {
-                    return false;
-                }
-                orientation(&a, &b, point) >= -epsilon
-                    && orientation(&b, &c, point) >= -epsilon
-                    && orientation(&c, &a, point) >= -epsilon
-            });
+            // Every remaining vertex, not only the reflex ones: a convex one
+            // within ``epsilon`` of the ear's edge blocks it too.
+            let first = by_u.partition_point(|&vertex| points[vertex][0] < lo_x);
+            let blocked = by_u[first..]
+                .iter()
+                .take_while(|&&vertex| points[vertex][0] <= hi_x)
+                .any(|&vertex| {
+                    if vertex == prev || vertex == v || vertex == foll {
+                        return false;
+                    }
+                    let point = &points[vertex];
+                    if point[1] < lo_y || point[1] > hi_y {
+                        return false;
+                    }
+                    orientation(&a, &b, point) >= -epsilon
+                        && orientation(&b, &c, point) >= -epsilon
+                        && orientation(&c, &a, point) >= -epsilon
+                });
             if blocked {
                 deferred.push(entry);
             } else {
@@ -3826,7 +3833,9 @@ fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
         next_idx[prev] = foll;
         prev_idx[foll] = prev;
         alive[v] = false;
-        reflex.remove(v);
+        if let Ok(at) = by_u.binary_search_by(|i| by_u_order(i, &v)) {
+            by_u.remove(at);
+        }
         remaining_count -= 1;
         if remaining_count > 2 {
             for u in [prev, foll] {
@@ -3835,7 +3844,6 @@ fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
                 let b = points[u];
                 let c = points[next_idx[u]];
                 if orientation(&a, &b, &c) > epsilon {
-                    reflex.remove(u);
                     let width = a[0].max(b[0]).max(c[0]) - a[0].min(b[0]).min(c[0]);
                     heap.push(NarrowEar {
                         rounded_width: (width / width_unit + 0.5).floor(),
@@ -3843,8 +3851,6 @@ fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
                         version: version[u],
                         vertex: u,
                     });
-                } else {
-                    reflex.insert(u);
                 }
             }
         }
@@ -4824,7 +4830,7 @@ fn segment_blocked(start: &V2, end: &V2, polygon: &[V2], endpoint_index: usize) 
 
 /// Ear-clip, retrying rotations when the result has a sliver.
 fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
-    let (result, initial_pair) = ear_clip_once_from(points, vertex_ids, 0, None)?;
+    let result = ear_clip_once(points, vertex_ids)?;
     let scale = max_with_one(
         points
             .iter()
@@ -4877,38 +4883,25 @@ fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
             return Some(result);
         }
     }
-    let mut failed_starts: HashSet<(usize, usize)> = HashSet::new();
-    if let Some(pair) = initial_pair {
-        failed_starts.insert(pair);
-    }
     for rotation in 1..n {
-        if let Some((rotated, pair)) =
-            ear_clip_once_from(points, vertex_ids, rotation, Some(&failed_starts))
+        if let Some(rotated) = ear_clip_once_from(points, vertex_ids, rotation)
+            && clean(&rotated)
         {
-            if clean(&rotated) {
-                return Some(rotated);
-            }
-            if let Some(pair) = pair {
-                failed_starts.insert(pair);
-            }
+            return Some(rotated);
         }
     }
     Some(result)
 }
 
-#[allow(dead_code)]
 fn ear_clip_once(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
-    ear_clip_once_from(points, vertex_ids, 0, None).map(|(triangles, _)| triangles)
+    ear_clip_once_from(points, vertex_ids, 0)
 }
-
-type EarClipResult = (Vec<[Key; 3]>, Option<(usize, usize)>);
 
 fn ear_clip_once_from(
     points: &[V2],
     vertex_ids: &[Key],
     start_offset: usize,
-    failed_starts: Option<&HashSet<(usize, usize)>>,
-) -> Option<EarClipResult> {
+) -> Option<Vec<[Key; 3]>> {
     let n = points.len();
     if n < 3 {
         return None;
@@ -4934,8 +4927,6 @@ fn ear_clip_once_from(
     let mut head = start_offset % n;
     let mut remaining_count = n;
     let mut triangles: Vec<[Key; 3]> = Vec::with_capacity(n - 2);
-    let mut first_clip: Option<usize> = None;
-    let mut second_clip: Option<usize> = None;
     let mut guard = 0_usize;
     while remaining_count > 3 {
         guard += 1;
@@ -4973,18 +4964,6 @@ fn ear_clip_once_from(
             }) {
                 current = following;
                 continue;
-            }
-            if let Some(c0) = first_clip {
-                if second_clip.is_none() {
-                    second_clip = Some(current);
-                    if let Some(failed) = failed_starts
-                        && failed.contains(&(c0, current))
-                    {
-                        return None;
-                    }
-                }
-            } else {
-                first_clip = Some(current);
             }
             triangles.push([
                 vertex_ids[previous],
@@ -5028,7 +5007,7 @@ fn ear_clip_once_from(
     if orientation(&points[i0], &points[i1], &points[i2]) <= 0.0 {
         return None;
     }
-    Some((triangles, first_clip.zip(second_clip)))
+    Some(triangles)
 }
 
 /// One directed use of an undirected edge: (face index, directed edge).
@@ -5737,6 +5716,64 @@ mod tests {
                 &recoverable[t[2].1 as usize],
             ) > eps
         }));
+    }
+
+    #[test]
+    fn ear_clip_takes_the_first_clean_rotation() {
+        let points: Vec<V2> = vec![
+            [4.000000000000027, 2.999999999999955],
+            [1.9999999999999556, 3.000000000000062],
+            [-7.703461567158281e-14, 3.0000000000000004],
+            [6.967210897947953e-14, 6.93603439455837e-14],
+            [5.000000000000074, -3.5882961235152706e-14],
+            [9.999999999999906, -4.354966642186724e-14],
+            [9.999999999999929, 3.0000000000000524],
+            [7.999999999999924, 3.000000000000075],
+            [5.999999999999945, 2.9999999999999516],
+        ];
+        let ids: Vec<Key> = (0..9_u32).map(|i| (KEY_VERTEX, i, 0)).collect();
+        let want: Vec<[Key; 3]> = [
+            [1, 2, 3],
+            [0, 1, 3],
+            [0, 3, 4],
+            [0, 4, 5],
+            [5, 6, 7],
+            [5, 7, 8],
+            [5, 8, 0],
+        ]
+        .iter()
+        .map(|t: &[usize; 3]| t.map(|i| ids[i]))
+        .collect();
+        assert_eq!(ear_clip(&points, &ids), Some(want));
+    }
+
+    #[test]
+    fn ear_clip_narrow_is_blocked_by_a_convex_vertex_on_the_diagonal() {
+        let points: Vec<V2> = vec![
+            [-8.617957086889113e-08, 2.999999982732403],
+            [-3.62790533286151e-08, -5.584720782131589e-08],
+            [4.999999982850626, 2.1675712385159992e-08],
+            [10.000000065302524, -6.651186568642857e-08],
+            [9.999999922958462, 2.9999999103530595],
+            [8.333333428158777, 2.9999999844308127],
+            [6.666666740752721, 3.000000048061508],
+            [4.999999911824293, 3.000000018965045],
+            [3.333333390345013, 3.000000044486353],
+            [1.6666666579570237, 2.999999986055221],
+        ];
+        assert_eq!(
+            ear_clip_narrow(&points),
+            Some(vec![
+                [9, 0, 1],
+                [3, 4, 5],
+                [3, 5, 6],
+                [8, 9, 1],
+                [8, 1, 2],
+                [7, 8, 2],
+                [6, 7, 2],
+                [6, 2, 3]
+            ])
+        );
     }
 
     #[test]

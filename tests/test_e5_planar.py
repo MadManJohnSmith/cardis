@@ -2024,3 +2024,37 @@ def test_triangulate_cylinder_polygon_fifo_flips_stay_within_arc_limit() -> None
     assert len(tris) == len(ring_pts) - 2
     assert not e5_planar._crosses_bore(cylinder_payload, tris, coords, {})
 
+
+def test_ear_clip_takes_the_first_clean_rotation() -> None:
+    # Two rotations that open with the same two ears can still differ: the
+    # scan starts elsewhere. Neither may be skipped on the other's failure.
+    points = [
+        (4.000000000000027, 2.999999999999955),
+        (1.9999999999999556, 3.000000000000062),
+        (-7.703461567158281e-14, 3.0000000000000004),
+        (6.967210897947953e-14, 6.93603439455837e-14),
+        (5.000000000000074, -3.5882961235152706e-14),
+        (9.999999999999906, -4.354966642186724e-14),
+        (9.999999999999929, 3.0000000000000524),
+        (7.999999999999924, 3.000000000000075),
+        (5.999999999999945, 2.9999999999999516),
+    ]
+    assert e5_planar._ear_clip(points, list(range(len(points)))) == [(1, 2, 3), (0, 1, 3), (0, 3, 4), (0, 4, 5), (5, 6, 7), (5, 7, 8), (5, 8, 0)]
+
+
+def test_ear_clip_narrow_is_blocked_by_a_convex_vertex_on_the_diagonal() -> None:
+    # Rim noise of 1e-7 leaves a vertex convex by more than the tolerance and
+    # still within it of another ear's diagonal.
+    points = [
+        (-8.617957086889113e-08, 2.999999982732403),
+        (-3.62790533286151e-08, -5.584720782131589e-08),
+        (4.999999982850626, 2.1675712385159992e-08),
+        (10.000000065302524, -6.651186568642857e-08),
+        (9.999999922958462, 2.9999999103530595),
+        (8.333333428158777, 2.9999999844308127),
+        (6.666666740752721, 3.000000048061508),
+        (4.999999911824293, 3.000000018965045),
+        (3.333333390345013, 3.000000044486353),
+        (1.6666666579570237, 2.999999986055221),
+    ]
+    assert e5_planar._ear_clip_narrow(points) == [(9, 0, 1), (3, 4, 5), (3, 5, 6), (8, 9, 1), (8, 1, 2), (7, 8, 2), (6, 7, 2), (6, 2, 3)]
