@@ -34,8 +34,8 @@ The module stays stdlib + ``catpart.*`` only (``test_import_hygiene``).
 
 from __future__ import annotations
 
+import itertools
 import math
-from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -48,6 +48,13 @@ from catpart._vec3 import (
 from catpart.brep.exact_types import (
     SURFACE_PROVENANCES,
     validate_surface_params,
+)
+from catpart.brep.step_format import (
+    StepWriter as _Writer,  # noqa: F401
+    assemble_part21,
+    escape_step_string as _step_string,
+    format_step_real as _real,
+    step_ref_direction as _ref_direction,
 )
 
 __all__ = [
@@ -98,53 +105,9 @@ def _point(value: Sequence[float]) -> Point:
     return result
 
 
-def _real(value: float, digits: int = 15) -> str:
-    """A deterministic STEP real (no ``-0`` and always a decimal point)."""
-    if value == 0.0:
-        return "0."
-    text = f"{value:.{digits}g}"
-    mantissa, separator, exponent = text.partition("e")
-    if "." not in mantissa:
-        mantissa += "."
-    if separator:
-        return f"{mantissa}E{int(exponent)}"
-    return mantissa
-
-
 def _name_real(value: float) -> str:
     """The ``rms=``/``max=`` number form the Rule-1 regex expects."""
     return f"{float(value):.6g}"
-
-
-def _step_string(value: str) -> str:
-    return value.replace("'", "''")
-
-
-def _ref_direction(axis: Point) -> Point:
-    """A deterministic unit X axis perpendicular to ``axis``."""
-    axes: tuple[Point, ...] = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-    candidate = min(axes, key=lambda item: (abs(_dot(axis, item)), item))
-    reference = _unit(_cross(candidate, axis))
-    return reference if reference is not None else (1.0, 0.0, 0.0)
-
-
-class _Writer:
-    """Deterministic instance numbering in emission order."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-        self.counts: Counter[str] = Counter()
-        self._next = 1
-
-    def add(self, entity_type: str, body: str) -> str:
-        reference = f"#{self._next}"
-        self._next += 1
-        self.lines.append(f"{reference}={body};")
-        self.counts[entity_type] += 1
-        return reference
-
-    def comment(self, text: str) -> None:
-        self.lines.append(f"/* {text} */")
 
 
 def _orthonormal_frame(
@@ -556,7 +519,7 @@ class StepEntityArena:
                 raise StepEntityError(f"multiplicities must be int >= 1, got {mult!r}")
         if any(not math.isfinite(value) for value in knot_values):
             raise StepEntityError(f"knots must be finite, got {knot_values!r}")
-        if any(b <= a for a, b in zip(knot_values, knot_values[1:])):
+        if any(b <= a for a, b in itertools.pairwise(knot_values)):
             raise StepEntityError(f"knots must be strictly increasing, got {knot_values!r}")
         total = sum(mults)
         if total != len(points) + degree + 1:
@@ -754,18 +717,11 @@ class StepEntityArena:
             f"catpart exact solid; AP214 B-Rep emitted by cp-08 "
             f"(part {self.part_name})"
         )
-        lines = [
-            "ISO-10303-21;",
-            "HEADER;",
-            f"FILE_DESCRIPTION(('{_step_string(description)}'),'2;1');",
-            "FILE_NAME("
-            f"'{_step_string(self.part_name)}.stp','',('catpart'),('catpart'),"
-            "'catpart exact solid','CARDIS','');",
-            "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
-            "ENDSEC;",
-            "DATA;",
-            *(f"#{index} = {body};" for index, body in enumerate(self._bodies, start=1)),
-            "ENDSEC;",
-            "END-ISO-10303-21;",
-        ]
-        return "\n".join(lines) + "\n"
+        return assemble_part21(
+            description=_step_string(description),
+            file_name=f"{_step_string(self.part_name)}.stp",
+            data_lines=(
+                f"#{index} = {body};"
+                for index, body in enumerate(self._bodies, start=1)
+            ),
+        )

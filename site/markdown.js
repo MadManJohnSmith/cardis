@@ -57,6 +57,10 @@
 
   function renderMarkdown(text, opts) {
     ctx = { path: (opts && opts.path) || "", route: (opts && opts.route) || null };
+    var headingOffset = (opts && typeof opts.headingOffset === "number" && opts.headingOffset > 0)
+      ? Math.floor(opts.headingOffset)
+      : 0;
+    var lastHeading = "";
     var lines = text.replace(/\r\n/g, "\n").split("\n");
     var html = [];
     var i = 0;
@@ -72,8 +76,9 @@
           i++;
         }
         i++; // closing fence (or EOF)
+        var label = lang ? esc(lang).replace(/"/g, "&quot;") + " code block" : "Code block";
         html.push(
-          '<pre class="md-code">' +
+          '<pre class="md-code" tabindex="0" role="region" aria-label="' + label + '">' +
             (lang ? '<span class="lang">' + esc(lang) + "</span>" : "") +
             "<code>" +
             esc(buf.join("\n")) +
@@ -82,10 +87,11 @@
         continue;
       }
 
-      var h = line.match(/^(#{1,4})\s+(.*)$/);
+      var h = line.match(/^(#{1,6})\s+(.*)$/);
       if (h) {
-        var level = h[1].length;
+        var level = Math.min(6, h[1].length + headingOffset);
         var hText = inline(h[2]);
+        lastHeading = hText.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
         html.push("<h" + level + ' id="' + slug(hText) + '">' + hText + "</h" + level + ">");
         i++;
         continue;
@@ -108,9 +114,10 @@
           body.push(cells(lines[i]));
           i++;
         }
+        var capText = lastHeading ? lastHeading + " table" : "Data table";
         html.push(
-          "<table><thead><tr>" +
-            head.map(function (c) { return "<th>" + inline(c.trim()) + "</th>"; }).join("") +
+          '<table><caption class="sr">' + esc(capText) + "</caption><thead><tr>" +
+            head.map(function (c) { return '<th scope="col">' + inline(c.trim()) + "</th>"; }).join("") +
             "</tr></thead><tbody>" +
             body
               .map(function (r) {
@@ -153,7 +160,7 @@
       }
 
       var para = [];
-      while (i < lines.length && lines[i].trim() && !/^\s*(#{1,4}\s|```|\||[-*+]\s|\d+\.\s|>)/.test(lines[i])) {
+      while (i < lines.length && lines[i].trim() && !/^\s*(#{1,6}\s|```|\||[-*+]\s|\d+\.\s|>)/.test(lines[i])) {
         para.push(lines[i].trim());
         i++;
       }
@@ -165,8 +172,13 @@
   /* Where the site shows each published document (see PROJECT_DOCS and
      FORMAT_DOCS_DIRNAME in scripts/publish_fitness.py). */
   var SITE_DOCS = {
+    "docs/viewer-manual.md": "docs.html#viewer-manual",
+    "docs/supported-formats.md": "docs.html#supported-formats",
+    "docs/cli-reference.md": "docs.html#cli-reference",
+    "docs/troubleshooting.md": "docs.html#troubleshooting",
     "docs/results.md": "results.html",
     "docs/architecture.md": "docs.html#architecture",
+    "docs/cli-and-python.md": "docs.html#cli-and-python",
     "docs/ROADMAP.md": "docs.html#roadmap",
     "docs/exact-step-progress.md": "docs.html#exact-step-progress",
     "docs/releases/v1.0.md": "docs.html#release-1.0",

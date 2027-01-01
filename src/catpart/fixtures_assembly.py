@@ -35,7 +35,7 @@ import os
 import re
 import struct
 import zipfile
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -1068,6 +1068,10 @@ def parse_129b_frame_records(data: bytes) -> list[dict[str, Any]]:
     return records
 
 
+# Maximum encoded byte length of one run-length float: 1-byte 0xE6 tag + 8-byte IEEE-754 double.
+_RUN_LENGTH_FLOAT_MAX_BYTES = 9
+
+
 def _parse_run_length_floats(stream: bytes, count: int) -> tuple[list[float], int] | None:
     """Decode `count` run-length IEEE-754 values (e8/e7/e9/e6 tags).
 
@@ -1168,7 +1172,10 @@ def parse_position_matrix_records(data: bytes) -> list[dict[str, Any]]:
         else:
             idx = pos + 2
             continue
-        vals = _parse_run_length_floats(data[pos + 2 :], 12)
+        vals = _parse_run_length_floats(
+            data[pos + 2 : pos + 2 + 12 * _RUN_LENGTH_FLOAT_MAX_BYTES],
+            12,
+        )
         if vals is not None:
             values, consumed = vals
             r = [values[0:3], values[3:6], values[6:9]]
@@ -1514,6 +1521,7 @@ def resolve_owned_assembly(
     *,
     cache: ProductDocCache | None = None,
     direct_only: bool = False,
+    resolve_product: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Walk the V5R26 name-table tree under `root` with own(D) attribution.
 
@@ -1524,18 +1532,25 @@ def resolve_owned_assembly(
     Rows are emitted in table order at each level, so the result follows the
     documents, never a guessed ordinal.
 
+    `resolve_product` maps a name-table name to a key of `documents` (or None).
+    `build_assembly_graph` passes one backed by the full part+product file
+    index, so a child product that differs from its file stem in case or suffix
+    is still reduced and a part name never matches an unrelated product.
+    Without it the lookup is by exact key, as in the Rust port.
+
     When `cache` is provided, parsed structure pools, name tables, `_Position`
     records, and the W5 law C `shared_bodies` census are reused across calls.
 
     A document that does not carry the name-table signature contributes no
     names and its subtree is not descended: the law never invents instances.
     """
-    docs: dict[str, bytes] = {}
-    for key, data in documents.items():
+    def stem_of(key: str) -> str:
         stem = os.path.basename(key)
         if stem.lower().endswith(".catproduct"):
             stem = stem[: -len(".catproduct")]
-        docs[stem] = data
+        return stem
+
+    docs: dict[str, bytes] = {stem_of(key): data for key, data in documents.items()}
 
     active_cache = cache if cache is not None else ProductDocCache()
 
@@ -1564,6 +1579,16 @@ def resolve_owned_assembly(
 
     shared_bodies = active_cache.shared_bodies
 
+    def resolve_doc(name: str) -> str | None:
+        if resolve_product is None:
+            return name if name in docs else None
+        candidate = resolve_product(name)
+        if candidate is None:
+            return None
+        # A key of `documents` may be a filename; `docs` is keyed by stem.
+        key = stem_of(candidate)
+        return key if key in docs else None
+
     def table_for(name: str) -> dict[str, Any] | None:
         return active_cache.table_for(name, docs.get(name))
 
@@ -1575,11 +1600,16 @@ def resolve_owned_assembly(
         data = docs.get(name)
         if table is None or data is None or name in visiting:
             return
-        child_tables = {
-            child: child_table["names"]
-            for child in table["names"]
-            if (child_table := table_for(child)) is not None
-        }
+        child_tables: dict[str, Sequence[str]] = {}
+        for child in table["names"]:
+            child_key = resolve_doc(child)
+            if child_key is None or (
+                resolve_product is not None and child_key == name
+            ):
+                continue
+            child_table = table_for(child_key)
+            if child_table is not None:
+                child_tables[child] = child_table["names"]
         own = own_instance_names(table["names"], child_tables)
         placement = _name_table_placement(
             records_for(name), n_own=len(own), shared_bodies=shared_bodies
@@ -1588,19 +1618,22 @@ def resolve_owned_assembly(
         visiting.add(name)
         try:
             for child in own:
+                child_key = resolve_doc(child)
+                if resolve_product is not None and child_key == name:
+                    child_key = None
                 row = {
                     "instance_name": child,
                     "part_number": child,
                     "pairing_rule": "name_table",
                     "depth": depth,
                     "parent_index": parent_index,
-                    "child_product": child if child in docs else None,
+                    "child_product": child_key,
                 }
                 row.update(placement)
                 rows.append(row)
                 index = len(rows) - 1
-                if not direct_only and child in docs:
-                    visit(child, depth + 1, index)
+                if not direct_only and child_key is not None:
+                    visit(child_key, depth + 1, index)
         finally:
             visiting.remove(name)
 
@@ -1647,6 +1680,11 @@ def resolve_owned_assembly(
     }
 
 
+def _is_root_ref_name(name: str) -> bool:
+    """Return True if ``name`` has an exact ``main`` stem before ``.`` or ``:``."""
+    return name.split(".", 1)[0].split(":", 1)[0] == "main"
+
+
 def _bind_legacy_129b(
     instances: list[dict[str, Any]],
     records: list[dict[str, Any]],
@@ -1676,8 +1714,8 @@ def _bind_legacy_129b(
     elif n_rec == n_placed + 1:
         mode = "root_plus_sequential"
     elif n_rec == 2 and n_placed == 3 and instances and (
-        instances[-1]["instance_name"].startswith("main")
-        or instances[-1]["part_number"].startswith("main")
+        _is_root_ref_name(instances[-1]["instance_name"])
+        or _is_root_ref_name(instances[-1]["part_number"])
     ):
         mode = "sequential_1to1"
     else:
@@ -1740,7 +1778,7 @@ def _bind_position_layer(
 
     last = instances[-1]
     last_is_root_ref = last["has_position_attr"] and (
-        last["instance_name"].startswith("main") or last["part_number"].startswith("main")
+        _is_root_ref_name(last["instance_name"]) or _is_root_ref_name(last["part_number"])
     )
     explicit = [r for r in records if r["kind"] == "explicit"]
 
@@ -1836,8 +1874,8 @@ def _bind_framed_instances(
     if raw_recs:
         n_pos = sum(1 for inst in instances if inst["has_position_attr"])
         last_is_root_ref = bool(instances) and instances[-1]["has_position_attr"] and (
-            instances[-1]["instance_name"].startswith("main")
-            or instances[-1]["part_number"].startswith("main")
+            _is_root_ref_name(instances[-1]["instance_name"])
+            or _is_root_ref_name(instances[-1]["part_number"])
         )
         legacy_places = (
             len(raw_recs) == n_pos

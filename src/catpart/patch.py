@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import bisect
 import dataclasses
+import itertools
 import math
 import struct
 from collections.abc import Mapping, Sequence
@@ -640,6 +641,11 @@ def _prepare_writes(raw: bytes, slot: EditableSlot, value) -> tuple[list[tuple[i
         numbers = _normalise_129b(value, where)
         _require_finite(numbers, where)
         translation = numbers[0:3]
+        if any(abs(component) > TRANSLATION_BOUND for component in translation):
+            raise PatchError(
+                f"{where}: translation {translation!r} exceeds the shipped 129b "
+                f"decoder bound {TRANSLATION_BOUND!r}"
+            )
         row_a = numbers[3:6]
         row_b = numbers[6:9]
         _validate_two_row_frame(row_a, row_b, where)
@@ -882,7 +888,7 @@ def apply_patches(data: bytes, edits: Sequence[PatchEdit]) -> PatchResult:
         (slot.offset, slot.offset + slot.length, slot.slot_id)
         for slot, _writes, _value in prepared
     )
-    for previous, current in zip(spans, spans[1:]):
+    for previous, current in itertools.pairwise(spans):
         if current[0] < previous[1]:
             raise PatchError(
                 f"overlapping edits: {previous[2]!r} {previous[:2]} and "

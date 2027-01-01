@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import itertools
 import math
 from operator import mul
 
@@ -78,15 +79,28 @@ from catpart._vec3 import (
 )
 from catpart.geometry.mesh import DisjointSet
 from catpart.geometry.surface import evaluate as _evaluate_surface
+from catpart.brep.fit_linalg import (
+    bbox_diagonal as _bbox_diagonal,
+    centroid as _centroid,
+    jacobi_eigen as _jacobi_eigen,
+    max_abs as _max_abs,
+    perp_basis as _perp_basis,
+    position as _position,
+    rms as _rms,
+    triangle_cross as _triangle_cross,
+)
 from catpart.brep.revolution import (
     meridian_coordinates,
+    profile_curve_params,
     profile_nearest,
     surface_signed_distance_gradient,
 )
 from catpart.brep.spline_geometry import (
+    basis,
     basis_row,
     curve_derivative_2d,
     curve_evaluate_2d,
+    find_span,
     greville_abscissae,
     is_frozen,
     open_uniform_knots,
@@ -313,12 +327,6 @@ def _point(value: object) -> Point3:
     return (float(value[0]), float(value[1]), float(value[2]))  # type: ignore[index]
 
 
-def _position(vertices: object, ref: object) -> Point3:
-    if isinstance(ref, int) and not isinstance(ref, bool):
-        return _point(vertices[ref])  # type: ignore[index]
-    return _point(ref)
-
-
 def _ref_key(ref: object) -> object:
     if isinstance(ref, int) and not isinstance(ref, bool):
         return ref
@@ -355,11 +363,6 @@ def _group_triangles(
     return positions, refs
 
 
-def _triangle_cross(triangle: tuple[Point3, Point3, Point3]) -> Point3:
-    a, b, c = triangle
-    return _cross(_sub(b, a), _sub(c, a))
-
-
 def _unique_points(triangles: list[tuple[Point3, Point3, Point3]]) -> list[Point3]:
     global _UNIQUE_POINTS_CACHE
     cached = _UNIQUE_POINTS_CACHE
@@ -377,33 +380,8 @@ def _unique_points(triangles: list[tuple[Point3, Point3, Point3]]) -> list[Point
     return points
 
 
-def _centroid(points: list[Point3]) -> Point3:
-    n = float(len(points))
-    return (
-        sum(p[0] for p in points) / n,
-        sum(p[1] for p in points) / n,
-        sum(p[2] for p in points) / n,
-    )
-
-
-def _bbox_diagonal(points: list[Point3]) -> float:
-    lo = [min(p[i] for p in points) for i in range(3)]
-    hi = [max(p[i] for p in points) for i in range(3)]
-    return _norm(_sub((hi[0], hi[1], hi[2]), (lo[0], lo[1], lo[2])))
-
-
 def _coord_magnitude(points: list[Point3]) -> float:
     return max(abs(coordinate) for p in points for coordinate in p)
-
-
-def _max_abs(values: list[float]) -> float:
-    return max((abs(value) for value in values), default=0.0)
-
-
-def _rms(values: list[float]) -> float:
-    if not values:
-        return 0.0
-    return math.sqrt(sum(value * value for value in values) / len(values))
 
 
 def _excludes_implicit(
@@ -521,73 +499,6 @@ def _representative_subset(
     for step in range(stride_count):
         indices.add(round(step * (n - 1) / max(1, stride_count - 1)))
     return [points[index] for index in sorted(indices)]
-
-
-def _perp_basis(axis: Point3) -> tuple[Point3, Point3] | None:
-    """A right-handed orthonormal pair ``(e1, e2)`` with ``e1 x e2 == axis``."""
-
-    a = _unit(axis)
-    if a is None:
-        return None
-    if abs(a[0]) < 0.9:
-        reference: Point3 = (1.0, 0.0, 0.0)
-    elif abs(a[1]) < 0.9:
-        reference = (0.0, 1.0, 0.0)
-    else:
-        reference = (0.0, 0.0, 1.0)
-    e1 = _unit(_cross(a, reference))
-    if e1 is None:
-        return None
-    e2 = _cross(a, e1)
-    return e1, e2
-
-
-# --------------------------------------------------------------------------
-# Compact dense linear algebra (stdlib only, float64)
-# --------------------------------------------------------------------------
-
-
-def _jacobi_eigen(matrix: list[list[float]]) -> list[tuple[float, Point3]]:
-    """Eigenpairs of a symmetric 3x3 matrix, ascending by eigenvalue.
-
-    Cyclic Jacobi rotations on a copy of the matrix and the identity; the
-    returned eigenvectors are the columns of the accumulated rotation.
-    """
-
-    a = [list(row) for row in matrix]
-    v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
-    scale = abs(a[0][0]) + abs(a[1][1]) + abs(a[2][2])
-    threshold = 1e-15 * max(scale, 1e-300)
-    for _ in range(64):
-        off = abs(a[0][1]) + abs(a[0][2]) + abs(a[1][2])
-        if off <= threshold:
-            break
-        for p, q in ((0, 1), (0, 2), (1, 2)):
-            apq = a[p][q]
-            if abs(apq) <= threshold:
-                continue
-            theta = (a[q][q] - a[p][p]) / (2.0 * apq)
-            sign = 1.0 if theta >= 0.0 else -1.0
-            t = sign / (abs(theta) + math.sqrt(theta * theta + 1.0))
-            c = 1.0 / math.sqrt(t * t + 1.0)
-            s = t * c
-            for k in range(3):
-                akp, akq = a[k][p], a[k][q]
-                a[k][p] = c * akp - s * akq
-                a[k][q] = s * akp + c * akq
-            for k in range(3):
-                apk, aqk = a[p][k], a[q][k]
-                a[p][k] = c * apk - s * aqk
-                a[q][k] = s * apk + c * aqk
-            for k in range(3):
-                vkp, vkq = v[k][p], v[k][q]
-                v[k][p] = c * vkp - s * vkq
-                v[k][q] = s * vkp + c * vkq
-    eigenpairs = [
-        (a[i][i], (v[0][i], v[1][i], v[2][i])) for i in range(3)
-    ]
-    eigenpairs.sort(key=lambda pair: pair[0])
-    return eigenpairs
 
 
 def _smallest_eigenvector(matrix: list[list[float]]) -> Point3 | None:
@@ -763,7 +674,7 @@ def _levenberg_marquardt_generic(
     if block is None:
         return None
     normal, gradient, residuals = block
-    cost = sum(value * value for value in residuals)
+    cost = math.fsum(value * value for value in residuals)
     params = list(initial)
     damping = LM_INITIAL_DAMPING
     n = len(params)
@@ -787,7 +698,7 @@ def _levenberg_marquardt_generic(
             if trial_residuals is None or len(trial_residuals) != len(residuals):
                 damping = min(LM_MAX_DAMPING, damping * 10.0)
                 continue
-            trial_cost = sum(value * value for value in trial_residuals)
+            trial_cost = math.fsum(value * value for value in trial_residuals)
             if trial_cost < cost:
                 improvement = (cost - trial_cost) / max(cost, 1e-300)
                 params = trial
@@ -1282,7 +1193,7 @@ def _azimuth_direction_count(
         return 0
     angles.sort()
     clusters = 1
-    for previous, current in zip(angles, angles[1:]):
+    for previous, current in itertools.pairwise(angles):
         if current - previous > AZIMUTH_DEDUPE_RAD:
             clusters += 1
     if len(angles) > 1 and angles[0] + 2.0 * math.pi - angles[-1] <= AZIMUTH_DEDUPE_RAD:
@@ -3646,7 +3557,7 @@ def _polyfit_1d(
 
     if len(xs) < degree + 1:
         return None
-    shift = sum(xs) / len(xs)
+    shift = math.fsum(xs) / len(xs)
     span = max((abs(x - shift) for x in xs), default=0.0)
     if span <= 0.0:
         return None
@@ -3660,11 +3571,11 @@ def _polyfit_1d(
     for column in range(size):
         values = columns[column]
         for row in range(size):
-            normal[row][column] = sum(
+            normal[row][column] = math.fsum(
                 values[index] * columns[row][index]
                 for index in range(len(xs))
             )
-        rhs[column] = sum(
+        rhs[column] = math.fsum(
             values[index] * ys[index] for index in range(len(xs))
         )
     scale = max(
@@ -3834,18 +3745,6 @@ def _meridian_profile_values(
     return heights, radii
 
 
-def _profile_curve_params(profile: dict) -> dict:
-    return {
-        "degree": int(profile["degree"]),
-        "control_points": [
-            (float(point[0]), float(point[1]))
-            for point in profile["control_points"]
-        ],
-        "knots": [float(value) for value in profile["knots"]],
-        "multiplicities": [int(value) for value in profile["multiplicities"]],
-    }
-
-
 def _profile_residuals(
     profile: dict, heights: list[float], radii: list[float]
 ) -> list[float]:
@@ -3854,7 +3753,7 @@ def _profile_residuals(
         low = float(control[0][0])
         high = float(control[-1][0])
         span = high - low if high > low else 1.0
-        parameters = _profile_curve_params(profile)
+        parameters = profile_curve_params(profile)
         residuals: list[float] = []
         for height, radius in zip(heights, radii):
             parameter = min(1.0, max(0.0, (height - low) / span))
@@ -3880,7 +3779,7 @@ def _profile_min_radius(profile: dict) -> float:
         return -math.inf
     if kind == "circle":
         return float(profile["center"][1]) - float(profile["radius"])
-    parameters = _profile_curve_params(profile)
+    parameters = profile_curve_params(profile)
     values = [
         float(curve_evaluate_2d(parameters, index / 48.0)[1])
         for index in range(49)
@@ -4142,7 +4041,7 @@ def _axis_spline_residuals(
     profile_span = float(control[-1][0]) - profile_low
     if profile_span <= 0.0:
         return None
-    parameters = _profile_curve_params(profile)
+    parameters = profile_curve_params(profile)
     residuals: list[float] = []
     for height, radius in zip(heights, radii):
         parameter = min(1.0, max(0.0, (height - profile_low) / profile_span))
@@ -4420,7 +4319,7 @@ def _bspline_patch_params(
     # different surface, not de-fold this one.
     if folded == 0 or folded * 4 > len(triangles):
         return None
-    for alternate in _unfolded_projection_normals(points, triangles, normal):
+    for alternate in _unfolded_projection_normals(triangles, normal):
         fitted = _bspline_graph_fit(points, triangles, tol_mm, alternate, origin)
         if fitted is not None:
             return fitted
@@ -4596,7 +4495,6 @@ def _enclosing_cap_normal(
 
 
 def _unfolded_projection_normals(
-    points: list[Point3],
     triangles: list[tuple[Point3, Point3, Point3]],
     reference: Point3,
 ) -> list[Point3]:
@@ -4954,43 +4852,19 @@ def _local_basis(
     where to look, never whether a group passes.
     """
 
-    if not knots or count <= 0:
+    if (
+        not knots
+        or count <= 0
+        or degree < 0
+        or count <= degree
+        or len(knots) < count + degree + 1
+    ):
         return []
-    last = count - 1
-    if t >= knots[min(last + 1, len(knots) - 1)]:
-        span = last
-    elif t <= knots[min(degree, len(knots) - 1)]:
-        span = min(degree, last)
-    else:
-        low = degree
-        high = last + 1
-        span = (low + high) // 2
-        while span > low and span < high and (
-            t < knots[span] or t >= knots[span + 1]
-        ):
-            if t < knots[span]:
-                high = span
-            else:
-                low = span
-            span = (low + high) // 2
-    basis = [0.0] * (degree + 1)
-    basis[0] = 1.0
-    left = [0.0] * (degree + 1)
-    right = [0.0] * (degree + 1)
-    for j in range(1, degree + 1):
-        left[j] = t - knots[span + 1 - j]
-        right[j] = knots[span + j] - t
-        saved = 0.0
-        for r in range(j):
-            denominator = right[r + 1] + left[j - r]
-            temp = 0.0 if denominator == 0.0 else basis[r] / denominator
-            basis[r] = saved + right[r + 1] * temp
-            saved = left[j - r] * temp
-        basis[j] = saved
-    start = span - degree
+    span = find_span(count, degree, t, knots)
+    start, values = basis(span, t, degree, knots)
     return [
         (start + index, value)
-        for index, value in enumerate(basis)
+        for index, value in enumerate(values)
         if value != 0.0 and 0 <= start + index < count
     ]
 
@@ -5673,12 +5547,29 @@ def _split_components(
     return [sorted(component) for component in components.values()]
 
 
-def _next_component_id(component_id: object, suffix: int, counter: list[int]) -> object:
+def _next_component_id(
+    component_id: object,
+    suffix: int,
+    counter: list[int],
+    *,
+    face_id: object = None,
+    reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
+) -> object:
     if isinstance(component_id, int) and not isinstance(component_id, bool):
         value = counter[0]
         counter[0] += 1
+        if reserved_keys:
+            while (face_id, value) in reserved_keys:
+                value = counter[0]
+                counter[0] += 1
         return value
-    return f"{component_id}.{suffix}"
+    candidate = f"{component_id}.{suffix}"
+    if reserved_keys:
+        extra = 0
+        while (face_id, candidate) in reserved_keys:
+            extra += 1
+            candidate = f"{component_id}.{suffix}.{extra}"
+    return candidate
 
 
 def _merge_compatible(left: FaceSurface, right: FaceSurface) -> bool:
@@ -6261,6 +6152,9 @@ def refine_face_groups(
     merge_cosurface: bool = True,
     rule1_only: bool = False,
     dense_budget: list[int] | None = None,
+    prior_fits: dict[tuple[object, object], FaceSurface] | None = None,
+    min_component_id: int | None = None,
+    reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
 ) -> tuple[tuple[FaceGroup, ...], dict[tuple[object, object], FaceSurface | None]]:
     """Fit, record-sub-split and co-surface-merge decoded face groups.
 
@@ -6293,7 +6187,18 @@ def refine_face_groups(
     """
 
     current = list(groups)  # type: ignore[arg-type]
-    surfaces, adjacency = _fit_all_groups(vertices, current, circles, tol_mm)
+    initial_prior: dict[int, FaceSurface | None] | None = None
+    if prior_fits:
+        initial_prior = {}
+        for group in current:
+            cached = prior_fits.get((group.face_id, group.component_id))
+            if cached is not None:
+                initial_prior[id(group)] = cached
+        if not initial_prior:
+            initial_prior = None
+    surfaces, adjacency = _fit_all_groups(
+        vertices, current, circles, tol_mm, initial_prior
+    )
 
     split_radians = math.radians(split_angle_deg)
     if WHOLE_FACE_BEFORE_SPLIT:
@@ -6320,7 +6225,10 @@ def refine_face_groups(
         if isinstance(group.component_id, int)
         and not isinstance(group.component_id, bool)
     ]
-    counter = [max(integer_ids, default=-1) + 1]
+    start_id = max(integer_ids, default=-1) + 1
+    if min_component_id is not None and int(min_component_id) > start_id:
+        start_id = int(min_component_id)
+    counter = [start_id]
     split_groups: list[FaceGroup] = []
     changed = False
     for index, group in enumerate(current):
@@ -6344,7 +6252,11 @@ def refine_face_groups(
                 FaceGroup(
                     face_id=group.face_id,
                     component_id=_next_component_id(
-                        group.component_id, suffix, counter
+                        group.component_id,
+                        suffix,
+                        counter,
+                        face_id=group.face_id,
+                        reserved_keys=reserved_keys,
                     ),
                     triangles=component_triangles,
                     provenance="record-subsplit",

@@ -69,7 +69,7 @@ cargo clippy --locked --all-targets -- -D warnings
 echo "check: cargo clippy -D warnings (port, wasm32-unknown-unknown all-targets)"
 cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
 echo "check: cargo test (port)"
-cargo test --locked
+SPEC_TREE_PARITY_REQUIRE=1 cargo test --locked
 # V4 (ticket #43, spec §7 step 6): the shipped-artifact steps mirror
 # ci.yml's port job — wasm-pack pinned 0.15.1 (recorded on the ticket
 # per §2.1). The build goes to a check dir OUTSIDE the committed pkg/
@@ -86,8 +86,24 @@ if ! command -v wasm-pack >/dev/null 2>&1; then
   echo "        untar and put wasm-pack on PATH)." >&2
   exit 1
 fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "check: FAIL — node not found. Node.js (v22 in CI) is a required dev" >&2
+  echo "        dependency for wasm-pack test --node, viewer tests, WASM" >&2
+  echo "        freshness, and strict WASM parity checks." >&2
+  echo "        Install Node.js 22 (e.g. via nvm: 'nvm install 22') and put" >&2
+  echo "        node on PATH." >&2
+  exit 1
+fi
 echo "check: wasm-pack build --target web --release (check dir)"
 wasm-pack build --target web --release --out-dir target/wasm-pack-check
+WASM_MAX_BYTES=1050000
+WASM_BYTES=$(wc -c < target/wasm-pack-check/port_bg.wasm)
+echo "check: port_bg.wasm size (${WASM_BYTES} bytes <= ${WASM_MAX_BYTES} ceiling)"
+if [ "$WASM_BYTES" -gt "$WASM_MAX_BYTES" ]; then
+  echo "check: FAIL — port_bg.wasm is ${WASM_BYTES} bytes (ceiling ${WASM_MAX_BYTES})." >&2
+  echo "        Verify [profile.release] in port/Cargo.toml (opt-level, lto, strip)." >&2
+  exit 1
+fi
 echo "check: wasm-pack test --node (the shipped artifact runs)"
 wasm-pack test --node
 # V4 review F1 (ticket #43, 2026-11-14): the two committed pkg copies
@@ -101,18 +117,16 @@ diff -q -r port/pkg site/viewer/pkg || {
   echo "        Rebuild with scripts/rebuild_wasm.sh to refresh BOTH copies together." >&2
   exit 1
 }
+echo "check: node --test tests/*.mjs"
+node --test tests/*.mjs
 echo "check: WASM freshness (source digest, pkg sync, JS/TS bindings)"
 "$PY" scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
+echo "check: synthetic Python / Native Rust / WASM product parity"
+PRODUCT_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_product_parity.py
 echo "check: synthetic Python / Native Rust / WASM geometry parity"
 GEOMETRY_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_geometry_parity.py
-
-# Phase 6 retro (candidate 1): wire Node.js frontend tests.
-if command -v node >/dev/null 2>&1; then
-  echo "check: node --test tests/*.mjs"
-  node --test tests/*.mjs
-else
-  echo "check: SKIP node tests — node not found on PATH."
-fi
+echo "check: synthetic Python / Native Rust byte-map parity"
+BYTE_MAP_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_byte_map_rust_parity.py
 
 # Phase 6 retro (candidate 1): wire Playwright acceptance test if installed.
 if "$PY" -c "import playwright" >/dev/null 2>&1; then

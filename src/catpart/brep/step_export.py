@@ -79,7 +79,12 @@ from catpart.brep.graph import (
     check_invariants,
 )
 from catpart.brep.shell import SHELL_CLOSED, SHELL_NON_MANIFOLD, SHELL_OPEN
-from catpart.brep.step_entities import _Writer, _real, _ref_direction
+from catpart.brep.step_format import (
+    StepWriter as _Writer,
+    assemble_part21,
+    format_step_real as _real,
+    step_ref_direction as _ref_direction,
+)
 from catpart.geometry.errors import ExportError
 
 SUPPORTED_ENTITIES = frozenset(
@@ -935,20 +940,15 @@ def _render(
         if options.schema == "AP214"
         else "CONFIG_CONTROL_DESIGN"
     )
-    lines = [
-        "ISO-10303-21;",
-        "HEADER;",
-        f"FILE_DESCRIPTION(('{_description(options)}'),'2;1');",
-        f"FILE_NAME('{header.name}','{header.time_stamp}',('catpart'),('catpart'),"
-        "'catpart brep graph','catpart','');",
-        f"FILE_SCHEMA(('{schema}'));",
-        "ENDSEC;",
-        "DATA;",
-        *w.lines,
-        "ENDSEC;",
-        "END-ISO-10303-21;",
-    ]
-    text = "\n".join(lines) + "\n"
+    text = assemble_part21(
+        description=_description(options),
+        file_name=header.name,
+        time_stamp=header.time_stamp,
+        preprocessor_version="catpart brep graph",
+        originating_system="catpart",
+        schema=schema,
+        data_lines=w.lines,
+    )
     return StepExport(
         text=text,
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),

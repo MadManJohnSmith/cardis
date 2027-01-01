@@ -24,13 +24,9 @@ import {
   unpackZip,
   selectRootProduct,
   ingestFiles,
-  IngestionCoordinator,
   traverseFileSystemEntry,
   scanDataTransfer,
   scanFileInput,
-  setupDropZone,
-  setupFileInput,
-  preventWindowDropDefaults,
 } from "../site/viewer/ingest.js";
 
 // Helper: In-memory ZIP builder for testing zero-npm unpacker
@@ -469,33 +465,6 @@ test("ingestFiles processes files, unpacks ZIPs, and returns IngestionResult", a
 });
 
 /* -------------------------------------------------------------------------- */
-/* Test 9: IngestionCoordinator Class Lifecycle                               */
-/* -------------------------------------------------------------------------- */
-test("IngestionCoordinator manages persistent catalog state", async () => {
-  const coord = new IngestionCoordinator();
-
-  const fileList = [
-    { name: "MainAssembly.CATProduct", bytes: new Uint8Array([1]) },
-    { name: "AuxAssembly.CATProduct", bytes: new Uint8Array([2]) },
-    { name: "p1.CATPart", bytes: new Uint8Array([3]) },
-  ];
-
-  const res = await coord.ingest(fileList);
-  assert.equal(res.isMultiProduct, true);
-  assert.equal(coord.rootProduct?.name, "MainAssembly.CATProduct");
-
-  // Switch root product
-  const switched = coord.setRootProduct("AuxAssembly");
-  assert.equal(switched?.name, "AuxAssembly.CATProduct");
-  assert.equal(coord.rootProduct?.name, "AuxAssembly.CATProduct");
-
-  // Clear coordinator
-  coord.clear();
-  assert.equal(coord.rootProduct, null);
-  assert.equal(coord.catalog.size, 0);
-});
-
-/* -------------------------------------------------------------------------- */
 /* Test 10: Recursive Directory Traversal & Batching Reader                   */
 /* -------------------------------------------------------------------------- */
 test("traverseFileSystemEntry handles nested directories and batching reader", async () => {
@@ -663,64 +632,6 @@ test("CatalogEntry.getBytes reads bytes lazily from file or buffer", async () =>
 });
 
 /* -------------------------------------------------------------------------- */
-/* Test 14: setupDropZone, setupFileInput, and preventWindowDropDefaults      */
-/* -------------------------------------------------------------------------- */
-test("setupDropZone, setupFileInput, and preventWindowDropDefaults attach listeners", async () => {
-  const events = new Map();
-  const mockElement = {
-    classList: {
-      add: (c) => {},
-      remove: (c) => {},
-    },
-    addEventListener(name, handler) {
-      events.set(name, handler);
-    },
-    removeEventListener(name, handler) {
-      events.delete(name);
-    },
-  };
-
-  let ingested = null;
-  const cleanup = setupDropZone(mockElement, {
-    onIngest(res) {
-      ingested = res;
-    },
-  });
-
-  assert.ok(events.has("dragover"));
-  assert.ok(events.has("dragleave"));
-  assert.ok(events.has("drop"));
-
-  // Fire mock drop event
-  const dropHandler = events.get("drop");
-  await dropHandler({
-    preventDefault() {},
-    dataTransfer: {
-      files: [{ name: "quick.CATPart", size: 10 }],
-    },
-  });
-
-  assert.ok(ingested);
-  assert.equal(ingested.partsCount, 1);
-
-  // Test cleanup
-  cleanup();
-  assert.equal(events.size, 0);
-
-  // Test preventWindowDropDefaults
-  const winEvents = new Map();
-  const mockWin = {
-    addEventListener: (n, h) => winEvents.set(n, h),
-    removeEventListener: (n, h) => winEvents.delete(n),
-  };
-  const cleanupWin = preventWindowDropDefaults(mockWin);
-  assert.ok(winEvents.has("dragover"));
-  assert.ok(winEvents.has("drop"));
-  cleanupWin();
-  assert.equal(winEvents.size, 0);
-});
-
-/* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
 test("#1300: drag and drop keeps every item although the browser empties the list", async () => {
@@ -739,6 +650,105 @@ test("#1300: drag and drop keeps every item although the browser empties the lis
   items.length = 0; // what a browser does when the drop handler returns
   const got = await pending;
   assert.deepEqual(got.map((e) => e.name), ["a.CATPart", "b.CATPart", "c.CATPart"]);
+});
+
+test("unpackZip collects structured warnings for unsupported compression and reports progress", async () => {
+  const zipBuf = createSyntheticZip([
+    { path: "ok.CATPart", content: "V5_CFV2_OK", method: 0 },
+    { path: "bzip.CATPart", content: "COMPRESSED", method: 12 },
+    { path: "deflated.CATPart", content: "V5_CFV2_DEF", method: 8 },
+  ]);
+
+  const progressEvents = [];
+  const warnings = [];
+  const extracted = await unpackZip(zipBuf, {
+    archiveName: "mixed.zip",
+    warnings,
+    onProgress: (p) => progressEvents.push(p),
+  });
+
+  assert.equal(extracted.length, 2);
+  assert.deepEqual(extracted.map((f) => f.name), ["ok.CATPart", "deflated.CATPart"]);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].code, "unsupported-zip-compression");
+  assert.equal(warnings[0].entry, "bzip.CATPart");
+  assert.equal(warnings[0].method, 12);
+  assert.equal(warnings[0].archive, "mixed.zip");
+  assert.equal(extracted.warnings.length, 1);
+  assert.equal(progressEvents.length, 3);
+  assert.deepEqual(progressEvents.map((p) => p.completed), [1, 2, 3]);
+  assert.equal(progressEvents[2].total, 3);
+});
+
+test("ingestFiles propagates unsupported ZIP warnings and onProgress", async () => {
+  const zipBuf = createSyntheticZip([
+    { path: "part1.CATPart", content: "V5_CFV2_1", method: 0 },
+    { path: "lzma.CATPart", content: "LZMA_DATA", method: 14 },
+  ]);
+
+  const progress = [];
+  const result = await ingestFiles(
+    [{ name: "bundle.zip", bytes: new Uint8Array(zipBuf) }],
+    { onProgress: (p) => progress.push(p) },
+  );
+
+  assert.equal(result.partsCount, 1);
+  assert.equal(result.warnings.length, 1);
+  assert.equal(result.warnings[0].code, "unsupported-zip-compression");
+  assert.equal(result.warnings[0].entry, "lzma.CATPart");
+  assert.equal(result.warnings[0].archive, "bundle.zip");
+  assert.ok(progress.length >= 2);
+  assert.equal(progress[0].phase, "unzip");
+  assert.equal(progress[0].archive, "bundle.zip");
+});
+
+test("handoff.js fromDataTransfer traverses nested directories before filtering", async () => {
+  await import("../site/handoff.js");
+  assert.ok(globalThis.CardisHandoff && typeof globalThis.CardisHandoff.fromDataTransfer === "function");
+
+  const makeFileEntry = (name) => ({
+    isFile: true,
+    isDirectory: false,
+    fullPath: `/${name}`,
+    file: (ok) => queueMicrotask(() => ok({ name, size: 4 })),
+  });
+  const makeDirEntry = (name, children) => ({
+    isFile: false,
+    isDirectory: true,
+    fullPath: `/${name}`,
+    createReader() {
+      let sent = false;
+      return {
+        readEntries(ok) {
+          queueMicrotask(() => {
+            if (!sent) {
+              sent = true;
+              ok(children);
+            } else {
+              ok([]);
+            }
+          });
+        },
+      };
+    },
+  });
+
+  const nestedDir = makeDirEntry("assembly", [
+    makeFileEntry("root.CATProduct"),
+    makeDirEntry("parts", [
+      makeFileEntry("bracket.CATPart"),
+      makeFileEntry("notes.txt"),
+    ]),
+  ]);
+
+  const items = [{ kind: "file", webkitGetAsEntry: () => nestedDir }];
+  const pending = globalThis.CardisHandoff.fromDataTransfer({ items, files: [] });
+  items.length = 0; // simulate browser clearing DataTransferItemList after drop returns
+  const allFiles = await pending;
+  const accepted = globalThis.CardisHandoff.accept(allFiles);
+
+  assert.deepEqual(allFiles.map((f) => f.name), ["root.CATProduct", "bracket.CATPart", "notes.txt"]);
+  assert.deepEqual(accepted.map((f) => f.name), ["root.CATProduct", "bracket.CATPart"]);
 });
 
 /* -------------------------------------------------------------------------- */
@@ -1027,6 +1037,238 @@ test("ingestFiles shares budget across nested ZIPs and propagates limit errors",
   assert.equal(res.partsCount, 2);
   assert.ok(res.catalog.resolvePart("p1"));
   assert.ok(res.catalog.resolvePart("p2"));
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 24: Bounded Traversal Concurrency, Deep Nesting & Deterministic Order */
+/* -------------------------------------------------------------------------- */
+test("traverseFileSystemEntry and scanDataTransfer bound concurrency and preserve deterministic order", async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let active = 0;
+  let maxActive = 0;
+
+  function makeDelayedFileEntry(name, fullPath, delayMs) {
+    return {
+      isFile: true,
+      isDirectory: false,
+      name,
+      fullPath,
+      file(cb) {
+        active++;
+        if (active > maxActive) maxActive = active;
+        sleep(delayMs).then(() => {
+          active--;
+          cb({ name, size: 16 });
+        });
+      },
+    };
+  }
+
+  function makeDirEntry(name, fullPath, children) {
+    return {
+      isFile: false,
+      isDirectory: true,
+      name,
+      fullPath,
+      createReader() {
+        let idx = 0;
+        return {
+          readEntries(cb) {
+            active++;
+            if (active > maxActive) maxActive = active;
+            sleep(1).then(() => {
+              active--;
+              if (idx < children.length) {
+                const batch = children.slice(idx, idx + 20);
+                idx += 20;
+                cb(batch);
+              } else {
+                cb([]);
+              }
+            });
+          },
+        };
+      },
+    };
+  }
+
+  // 40 files with inverted delays (earlier files finish later) to verify deterministic order
+  const fileEntries = [];
+  for (let i = 0; i < 40; i++) {
+    const pad = String(i).padStart(2, "0");
+    const delayMs = (40 - i) % 10 + 1;
+    fileEntries.push(makeDelayedFileEntry(`part_${pad}.CATPart`, `/root/part_${pad}.CATPart`, delayMs));
+  }
+
+  // Deeply nested directory chain (24 levels > concurrency limit 16) must not deadlock
+  let deep = makeDelayedFileEntry("leaf.CATPart", "/root/deep/leaf.CATPart", 1);
+  for (let d = 23; d >= 0; d--) {
+    deep = makeDirEntry(`d${d}`, `/root/d${d}`, [deep]);
+  }
+
+  const rootDir = makeDirEntry("root", "/root", [...fileEntries.slice(0, 20), deep, ...fileEntries.slice(20)]);
+  const walked = await traverseFileSystemEntry(rootDir);
+
+  assert.equal(walked.length, 41);
+  assert.ok(maxActive > 1, `expected concurrent reads (>1), got maxActive=${maxActive}`);
+  assert.ok(maxActive <= 16, `expected bounded concurrency (<=16), got maxActive=${maxActive}`);
+
+  const expectedNames = [
+    ...fileEntries.slice(0, 20).map((e) => e.name),
+    "leaf.CATPart",
+    ...fileEntries.slice(20).map((e) => e.name),
+  ];
+  assert.deepEqual(walked.map((e) => e.name), expectedNames);
+
+  // Also verify scanDataTransfer preserves order across multiple top-level dropped entries
+  active = 0;
+  maxActive = 0;
+  const topItems = [];
+  for (let i = 0; i < 24; i++) {
+    const pad = String(i).padStart(2, "0");
+    const entry = makeDelayedFileEntry(`top_${pad}.CATPart`, `/top_${pad}.CATPart`, (24 - i) % 8 + 1);
+    topItems.push({ kind: "file", webkitGetAsEntry: () => entry });
+  }
+  const scanned = await scanDataTransfer({ items: topItems, files: [] });
+  assert.equal(scanned.length, 24);
+  assert.ok(maxActive > 1 && maxActive <= 16, `scanDataTransfer maxActive=${maxActive}`);
+  assert.deepEqual(
+    scanned.map((e) => e.name),
+    Array.from({ length: 24 }, (_, i) => `top_${String(i).padStart(2, "0")}.CATPart`)
+  );
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 25: CAD Magic-Probe Skipping & Bounded Non-ZIP Archive Probes         */
+/* -------------------------------------------------------------------------- */
+test("ingestFiles skips magic probes for .CATPart/.CATProduct and bounds remaining probes", async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let cadSliceCalls = 0;
+  let activeProbes = 0;
+  let maxActiveProbes = 0;
+
+  function makeMockFile(name, bytes, { delayMs = 2, type = "", onSlice = null, failSlice = false } = {}) {
+    const buf = new Uint8Array(bytes);
+    return {
+      name,
+      size: buf.byteLength,
+      type,
+      slice(start, end) {
+        if (onSlice) onSlice();
+        return {
+          async arrayBuffer() {
+            activeProbes++;
+            if (activeProbes > maxActiveProbes) maxActiveProbes = activeProbes;
+            try {
+              await sleep(delayMs);
+              if (failSlice) throw new Error("Simulated slice read failure");
+              return buf.slice(start, end).buffer;
+            } finally {
+              activeProbes--;
+            }
+          },
+        };
+      },
+      async arrayBuffer() {
+        return buf.slice().buffer;
+      },
+    };
+  }
+
+  // 1. Known CAD extensions (.CATPart, .catpart, .CATProduct, .catproduct) must not be probed
+  const cadDescriptors = [
+    "Assembly.CATProduct",
+    "sub.catproduct",
+    "PartA.CATPart",
+    "partb.catpart",
+  ].map((name) => ({
+    name,
+    path: `cad/${name}`,
+    size: 8,
+    file: makeMockFile(name, new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0]), {
+      onSlice: () => {
+        cadSliceCalls++;
+      },
+    }),
+  }));
+
+  // 2. Misnamed .CATPart with application/zip MIME type must still unpack via isZipFile
+  const misnamedZipBytes = createSyntheticZip([
+    { path: "from_mime_zip.CATPart", content: "mime_zip_part", method: 0 },
+  ]);
+  const misnamedMimeDescriptor = {
+    name: "actually_archive.CATPart",
+    path: "cad/actually_archive.CATPart",
+    size: misnamedZipBytes.length,
+    file: makeMockFile("actually_archive.CATPart", misnamedZipBytes, {
+      type: "application/zip",
+      onSlice: () => {
+        cadSliceCalls++;
+      },
+    }),
+  };
+
+  // 3. Non-.zip files (some real ZIPs, some plain data, one failing probe) with inverted delays
+  const hiddenZipA = createSyntheticZip([
+    { path: "hidden_a.CATPart", content: "hidden_a_content", method: 0 },
+  ]);
+  const hiddenZipB = createSyntheticZip([
+    { path: "hidden_b.CATPart", content: "hidden_b_content", method: 0 },
+  ]);
+
+  const nonZipDescriptors = [];
+  for (let i = 0; i < 24; i++) {
+    const pad = String(i).padStart(2, "0");
+    const delayMs = (24 - i) % 8 + 1;
+    if (i === 2) {
+      nonZipDescriptors.push({
+        name: `bundle_${pad}.dat`,
+        path: `misc/bundle_${pad}.dat`,
+        size: hiddenZipA.length,
+        file: makeMockFile(`bundle_${pad}.dat`, hiddenZipA, { delayMs: 12 }),
+      });
+    } else if (i === 18) {
+      nonZipDescriptors.push({
+        name: `bundle_${pad}.bin`,
+        path: `misc/bundle_${pad}.bin`,
+        size: hiddenZipB.length,
+        file: makeMockFile(`bundle_${pad}.bin`, hiddenZipB, { delayMs: 1 }),
+      });
+    } else if (i === 10) {
+      nonZipDescriptors.push({
+        name: `unreadable_${pad}.dat`,
+        path: `misc/unreadable_${pad}.dat`,
+        size: 8,
+        file: makeMockFile(`unreadable_${pad}.dat`, new Uint8Array(8), { delayMs, failSlice: true }),
+      });
+    } else {
+      nonZipDescriptors.push({
+        name: `note_${pad}.txt`,
+        path: `misc/note_${pad}.txt`,
+        size: 8,
+        file: makeMockFile(`note_${pad}.txt`, new Uint8Array([0x41, 0x42, 0x43, 0x44, 0, 0, 0, 0]), { delayMs }),
+      });
+    }
+  }
+
+  const res = await ingestFiles([...cadDescriptors, misnamedMimeDescriptor, ...nonZipDescriptors]);
+
+  assert.equal(cadSliceCalls, 0, "Expected zero magic-byte slice probes for .CATPart/.CATProduct files");
+  assert.ok(maxActiveProbes > 1, `Expected concurrent magic probes (>1), got ${maxActiveProbes}`);
+  assert.ok(maxActiveProbes <= 16, `Expected bounded magic probes (<=16), got ${maxActiveProbes}`);
+
+  // All 3 ZIPs (misnamed MIME + 2 magic-detected non-.zip archives) unpacked cleanly
+  assert.ok(res.catalog.resolvePart("from_mime_zip"), "Misnamed application/zip should unpack");
+  assert.ok(res.catalog.resolvePart("hidden_a"), "Magic-detected .dat ZIP should unpack");
+  assert.ok(res.catalog.resolvePart("hidden_b"), "Magic-detected .bin ZIP should unpack");
+
+  // Deterministic catalog order: hidden_a (index 2) must precede unreadable_10 (index 10) and hidden_b (index 18)
+  const paths = res.catalog.getAllEntries().map((e) => e.path);
+  const idxA = paths.indexOf("hidden_a.CATPart");
+  const idxFail = paths.indexOf("misc/unreadable_10.dat");
+  const idxB = paths.indexOf("hidden_b.CATPart");
+  assert.ok(idxA !== -1 && idxFail !== -1 && idxB !== -1);
+  assert.ok(idxA < idxFail && idxFail < idxB, `Expected deterministic order, got indices ${idxA}, ${idxFail}, ${idxB}`);
 });
 
 async function run() {

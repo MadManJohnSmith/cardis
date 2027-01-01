@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+
+test("viewer.css enforces 24px minimum target sizes on stacked controls and sliders", () => {
+  const css = read("site/viewer/viewer.css");
+  assert.match(
+    css,
+    /\.body-toggle,\s*\.bodies-show-all\s*\{[^}]*min-width:\s*24px;[^}]*min-height:\s*24px;/s,
+  );
+  assert.match(
+    css,
+    /button\.feature-row\s*\{[^}]*min-width:\s*24px;[^}]*min-height:\s*24px;/s,
+  );
+  assert.match(
+    css,
+    /\.node-select-btn\s*\{[^}]*min-width:\s*24px;[^}]*min-height:\s*24px;/s,
+  );
+  assert.match(
+    css,
+    /\.exploded-slider\s*\{[^}]*height:\s*24px;[^}]*min-width:\s*24px;[^}]*min-height:\s*24px;/s,
+  );
+  assert.match(css, /\.exploded-slider:focus-visible\s*\{[^}]*outline:/s);
+  assert.match(css, /\.exploded-slider::-webkit-slider-runnable-track\s*\{[^}]*height:\s*6px;/s);
+  assert.match(
+    css,
+    /\.exploded-slider::-webkit-slider-thumb\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/s,
+  );
+  assert.match(css, /\.exploded-slider::-moz-range-track\s*\{[^}]*height:\s*6px;/s);
+  assert.match(
+    css,
+    /\.exploded-slider::-moz-range-thumb\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/s,
+  );
+  assert.match(css, /\.section-slider\s*\{[^}]*min-height:\s*24px;/s);
+  assert.match(
+    css,
+    /\.display-popover input\[type="color"\]\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px;/s,
+  );
+  assert.match(css, /\.display-angle-slider\s*\{[^}]*min-height:\s*24px;/s);
+});

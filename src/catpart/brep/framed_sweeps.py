@@ -25,6 +25,7 @@ from __future__ import annotations
 import bisect
 import dataclasses
 import functools
+import itertools
 import math
 import re
 import struct
@@ -106,7 +107,7 @@ class _Sweep:
 
         steps = [
             a + (b - a) * step / 4.0
-            for a, b in zip(self.knots, self.knots[1:])
+            for a, b in itertools.pairwise(self.knots)
             for step in range(4)
         ] + [self.knots[-1]]
         values = [height(step) for step in steps]
@@ -183,7 +184,7 @@ class Fillet(_Sweep):
     def box(self) -> tuple[Point3, Point3]:
         """A box around the fillet: the balls at the knots and between them."""
         low, high = [math.inf] * 3, [-math.inf] * 3
-        for a, b in zip(self.knots, self.knots[1:]):
+        for a, b in itertools.pairwise(self.knots):
             for step in range(5):
                 centre = self.at(a + (b - a) * step / 4.0, range(6, 9))
                 for k in range(3):
@@ -254,7 +255,7 @@ class Fillet(_Sweep):
 
     def as_quadric(self, tol_mm: float = 1e-6) -> StoredSurface | None:
         """The cylinder or torus of a fillet whose centre runs on a line or a circle."""
-        spans = zip(self.knots, self.knots[1:])
+        spans = itertools.pairwise(self.knots)
         path = [
             self.at(a + (b - a) * step / 4.0, range(6, 9))
             for a, b in spans
@@ -505,7 +506,7 @@ def _read(record_class: int, payload: bytes) -> Fillet | Ruled | None:
     values = struct.unpack_from(f"<{3 * columns * count}d", payload, start)
     end = struct.unpack_from("<6d", payload, tail)
     if not all(map(math.isfinite, (*knots, *values, *end))) or any(
-        b <= a for a, b in zip(knots, knots[1:])
+        b <= a for a, b in itertools.pairwise(knots)
     ):
         return None
     jets = tuple(
@@ -577,7 +578,7 @@ def open_fillet(payload: bytes) -> Fillet | None:
     _low, _high, first, last, _middle = struct.unpack_from("<5d", payload, start + 240 * count)
     if (
         not all(map(math.isfinite, (*knots, *values, last)))
-        or any(b <= a for a, b in zip(knots, knots[1:]))
+        or any(b <= a for a, b in itertools.pairwise(knots))
         or first != 0.0
         or last <= 0.0
     ):

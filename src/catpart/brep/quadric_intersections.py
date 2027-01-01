@@ -30,8 +30,9 @@ and :mod:`catpart.brep.exact_types` (the package core is stdlib-only; see
 
 from __future__ import annotations
 
+import itertools
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +46,7 @@ from catpart._vec3 import (
     unit as _unit,
 )
 from catpart.brep.exact_types import FaceSurface
+from catpart.brep.fit_linalg import max_abs as _max_abs
 from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_signed_distance_gradient,
 )
@@ -559,10 +561,6 @@ def _evaluate_surfaces(
         values.append(value)
         gradients.append(gradient)
     return values, gradients
-
-
-def _max_abs(values: Iterable[float]) -> float:
-    return max((abs(value) for value in values), default=0.0)
 
 
 def _svd_correction(
@@ -1643,7 +1641,7 @@ def sample_bspline_curve(
     upper = knots[count + 1]
     distinct = sorted(set(params["knots"]))
     points: list[Point3] = [evaluate_bspline_curve(params, lower)]
-    for left, right in zip(distinct, distinct[1:]):
+    for left, right in itertools.pairwise(distinct):
         if right <= left:
             continue
         for step in range(1, samples_per_span + 1):
@@ -1668,7 +1666,7 @@ def _bspline_residuals(
     residual_a = 0.0
     residual_b = 0.0
     bad_spans: list[int] = []
-    for index, (left, right) in enumerate(zip(knots, knots[1:])):
+    for index, (left, right) in enumerate(itertools.pairwise(knots)):
         span_a = 0.0
         span_b = 0.0
         for step in range(samples_per_span + 1):
