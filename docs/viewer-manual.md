@@ -102,7 +102,7 @@ When you load a `.CATProduct` together with its `.CATPart` files (or a `.zip` / 
 - **Visibility actions:** Select a part and use **Show All**, **Hide Others**, or **Ghost Others** to isolate components.
 - **Exploded view:** Drag the **Explode** slider (`0.00` to `3.00`) to separate assembly instances outward for inspection.
 - **Instance inspector:** View the selected part's position, orientation, and placement status.
-- **Assembly BOM export:** Click **Export CSV** or **Export JSON** to download the assembly bill of materials and structure locally.
+- **Assembly BOM export:** Click **Export CSV** or **Export JSON** to download the assembly bill of materials and structure locally, including cached per-part bounding-box extents, surface area, closed-solid volume, world center of gravity, estimated mass (using the active unit and material settings), volume validity status, and (in JSON) the assembly mass rollup. Unresolved and undecodable instances leave geometry and mass fields blank/`null`, and open-shell or non-manifold parts withhold volume, center of gravity, and mass while recording the reason.
 
 ## Inspection panels
 

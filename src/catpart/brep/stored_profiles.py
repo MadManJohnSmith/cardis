@@ -57,7 +57,7 @@ import struct
 from collections.abc import Iterator
 
 from catpart.brep import spline_geometry
-from catpart.geometry import grid
+from catpart.geometry import e5_tokens, grid
 
 Point3 = tuple[float, float, float]
 
@@ -208,7 +208,7 @@ class FramedRecord:
         if self.has_ids:
             if self.payload[:1] != b"\x81":
                 return None
-            return _id_token(self.payload, 1)
+            return e5_tokens.compact(self.payload, 1, mode=e5_tokens.TagMode.ALL)
         step = read_step(self.payload, 0)
         return step and (self.record_id - step[0], step[1])
 
@@ -226,21 +226,6 @@ def read_step(data: bytes | memoryview, offset: int) -> tuple[int, int] | None:
         value = int.from_bytes(data[offset : offset + size], "little")
         offset += size
     return (value if kind < 2 else -value - 1), offset
-
-
-def _id_token(data: bytes | memoryview, offset: int) -> tuple[int, int] | None:
-    """An id: one byte from 0x80 on, or a mask of the four bytes present."""
-    if offset >= len(data):
-        return None
-    tag = data[offset]
-    offset += 1
-    if tag >= 0x80:
-        return tag - 0x80, offset
-    shifts = [shift for bit, shift in ((8, 0), (16, 8), (32, 16), (64, 24)) if tag & bit]
-    if tag & ~0x78 or not shifts or offset + len(shifts) > len(data):
-        return None
-    value = sum(data[offset + i] << shift for i, shift in enumerate(shifts))
-    return value, offset + len(shifts)
 
 
 class _Reader:
@@ -593,7 +578,14 @@ def stored_profiles(data) -> Iterator[StoredProfile]:
         if record_class in _CURVES and payload[:1] == b"\x80":
             record = _stored(0, True, record_id, record_class, payload[1:], None)
         elif record_class in _SURFACES and payload[:1] == b"\x81":
-            record = _stored(0, True, record_id, record_class, payload, _id_token(payload, 1))
+            record = _stored(
+                0,
+                True,
+                record_id,
+                record_class,
+                payload,
+                e5_tokens.compact(payload, 1, mode=e5_tokens.TagMode.ALL),
+            )
         else:
             continue
         if record:
