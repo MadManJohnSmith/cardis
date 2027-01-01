@@ -10,14 +10,17 @@ import {
   escapeHtmlAttr,
   fetchRemoteModels,
   filenameFromResponse,
+  formatDisplayParams,
   formatSectionCut,
   formatViewPose,
   parseContentDispositionFilename,
+  parseDisplayParams,
   parseUrlList,
   parseViewerHash,
   sanitizeFilename,
   validateRemoteModelUrl,
 } from "../site/viewer/url_loader.js";
+import { DEFAULT_DISPLAY_SETTINGS } from "../site/viewer/display_snapshot.js";
 
 test("validateRemoteModelUrl allows https and localhost/127.0.0.1 http, rejects unsafe schemes", () => {
   assert.equal(validateRemoteModelUrl("https://example.com/a.CATPart").href, "https://example.com/a.CATPart");
@@ -389,4 +392,205 @@ test("buildEmbedSnippet sanitizes URLs and escapes HTML attribute injection atte
     () => buildEmbedSnippet("javascript:alert(1)"),
     (err) => err instanceof RemoteFetchError && err.error_class === "invalid-url-scheme",
   );
+});
+
+test("parseDisplayParams and formatDisplayParams handle valid presets, custom hex, and invalid fallbacks", () => {
+  // Defaults when empty
+  const empty = parseDisplayParams({});
+  assert.equal(empty.hasBg, false);
+  assert.equal(empty.bgPreset, "dark");
+  assert.equal(empty.bgColor, "#111214");
+  assert.equal(empty.transparent, false);
+  assert.equal(empty.hasEdges, false);
+  assert.equal(empty.showEdges, true);
+  assert.equal(empty.edgeColor, DEFAULT_DISPLAY_SETTINGS.edgeColor);
+  assert.equal(empty.creaseAngleDeg, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg);
+  assert.equal(empty.hasMat, false);
+  assert.equal(empty.materialPreset, "native");
+  assert.equal(empty.hasLight, false);
+  assert.equal(empty.lightingPreset, "default");
+
+  // Named bg presets + transparent + 6-digit hex (with and without #)
+  assert.deepEqual(
+    {
+      bgPreset: parseDisplayParams({ bg: "light" }).bgPreset,
+      bgColor: parseDisplayParams({ bg: "light" }).bgColor,
+    },
+    { bgPreset: "light", bgColor: "#f2efe8" },
+  );
+  assert.equal(parseDisplayParams({ bg: "white" }).bgColor, "#ffffff");
+  const trans = parseDisplayParams({ bg: "transparent" });
+  assert.equal(trans.hasBg, true);
+  assert.equal(trans.transparent, true);
+  assert.equal(trans.bgColor, null);
+  assert.equal(parseDisplayParams({ bg: "2a3b4c" }).bgColor, "#2a3b4c");
+  assert.equal(parseDisplayParams({ bg: "#2A3B4C" }).bgColor, "#2a3b4c");
+
+  // Edges: off and <hex>,<angle>
+  const edgesOff = parseDisplayParams({ edges: "off" });
+  assert.equal(edgesOff.hasEdges, true);
+  assert.equal(edgesOff.showEdges, false);
+
+  const customEdges = parseDisplayParams({ edges: "ff5a36,45" });
+  assert.equal(customEdges.hasEdges, true);
+  assert.equal(customEdges.showEdges, true);
+  assert.equal(customEdges.edgeColor, "#ff5a36");
+  assert.equal(customEdges.creaseAngleDeg, 45);
+
+  const hashEdges = parseDisplayParams({ edges: "#00aa11,0" });
+  assert.equal(hashEdges.edgeColor, "#00aa11");
+  assert.equal(hashEdges.creaseAngleDeg, 0);
+
+  // Material and lighting presets
+  assert.equal(parseDisplayParams({ mat: "cad-gray" }).materialPreset, "cad-gray");
+  assert.equal(parseDisplayParams({ light: "soft" }).lightingPreset, "soft");
+  assert.equal(parseDisplayParams({ light: "bright" }).lightingPreset, "bright");
+
+  // Invalid values fall back to DEFAULT_DISPLAY_SETTINGS without throwing
+  const bad = parseDisplayParams({
+    bg: "not-a-color",
+    edges: "zzzzzz,120",
+    mat: "chrome",
+    light: "neon",
+  });
+  assert.equal(bad.hasBg, false);
+  assert.equal(bad.bgColor, "#111214");
+  assert.equal(bad.hasEdges, false);
+  assert.equal(bad.showEdges, true);
+  assert.equal(bad.edgeColor, DEFAULT_DISPLAY_SETTINGS.edgeColor);
+  assert.equal(bad.creaseAngleDeg, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg);
+  assert.equal(bad.hasMat, false);
+  assert.equal(bad.materialPreset, "native");
+  assert.equal(bad.hasLight, false);
+  assert.equal(bad.lightingPreset, "default");
+
+  // Out-of-range angle (-5 or 95) falls back to default crease angle while keeping valid hex
+  assert.equal(parseDisplayParams({ edges: "ff0000,-5" }).creaseAngleDeg, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg);
+  assert.equal(parseDisplayParams({ edges: "ff0000,95" }).creaseAngleDeg, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg);
+  assert.equal(parseDisplayParams({ edges: "ff0000,95" }).edgeColor, "#ff0000");
+
+  // formatDisplayParams omits defaults and emits non-default settings
+  assert.deepEqual(
+    formatDisplayParams({
+      backgroundPreset: "theme",
+      themeName: "dark",
+      lightingPreset: "default",
+      showEdges: true,
+      edgeColor: "#1c1d20",
+      creaseAngleDeg: 28,
+      materialPreset: "native",
+    }),
+    { bg: null, edges: null, mat: null, light: null },
+  );
+  assert.deepEqual(
+    formatDisplayParams({
+      backgroundPreset: "theme",
+      themeName: "light",
+      lightingPreset: "soft",
+      showEdges: true,
+      edgeColor: "#ff5a36",
+      creaseAngleDeg: 45,
+      materialPreset: "cad-gray",
+    }),
+    { bg: "light", edges: "ff5a36,45", mat: "cad-gray", light: "soft" },
+  );
+  assert.deepEqual(
+    formatDisplayParams({
+      backgroundPreset: "custom",
+      customBackground: "#203040",
+      showEdges: false,
+    }),
+    { bg: "203040", edges: "off", mat: null, light: null },
+  );
+});
+
+test("buildEmbedUrl, buildDirectLink, and parseViewerHash round-trip proj=ortho and display params", () => {
+  const pose = { az: 0.5, pol: 1.1, radius: 10, target: [1, 2, 3], up: [0, 0, 1] };
+  const display = {
+    backgroundPreset: "light",
+    lightingPreset: "soft",
+    materialPreset: "cad-gray",
+    showEdges: true,
+    edgeColor: "#ff5a36",
+    creaseAngleDeg: 45,
+  };
+
+  // Remote hash embed URL round-trip
+  const embedRemote = buildEmbedUrl({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { models: ["https://cdn.example/part.CATPart"] },
+    pose,
+    projection: "orthographic",
+    display,
+    includeCamera: true,
+    includeCut: false,
+    includeDisplay: true,
+  });
+  const parsedEmbedHash = parseViewerHash(new URL(embedRemote).hash);
+  assert.deepEqual(parsedEmbedHash.models, ["https://cdn.example/part.CATPart"]);
+  assert.equal(parsedEmbedHash.proj, "ortho");
+  assert.equal(parsedEmbedHash.bg, "light");
+  assert.equal(parsedEmbedHash.edges, "ff5a36,45");
+  assert.equal(parsedEmbedHash.mat, "cad-gray");
+  assert.equal(parsedEmbedHash.light, "soft");
+
+  const resolvedRemote = parseDisplayParams(parsedEmbedHash);
+  assert.equal(resolvedRemote.bgPreset, "light");
+  assert.equal(resolvedRemote.bgColor, "#f2efe8");
+  assert.equal(resolvedRemote.lightingPreset, "soft");
+  assert.equal(resolvedRemote.materialPreset, "cad-gray");
+  assert.equal(resolvedRemote.edgeColor, "#ff5a36");
+  assert.equal(resolvedRemote.creaseAngleDeg, 45);
+
+  // Query-based embed URL (sample) round-trip
+  const embedQuery = buildEmbedUrl({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { sample: "box.sample" },
+    pose,
+    projection: "orthographic",
+    display: { ...display, showEdges: false },
+    includeCamera: true,
+    includeCut: false,
+    includeDisplay: true,
+  });
+  const embedQueryUrl = new URL(embedQuery);
+  assert.equal(embedQueryUrl.searchParams.get("proj"), "ortho");
+  assert.equal(embedQueryUrl.searchParams.get("bg"), "light");
+  assert.equal(embedQueryUrl.searchParams.get("edges"), "off");
+  assert.equal(embedQueryUrl.searchParams.get("mat"), "cad-gray");
+  assert.equal(embedQueryUrl.searchParams.get("light"), "soft");
+
+  // Direct link omits display params when includeDisplay is false
+  const directNoDisplay = buildDirectLink({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { sample: "box.sample" },
+    pose,
+    projection: "orthographic",
+    display,
+    includeCamera: true,
+    includeDisplay: false,
+  });
+  const directNoDisplayUrl = new URL(directNoDisplay);
+  assert.equal(directNoDisplayUrl.searchParams.get("proj"), "ortho");
+  assert.equal(directNoDisplayUrl.searchParams.get("bg"), null);
+  assert.equal(directNoDisplayUrl.searchParams.get("edges"), null);
+  assert.equal(directNoDisplayUrl.searchParams.get("mat"), null);
+  assert.equal(directNoDisplayUrl.searchParams.get("light"), null);
+
+  // Direct link includes display params when includeDisplay is true
+  const directWithDisplay = buildDirectLink({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { models: ["https://cdn.example/part.CATPart"] },
+    pose,
+    projection: "orthographic",
+    display,
+    includeCamera: true,
+    includeDisplay: true,
+  });
+  const parsedDirect = parseViewerHash(new URL(directWithDisplay).hash);
+  assert.equal(parsedDirect.proj, "ortho");
+  assert.equal(parsedDirect.bg, "light");
+  assert.equal(parsedDirect.light, "soft");
+  assert.equal(parsedDirect.mat, "cad-gray");
+  assert.equal(parsedDirect.edges, "ff5a36,45");
 });

@@ -18,6 +18,13 @@ import {
   decodeSectionCut,
   encodeSectionCut,
 } from "./section.js";
+import {
+  BACKGROUND_PRESETS,
+  DEFAULT_DISPLAY_SETTINGS,
+  LIGHTING_PRESETS,
+  clampCreaseAngle,
+  sanitizeHexColor,
+} from "./display_snapshot.js";
 
 export const REMOTE_FETCH_LIMITS = Object.freeze({
   maxFileBytes: 128 * 1024 * 1024, // 128 MiB per file
@@ -346,15 +353,258 @@ export async function fetchRemoteModels(urls, options = {}) {
   return { files, urls: validated.map((u) => u.href) };
 }
 
+const NAMED_BG_PRESETS = Object.freeze({
+  dark: BACKGROUND_PRESETS.dark,
+  light: BACKGROUND_PRESETS.light,
+  white: BACKGROUND_PRESETS.white,
+});
+
+const VALID_MATERIAL_PRESETS = new Set(["native", "cad-gray"]);
+
+function parseHexToken(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  return sanitizeHexColor(candidate, null);
+}
+
 /**
- * Parses viewer hash state: `#model=<encodedUrl1>,<encodedUrl2>&view=...&cut=...`
+ * Parses URL display parameters (`bg`, `edges`, `mat`, `light`) into a
+ * normalized display configuration. Any invalid hex color, unknown preset, or
+ * crease angle outside `0..90` falls back to `DEFAULT_DISPLAY_SETTINGS`
+ * without throwing.
+ *
+ * @param {{
+ *   bg?: string|null,
+ *   edges?: string|null,
+ *   mat?: string|null,
+ *   light?: string|null,
+ * }} [raw]
+ * @returns {{
+ *   hasBg: boolean,
+ *   bgPreset: "dark"|"light"|"white"|"transparent"|"custom",
+ *   bgColor: string|null,
+ *   transparent: boolean,
+ *   hasEdges: boolean,
+ *   showEdges: boolean,
+ *   edgeColor: string,
+ *   creaseAngleDeg: number,
+ *   hasMat: boolean,
+ *   materialPreset: "native"|"cad-gray",
+ *   hasLight: boolean,
+ *   lightingPreset: "default"|"bright"|"soft",
+ * }}
+ */
+export function parseDisplayParams(raw = {}) {
+  const src = raw && typeof raw === "object" ? raw : {};
+
+  // Background: dark | light | white | transparent | 6-digit hex
+  let hasBg = false;
+  let bgPreset = "dark";
+  let bgColor = BACKGROUND_PRESETS.dark;
+  let transparent = false;
+  if (typeof src.bg === "string" && src.bg.trim()) {
+    const bgToken = src.bg.trim().toLowerCase();
+    if (bgToken === "transparent") {
+      hasBg = true;
+      bgPreset = "transparent";
+      bgColor = null;
+      transparent = true;
+    } else if (Object.prototype.hasOwnProperty.call(NAMED_BG_PRESETS, bgToken)) {
+      hasBg = true;
+      bgPreset = bgToken;
+      bgColor = NAMED_BG_PRESETS[bgToken];
+    } else {
+      const parsedHex = parseHexToken(bgToken);
+      if (parsedHex) {
+        hasBg = true;
+        bgPreset = "custom";
+        bgColor = parsedHex;
+      }
+    }
+  }
+
+  // Edges: "off" or "<hex>,<angle>" (angle in 0..90)
+  let hasEdges = false;
+  let showEdges = true;
+  let edgeColor = DEFAULT_DISPLAY_SETTINGS.edgeColor;
+  let creaseAngleDeg = DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg;
+  if (typeof src.edges === "string" && src.edges.trim()) {
+    const edgeToken = src.edges.trim();
+    const edgeLower = edgeToken.toLowerCase();
+    if (edgeLower === "off") {
+      hasEdges = true;
+      showEdges = false;
+    } else if (edgeToken.includes(",")) {
+      const parts = edgeToken.split(",");
+      if (parts.length === 2) {
+        const parsedHex = parseHexToken(parts[0]);
+        const angleStr = parts[1].trim();
+        const angleNum = angleStr !== "" ? Number(angleStr) : NaN;
+        const validAngle =
+          Number.isFinite(angleNum) && angleNum >= 0 && angleNum <= 90
+            ? clampCreaseAngle(angleNum, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg)
+            : null;
+        if (parsedHex !== null || validAngle !== null) {
+          hasEdges = true;
+          showEdges = true;
+          if (parsedHex !== null) edgeColor = parsedHex;
+          if (validAngle !== null) creaseAngleDeg = validAngle;
+        }
+      }
+    }
+  }
+
+  // Material preset: native | cad-gray
+  let hasMat = false;
+  let materialPreset = "native";
+  if (typeof src.mat === "string" && src.mat.trim()) {
+    const matToken = src.mat.trim().toLowerCase();
+    if (VALID_MATERIAL_PRESETS.has(matToken)) {
+      hasMat = true;
+      materialPreset = matToken;
+    }
+  }
+
+  // Lighting preset: default | bright | soft
+  let hasLight = false;
+  let lightingPreset = DEFAULT_DISPLAY_SETTINGS.lightingPreset;
+  if (typeof src.light === "string" && src.light.trim()) {
+    const lightToken = src.light.trim().toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(LIGHTING_PRESETS, lightToken)) {
+      hasLight = true;
+      lightingPreset = lightToken;
+    }
+  }
+
+  return {
+    hasBg,
+    bgPreset,
+    bgColor,
+    transparent,
+    hasEdges,
+    showEdges,
+    edgeColor,
+    creaseAngleDeg,
+    hasMat,
+    materialPreset,
+    hasLight,
+    lightingPreset,
+  };
+}
+
+/**
+ * Serializes viewer display settings into URL parameters (`bg`, `edges`, `mat`,
+ * `light`), omitting any parameter that matches the default embed appearance.
+ *
+ * @param {{
+ *   backgroundPreset?: string,
+ *   customBackground?: string,
+ *   themeName?: "light"|"dark",
+ *   lightingPreset?: string,
+ *   showEdges?: boolean,
+ *   edgeColor?: string,
+ *   creaseAngleDeg?: number,
+ *   materialPreset?: string,
+ * }|null|undefined} display
+ * @returns {{ bg: string|null, edges: string|null, mat: string|null, light: string|null }}
+ */
+export function formatDisplayParams(display) {
+  const out = { bg: null, edges: null, mat: null, light: null };
+  if (!display || typeof display !== "object") return out;
+
+  // Background
+  const bgPreset = typeof display.backgroundPreset === "string" ? display.backgroundPreset.trim().toLowerCase() : "";
+  if (bgPreset === "transparent") {
+    out.bg = "transparent";
+  } else if (bgPreset === "light" || bgPreset === "white") {
+    out.bg = bgPreset;
+  } else if (bgPreset === "theme") {
+    if (display.themeName === "light") {
+      out.bg = "light";
+    }
+  } else if (bgPreset === "custom") {
+    const hex = parseHexToken(display.customBackground);
+    if (hex && hex !== BACKGROUND_PRESETS.dark) {
+      out.bg = hex.slice(1);
+    }
+  } else if (bgPreset && bgPreset !== "dark") {
+    const hex = parseHexToken(bgPreset);
+    if (hex && hex !== BACKGROUND_PRESETS.dark) {
+      out.bg = hex.slice(1);
+    }
+  }
+
+  // Edges
+  if (display.showEdges === false) {
+    out.edges = "off";
+  } else {
+    const edgeHex = parseHexToken(display.edgeColor) || DEFAULT_DISPLAY_SETTINGS.edgeColor;
+    const rawAngle = display.creaseAngleDeg;
+    const angleNum = rawAngle !== undefined && rawAngle !== null && rawAngle !== "" ? Number(rawAngle) : NaN;
+    const angle =
+      Number.isFinite(angleNum) && angleNum >= 0 && angleNum <= 90
+        ? clampCreaseAngle(angleNum, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg)
+        : DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg;
+    if (
+      edgeHex !== DEFAULT_DISPLAY_SETTINGS.edgeColor ||
+      angle !== DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg
+    ) {
+      out.edges = `${edgeHex.slice(1)},${angle}`;
+    }
+  }
+
+  // Material
+  if (typeof display.materialPreset === "string") {
+    const mat = display.materialPreset.trim().toLowerCase();
+    if (mat === "cad-gray") {
+      out.mat = "cad-gray";
+    }
+  }
+
+  // Lighting
+  if (typeof display.lightingPreset === "string") {
+    const light = display.lightingPreset.trim().toLowerCase();
+    if (
+      light !== DEFAULT_DISPLAY_SETTINGS.lightingPreset &&
+      Object.prototype.hasOwnProperty.call(LIGHTING_PRESETS, light)
+    ) {
+      out.light = light;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Parses viewer hash state:
+ * `#model=<encodedUrl1>,<encodedUrl2>&view=...&proj=...&cut=...&bg=...&edges=...&mat=...&light=...`
  * Supports both URL-encoded and plain comma-separated model URLs.
  *
  * @param {string} hash
- * @returns {{ models: string[], view: string|null, cut: string|null }}
+ * @returns {{
+ *   models: string[],
+ *   view: string|null,
+ *   cut: string|null,
+ *   proj: string|null,
+ *   bg: string|null,
+ *   edges: string|null,
+ *   mat: string|null,
+ *   light: string|null,
+ * }}
  */
 export function parseViewerHash(hash) {
-  const result = { models: [], view: null, cut: null, proj: null };
+  const result = {
+    models: [],
+    view: null,
+    cut: null,
+    proj: null,
+    bg: null,
+    edges: null,
+    mat: null,
+    light: null,
+  };
   if (!hash || typeof hash !== "string") return result;
   const raw = hash.startsWith("#") ? hash.slice(1) : hash;
   if (!raw) return result;
@@ -377,23 +627,20 @@ export function parseViewerHash(hash) {
         }
         if (decoded) result.models.push(decoded);
       }
-    } else if (key === "view" && val) {
+    } else if (
+      (key === "view" ||
+        key === "cut" ||
+        key === "proj" ||
+        key === "bg" ||
+        key === "edges" ||
+        key === "mat" ||
+        key === "light") &&
+      val
+    ) {
       try {
-        result.view = decodeURIComponent(val);
+        result[key] = decodeURIComponent(val);
       } catch {
-        result.view = val;
-      }
-    } else if (key === "cut" && val) {
-      try {
-        result.cut = decodeURIComponent(val);
-      } catch {
-        result.cut = val;
-      }
-    } else if (key === "proj" && val) {
-      try {
-        result.proj = decodeURIComponent(val);
-      } catch {
-        result.proj = val;
+        result[key] = val;
       }
     }
   }
@@ -401,12 +648,31 @@ export function parseViewerHash(hash) {
 }
 
 /**
- * Serializes viewer hash state as `#model=<encodedUrl1>,<encodedUrl2>&view=...&cut=...`.
+ * Serializes viewer hash state as
+ * `#model=<encodedUrl1>,<encodedUrl2>&view=...&proj=...&cut=...&bg=...&edges=...&mat=...&light=...`.
  *
- * @param {{ models?: string[], view?: string|null, cut?: string|null }} params
+ * @param {{
+ *   models?: string[],
+ *   view?: string|null,
+ *   cut?: string|null,
+ *   proj?: string|null,
+ *   bg?: string|null,
+ *   edges?: string|null,
+ *   mat?: string|null,
+ *   light?: string|null,
+ * }} params
  * @returns {string}
  */
-export function buildViewerHash({ models = [], view = null, cut = null, proj = null } = {}) {
+export function buildViewerHash({
+  models = [],
+  view = null,
+  cut = null,
+  proj = null,
+  bg = null,
+  edges = null,
+  mat = null,
+  light = null,
+} = {}) {
   const parts = [];
   if (Array.isArray(models) && models.length > 0) {
     parts.push(`model=${models.map((u) => encodeURIComponent(u)).join(",")}`);
@@ -419,6 +685,18 @@ export function buildViewerHash({ models = [], view = null, cut = null, proj = n
   }
   if (cut) {
     parts.push(`cut=${encodeURIComponent(cut)}`);
+  }
+  if (bg) {
+    parts.push(`bg=${encodeURIComponent(bg)}`);
+  }
+  if (edges) {
+    parts.push(`edges=${encodeURIComponent(edges)}`);
+  }
+  if (mat) {
+    parts.push(`mat=${encodeURIComponent(mat)}`);
+  }
+  if (light) {
+    parts.push(`light=${encodeURIComponent(light)}`);
   }
   return parts.length > 0 ? `#${parts.join("&")}` : "";
 }
@@ -518,13 +796,16 @@ export function buildDirectLink({
   pose = null,
   cut = null,
   projection = null,
+  display = null,
   includeCamera = true,
   includeCut = false,
+  includeDisplay = false,
 }) {
   const url = new URL(String(pageUrl).split("?")[0].split("#")[0]);
   const viewStr = includeCamera ? formatViewPose(pose) : null;
   const projStr = includeCamera && projection === "orthographic" ? "ortho" : null;
   const cutStr = includeCut ? formatSectionCut(cut) : null;
+  const disp = includeDisplay ? formatDisplayParams(display) : { bg: null, edges: null, mat: null, light: null };
 
   if (shareSource?.models && shareSource.models.length > 0) {
     url.hash = buildViewerHash({
@@ -532,6 +813,10 @@ export function buildDirectLink({
       view: viewStr,
       proj: projStr,
       cut: cutStr,
+      bg: disp.bg,
+      edges: disp.edges,
+      mat: disp.mat,
+      light: disp.light,
     });
     return url.toString();
   }
@@ -545,6 +830,10 @@ export function buildDirectLink({
   if (viewStr) url.searchParams.set("view", viewStr);
   if (projStr) url.searchParams.set("proj", projStr);
   if (cutStr) url.searchParams.set("cut", cutStr);
+  if (disp.bg) url.searchParams.set("bg", disp.bg);
+  if (disp.edges) url.searchParams.set("edges", disp.edges);
+  if (disp.mat) url.searchParams.set("mat", disp.mat);
+  if (disp.light) url.searchParams.set("light", disp.light);
   return url.toString();
 }
 
@@ -570,8 +859,10 @@ export function buildEmbedUrl({
   pose = null,
   cut = null,
   projection = null,
+  display = null,
   includeCamera = true,
   includeCut = false,
+  includeDisplay = false,
 }) {
   let target;
   if (embedBaseUrl) {
@@ -592,6 +883,7 @@ export function buildEmbedUrl({
   const viewStr = includeCamera ? formatViewPose(pose) : null;
   const projStr = includeCamera && projection === "orthographic" ? "ortho" : null;
   const cutStr = includeCut ? formatSectionCut(cut) : null;
+  const disp = includeDisplay ? formatDisplayParams(display) : { bg: null, edges: null, mat: null, light: null };
 
   if (shareSource?.models && shareSource.models.length > 0) {
     target.hash = buildViewerHash({
@@ -599,6 +891,10 @@ export function buildEmbedUrl({
       view: viewStr,
       proj: projStr,
       cut: cutStr,
+      bg: disp.bg,
+      edges: disp.edges,
+      mat: disp.mat,
+      light: disp.light,
     });
     return target.toString();
   }
@@ -615,6 +911,10 @@ export function buildEmbedUrl({
   if (viewStr) target.searchParams.set("view", viewStr);
   if (projStr) target.searchParams.set("proj", projStr);
   if (cutStr) target.searchParams.set("cut", cutStr);
+  if (disp.bg) target.searchParams.set("bg", disp.bg);
+  if (disp.edges) target.searchParams.set("edges", disp.edges);
+  if (disp.mat) target.searchParams.set("mat", disp.mat);
+  if (disp.light) target.searchParams.set("light", disp.light);
   return target.toString();
 }
 

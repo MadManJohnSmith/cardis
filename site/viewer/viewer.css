@@ -2688,9 +2688,9 @@ dialog.snapshot-dialog::backdrop {
 
 .share-options {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 24px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
   padding-bottom: 16px;
   margin-bottom: 18px;
   border-bottom: 1px solid var(--card-edge);
@@ -2698,15 +2698,33 @@ dialog.snapshot-dialog::backdrop {
 .share-check {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-size: 13px;
   font-weight: 500;
   color: var(--ink);
   cursor: pointer;
 }
+.share-check-stacked {
+  align-items: flex-start;
+}
+.share-check-stacked input[type="checkbox"] {
+  margin-top: 2px;
+}
+.share-check-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.share-check-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-dim);
+  line-height: 1.35;
+}
 .share-check input[type="checkbox"] {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
   accent-color: var(--accent);
   cursor: pointer;
 }
