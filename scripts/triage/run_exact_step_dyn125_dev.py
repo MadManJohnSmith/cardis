@@ -40,6 +40,10 @@ DEFAULT_CORPUS_ROOT = Path("/home/alan/dev/catpart-corpus")
 DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
+# Re-pinned for owner decision D2 (2026-12-26): Rule 3 compares the STEP volume
+# with the closed shells of the mesh only; loose open sheets are counted in the
+# row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
+# and the emitter are unchanged.
 # Re-pinned for PR #1627 (per #837): promoted the exact STEP emitter
 # orchestration into src/catpart/export/step.py, turned
 # scripts/triage/exact_step_emitter.py into a thin compatibility wrapper, added
@@ -47,9 +51,9 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # fail-closed length_unit validation (default "MM" unchanged; ADR-0006
 # tolerances and Rules 1-3 unchanged).
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
+    "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
     "scripts/triage/exact_step_emitter.py": "d46e418ea0980a0d258327ba0623cc161f786a999fd645a746827f24b6dacc2a",
-    "scripts/triage/exact_step_validate.py": "cc939977bc5d81a1b125229bd2579d8d26ff8533d0f90f9fcc4b22a8ba5da1bf",
+    "scripts/triage/exact_step_validate.py": "93837da9af9ebe69db0b76d2b46dc6b574af0be3d23bed1d16afd4fd34545bb9",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
     "src/catpart/export/step.py": "893b5721e3a776a6279d449eb78a83b2688c511e2e20db4c44284ff96f94aea6",
 }
