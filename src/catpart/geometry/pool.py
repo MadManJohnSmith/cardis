@@ -65,26 +65,29 @@ def scan_pool_groups(data, body_lo: int, body_hi: int) -> tuple[list[PoolGroup],
     count differs from its count field (P2g violation) and
     ``malformed-pool-vertex`` on non-finite coordinates (P3 violation).
     """
+    hi = min(body_hi, len(data))
     groups: list[PoolGroup] = []
     kinds: list[bytes] = []
-    for o in find_all(data, FULL_WRAP, body_lo, body_hi):
+    for o in find_all(data, FULL_WRAP, body_lo, hi):
         sub_kind = bytes(data[o + 8 : o + 10])
         kinds.append(sub_kind)
         if sub_kind != POOL_SUBKIND:
             continue
+        if o + 10 >= hi:
+            continue  # G2: truncated wrapper at boundary is not an established group
         b10 = data[o + 10]
         if b10 == 0xFF:
-            if o + 15 > body_hi:
+            if o + 15 > hi:
                 continue  # G2: an insane wrapper is not an established group
             cnt = int.from_bytes(data[o + 11 : o + 15], "little")
             q = o + 15
         else:
             cnt = b10
             q = o + 11
-        if not (1 <= cnt <= MAX_COUNT) or q + 15 * min(cnt, 4) > body_hi:
+        if not (1 <= cnt <= MAX_COUNT) or q + 15 * min(cnt, 4) > hi:
             continue  # G2's count sanity: not an established group
         vertices = []
-        while len(vertices) < cnt and q + 15 <= body_hi and data[q : q + 3] == VREC:
+        while len(vertices) < cnt and q + 15 <= hi and data[q : q + 3] == VREC:
             x, y, z = struct.unpack("<fff", data[q + 3 : q + 15])
             if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
                 raise ExportError(

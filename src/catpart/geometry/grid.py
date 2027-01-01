@@ -503,8 +503,10 @@ def _relaxed_triangles(points, shape: GridShape):
     Returns ``(kept_rows, new_points, triangles)`` or ``None`` when the
     collapse leaves fewer than ``MIN_ROWS`` rows, the collapsed grid is
     empty or non-finite, or no triangle survives the area floor.  The
-    caller owns the manifold gate, both on the relaxed grid alone and
-    on the merge with any already-admitted grid.
+    caller owns the local manifold gate on the relaxed grid; because each
+    admitted or relaxed grid is shifted into a disjoint vertex-index range
+    (``base = len(vertices)``), local manifoldness guarantees the merged
+    mesh stays manifold.
     """
     rows, cols = shape.rows, shape.cols
     diagonal = _diagonal(points)
@@ -638,7 +640,7 @@ def scan_part(data) -> GridScan:
     points_count = 0
     vertices: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
-    seen: list[tuple[tuple[float, float, float], ...]] = []
+    seen: set[tuple[tuple[float, float, float], ...]] = set()
     for kind, _start, _cls, points, shape in iter_runs(data):
         carriers_count += 1
         if shape is None:
@@ -647,7 +649,7 @@ def scan_part(data) -> GridScan:
         if points in seen:
             duplicate_grids += 1
             continue
-        seen.append(points)
+        seen.add(points)
         cell_triangles, reason, monotone = _admit(points, shape, kind)
         if cell_triangles is None:
             refused += 1
@@ -658,15 +660,11 @@ def scan_part(data) -> GridScan:
             if relaxed_result is None:
                 continue
             kept_rows, new_points, relaxed_cells = relaxed_result
+            # Prior triangles use indices < base and relaxed_cells are
+            # shifted by base = len(vertices), so undirected edges are
+            # disjoint and local manifoldness implies merged manifoldness.
             if not mesh.mesh_stats(relaxed_cells).manifold:
                 continue
-            if vertices:
-                merged = triangles + [
-                    (a + len(vertices), b + len(vertices), c + len(vertices))
-                    for a, b, c in relaxed_cells
-                ]
-                if not mesh.mesh_stats(merged).manifold:
-                    continue
             relaxed += 1
             station_rows += len(kept_rows)
             columns += shape.cols

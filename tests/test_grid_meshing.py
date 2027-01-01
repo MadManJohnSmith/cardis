@@ -213,6 +213,90 @@ def test_identical_carriers_are_one_grid() -> None:
     assert scan.points == 20
 
 
+def test_duplicate_grids_treat_negative_and_positive_zero_as_equal() -> None:
+    pos_points = grid_points(4, 5)
+    neg_points = [
+        (-0.0 if x == 0.0 else x, -0.0 if y == 0.0 else y, -0.0 if z == 0.0 else z)
+        for x, y, z in pos_points
+    ]
+    pos_payload = b"".join(f64(*point) for point in pos_points)
+    neg_payload = b"".join(f64(*point) for point in neg_points)
+    assert pos_payload != neg_payload
+    scan = grid.scan_part(
+        part(
+            record(0x00E7, pos_payload)
+            + record(0x00E7, neg_payload)
+            + record(0x0018, b"\x01\x02\x03\x04")
+        )
+    )
+    assert scan.shaped == 2
+    assert scan.duplicate_grids == 1
+    assert scan.meshed == 1
+    assert scan.points == 20
+    assert len(scan.vertices) == 20
+    assert len(scan.triangles) == 24
+
+
+def _stalled_grid_records(n_grids: int, rows: int = 10, cols: int = 10) -> bytes:
+    chunks = []
+    for g in range(n_grids):
+        z_off = 100.0 * g
+        pts = [
+            (
+                10.0 * (i - 1 if i == rows - 1 else i),
+                8.0 * j,
+                z_off + 2.0 * (i - 1 if i == rows - 1 else i),
+            )
+            for i in range(rows)
+            for j in range(cols)
+        ]
+        payload = b"".join(struct.pack("<3d", *p) for p in pts)
+        chunks.append(record(0x00E7, payload))
+    while len(chunks) < 3:
+        chunks.append(record(0x0018, b"\x01\x02\x03\x04"))
+    return part(b"".join(chunks))
+
+
+def test_multi_grid_relaxed_accumulation_stays_manifold() -> None:
+    n_grids = 12
+    rows, cols = 6, 6
+    scan = grid.scan_part(_stalled_grid_records(n_grids, rows=rows, cols=cols))
+    assert scan.shaped == n_grids
+    assert scan.meshed == 0
+    assert scan.relaxed == n_grids
+    assert scan.duplicate_grids == 0
+    assert dict(scan.refusals) == {grid.REFUSE_STALLED_STATIONS: n_grids}
+    assert scan.station_rows == n_grids * (rows - 1)
+    assert scan.columns == n_grids * cols
+    assert len(scan.vertices) == n_grids * (rows - 1) * cols
+    assert len(scan.triangles) == n_grids * (rows - 2) * (cols - 1) * 2
+    assert mesh.mesh_stats(list(scan.triangles)).manifold
+
+
+def test_relaxed_grid_scan_scales_linearly() -> None:
+    import time
+
+    small_n, large_n = 20, 160
+    small_data = _stalled_grid_records(small_n, rows=10, cols=10)
+    large_data = _stalled_grid_records(large_n, rows=10, cols=10)
+
+    t0 = time.perf_counter()
+    small_scan = grid.scan_part(small_data)
+    t_small = time.perf_counter() - t0
+
+    t1 = time.perf_counter()
+    large_scan = grid.scan_part(large_data)
+    t_large = time.perf_counter() - t1
+
+    assert small_scan.relaxed == small_n
+    assert large_scan.relaxed == large_n
+    assert len(large_scan.vertices) == large_n * 9 * 10
+    assert len(large_scan.triangles) == large_n * 8 * 9 * 2
+    assert mesh.mesh_stats(list(large_scan.triangles)).manifold
+    # 8x more grids should scale ~8x (linear), well below quadratic (~64x).
+    assert t_large < max(t_small * 20.0, 2.0)
+
+
 # ---------------------------------------------------------------- export
 
 

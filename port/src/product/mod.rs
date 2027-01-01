@@ -98,97 +98,96 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
     }
 
     let detected_version = crate::version::detect_version(data).to_string();
-    let pool_form = detect_pool_form(data);
+    let framed_pool = find_structure_pool(data);
+    let pool_form = if framed_pool.is_some() {
+        PoolForm::Framed
+    } else if framing::r15_reference_count(data) >= 3 {
+        PoolForm::R15Ref
+    } else {
+        PoolForm::Unframed
+    };
 
-    match pool_form {
-        PoolForm::Framed => {
-            let pool = find_structure_pool(data).ok_or_else(|| ProductError {
-                class: "missing-structure-pool",
-                detail: "failed to locate valid framed structure pool".to_string(),
-            })?;
+    if let Some(pool) = framed_pool {
+        let texts = decode_pool_texts(&pool.items);
 
-            let texts = decode_pool_texts(&pool.items);
-
-            // Determine product name from ASMPRODUCT successor, identity block, or fallback
-            let mut product_name = String::new();
-            for (i, t) in texts.iter().enumerate() {
-                if t == "ASMPRODUCT" && i + 1 < texts.len() {
-                    let next = &texts[i + 1];
-                    if !is_token(next) && !pool::is_class_token(next) && next != BINARY_SENTINEL {
-                        product_name.clone_from(next);
-                        break;
-                    }
+        // Determine product name from ASMPRODUCT successor, identity block, or fallback
+        let mut product_name = String::new();
+        for (i, t) in texts.iter().enumerate() {
+            if t == "ASMPRODUCT" && i + 1 < texts.len() {
+                let next = &texts[i + 1];
+                if !is_token(next) && !pool::is_class_token(next) && next != BINARY_SENTINEL {
+                    product_name.clone_from(next);
+                    break;
                 }
             }
-            if product_name.is_empty() {
-                if let Some(doc_name) = crate::identity::parse_document_name(data) {
-                    product_name = doc_name;
-                } else {
-                    product_name = "Product".to_string();
-                }
+        }
+        if product_name.is_empty() {
+            if let Some(doc_name) = crate::identity::parse_document_name(data) {
+                product_name = doc_name;
+            } else {
+                product_name = "Product".to_string();
             }
+        }
 
-            let pool_has_position = texts.iter().any(|t| t == "_Position");
-            let mut instances = extract_instances(&texts, pool_has_position);
-            let mut warnings = Vec::new();
+        let pool_has_position = texts.iter().any(|t| t == "_Position");
+        let mut instances = extract_instances(&texts, pool_has_position);
+        let mut warnings = Vec::new();
 
-            // V5R26 name-table pools (ticket #68): `_InstanceName` is schema
-            // vocabulary and the body is an interned name table, so the marker
-            // passes find nothing. The branch fills that gap only (additive).
-            if instances.is_empty() && has_name_table_signature(&texts) {
-                instances = extract_name_table_instances(&texts).unwrap_or_default();
-                // Single-document read: `own(D)` needs the document set, so
-                // `n_own` is `None` and the binding stays fail-closed. The
-                // S7 placed refinement fires only in the tree walker
-                // (`ownership::resolve_owned_assembly`).
-                let _n_records = bind_name_table(&mut instances, data, None, None);
+        // V5R26 name-table pools (ticket #68): `_InstanceName` is schema
+        // vocabulary and the body is an interned name table, so the marker
+        // passes find nothing. The branch fills that gap only (additive).
+        if instances.is_empty() && has_name_table_signature(&texts) {
+            instances = extract_name_table_instances(&texts).unwrap_or_default();
+            // Single-document read: `own(D)` needs the document set, so
+            // `n_own` is `None` and the binding stays fail-closed. The
+            // S7 placed refinement fires only in the tree walker
+            // (`ownership::resolve_owned_assembly`).
+            let _n_records = bind_name_table(&mut instances, data, None, None);
+            warnings.push(ProductWarning {
+                class: "name-table-v5r26".to_string(),
+                detail: format!(
+                    "V5R26 name-table pool: {} interned names enumerated from the pool body",
+                    instances.len()
+                ),
+            });
+            if instances
+                .iter()
+                .any(|inst| inst.placement_status == PlacementStatus::Undecodable)
+            {
                 warnings.push(ProductWarning {
-                    class: "name-table-v5r26".to_string(),
-                    detail: format!(
-                        "V5R26 name-table pool: {} interned names enumerated from the pool body",
-                        instances.len()
-                    ),
-                });
-                if instances
-                    .iter()
-                    .any(|inst| inst.placement_status == PlacementStatus::Undecodable)
-                {
-                    warnings.push(ProductWarning {
-                        class: "position-binding-open-v5r26".to_string(),
-                        detail: "the document carries _Position transform records but the name \
+                    class: "position-binding-open-v5r26".to_string(),
+                    detail: "the document carries _Position transform records but the name \
                                  table has no instance order; placement stays undecodable \
                                  (never identity)"
-                            .to_string(),
-                    });
-                }
-            } else {
-                // Scan for modern 129b transform records (mirrors Python _bind_framed_instances:
-                // bind only from the 129b layer or the header-classified _Position 8d81 layer,
-                // never from unclassified R15 matrix streams or raw 56-byte scans).
-                let transform_records = scan_modern_transform_records(data);
-                let has_modern = !transform_records.is_empty();
+                        .to_string(),
+                });
+            }
+        } else {
+            // Scan for modern 129b transform records (mirrors Python _bind_framed_instances:
+            // bind only from the 129b layer or the header-classified _Position 8d81 layer,
+            // never from unclassified R15 matrix streams or raw 56-byte scans).
+            let transform_records = scan_modern_transform_records(data);
+            let has_modern = !transform_records.is_empty();
 
-                // Bind instances to transforms. When the modern 129b layer is present, the
-                // 129b records are constraint/connector frames, NOT placement: if the legacy
-                // gate would have placed this file, prefer the `_Position` 8d81 layer and fail
-                // closed to undecodable on a count mismatch. Files the legacy gate rejects are
-                // not promoted by a bare matrix count (attribution order is not proven there).
-                let legacy_mode =
-                    compute_bindings(&instances, &transform_records, pool_has_position).1;
-                let legacy_would_place = matches!(
-                    legacy_mode,
-                    BindingMode::Sequential1to1
-                        | BindingMode::RootPlusSequential
-                        | BindingMode::IdentityDefault
-                );
-                let positions = if has_modern && pool_has_position && legacy_would_place {
-                    scan_position_matrix_streams(data)
-                } else {
-                    Vec::new()
-                };
-                let binding_mode = if !positions.is_empty()
-                    && instances.iter().any(|inst| inst.has_position_attr)
-                {
+            // Bind instances to transforms. When the modern 129b layer is present, the
+            // 129b records are constraint/connector frames, NOT placement: if the legacy
+            // gate would have placed this file, prefer the `_Position` 8d81 layer and fail
+            // closed to undecodable on a count mismatch. Files the legacy gate rejects are
+            // not promoted by a bare matrix count (attribution order is not proven there).
+            let legacy_mode = compute_bindings(&instances, &transform_records, pool_has_position).1;
+            let legacy_would_place = matches!(
+                legacy_mode,
+                BindingMode::Sequential1to1
+                    | BindingMode::RootPlusSequential
+                    | BindingMode::IdentityDefault
+            );
+            let positions = if has_modern && pool_has_position && legacy_would_place {
+                scan_position_matrix_streams(data)
+            } else {
+                Vec::new()
+            };
+            let binding_mode =
+                if !positions.is_empty() && instances.iter().any(|inst| inst.has_position_attr) {
                     match bind_position_layer(&mut instances, &positions) {
                         Some(mode) => mode,
                         None => {
@@ -205,17 +204,17 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
                     bind_instances(&mut instances, &transform_records, pool_has_position)
                 };
 
-                if binding_mode == BindingMode::PositionStream8d81 {
-                    warnings.push(ProductWarning {
+            if binding_mode == BindingMode::PositionStream8d81 {
+                warnings.push(ProductWarning {
                     class: "position-stream-8d81".to_string(),
                     detail: format!(
                         "placement bound from the _Position 8d81 layer ({} records; 129-byte layer not used)",
                         positions.len()
                     ),
                 });
-                }
-                if binding_mode == BindingMode::Undecodable {
-                    warnings.push(ProductWarning {
+            }
+            if binding_mode == BindingMode::Undecodable {
+                warnings.push(ProductWarning {
                     class: "undecodable-placement".to_string(),
                     detail: format!(
                         "constraint mesh override or unresolvable transform records ({} records for {} instances)",
@@ -223,31 +222,34 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
                         instances.len()
                     ),
                 });
-                }
             }
-
-            let total_instances = instances.len();
-            let placed_instances = instances
-                .iter()
-                .filter(|i| i.placement_status == PlacementStatus::Placed)
-                .count();
-            let identity_instances = instances
-                .iter()
-                .filter(|i| i.placement_status == PlacementStatus::Identity)
-                .count();
-
-            Ok(ProductStructureDocument {
-                schema_version: 1,
-                product_name,
-                detected_version,
-                pool_form: pool_form.as_str().to_string(),
-                total_instances,
-                placed_instances,
-                identity_instances,
-                instances,
-                warnings,
-            })
         }
+
+        let total_instances = instances.len();
+        let placed_instances = instances
+            .iter()
+            .filter(|i| i.placement_status == PlacementStatus::Placed)
+            .count();
+        let identity_instances = instances
+            .iter()
+            .filter(|i| i.placement_status == PlacementStatus::Identity)
+            .count();
+
+        return Ok(ProductStructureDocument {
+            schema_version: 1,
+            product_name,
+            detected_version,
+            pool_form: pool_form.as_str().to_string(),
+            total_instances,
+            placed_instances,
+            identity_instances,
+            instances,
+            warnings,
+        });
+    }
+
+    match pool_form {
+        PoolForm::Framed => unreachable!("framed pool handled above"),
         PoolForm::R15Ref => {
             let inst_names = extract_r15_instance_names(data);
             let instances: Vec<ProductInstanceRecord> = inst_names

@@ -12,6 +12,7 @@ import stat
 import pytest
 
 from catpart.cli import main_export
+from catpart.export.atomic import write_atomically
 from catpart.render import render_mesh_to_png
 from fixtures_gen import build_fixture
 
@@ -60,3 +61,17 @@ def test_overwritten_output_keeps_its_mode(tmp_path, umask_022, write, name) -> 
     assert _mode(out) == 0o664
     assert out.read_bytes() != b"old"
     assert sorted(p.name for p in tmp_path.iterdir() if p.suffix == ".tmp") == []
+
+
+def test_a_failed_write_keeps_the_target_and_leaves_no_temp_file(tmp_path) -> None:
+    target = tmp_path / "out.bin"
+    target.write_bytes(b"old")
+
+    def fail(handle) -> None:
+        handle.write(b"new")
+        raise RuntimeError("stop")
+
+    with pytest.raises(RuntimeError, match="stop"):
+        write_atomically(target, fail)
+    assert target.read_bytes() == b"old"
+    assert list(tmp_path.iterdir()) == [target]

@@ -24,10 +24,10 @@ import random
 import subprocess
 import sys
 import textwrap
-import time
 from pathlib import Path
 
 import pytest
+from timing_guard import best_seconds
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "triage" / "exact_step_validate.py"
@@ -330,9 +330,7 @@ def test_rule1_parser_25k_faces_performance() -> None:
     lines.append("ENDSEC;\nEND-ISO-10303-21;\n")
     text = "".join(lines)
 
-    started = time.perf_counter()
-    outcome = esv.analyze_rule1(text)
-    elapsed = time.perf_counter() - started
+    (elapsed,), (outcome,) = best_seconds(lambda: esv.analyze_rule1(text), repeats=3)
     assert outcome.ok
     assert outcome.n_faces == 25_000
     assert outcome.by_surface == {"PLANE": 25_000}
