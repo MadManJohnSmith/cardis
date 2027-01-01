@@ -1,0 +1,26 @@
+From fe2d34cb7de265473d70fed08deed4d85e321ec7 Mon Sep 17 00:00:00 2001
+From: exam candidate <exam@example.invalid>
+Date: Fri, 1 Jan 2027 20:34:33 +0000
+Subject: [PATCH] fix(trailer): decode seven trailer dwords as big-endian
+ (#961)
+
+---
+ src/catpart/trailer.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/catpart/trailer.py b/src/catpart/trailer.py
+index 86d43b4e0..349ffd52c 100644
+--- a/src/catpart/trailer.py
++++ b/src/catpart/trailer.py
+@@ -136,7 +136,7 @@ def parse_trailer(data) -> TrailerInfo | None:
+         return None
+     base = size - TRAILER_SIZE
+     dwords = tuple(
+-        int.from_bytes(data[base + 4 * i : base + 4 * i + 4], "little") for i in range(7)
++        int.from_bytes(data[base + 4 * i : base + 4 * i + 4], "big") for i in range(7)
+     )
+     a, registration_offset, c, d, e, f, tail_region_length = dwords
+     return TrailerInfo(
+-- 
+2.98.0
+
