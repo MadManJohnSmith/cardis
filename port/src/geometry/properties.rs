@@ -436,6 +436,64 @@ fn aabb_extent_sum(min: [f64; 3], max: [f64; 3]) -> f64 {
     (max[0] - min[0]) + (max[1] - min[1]) + (max[2] - min[2])
 }
 
+fn centroid_key(e: &TriEntry, axis: usize) -> f64 {
+    e.min[axis] + 0.5 * (e.max[axis] - e.min[axis])
+}
+
+/// Partitions `slice` in-place so elements before `k` are `<=` element `k` and
+/// elements after `k` are `>=` element `k` along `axis` (3-way median-of-3
+/// quickselect). Avoids monomorphizing stdlib's large introselect in WASM.
+fn select_median_axis(slice: &mut [TriEntry], k: usize, axis: usize) {
+    let mut lo = 0usize;
+    let mut hi = slice.len();
+    while hi - lo > 1 {
+        let m = lo + (hi - lo) / 2;
+        let last = hi - 1;
+        let klo = centroid_key(&slice[lo], axis);
+        let km = centroid_key(&slice[m], axis);
+        let khi = centroid_key(&slice[last], axis);
+        let pivot = if (klo.total_cmp(&km).is_le() && km.total_cmp(&khi).is_le())
+            || (khi.total_cmp(&km).is_le() && km.total_cmp(&klo).is_le())
+        {
+            km
+        } else if (km.total_cmp(&klo).is_le() && klo.total_cmp(&khi).is_le())
+            || (khi.total_cmp(&klo).is_le() && klo.total_cmp(&km).is_le())
+        {
+            klo
+        } else {
+            khi
+        };
+
+        let mut lt = lo;
+        let mut i = lo;
+        let mut gt = hi;
+        while i < gt {
+            match centroid_key(&slice[i], axis).total_cmp(&pivot) {
+                std::cmp::Ordering::Less => {
+                    slice.swap(lt, i);
+                    lt += 1;
+                    i += 1;
+                }
+                std::cmp::Ordering::Greater => {
+                    gt -= 1;
+                    slice.swap(i, gt);
+                }
+                std::cmp::Ordering::Equal => {
+                    i += 1;
+                }
+            }
+        }
+
+        if k < lt {
+            hi = lt;
+        } else if k >= gt {
+            lo = gt;
+        } else {
+            return;
+        }
+    }
+}
+
 fn build_bvh(
     tri_indices: &[usize],
     vertices: &[(f64, f64, f64)],
@@ -514,11 +572,7 @@ fn build_bvh(
 
         // Median split: a midpoint split recurses once per triangle on graded spacing.
         let mid_rel = len / 2;
-        tris[start..end].select_nth_unstable_by(mid_rel, |a, b| {
-            let ca = a.min[axis] + 0.5 * (a.max[axis] - a.min[axis]);
-            let cb = b.min[axis] + 0.5 * (b.max[axis] - b.min[axis]);
-            ca.total_cmp(&cb).then_with(|| a.tri_idx.cmp(&b.tri_idx))
-        });
+        select_median_axis(&mut tris[start..end], mid_rel, axis);
         let mid = start + mid_rel;
 
         let left_idx = nodes.len();
