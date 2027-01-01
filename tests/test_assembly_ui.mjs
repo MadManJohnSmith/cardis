@@ -2817,6 +2817,54 @@ test("DOM factories and AssemblyUI throw a descriptive Error when no document is
 });
 
 /* -------------------------------------------------------------------------- */
+/* Test: Spanish localization of .inst-browse-btn in DOM builder              */
+/* -------------------------------------------------------------------------- */
+test("Spanish localization: .inst-browse-btn renders Spanish text, aria-label, and title in DOM builder", () => {
+  const missingInst = {
+    instance_name: "Bracket_Missing.1",
+    part_number: "Bracket_42",
+    placement_status: STATUS_UNRESOLVED,
+    transform: null,
+  };
+
+  // English default (no Spanish document)
+  const defaultNode = createTreeNodeElement(missingInst, {}, createMinimalDocument());
+  const defaultBtn = defaultNode.querySelector(".inst-browse-btn");
+  assert.ok(defaultBtn, "Default unresolved DOM node must include .inst-browse-btn");
+  assert.equal(defaultBtn.textContent, "Browse");
+  assert.equal(defaultBtn.getAttribute("aria-label"), "Browse for missing part Bracket_42");
+  assert.equal(defaultBtn.title, "Browse for missing .CATPart file");
+
+  // Spanish via options.lang in DOM builder
+  const esOptNode = createTreeNodeElement(missingInst, { lang: "es" }, createMinimalDocument());
+  const esOptBtn = esOptNode.querySelector(".inst-browse-btn");
+  assert.ok(esOptBtn, "Spanish options.lang DOM node must include .inst-browse-btn");
+  assert.equal(esOptBtn.textContent, "Buscar");
+  assert.equal(esOptBtn.getAttribute("aria-label"), "Buscar la pieza faltante Bracket_42");
+  assert.equal(esOptBtn.title, "Buscar archivo .CATPart faltante");
+
+  // Spanish via doc.documentElement.lang = "es" in DOM builder
+  const esDoc = createMinimalDocument();
+  esDoc.documentElement = { lang: "es" };
+  const esNode = createTreeNodeElement(missingInst, {}, esDoc);
+  const esBtn = esNode.querySelector(".inst-browse-btn");
+  assert.ok(esBtn, "Spanish unresolved DOM node must include .inst-browse-btn");
+  assert.equal(esBtn.textContent, "Buscar");
+  assert.equal(esBtn.getAttribute("aria-label"), "Buscar la pieza faltante Bracket_42");
+  assert.equal(esBtn.title, "Buscar archivo .CATPart faltante");
+
+  // English DOM builder remains unchanged when doc is English
+  const enDoc = createMinimalDocument();
+  enDoc.documentElement = { lang: "en" };
+  const enNode = createTreeNodeElement(missingInst, {}, enDoc);
+  const enBtn = enNode.querySelector(".inst-browse-btn");
+  assert.ok(enBtn, "English unresolved DOM node must include .inst-browse-btn");
+  assert.equal(enBtn.textContent, "Browse");
+  assert.equal(enBtn.getAttribute("aria-label"), "Browse for missing part Bracket_42");
+  assert.equal(enBtn.title, "Browse for missing .CATPart file");
+});
+
+/* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
 async function run() {

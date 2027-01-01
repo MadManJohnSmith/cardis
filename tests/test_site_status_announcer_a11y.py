@@ -67,7 +67,10 @@ def test_static_markup_live_region_contracts() -> None:
         assert detail_match, f"#feature-detail not found in {path}"
         assert "aria-live" not in detail_match.group(0)
 
-    # viewer.js guards window.CARDIS.announceStatus and supports Spanish
+    # viewer.js guards window.CARDIS.announceStatus and localizes via i18n_helper.js
     vjs = VIEWER_JS.read_text(encoding="utf-8")
     assert 'typeof window.CARDIS.announceStatus === "function"' in vjs
-    assert 'document.documentElement.lang === "es"' in vjs
+    assert 't("feature.announceSelection"' in vjs
+    i18n_helper_js = (SITE / "viewer" / "i18n_helper.js").read_text(encoding="utf-8")
+    assert '"feature.announceSelection"' in i18n_helper_js
+    assert "registro(s) de operación" in i18n_helper_js

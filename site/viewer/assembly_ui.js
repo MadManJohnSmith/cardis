@@ -32,6 +32,7 @@ import { escapeHtml } from "./html_escape.js";
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
 import { computeEulerDegrees } from "./assembly_scene.js";
+import { t } from "./i18n_helper.js";
 import {
   DEFAULT_DENSITY_GCM3,
   DEFAULT_MATERIAL_ID,
@@ -1063,15 +1064,22 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   // Inline Browse recovery button for unresolved instances (inside status gridcell)
   let browseBtn = null;
   if (isUnresolved) {
+    const browseLocaleOpts = {
+      lang: options.lang,
+      doc: doc || (typeof document !== "undefined" ? document : null),
+    };
     browseBtn = d.createElement("button");
     browseBtn.type = "button";
     browseBtn.className = "inst-browse-btn";
     browseBtn.setAttribute("tabindex", "-1");
     browseBtn.setAttribute("data-instance-id", name);
     browseBtn.setAttribute("data-part-number", pn);
-    browseBtn.setAttribute("aria-label", `Browse for missing part ${pn || name}`);
-    browseBtn.title = "Browse for missing .CATPart file";
-    browseBtn.textContent = "Browse";
+    browseBtn.setAttribute(
+      "aria-label",
+      t("assembly.browseMissingPartAria", { part: pn || name }, browseLocaleOpts),
+    );
+    browseBtn.title = t("assembly.browseMissingPartTitle", {}, browseLocaleOpts);
+    browseBtn.textContent = t("assembly.browse", {}, browseLocaleOpts);
     badgeCell.appendChild(browseBtn);
   }
   row.appendChild(badgeCell);

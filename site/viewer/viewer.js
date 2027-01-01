@@ -61,6 +61,11 @@ import {
   addedFilesChangedNothing,
 } from "./assembly_ui.js";
 import {
+  enLangAttr,
+  setEnglishLang,
+  t,
+} from "./i18n_helper.js";
+import {
   DEFAULT_DENSITY_GCM3,
   DEFAULT_MATERIAL_ID,
   DEFAULT_UNIT,
@@ -266,7 +271,9 @@ try {
   els.status.textContent = "This browser cannot draw 3D: WebGL is turned off or not available.";
   els.errorPanel.hidden = false;
   els.errorClass.textContent = "webgl-unavailable";
-  els.errorDetail.textContent = String(err && err.message ? err.message : err);
+  const errMsg = String(err && err.message ? err.message : err);
+  setEnglishLang(els.errorDetail, errMsg);
+  els.errorDetail.textContent = errMsg;
   const next = document.getElementById("error-next");
   if (next) next.textContent = "Turn on hardware acceleration in the browser's settings, or open this page in another browser.";
   throw err;
@@ -966,10 +973,10 @@ function showSceneLoader(completed, total, title) {
   if (els.sceneLoaderFill) els.sceneLoaderFill.style.width = `${pct}%`;
   if (els.sceneLoaderBar) els.sceneLoaderBar.setAttribute("aria-valuenow", String(pct));
   if (els.sceneLoaderCount) {
-    const isEs = document.documentElement.lang === "es";
-    els.sceneLoaderCount.textContent = isEs
-      ? `${safeDone} / ${safeTotal} piezas`
-      : `${safeDone} / ${safeTotal} parts`;
+    els.sceneLoaderCount.textContent = t("sceneLoader.partsCount", {
+      done: safeDone,
+      total: safeTotal,
+    });
   }
   if (els.sceneLoaderPct) els.sceneLoaderPct.textContent = `${pct}%`;
   if (els.canvas) {
@@ -1723,7 +1730,7 @@ function renderBodiesPanel() {
     // Only reachable while the chunked labeling is still yielding
     // across frames (a Dodge-scale mesh): tiny meshes finish inside
     // the same task, before the next paint.
-    els.bodiesList.innerHTML = `<p class="dim">measuring visual components…</p>`;
+    els.bodiesList.innerHTML = `<p class="dim">${escapeHtml(t("bodies.measuring"))}</p>`;
     bodiesDom = null;
     return;
   }
@@ -1746,12 +1753,15 @@ function renderBodiesPanel() {
 
       const nameEl = document.createElement("span");
       nameEl.className = "body-name";
-      nameEl.textContent = `Component ${k + 1}`;
+      nameEl.textContent = t("bodies.component", { n: k + 1 });
       topEl.appendChild(nameEl);
 
       const triEl = document.createElement("span");
       triEl.className = "body-tri-count dim";
-      triEl.textContent = `${comp.triangles.toLocaleString("en")} tri`;
+      triEl.textContent = t("bodies.triCount", {
+        count: comp.triangles,
+        formatted: comp.triangles.toLocaleString("en"),
+      });
       topEl.appendChild(triEl);
 
       infoEl.appendChild(topEl);
@@ -1773,8 +1783,8 @@ function renderBodiesPanel() {
       toggle.type = "button";
       toggle.className = "body-toggle";
       toggle.dataset.body = String(k);
-      toggle.setAttribute("aria-label", `Show Component ${k + 1}`);
-      toggle.textContent = "Show";
+      toggle.setAttribute("aria-label", t("bodies.showComponentAria", { n: k + 1 }));
+      toggle.textContent = t("bodies.show");
       actionsEl.appendChild(toggle);
 
       const isoBtn = document.createElement("button");
@@ -1803,7 +1813,7 @@ function renderBodiesPanel() {
     showAllBtn.type = "button";
     showAllBtn.id = "bodies-show-all";
     showAllBtn.className = "bodies-show-all";
-    showAllBtn.textContent = "Show all";
+    showAllBtn.textContent = t("bodies.showAll");
     frag.appendChild(showAllBtn);
 
     els.bodiesList.replaceChildren(frag);
@@ -2031,8 +2041,8 @@ function fmtFileSize(bytes) {
 }
 
 function fmtFileKind(kind) {
-  if (kind === "part") return "Part";
-  if (kind === "product") return "Assembly";
+  if (kind === "part") return t("meta.kindPart");
+  if (kind === "product") return t("meta.kindAssembly");
   return kind || "—";
 }
 
@@ -2040,32 +2050,33 @@ function renderGate(summary) {
   const record = scoreExport(summary);
   const passed = record.status === "pass";
   const badge = passed ? "pill good" : "pill bad";
-  const statusLabel = passed ? "Ready" : "Check failed";
+  const statusLabel = passed ? t("gate.ready") : t("gate.checkFailed");
+  const enAttr = enLangAttr();
   const failed = record.failed_check
-    ? `<div class="kv"><span>Issue</span><code>${escapeHtml(record.failed_check)}</code></div>`
+    ? `<div class="kv"><span>${escapeHtml(t("gate.issue"))}</span><code>${escapeHtml(record.failed_check)}</code></div>`
     : "";
   const warnings = (summary.warnings || [])
-    .map((w) => `<li>${escapeHtml(w.detail || w.class)}</li>`)
+    .map((w) => `<li${enAttr}>${escapeHtml(w.detail || w.class)}</li>`)
     .join("");
   const rawWarnings = (summary.warnings || [])
-    .map((w) => `<li><code>${escapeHtml(w.class)}</code> — ${escapeHtml(w.detail)}</li>`)
+    .map((w) => `<li${enAttr}><code>${escapeHtml(w.class)}</code> — ${escapeHtml(w.detail)}</li>`)
     .join("");
   els.gate.innerHTML = `
-    <div class="kv"><span>Status</span><span class="${badge}">${statusLabel}</span></div>
+    <div class="kv"><span>${escapeHtml(t("gate.status"))}</span><span class="${badge}">${escapeHtml(statusLabel)}</span></div>
     ${failed}
-    <div class="kv"><span>Vertices</span><code>${record.vertex_count.toLocaleString("en-US")}</code></div>
-    <div class="kv"><span>Triangles</span><code>${record.triangle_count.toLocaleString("en-US")}</code></div>
-    <div class="kv"><span>Size</span><code>${fmtSize(record.bounding_box)}</code></div>
-    ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
+    <div class="kv"><span>${escapeHtml(t("gate.vertices"))}</span><code>${record.vertex_count.toLocaleString("en-US")}</code></div>
+    <div class="kv"><span>${escapeHtml(t("gate.triangles"))}</span><code>${record.triangle_count.toLocaleString("en-US")}</code></div>
+    <div class="kv"><span>${escapeHtml(t("gate.size"))}</span><code>${fmtSize(record.bounding_box)}</code></div>
+    ${warnings ? `<div class="kv"><span>${escapeHtml(t("gate.warnings"))}</span></div><ul class="warns">${warnings}</ul>` : ""}
     <details class="tech-details">
-      <summary>Technical details</summary>
+      <summary>${escapeHtml(t("tech.details"))}</summary>
       <div class="tech-details-body">
-        <p class="dim">Gate: spec §3.4 (<code>_score_export</code> mirror)</p>
-        <div class="kv"><span>gate status</span><code>${escapeHtml(record.status)}</code></div>
-        ${record.failed_check ? `<div class="kv"><span>failed check</span><code>${escapeHtml(record.failed_check)}</code></div>` : ""}
-        <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
-        <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
-        ${rawWarnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${rawWarnings}</ul>` : ""}
+        <p class="dim">${t("gate.specMirror", { fn: "<code>_score_export</code>" })}</p>
+        <div class="kv"><span>${escapeHtml(t("gate.gateStatus"))}</span><code>${escapeHtml(record.status)}</code></div>
+        ${record.failed_check ? `<div class="kv"><span>${escapeHtml(t("gate.failedCheck"))}</span><code>${escapeHtml(record.failed_check)}</code></div>` : ""}
+        <div class="kv"><span>${escapeHtml(t("gate.degenerate"))}</span><code>${record.degenerate_triangle_count}</code> <span class="dim">${escapeHtml(t("gate.maxDegenerate", { max: MAX_DEGENERATE_TRIANGLES }))}</span></div>
+        <div class="kv"><span>${escapeHtml(t("gate.boundingBox"))}</span><code>${fmtBbox(record.bounding_box)}</code></div>
+        ${rawWarnings ? `<div class="kv"><span>${escapeHtml(t("gate.warnings"))}</span></div><ul class="warns">${rawWarnings}</ul>` : ""}
       </div>
     </details>
   `;
@@ -2214,19 +2225,19 @@ function renderFeatureTree(tree, hasGeometry) {
     .join("");
   const badge = hasGeometry
     ? ""
-    : `<div class="feature-head"><span class="feature-badge">No 3D geometry</span></div>`;
+    : `<div class="feature-head"><span class="feature-badge">${escapeHtml(t("feature.noGeometry"))}</span></div>`;
   els.featureTree.innerHTML = `
     ${badge}
     <ul class="feature-list">
-      ${rows || `<li class="feature-row dim"><span class="feature-type">No named features found</span></li>`}
+      ${rows || `<li class="feature-row dim"><span class="feature-type">${escapeHtml(t("feature.noneFound"))}</span></li>`}
     </ul>
-    <p class="feature-note dim">${tree.feature_names} parametric feature record(s) listed by name (not 3D geometry).</p>
+    <p class="feature-note dim">${escapeHtml(t("feature.recordCountNote", { count: tree.feature_names }))}</p>
     <details class="tech-details">
-      <summary>Technical details</summary>
+      <summary>${escapeHtml(t("tech.details"))}</summary>
       <div class="tech-details-body">
-        <div class="kv"><span>mode</span><code>feature-tree-only</code></div>
+        <div class="kv"><span>${escapeHtml(t("feature.mode"))}</span><code>feature-tree-only</code></div>
         <div class="kv"><span>CATPrtCont</span><code>${tree.containers.catprtcont}</code></div>
-        <p class="feature-note dim">${tree.feature_names} framed feature-name record(s), byte order — a name census of the parametric records.</p>
+        <p class="feature-note dim">${escapeHtml(t("feature.framedRecordNote", { count: tree.feature_names }))}</p>
       </div>
     </details>
   `;
@@ -2258,20 +2269,17 @@ function onFeatureRowClick(button) {
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
     els.featureDetail.innerHTML = `
-      <div>${escapeHtml(type)}: ${count} feature record(s) in this part (name list only, not 3D geometry).</div>
+      <div>${escapeHtml(t("feature.detailSummary", { type, count }))}</div>
       <details class="tech-details">
-        <summary>Technical details</summary>
+        <summary>${escapeHtml(t("tech.details"))}</summary>
         <div class="tech-details-body">
-          <div class="kv"><span>first offset</span><code>byte ${offset} (${hexOffset})</code></div>
+          <div class="kv"><span>${escapeHtml(t("feature.firstOffset"))}</span><code>byte ${offset} (${hexOffset})</code></div>
         </div>
       </details>
     `;
   }
   if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
-    const isEs = document.documentElement.lang === "es";
-    const summary = isEs
-      ? `${type}: ${count} registro(s) de operación en esta pieza — primero en el byte ${offset} (${hexOffset}).`
-      : `${type}: ${count} feature record(s) in this part — first at byte ${offset} (${hexOffset}).`;
+    const summary = t("feature.announceSelection", { type, count, offset, hexOffset });
     window.CARDIS.announceStatus(summary);
   }
 }
@@ -2299,20 +2307,20 @@ function renderMeta(doc) {
     ? `A=${doc.trailer.a} G=${doc.trailer.tail_region_length}`
     : "null";
   els.meta.innerHTML = `
-    <div class="kv"><span>Document</span><code>${doc.document_name ? escapeHtml(doc.document_name) : "—"}</code></div>
-    <div class="kv"><span>CATIA version</span><code>${escapeHtml(doc.detected_version || "—")}</code></div>
-    <div class="kv"><span>File type</span><span>${escapeHtml(fmtFileKind(doc.kind))}</span></div>
-    <div class="kv"><span>File size</span><code>${fmtFileSize(doc.file_size)}</code></div>
+    <div class="kv"><span>${escapeHtml(t("meta.document"))}</span><code>${doc.document_name ? escapeHtml(doc.document_name) : "—"}</code></div>
+    <div class="kv"><span>${escapeHtml(t("meta.catiaVersion"))}</span><code>${escapeHtml(doc.detected_version || "—")}</code></div>
+    <div class="kv"><span>${escapeHtml(t("meta.fileType"))}</span><span>${escapeHtml(fmtFileKind(doc.kind))}</span></div>
+    <div class="kv"><span>${escapeHtml(t("meta.fileSize"))}</span><code>${fmtFileSize(doc.file_size)}</code></div>
     <details class="tech-details">
-      <summary>Technical details</summary>
+      <summary>${escapeHtml(t("tech.details"))}</summary>
       <div class="tech-details-body">
-        <div class="kv"><span>schema</span><code>v${doc.schema_version}</code></div>
-        <div class="kv"><span>kind</span><code>${escapeHtml(doc.kind)}</code></div>
-        <div class="kv"><span>size (bytes)</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
-        <div class="kv"><span>magic</span><code>${escapeHtml(doc.magic)}</code></div>
-        <div class="kv"><span>trailer</span><code>${escapeHtml(trailer)}</code></div>
-        <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
-        ${containers ? `<table class="ctable"><caption class="sr">Container metadata</caption><thead><tr><th scope="col">name</th><th scope="col">parent</th><th scope="col">idx</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
+        <div class="kv"><span>${escapeHtml(t("meta.schema"))}</span><code>v${doc.schema_version}</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.kind"))}</span><code>${escapeHtml(doc.kind)}</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.sizeBytes"))}</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.magic"))}</span><code>${escapeHtml(doc.magic)}</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.trailer"))}</span><code>${escapeHtml(trailer)}</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.containers", { count: (doc.containers || []).length }))}</span></div>
+        ${containers ? `<table class="ctable"><caption class="sr">${escapeHtml(t("meta.containerCaption"))}</caption><thead><tr><th scope="col">${escapeHtml(t("meta.colName"))}</th><th scope="col">${escapeHtml(t("meta.colParent"))}</th><th scope="col">${escapeHtml(t("meta.colIdx"))}</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
       </div>
     </details>
   `;
@@ -2422,6 +2430,7 @@ function buildIssueReportUrl(cls, detail, inspect, fileName) {
 function showError(cls, detail) {
   els.errorPanel.hidden = false;
   els.errorClass.textContent = cls;
+  setEnglishLang(els.errorDetail, detail);
   els.errorDetail.textContent = detail;
   const next = document.getElementById("error-next");
   if (next) next.textContent = nextStep(cls);
@@ -2442,6 +2451,7 @@ function clearError() {
   clearRemoteFetchError();
   els.errorPanel.hidden = true;
   els.errorClass.textContent = "";
+  setEnglishLang(els.errorDetail, "");
   els.errorDetail.textContent = "";
   const next = document.getElementById("error-next");
   if (next) next.textContent = "";
@@ -2544,15 +2554,13 @@ function updateDropCompactPrompt(missingPartCount = 0) {
   if (count > 0) {
     els.drop.classList.add("has-missing-parts");
     if (els.dropCompactPrompt) {
-      const noun = count === 1 ? "file" : "files";
-      const pronoun = count === 1 ? "it" : "them";
       els.dropCompactPrompt.innerHTML =
         `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
         `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>` +
         `<polyline points="17 8 12 3 7 8"/>` +
         `<line x1="12" y1="3" x2="12" y2="15"/>` +
         `</svg>` +
-        `<span>${count} missing <code>.CATPart</code> ${noun} — drop ${pronoun} here or click to add to this assembly</span>`;
+        `<span>${t("dropCompact.missingParts", { count, token: "<code>.CATPart</code>" })}</span>`;
       els.dropCompactPrompt.hidden = false;
     }
   } else {
@@ -3002,9 +3010,9 @@ async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = fal
     };
     renderMeta(doc);
   } else if (inspectError && els.meta) {
-    els.meta.innerHTML = `<div class="kv"><span>inspect failed</span><code>${escapeHtml(
+    els.meta.innerHTML = `<div class="kv"><span>${escapeHtml(t("meta.inspectFailed"))}</span><code>${escapeHtml(
       inspectError.error_class || "unknown",
-    )}</code></div><p class="dim">${escapeHtml(inspectError.detail || "")}</p>`;
+    )}</code></div><p class="dim"${enLangAttr()}>${escapeHtml(inspectError.detail || "")}</p>`;
   }
 
   if (summary) {
