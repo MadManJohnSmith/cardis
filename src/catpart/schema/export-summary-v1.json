@@ -9,6 +9,16 @@
       "const": 1,
       "description": "Version of this schema. Bumped only by a breaking output change; additive changes keep the version."
     },
+    "format": {
+      "type": "string",
+      "enum": ["ply", "stl", "obj", "glb"],
+      "description": "Output mesh format written by `catpart-export` (optional additive field emitted by CLI single-file and batch exports)."
+    },
+    "output_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Destination mesh file path written by `catpart-export` (optional additive field emitted by CLI single-file and batch exports)."
+    },
     "vertex_count": {
       "type": "integer",
       "minimum": 0,
