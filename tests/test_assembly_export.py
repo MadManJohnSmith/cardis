@@ -555,3 +555,59 @@ def test_scene_writers_empty_and_sanitized_names() -> None:
     assert [g["g"] for g in groups] == ["Sub_A/Part_1", "mesh_2"]
     assert groups[0]["faces"] == [(1, 2, 3)]
     assert groups[1]["faces"] == [(4, 5, 6)]
+
+
+def test_assembly_export_unit_and_scale_metadata_and_geometry(
+    tmp_path: Path, capsys
+) -> None:
+    fixture = fa.fixture_assembly_canonical()
+    fa.write_to_directory(fixture, tmp_path)
+    product_path = tmp_path / fixture.product_filename
+
+    out_glb_mm = tmp_path / "asm_mm.glb"
+    assert main_export([str(product_path), "-o", str(out_glb_mm)]) == 0
+    rec_mm = json.loads(capsys.readouterr().out)
+    assert "export_unit" not in rec_mm
+    assert "scale_factor" not in rec_mm
+    gltf_mm, _ = parse_binary_glb(out_glb_mm.read_bytes())
+
+    out_glb_m = tmp_path / "asm_m.glb"
+    assert main_export([str(product_path), "-o", str(out_glb_m), "--unit", "m"]) == 0
+    rec_m = json.loads(capsys.readouterr().out)
+    assert rec_m["export_unit"] == "m"
+    assert rec_m["scale_factor"] == pytest.approx(0.001)
+    gltf_m, _ = parse_binary_glb(out_glb_m.read_bytes())
+    for acc_mm, acc_m in zip(gltf_mm["accessors"], gltf_m["accessors"], strict=True):
+        if acc_mm["type"] == "VEC3":
+            assert acc_m["min"] == pytest.approx(
+                [c * 0.001 for c in acc_mm["min"]], rel=1e-5, abs=1e-6
+            )
+            assert acc_m["max"] == pytest.approx(
+                [c * 0.001 for c in acc_mm["max"]], rel=1e-5, abs=1e-6
+            )
+    for node_mm, node_m in zip(gltf_mm["nodes"], gltf_m["nodes"], strict=True):
+        assert node_m["matrix"][:12] == pytest.approx(node_mm["matrix"][:12], abs=1e-6)
+        assert node_m["matrix"][12:15] == pytest.approx(
+            [c * 0.001 for c in node_mm["matrix"][12:15]], rel=1e-5, abs=1e-6
+        )
+
+    out_stl_mm = tmp_path / "asm_mm.stl"
+    assert main_export([str(product_path), "-o", str(out_stl_mm)]) == 0
+    capsys.readouterr()
+    _, _, tris_mm = parse_binary_stl(out_stl_mm.read_bytes())
+
+    out_stl_scaled = tmp_path / "asm_scaled.stl"
+    assert (
+        main_export([str(product_path), "-o", str(out_stl_scaled), "--scale", "0.1"])
+        == 0
+    )
+    rec_stl = json.loads(capsys.readouterr().out)
+    assert rec_stl["export_unit"] == "custom"
+    assert rec_stl["scale_factor"] == pytest.approx(0.1)
+    _, _, tris_scaled = parse_binary_stl(out_stl_scaled.read_bytes())
+    for (_, *verts_mm), (_, *verts_s) in zip(tris_mm, tris_scaled, strict=True):
+        for p_mm, p_s in zip(verts_mm, verts_s, strict=True):
+            assert list(p_s) == pytest.approx(
+                [c * 0.1 for c in p_mm], rel=1e-5, abs=1e-6
+            )
+

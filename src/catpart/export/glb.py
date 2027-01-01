@@ -21,6 +21,7 @@ Zero-triangle fallbacks are handled cleanly:
 from __future__ import annotations
 
 import json
+import math
 import struct
 
 _GLB_MAGIC = b"glTF"
@@ -49,8 +50,18 @@ def _det3(matrix) -> float:
     )
 
 
-def _row_major_to_col_major(matrix) -> list[float]:
+def _validate_scale(scale: float) -> float:
+    scale_factor = float(scale)
+    if not math.isfinite(scale_factor) or scale_factor <= 0.0:
+        raise ValueError(f"scale must be a positive finite float, got {scale!r}")
+    return scale_factor
+
+
+def _row_major_to_col_major(matrix, *, translation_scale: float = 1.0) -> list[float]:
     """Transpose a row-major 4x4 matrix to glTF 2.0 column-major order."""
+    tx = float(matrix[3]) * translation_scale
+    ty = float(matrix[7]) * translation_scale
+    tz = float(matrix[11]) * translation_scale
     return [
         _clean_zero(float(matrix[0])),
         _clean_zero(float(matrix[4])),
@@ -64,9 +75,9 @@ def _row_major_to_col_major(matrix) -> list[float]:
         _clean_zero(float(matrix[6])),
         _clean_zero(float(matrix[10])),
         _clean_zero(float(matrix[14])),
-        _clean_zero(float(matrix[3])),
-        _clean_zero(float(matrix[7])),
-        _clean_zero(float(matrix[11])),
+        _clean_zero(tx),
+        _clean_zero(ty),
+        _clean_zero(tz),
         _clean_zero(float(matrix[15])),
     ]
 
@@ -76,6 +87,8 @@ def _append_positions(
     bin_data: bytearray,
     buffer_views: list[dict],
     accessors: list[dict],
+    *,
+    scale_factor: float = 1.0,
 ) -> int:
     """Pack float32 VEC3 positions into ``bin_data`` and return accessor index."""
     pos_offset = len(bin_data)
@@ -83,6 +96,10 @@ def _append_positions(
     min_x = min_y = min_z = float("inf")
     max_x = max_y = max_z = float("-inf")
     for idx, (x, y, z) in enumerate(verts):
+        if scale_factor != 1.0:
+            x *= scale_factor
+            y *= scale_factor
+            z *= scale_factor
         struct.pack_into("<fff", pos_bytes, idx * 12, x, y, z)
         px, py, pz = struct.unpack_from("<fff", pos_bytes, idx * 12)
         if px < min_x:
@@ -188,12 +205,15 @@ def _write_glb_container(fh, gltf: dict, bin_data: bytearray) -> None:
         fh.write(bin_chunk)
 
 
-def write_binary_glb(fh, vertices, faces) -> None:
+def write_binary_glb(fh, vertices, faces, *, scale: float = 1.0) -> None:
     """Write a binary glTF 2.0 (GLB) to the open binary file handle ``fh``.
 
     ``vertices`` is a sequence of ``(x, y, z)`` float triples and ``faces``
-    is a sequence of ``(a, b, c)`` 0-based vertex-index triples.
+    is a sequence of ``(a, b, c)`` 0-based vertex-index triples. Optional
+    ``scale`` scales vertex positions before float32 packing and bounds
+    computation.
     """
+    scale_factor = _validate_scale(scale)
     verts = vertices if isinstance(vertices, (list, tuple)) else list(vertices)
     tris = faces if isinstance(faces, (list, tuple)) else list(faces)
 
@@ -209,7 +229,9 @@ def write_binary_glb(fh, vertices, faces) -> None:
     if verts:
         buffer_views: list[dict] = []
         accessors: list[dict] = []
-        pos_acc = _append_positions(verts, bin_data, buffer_views, accessors)
+        pos_acc = _append_positions(
+            verts, bin_data, buffer_views, accessors, scale_factor=scale_factor
+        )
 
         if tris:
             idx_acc = _append_indices(tris, bin_data, buffer_views, accessors)
@@ -236,18 +258,23 @@ def write_binary_glb(fh, vertices, faces) -> None:
     _write_glb_container(fh, gltf, bin_data)
 
 
-def write_binary_glb_scene(fh, parts: dict, instances) -> None:
+def write_binary_glb_scene(
+    fh, parts: dict, instances, *, scale: float = 1.0
+) -> None:
     """Write an instanced multi-part binary glTF 2.0 (GLB) scene to ``fh``.
 
     ``parts`` maps each unique ``part_key`` to ``(part_name, vertices, faces)``.
     ``instances`` is a sequence of ``(instance_name, part_key, world_matrix)``
     where ``world_matrix`` is a 16-float row-major 4x4 transform in millimetres.
+    Optional ``scale`` scales vertex positions and node translation components
+    before float32 packing and bounds computation.
 
     Shared parts are deduplicated into one glTF mesh and accessor set (with
     triangle winding flipped when ``det3(world_matrix) < 0`` so mirrored
     instances preserve outward normals), and each placed instance is emitted as
     a glTF node with its ``name`` and column-major 4x4 ``matrix``.
     """
+    scale_factor = _validate_scale(scale)
     gltf: dict = {
         "asset": {
             "version": "2.0",
@@ -277,7 +304,13 @@ def write_binary_glb_scene(fh, parts: dict, instances) -> None:
         if mesh_idx is None:
             pos_acc = pos_accessor_by_part.get(part_key)
             if pos_acc is None:
-                pos_acc = _append_positions(verts, bin_data, buffer_views, accessors)
+                pos_acc = _append_positions(
+                    verts,
+                    bin_data,
+                    buffer_views,
+                    accessors,
+                    scale_factor=scale_factor,
+                )
                 pos_accessor_by_part[part_key] = pos_acc
 
             if tris:
@@ -307,7 +340,9 @@ def write_binary_glb_scene(fh, parts: dict, instances) -> None:
             {
                 "name": str(instance_name),
                 "mesh": mesh_idx,
-                "matrix": _row_major_to_col_major(world_matrix),
+                "matrix": _row_major_to_col_major(
+                    world_matrix, translation_scale=scale_factor
+                ),
             }
         )
 

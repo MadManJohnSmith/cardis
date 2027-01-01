@@ -73,7 +73,7 @@
     },
     "volume": {
       "type": ["object", "null"],
-      "description": "Signed tetrahedron volume over the exported triangles (exact for a closed mesh, approximate for an open one).",
+      "description": "Guarded enclosed volume in mm3 from compute_mass_properties_from_flags; withheld (null with a reason in `absent`) on empty, open, non-manifold, unoriented, zero-volume, nonfinite, or ambiguous shells.",
       "properties": {
         "value": {"type": "number"},
         "unit": {"type": "string"},

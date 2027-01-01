@@ -7,6 +7,7 @@ modifying the core CATIA geometry decoder under :mod:`catpart.geometry`.
 
 from __future__ import annotations
 
+import math
 import mmap
 import os
 import tempfile
@@ -29,12 +30,47 @@ from catpart.geometry.ply import write_binary_little_endian_ply
 
 SUPPORTED_FORMATS: tuple[str, ...] = ("ply", "stl", "obj", "glb")
 
+EXPORT_UNITS: dict[str, float] = {
+    "mm": 1.0,
+    "cm": 0.1,
+    "m": 0.001,
+    "in": 1.0 / 25.4,
+}
+
 _FORMAT_WRITERS = {
     "ply": write_binary_little_endian_ply,
     "stl": write_binary_stl,
     "obj": write_ascii_obj,
     "glb": write_binary_glb,
 }
+
+
+def resolve_export_scale(
+    unit: str | None = None,
+    scale: float | None = None,
+) -> tuple[str, float]:
+    """Resolve ``(export_unit, scale_factor)`` from ``unit`` or ``scale``.
+
+    CATIA V5 ``.CATPart`` coordinates are assumed to be millimetres. When
+    neither ``unit`` nor ``scale`` is given, returns ``("mm", 1.0)`` so
+    existing callers receive raw unscaled coordinates.
+    """
+    if unit is not None and scale is not None:
+        raise ValueError("unit and scale are mutually exclusive")
+    if unit is not None:
+        normalized = unit.lower()
+        if normalized not in EXPORT_UNITS:
+            supported = ", ".join(EXPORT_UNITS)
+            raise ValueError(
+                f"unsupported export unit {unit!r}; expected one of: {supported}"
+            )
+        return normalized, EXPORT_UNITS[normalized]
+    if scale is not None:
+        factor = float(scale)
+        if not math.isfinite(factor) or factor <= 0.0:
+            raise ValueError(f"export scale must be a positive finite float, got {scale!r}")
+        return "custom", factor
+    return "mm", 1.0
 
 
 def resolve_export_format(
@@ -72,12 +108,12 @@ def resolve_export_format(
     return "ply"
 
 
-def _write_mesh_atomically(out_path, writer, *args) -> None:
+def _write_mesh_atomically(out_path, writer, *args, **kwargs) -> None:
     """Write mesh bytes atomically to ``out_path`` via a same-dir temp file."""
     target = Path(out_path)
     if target.exists() and not target.is_file():
         with open(target, "wb") as fh:
-            writer(fh, *args)
+            writer(fh, *args, **kwargs)
         return
     tmp_name: str | None = None
     try:
@@ -89,7 +125,7 @@ def _write_mesh_atomically(out_path, writer, *args) -> None:
             delete=False,
         ) as fh:
             tmp_name = fh.name
-            writer(fh, *args)
+            writer(fh, *args, **kwargs)
         os.replace(tmp_name, target)
         tmp_name = None
     finally:
@@ -136,7 +172,13 @@ def _decode_part_cached(
     return decoded
 
 
-def _export_assembly(product_path: Path, out_path, resolved_fmt: str) -> dict:
+def _export_assembly(
+    product_path: Path,
+    out_path,
+    resolved_fmt: str,
+    *,
+    scale_factor: float = 1.0,
+) -> dict:
     """Export a ``.CATProduct`` assembly graph to ``out_path`` in ``resolved_fmt``."""
     try:
         graph = build_assembly_graph(product_path, resolve_parts=False)
@@ -211,7 +253,11 @@ def _export_assembly(product_path: Path, out_path, resolved_fmt: str) -> dict:
             )
         try:
             _write_mesh_atomically(
-                out_path, write_binary_glb_scene, glb_parts, placed_instances
+                out_path,
+                write_binary_glb_scene,
+                glb_parts,
+                placed_instances,
+                scale=scale_factor,
             )
         except OSError as exc:
             raise ExportError("io-error", f"cannot write {out_path}: {exc}") from exc
@@ -233,6 +279,11 @@ def _export_assembly(product_path: Path, out_path, resolved_fmt: str) -> dict:
                     max_y = wy
                 if wz > max_z:
                     max_z = wz
+            if scale_factor != 1.0:
+                world_verts = [
+                    (wx * scale_factor, wy * scale_factor, wz * scale_factor)
+                    for wx, wy, wz in world_verts
+                ]
             if _det3(world_transform) < 0.0:
                 tris = [(a, c, b) for a, b, c in local_tris]
             else:
@@ -271,6 +322,11 @@ def _export_assembly(product_path: Path, out_path, resolved_fmt: str) -> dict:
                     max_y = wy
                 if wz > max_z:
                     max_z = wz
+            if scale_factor != 1.0:
+                world_verts = [
+                    (wx * scale_factor, wy * scale_factor, wz * scale_factor)
+                    for wx, wy, wz in world_verts
+                ]
             merged_vertices.extend(world_verts)
             if _det3(world_transform) < 0.0:
                 merged_triangles.extend(
@@ -313,13 +369,25 @@ def _export_assembly(product_path: Path, out_path, resolved_fmt: str) -> dict:
     }
 
 
-def export_mesh(path, out_path, *, fmt: str | None = None) -> dict:
+def export_mesh(
+    path,
+    out_path,
+    *,
+    fmt: str | None = None,
+    unit: str | None = None,
+    scale: float | None = None,
+) -> dict:
     """Export ``path``'s geometry (single ``.CATPart`` or ``.CATProduct`` assembly).
 
     Supports binary PLY (default), binary STL, ASCII OBJ, and binary glTF
     2.0 (GLB). The target format is selected via ``fmt`` or inferred from
     ``out_path``'s suffix (extensionless paths default to ``"ply"``;
     unrecognized suffixes raise :class:`ValueError`).
+
+    Optional ``unit`` (``mm``, ``cm``, ``m``, ``in``) or ``scale`` (positive
+    float) scales output vertex coordinates from assumed millimetre file
+    units and records ``export_unit`` and ``scale_factor`` in the returned
+    summary dict when either option is explicitly provided.
 
     Single-part ``.CATPart`` inputs return the ``export-summary-v1`` dict
     unchanged. ``.CATProduct`` assemblies are detected via container kind
@@ -330,6 +398,7 @@ def export_mesh(path, out_path, *, fmt: str | None = None) -> dict:
     decoding succeeds, so failures leave no partial output.
     """
     resolved_fmt = resolve_export_format(fmt, out_path)
+    export_unit, scale_factor = resolve_export_scale(unit, scale)
     writer = _FORMAT_WRITERS[resolved_fmt]
     src_path = Path(path)
     try:
@@ -349,9 +418,23 @@ def export_mesh(path, out_path, *, fmt: str | None = None) -> dict:
     finally:
         data.close()
     if is_product:
-        return _export_assembly(src_path, out_path, resolved_fmt)
+        summary = _export_assembly(
+            src_path, out_path, resolved_fmt, scale_factor=scale_factor
+        )
+        if unit is not None or scale is not None:
+            summary["export_unit"] = export_unit
+            summary["scale_factor"] = scale_factor
+        return summary
+    if scale_factor != 1.0:
+        vertices = [
+            (x * scale_factor, y * scale_factor, z * scale_factor)
+            for x, y, z in vertices
+        ]
     try:
         _write_mesh_atomically(out_path, writer, vertices, triangles)
     except OSError as exc:
         raise ExportError("io-error", f"cannot write {out_path}: {exc}") from exc
+    if unit is not None or scale is not None:
+        summary["export_unit"] = export_unit
+        summary["scale_factor"] = scale_factor
     return summary

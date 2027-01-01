@@ -244,9 +244,9 @@ def centroid(points: Sequence[Point3]) -> Point3:
 
     count = float(len(points))
     return (
-        sum(point[0] for point in points) / count,
-        sum(point[1] for point in points) / count,
-        sum(point[2] for point in points) / count,
+        math.fsum(point[0] for point in points) / count,
+        math.fsum(point[1] for point in points) / count,
+        math.fsum(point[2] for point in points) / count,
     )
 
 
