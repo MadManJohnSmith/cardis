@@ -16,6 +16,7 @@ from catpart.describe import DescribeError, describe as _describe, to_prompt
 from catpart.diff import diff_versions
 from catpart.errors import CatpartError
 from catpart.export import SUPPORTED_FORMATS, export_mesh
+from catpart.export.properties import compute_mass_properties_from_flags
 from catpart.geometry import ExportError, build_export
 from catpart.header import NotACatiaContainerError
 
@@ -35,6 +36,7 @@ __all__ = [
     "build_assembly_graph",
     "build_export",
     "build_inspect_report",
+    "compute_mass_properties_from_flags",
     "describe_file",
     "diff_versions",
     "export_mesh",

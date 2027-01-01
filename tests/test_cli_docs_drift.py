@@ -2,7 +2,7 @@
 
 Following the ``tests/test_site_numbers.py`` pattern, every public CLI help
 surface, top-level Python export, ``pyproject.toml`` console script entry,
-English and Spanish README, homepage, and ``docs/architecture.md`` is
+English and Spanish README, website page, and ``docs/architecture.md`` is
 checked against the single canonical metadata module
 (:mod:`catpart._cli_metadata`).
 
@@ -44,6 +44,8 @@ README_EN = REPO_ROOT / "README.md"
 README_ES = REPO_ROOT / "README.es.md"
 INDEX_EN = REPO_ROOT / "site" / "index.html"
 INDEX_ES = REPO_ROOT / "site" / "es" / "index.html"
+GALLERY_HTML = REPO_ROOT / "site" / "gallery.html"
+EXACT_STEP_HTML = REPO_ROOT / "site" / "exact-step.html"
 ARCHITECTURE_MD = REPO_ROOT / "docs" / "architecture.md"
 
 
@@ -213,6 +215,20 @@ def test_site_homepages_match_canonical_cli_and_export_metadata() -> None:
         label="site/es/index.html",
         batch_keywords=("por lotes",),
     )
+
+
+def test_site_gallery_and_exact_step_use_unified_cli() -> None:
+    gallery = GALLERY_HTML.read_text(encoding="utf-8")
+    assert "<code>cardis export</code>" in gallery
+    assert "<code>cardis inspect</code>" in gallery
+    _check_formats_present(_strip_html(gallery), "site/gallery.html")
+    for legacy in ("cardis-export", "cardis-inspect"):
+        assert legacy not in gallery, f"site/gallery.html still references legacy `{legacy}`"
+
+    exact_step = EXACT_STEP_HTML.read_text(encoding="utf-8")
+    assert "<code>cardis export</code>" in exact_step
+    assert "cardis-export" not in exact_step
+    _check_formats_present(_strip_html(exact_step), "site/exact-step.html")
 
 
 def test_architecture_doc_uses_unified_cli() -> None:

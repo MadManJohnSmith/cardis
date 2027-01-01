@@ -23,7 +23,7 @@ from catpart.describe.cli import main as describe_cli_main
 describe_mod = importlib.import_module("catpart.describe.describe")
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC_COMMANDS = ("inspect", "export", "describe", "diff", "assembly")
+PUBLIC_COMMANDS = ("inspect", "export", "describe", "diff", "assembly", "properties")
 
 
 def test_pyproject_scripts_expose_unified_cardis_and_omit_maintainer_scripts() -> None:
@@ -41,6 +41,7 @@ def test_pyproject_scripts_expose_unified_cardis_and_omit_maintainer_scripts() -
     for tool in ("inspect", "export", "describe", "diff"):
         assert f"cardis-{tool}" in scripts
         assert f"catpart-{tool}" in scripts
+    assert scripts["cardis-properties"] == "catpart.cli:main_properties"
 
 
 def test_cardis_help_lists_all_five_subcommands(capsys) -> None:
@@ -121,6 +122,25 @@ def test_cardis_dispatches_inspect_export_describe_diff_assembly(
     assert asm_doc["schema_version"] == 1
     assert asm_doc["stats"]["parts"] == 3
 
+    # properties (closed solid and open shell)
+    assert cardis_main(["properties", str(part_a)]) == 0
+    props_closed = json.loads(capsys.readouterr().out)
+    assert props_closed["volume_valid"] is True
+    assert props_closed["volume_invalid_reason"] is None
+    assert props_closed["volume"] > 0
+    assert props_closed["surface_area"] > 0
+    assert len(props_closed["centroid"]) == 3
+
+    part_open = tmp_path / "open.CATPart"
+    part_open.write_bytes(build_fixture("part", seed=3, variant="geometry-open-shell"))
+    assert cardis_main(["properties", str(part_open)]) == 0
+    props_open = json.loads(capsys.readouterr().out)
+    assert props_open["volume_valid"] is False
+    assert props_open["volume_invalid_reason"] == "open-shell"
+    assert props_open["volume"] is None
+    assert props_open["centroid"] is None
+    assert props_open["surface_area"] == pytest.approx(12400.0)
+
 
 def test_cardis_assembly_prog_and_error_prefix(tmp_path: Path, capsys) -> None:
     with pytest.raises(SystemExit) as excinfo:
@@ -176,11 +196,12 @@ def test_top_level_catpart_public_api_exports() -> None:
     expected_callables = {
         "build_inspect_report",
         "build_export",
+        "compute_mass_properties_from_flags",
+        "export_mesh",
         "describe_file",
         "to_prompt",
         "diff_versions",
         "build_assembly_graph",
-        "export_mesh",
     }
     expected_constants = {"SUPPORTED_FORMATS", "__version__"}
     expected_exceptions = {
@@ -200,6 +221,17 @@ def test_top_level_catpart_public_api_exports() -> None:
         assert issubclass(cls, catpart.CatpartError)
     assert issubclass(catpart.NotACatiaContainerError, ValueError)
     assert catpart.describe.to_prompt is to_prompt
+    open_props = catpart.compute_mass_properties_from_flags(
+        [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)],
+        [(0, 1, 2)],
+        manifold=True,
+        closed=False,
+        oriented=True,
+    )
+    assert open_props["volume_valid"] is False
+    assert open_props["volume"] is None
+    assert open_props["volume_invalid_reason"] == "open-shell"
+    assert open_props["surface_area"] == pytest.approx(0.5)
 
 
 def test_top_level_single_file_entry_points_accept_str_path_and_bytes(

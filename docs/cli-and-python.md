@@ -20,6 +20,7 @@ $ cardis --help
 | `cardis describe` | Describe a `.CATPart`/`.CATProduct` as compact prompt text or `describe-v1` JSON |
 | `cardis diff` | Compare two `.CATPart`/`.CATProduct` documents (`version-diff-v1`) |
 | `cardis assembly` | Build the assembly graph of a `.CATProduct` (`assembly-graph-v1`) |
+| `cardis properties` | Compute mesh surface area, guarded volume, and centroid as JSON |
 
 Every subcommand follows standard exit codes:
 
@@ -141,6 +142,17 @@ $ cardis assembly model.CATProduct --no-parts --max-depth 32
 | `--no-parts` | Skip decoding part meshes (structure only; no part bounding boxes) |
 | `--max-depth N` | Maximum product-tree recursion depth (default: `64`) |
 
+### `cardis properties`
+
+Compute mass properties (surface area, guarded volume, and centroid) from a
+`.CATPart` mesh and print JSON to `stdout`. Volume and centroid are withheld
+(`null`, with `volume_valid: false` and `volume_invalid_reason`) on open,
+non-manifold, unoriented, zero-volume, nonfinite, or ambiguous shells.
+
+```console
+$ cardis properties model.CATPart
+```
+
 ### Legacy compatibility aliases
 
 The `cardis` entry point is the recommended CLI. The earlier hyphenated console
@@ -150,6 +162,7 @@ scripts remain installed in `pyproject.toml` as compatibility aliases:
 - `cardis-export` / `catpart-export` -> `cardis export`
 - `cardis-describe` / `catpart-describe` -> `cardis describe`
 - `cardis-diff` / `catpart-diff` -> `cardis diff`
+- `cardis-properties` / `catpart-properties` -> `cardis properties`
 
 `cardis assembly` is available through the unified `cardis` CLI and
 `python -m catpart assembly`.
@@ -168,7 +181,7 @@ memory-mapped read-only for zero-copy reads on large files) or an in-memory byte
 buffer (`bytes | bytearray | memoryview`). `build_assembly_graph` requires a filesystem
 path (`str | os.PathLike[str]`) because it resolves child parts from the root directory.
 
-| Function | Signature | Returns |
+| Symbol | Signature / Value | Returns / Meaning |
 |---|---|---|
 | `build_inspect_report` | `build_inspect_report(path: str \| os.PathLike[str] \| bytes \| bytearray \| memoryview) -> dict` | Schema-v1 inspection dict (zero-copy memory-mapped read for paths) |
 | `export_mesh` | `export_mesh(path, out_path, *, fmt: str \| None = None) -> dict` | Primary multi-format atomic exporter (`ply`, `stl`, `obj`, `glb`); returns `export-summary-v1` dict |
@@ -177,6 +190,7 @@ path (`str | os.PathLike[str]`) because it resolves child parts from the root di
 | `to_prompt` | `to_prompt(description, max_tokens: int = 1024) -> str` | Deterministic prompt text bounded by `max_tokens` |
 | `diff_versions` | `diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff` | Schema-validated `VersionDiff` object (`.to_dict()` for JSON); accepts paths or bytes-like buffers for either side |
 | `build_assembly_graph` | `build_assembly_graph(product_path: str \| os.PathLike[str], *, resolve_parts: bool = True, max_depth: int = 64, resolution: str = "normalised") -> AssemblyGraph` | Schema-validated `AssemblyGraph` object (`.to_json()` for JSON) |
+| `compute_mass_properties_from_flags` | `compute_mass_properties_from_flags(vertices, triangles, *, manifold: bool, closed: bool, oriented: bool) -> dict` | Mass properties dict (`surface_area`, `volume`, `centroid`, `volume_valid`, `volume_invalid_reason`) |
 
 ### Constants
 

@@ -74,6 +74,7 @@ from catpart.containers import (
     detect_kind,
     parse_container_table,
 )
+from catpart.export.properties import compute_mass_properties_from_flags
 from catpart.fixtures_assembly import (
     is_constraint_name,
     read_product_structure,
@@ -82,7 +83,6 @@ from catpart.fixtures_assembly import (
 from catpart.geometry import store as store_lib
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import export_mesh_with_faces
-from catpart.geometry.mesh import signed_volume
 from catpart.parametric.spec_tree import (
     KIND_FEATURE,
     KIND_PARAMETER,
@@ -272,7 +272,15 @@ def _mesh_measure(data: bytes) -> _MeshMeasure:
     box = summary.get("bounding_box") or {}
     bbox_min = tuple(box.get("min")) if box.get("min") is not None else None
     bbox_max = tuple(box.get("max")) if box.get("max") is not None else None
-    volume = _signed_volume(vertices, triangles)
+    mesh_flags = summary.get("mesh") or {}
+    mass_props = compute_mass_properties_from_flags(
+        vertices,
+        triangles,
+        manifold=bool(mesh_flags.get("manifold")),
+        closed=bool(mesh_flags.get("closed")),
+        oriented=bool(mesh_flags.get("oriented")),
+    )
+    volume = mass_props["volume"] if mass_props["volume_valid"] else None
     group_measures = []
     for group in groups:
         area = 0.0
@@ -308,20 +316,6 @@ def _mesh_measure(data: bytes) -> _MeshMeasure:
         volume=volume,
         groups=tuple(group_measures),
     )
-
-
-def _signed_volume(vertices, triangles) -> float | None:
-    """Signed tetrahedron volume of the triangle soup (open shells included).
-
-    ``None`` when a triangle references outside the vertex pool -- a
-    malformed mesh never yields a made-up volume.
-    """
-    if not triangles:
-        return None
-    n = len(vertices)
-    if any(i >= n or j >= n or k >= n for i, j, k in triangles):
-        return None
-    return signed_volume(vertices, triangles)
 
 
 def _scan_side(data: bytes, *, mesh: bool) -> _Side:
@@ -1036,7 +1030,7 @@ def _limits(side_a: _Side, side_b: _Side, *, mesh: bool) -> list[str]:
         "parameters: the value slot is confirmed, the parameter record layout is candidate",
         "units: no unit is stored; degree/millimetre are name-suffix readings, not decoded fields",
         "constraints on parts: dictionary entry 'constraints' is a documented negative",
-        "geometry: the mesh is the stored tessellation, not the B-Rep; volume is the signed tetra sum (open shells included)",
+        "geometry: the mesh is the stored tessellation, not the B-Rep; volume is guarded and withheld (null) on open, non-manifold, unoriented, zero-volume, or ambiguous shells",
         "unexplained bytes: chunk-granular alignment; only spans carried by a semantic entry count as explained",
     ]
     if not mesh:
