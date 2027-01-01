@@ -40,7 +40,6 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from catpart._vec3 import (
-    cross as _cross,
     dot as _dot,
     sub as _sub,
     unit as _unit,
