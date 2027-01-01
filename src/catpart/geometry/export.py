@@ -611,6 +611,18 @@ def _export_store_data(
     raise first_error  # all located stores failed classification
 
 
+def _json_bbox(bbox_min, bbox_max) -> dict:
+    """``{"min", "max"}`` with ``None`` for a coordinate that is not finite.
+
+    A damaged file can put a vertex at infinity.  JSON has no such number, and
+    the native port already writes ``null`` there.
+    """
+    return {
+        key: [v if v - v == 0 else None for v in values]
+        for key, values in (("min", bbox_min), ("max", bbox_max))
+    }
+
+
 def _mesh_block(stats: mesh.MeshStats) -> dict:
     """Map :class:`mesh.MeshStats` onto the summary's ``mesh`` block."""
     return {
@@ -643,7 +655,7 @@ def _build_summary(
         "schema_version": EXPORT_SCHEMA_VERSION,
         "vertex_count": vertex_count,
         "triangle_count": triangle_count,
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
+        "bounding_box": _json_bbox(bbox_min, bbox_max),
         "warnings": warnings,
         "store_ordinal": store_ordinal,
         "origin_kind": origin_kind,
@@ -1220,10 +1232,7 @@ def _display_fallback(
             {
                 "vertex_count": len(vertices),
                 "triangle_count": len(triangles),
-                "bounding_box": {
-                    "min": mesh.bounding_box(vertices)[0],
-                    "max": mesh.bounding_box(vertices)[1],
-                },
+                "bounding_box": _json_bbox(*mesh.bounding_box(vertices)),
                 "degenerate_triangle_count": 0,
                 "mesh": _mesh_block(stats),
                 "e5_planar_body": {
@@ -2075,10 +2084,7 @@ def _export_record_sets(data, span, ordinal: int, groups):
                 "face_ids": list(comp.face_ids),
                 "face_group_count": len(face_groups),
                 "centroid": list(comp.centroid),
-                "bbox": {
-                    "min": list(comp.bbox_min),
-                    "max": list(comp.bbox_max),
-                },
+                "bbox": _json_bbox(comp.bbox_min, comp.bbox_max),
                 "mesh": exported[-1].mesh,
             }
         )
