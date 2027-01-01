@@ -2173,10 +2173,10 @@ def _pins_on_plane(loop, pin, normal, elements) -> bool:
 class _FoldIndex:
     """Lazy undirected-edge index over placed triangles for shared-fold removal.
 
-    Mirrors Rust ``FoldIndex``: indexes newly appended triangles incrementally
-    from ``indexed_len[m]`` and tombstones removed folds in ``alive`` instead
-    of shifting lists with ``del column[i]``, deferring in-place compaction to
-    a single linear pass after the enclosing loop completes.
+    Indexes newly appended triangles incrementally from ``indexed_len[m]`` and
+    tombstones removed folds in ``alive`` instead of shifting lists with
+    ``del column[i]``, deferring in-place compaction to a single linear pass
+    after the enclosing loop completes.
     """
 
     __slots__ = ("by_edge", "alive", "indexed_len", "dirty")
