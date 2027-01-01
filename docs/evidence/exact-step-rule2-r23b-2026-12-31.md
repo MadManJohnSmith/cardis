@@ -45,3 +45,9 @@ Among the 310 parts that are not exact in the all-Dev run of `912a8c7c`, the
 143-byte form is also in `19a3c1ccac91`, `5d60f707f853`, `70d6aabc39b6`,
 `41e4f9c9cd83` (all time out today) and `c7697f19d643` (`no-closed-shell`
 with or without the change).
+
+## Regression
+
+`ab_run.py --level exact --sample dyn126-regression-200`, base `e618d1a1`,
+head `003a3fcb`: 200 same, 0 lost, 0 gained
+([`data/ab-e618d1a-003a3fc-dyn126-regression-200.csv`](data/ab-e618d1a-003a3fc-dyn126-regression-200.csv)).
