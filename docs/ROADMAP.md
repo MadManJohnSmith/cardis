@@ -65,7 +65,10 @@ coverage summarized in `docs/corpus-report.md`.
 (grouped by repo/author). Version coverage in `docs/corpus-report.md`:
 41 distinct detected tokens spanning V5R15–V5R24, **1,480/1,818 = 81.4%**
 (1,402 in the first 8 KB + 78 from the 64 KB fallback), 338 `unknown`
-(backfill ticket #13). Digests reproduce (Git-LFS oid at download + 10
+(backfill ticket #13). Update 2027-01-01: official
+coverage is **1,739/1,818 = 95.7%** with the current detector, measured on
+development files ([dyn-976](evidence/2027-01-01-dyn-976-version-census.md)); the
+manifest column is older than the detector. Digests reproduce (Git-LFS oid at download + 10
 random re-hashes, 0 mismatches); **1,818/1,824** carry the `V5_CFV2\0`
 magic, and the 6 `magic_ok=no` misfits are itemised and excluded by
 column, never deleted.
