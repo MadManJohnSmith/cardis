@@ -46,11 +46,32 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # cone/B-spline lower bounds, regex Rule 1 parsing, and distinct worker_timeout/
 # worker_crash reporting (ADR-0006 tolerances and Rules 1-3 unchanged);
 # exact_step_corpus_run.py adds --validator-timeout-s and timeout/crash cause split.
+# Re-pinned for owner decision D2 (2026-12-26): Rule 3 compares the STEP volume
+# with the closed shells of the mesh only; loose open sheets are counted in the
+# row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
+# and the emitter are unchanged.
+# Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
+# stored-solid roads, that joins the faces of one stored cylinder. Rules and
+# tolerances are unchanged.
+# Re-pinned for #1436 (2026-12-31): after every road of main the emitter tries an
+# adaptive re-split, with stored curves offered to stalled edges. Rules and
+# tolerances are unchanged.
+# Re-pinned for D1 (2026-12-26): the vertex distance skips vertices already within
+# the running maximum (docs/evidence/2027-01-01-vertex-upper-bound.md).
+# Re-pinned for PR #1374 (ADR-0006 validator hardening & per-solid cap metadata,
+# merged with main / PR #1421 emitter retry cache & PR #1416 BVH/timeout split):
+# - exact_types.py: add MAX_CHORD_VOLUME_TOL_REL = 0.25 and reject chord_vol_tol_rel >= 1.0 / non-finite.
+# - exact_step_validate.py & exact_step_corpus_run.py: fail Rule 2 on BRepCheck_UnorientableShape and
+#   enforce fail-closed Rule 3 ceiling MAX_CHORD_VOLUME_TOL_REL = 0.25 (plus PR #1421 fallback runner
+#   and PR #1416 BVH indexing, cone/B-spline lower bounds, regex Rule 1 parsing, and timeout/crash split).
+# - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata (plus PR #1421 retry cache).
+# Re-pinned for wave claude-an: wave/split-1379 (#837 refusal codes and seam
+# bridging side attempt) merged with wave/gates-1374 in the emitter.
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
-    "scripts/triage/exact_step_emitter.py": "c8f446eb0f65550db0f1d4ee4ca3763b835dde57e1612f83b7faebed8d6e6aaf",
-    "scripts/triage/exact_step_validate.py": "cc939977bc5d81a1b125229bd2579d8d26ff8533d0f90f9fcc4b22a8ba5da1bf",
-    "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
+    "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
+    "scripts/triage/exact_step_emitter.py": "9a42458b94a4205629ebb319b93ad8969f67ffd9689ac442680a5cbdc0e0eeb2",
+    "scripts/triage/exact_step_validate.py": "4f92246c4042054debd9e65ac19c5e2c9f18350dd422552ed647e2bcb5ca7e57",
+    "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }
 EXPECTED_PARTS = 1381
 EXPECTED_EMITTER = "exact_step_emitter:emit_exact_step"

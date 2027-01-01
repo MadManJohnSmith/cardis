@@ -32,11 +32,13 @@ from __future__ import annotations
 import bisect
 import collections
 import dataclasses
+import heapq
 import itertools
 import math
 import struct
+from typing import Literal
 
-from catpart.geometry import grid, mesh
+from catpart.geometry import e5_tokens, grid, mesh
 
 
 FACE = 0x00
@@ -134,6 +136,8 @@ def decode(data) -> PlanarBodyMesh | None:
 
 def _decode_records(records: dict[int, tuple[int, bytes]]) -> PlanarBodyMesh | None:
     candidates = list(dict.fromkeys(_linked_bodies(records)))
+    if not candidates:
+        candidates = list(dict.fromkeys(_unlinked_bodies(records)))
     if not candidates:
         return None
     max_faces = max(len(face_ids) for _, face_ids in candidates)
@@ -247,6 +251,20 @@ def _decode_body(
                     return None
                 per_face_triangles.append(triangles)
                 continue
+        elif surface_class == SPHERE:
+            sphere = records[surface_id]
+            if _sphere_basis(sphere[1]) is None or not _edges_on_fillet(
+                sphere, loops[0], coordinates, tolerance
+            ):
+                return None
+            patch = _triangulate_fillet_patch(face_id, sphere, loops[0], coordinates)
+            if patch is not None:
+                triangles, inner_points = patch
+                mid_points.update(inner_points)
+                if len(mid_points) > MAX_MID_POINTS:
+                    return None
+                per_face_triangles.append(triangles)
+                continue
         elif surface_class == TORUS:
             cap = _triangulate_torus_cap(
                 face_id, records[surface_id][1], loops[0], coordinates
@@ -263,7 +281,15 @@ def _decode_body(
             plane_basis = _plane_basis(records[surface_id][1])
             if plane_basis is None:
                 return None
-        if surface_class in (CYLINDER, CONE, EXTRUSION, FILLET):
+        if surface_class == CYLINDER and len(loops) > 1:
+            triangles = _triangulate_cylinder_multiloop(
+                records[surface_id][1], loops, coordinates, tolerance
+            )
+            if triangles is None:
+                return None
+            per_face_triangles.append(triangles)
+            continue
+        if surface_class in (CYLINDER, CONE, EXTRUSION, FILLET, SPHERE):
             triangles = _triangulate_cylinder_face(loops[0], coordinates)
             wall = fillet if surface_class == FILLET else records[surface_id]
             if wall[0] == CYLINDER and (
@@ -309,7 +335,7 @@ def _decode_body(
         per_face_triangles.append(triangles)
 
     all_vertex_ids = sorted(coordinates)
-    if len(all_vertex_ids) < 4:
+    if len(all_vertex_ids) + len(mid_points) < 4:
         return None
     vertices = tuple(coordinates[vertex_id] for vertex_id in all_vertex_ids) + tuple(
         mid_points[key] for key in sorted(mid_points)
@@ -368,6 +394,37 @@ def _decode_body(
     )
 
 
+def _valid_body_faces(
+    body_record: tuple[int, bytes],
+    records: dict[int, tuple[int, bytes]],
+) -> tuple[int, ...] | None:
+    """Validate a class-8 body record's face list and tail."""
+    if body_record[0] != BODY:
+        return None
+    body_refs = _references(body_record[1])
+    if body_refs is None:
+        return None
+    face_ids = body_refs[0]
+    tail = body_record[1][body_refs[1] :]
+    # Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
+    # n-face list.
+    tail_count = _reference_token(tail, 0)
+    if (
+        len(face_ids) < 1
+        or len(face_ids) > MAX_FACES
+        or len(set(face_ids)) != len(face_ids)
+        or tail_count is None
+        or tail_count[0] != len(face_ids)
+        or len(tail) - tail_count[1] != 2 * len(face_ids) + 4
+        or tail[tail_count[1] : tail_count[1] + 2] != b"\x01\x00"
+        or any(
+            records.get(face_id, (None, None))[0] != FACE for face_id in face_ids
+        )
+    ):
+        return None
+    return tuple(face_ids)
+
+
 def _linked_bodies(
     records: dict[int, tuple[int, bytes]],
 ) -> list[tuple[int, tuple[int, ...]]]:
@@ -381,30 +438,24 @@ def _linked_bodies(
             continue
         body_id = link_refs[0][0]
         body_record = records.get(body_id)
-        if body_record is None or body_record[0] != BODY:
+        if body_record is None:
             continue
-        body_refs = _references(body_record[1])
-        if body_refs is None:
+        face_ids = _valid_body_faces(body_record, records)
+        if face_ids is None:
             continue
-        face_ids = body_refs[0]
-        tail = body_record[1][body_refs[1] :]
-        # Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
-        # n-face list.
-        tail_count = _reference_token(tail, 0)
-        if (
-            len(face_ids) < 4
-            or len(face_ids) > MAX_FACES
-            or len(set(face_ids)) != len(face_ids)
-            or tail_count is None
-            or tail_count[0] != len(face_ids)
-            or len(tail) - tail_count[1] != 2 * len(face_ids) + 4
-            or tail[tail_count[1] : tail_count[1] + 2] != b"\x01\x00"
-            or any(
-                records.get(face_id, (None, None))[0] != FACE for face_id in face_ids
-            )
-        ):
-            continue
-        candidates.append((body_id, tuple(face_ids)))
+        candidates.append((body_id, face_ids))
+    return candidates
+
+
+def _unlinked_bodies(
+    records: dict[int, tuple[int, bytes]],
+) -> list[tuple[int, tuple[int, ...]]]:
+    """Every class-8 body whose face list fully resolves when no LINK exists."""
+    candidates: list[tuple[int, tuple[int, ...]]] = []
+    for body_id, body_record in records.items():
+        face_ids = _valid_body_faces(body_record, records)
+        if face_ids is not None:
+            candidates.append((body_id, face_ids))
     return candidates
 
 
@@ -440,50 +491,11 @@ def _records_in(data, container) -> dict[int, tuple[int, bytes]] | None:
 
 
 def _reference_token(payload: bytes, offset: int) -> tuple[int, int] | None:
-    if offset >= len(payload):
-        return None
-    tag = payload[offset]
-    if tag >= 0x80:
-        return tag - 0x80, offset + 1
-    if tag == 0x08 and offset + 2 <= len(payload):
-        return payload[offset + 1], offset + 2
-    if tag == 0x10 and offset + 2 <= len(payload):
-        return payload[offset + 1] << 8, offset + 2
-    if tag == 0x18 and offset + 3 <= len(payload):
-        return payload[offset + 1] | payload[offset + 2] << 8, offset + 3
-    if tag == 0x30 and offset + 3 <= len(payload):
-        return (payload[offset + 1] | payload[offset + 2] << 8) << 8, offset + 3
-    if tag == 0x38 and offset + 4 <= len(payload):
-        return (
-            payload[offset + 1] | payload[offset + 2] << 8 | payload[offset + 3] << 16,
-            offset + 4,
-        )
-    if tag == 0x78 and offset + 5 <= len(payload):
-        return (
-            payload[offset + 1]
-            | payload[offset + 2] << 8
-            | payload[offset + 3] << 16
-            | payload[offset + 4] << 24,
-            offset + 5,
-        )
-    return None
+    return e5_tokens.compact(payload, offset, mode=e5_tokens.TagMode.E5_PLANAR)
 
 
 def _references(payload: bytes) -> tuple[list[int], int] | None:
-    parsed_count = _reference_token(payload, 0)
-    if parsed_count is None:
-        return None
-    count, offset = parsed_count
-    if count > len(payload) - offset:
-        return None
-    result = []
-    for _ in range(count):
-        parsed = _reference_token(payload, offset)
-        if parsed is None:
-            return None
-        value, offset = parsed
-        result.append(value)
-    return result, offset
+    return e5_tokens.references(payload, mode=e5_tokens.TagMode.E5_PLANAR)
 
 
 def _parameter_layouts(
@@ -1906,9 +1918,10 @@ def _decode_face(
         CONE,
         EXTRUSION,
         TORUS,
+        SPHERE,
     ):
         return None
-    if surface_record[0] != PLANE and len(loop_ids) != 1:
+    if surface_record[0] not in (PLANE, CYLINDER) and len(loop_ids) != 1:
         return None
 
     loops: list[_Face] = []
@@ -2728,6 +2741,7 @@ def _decode_edge(
             CYLINDER,
             CONE,
             EXTRUSION,
+            SPHERE,
         ):
             continue
         if candidate[0] == PCURVE:
@@ -3303,42 +3317,119 @@ def _ear_clip_narrow(points: list[Vec2]) -> list[tuple[int, int, int]] | None:
     ``_ear_clip`` takes the first ear, so on a strip it fans one rim from a
     corner and is left with the collinear points of the other.
     """
-    remaining = list(range(len(points)))
+    n = len(points)
+    if n < 3:
+        return []
+    order = list(range(n))
     if _signed_area(points) < 0.0:
-        remaining.reverse()
+        order.reverse()
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
+    width_unit = 1e-6 * scale
+
+    prev_idx = [0] * n
+    next_idx = [0] * n
+    rank = [0] * n
+    alive = [True] * n
+    version = [0] * n
+    for pos, vertex in enumerate(order):
+        prev_idx[vertex] = order[(pos - 1) % n]
+        next_idx[vertex] = order[(pos + 1) % n]
+        rank[vertex] = pos
+
+    # The remaining vertices by u, to look up those an ear can reach.
+    by_u = sorted((points[vertex][0], vertex) for vertex in order)
+    heap: list[tuple[int, int, int, int]] = []
+    for vertex in order:
+        a = points[prev_idx[vertex]]
+        b = points[vertex]
+        c = points[next_idx[vertex]]
+        if _orientation(a, b, c) > epsilon:
+            width = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
+            # Equal arc steps differ in the last bits: compare them rounded.
+            heap.append((math.floor(width / width_unit + 0.5), rank[vertex], 0, vertex))
+    heapq.heapify(heap)
+
     triangles: list[tuple[int, int, int]] = []
-    while len(remaining) > 2:
-        ears = []
-        for position in range(len(remaining)):
-            corner = (
-                remaining[position - 1],
-                remaining[position],
-                remaining[(position + 1) % len(remaining)],
-            )
-            a, b, c = (points[vertex] for vertex in corner)
-            if _orientation(a, b, c) > epsilon:
-                width = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
-                # Equal arc steps differ in the last bits: compare them rounded.
-                ears.append(
-                    (math.floor(width / (1e-6 * scale) + 0.5), position, corner)
-                )
-        for _width, position, corner in sorted(ears):
-            a, b, c = (points[vertex] for vertex in corner)
+    remaining_count = n
+    deferred: list[tuple[int, int, int, int]] = []
+    while remaining_count > 2:
+        deferred.clear()
+        chosen: tuple[int, int, int] | None = None
+        while heap:
+            entry = heapq.heappop(heap)
+            _rw, _r, ver, vertex = entry
+            if not alive[vertex] or version[vertex] != ver:
+                continue
+            prev = prev_idx[vertex]
+            foll = next_idx[vertex]
+            a = points[prev]
+            b = points[vertex]
+            c = points[foll]
+            area = _orientation(a, b, c)
+            min_x = min(a[0], b[0], c[0])
+            max_x = max(a[0], b[0], c[0])
+            min_y = min(a[1], b[1], c[1])
+            max_y = max(a[1], b[1], c[1])
+            span = max(max_x - min_x, max_y - min_y)
+            pad = 2.0 * (epsilon / area) * span
+            lo_x = min_x - pad
+            hi_x = max_x + pad
+            lo_y = min_y - pad
+            hi_y = max_y + pad
             # A point on the new diagonal would leave a flat remainder.
-            if not any(
-                vertex not in corner
-                and _orientation(a, b, points[vertex]) >= -epsilon
-                and _orientation(b, c, points[vertex]) >= -epsilon
-                and _orientation(c, a, points[vertex]) >= -epsilon
-                for vertex in remaining
-            ):
-                triangles.append(corner)
-                del remaining[position]
+            blocked = False
+            # Every remaining vertex, not only the reflex ones: a convex one
+            # within ``epsilon`` of the ear's edge blocks it too.
+            for position in range(bisect.bisect_left(by_u, (lo_x, -1)), len(by_u)):
+                x, candidate = by_u[position]
+                if x > hi_x:
+                    break
+                if candidate == prev or candidate == vertex or candidate == foll:
+                    continue
+                p = points[candidate]
+                if p[1] < lo_y or p[1] > hi_y:
+                    continue
+                if (
+                    _orientation(a, b, p) >= -epsilon
+                    and _orientation(b, c, p) >= -epsilon
+                    and _orientation(c, a, p) >= -epsilon
+                ):
+                    blocked = True
+                    break
+            if blocked:
+                deferred.append(entry)
+            else:
+                chosen = (prev, vertex, foll)
                 break
-        else:
+        if chosen is None:
             return None
+        for entry in deferred:
+            heapq.heappush(heap, entry)
+        prev, vertex, foll = chosen
+        triangles.append((prev, vertex, foll))
+        next_idx[prev] = foll
+        prev_idx[foll] = prev
+        alive[vertex] = False
+        del by_u[bisect.bisect_left(by_u, (points[vertex][0], vertex))]
+        remaining_count -= 1
+        if remaining_count > 2:
+            for neighbor in (prev, foll):
+                version[neighbor] += 1
+                a = points[prev_idx[neighbor]]
+                b = points[neighbor]
+                c = points[next_idx[neighbor]]
+                if _orientation(a, b, c) > epsilon:
+                    width = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
+                    heapq.heappush(
+                        heap,
+                        (
+                            math.floor(width / width_unit + 0.5),
+                            rank[neighbor],
+                            version[neighbor],
+                            neighbor,
+                        ),
+                    )
     return triangles
 
 
@@ -3438,7 +3529,133 @@ def _triangulate_cylinder_polygon(
     }
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
-    for _ in range(len(points) * len(points)):
+    # Sweep the triangles in order until a sweep turns nothing, as if all were
+    # looked at each time.  A turn changes only its two triangles and the
+    # answer for those across their sides, so only they are looked at again:
+    # later in this sweep when ahead of it, in the next one otherwise.
+    sweep = list(range(len(triangles)))
+    following: list[int] = []
+    queued = [True] * len(triangles)
+    sweeps = 0
+    while sweep and sweeps < len(points) * len(points):
+        index = heapq.heappop(sweep)
+        queued[index] = False
+        for k in range(3):
+            a, b, c = (triangles[index][(k + step) % 3] for step in range(3))
+            other = owner.get((b, a))
+            if other is None:
+                continue
+            d = next(v for v in triangles[other] if v not in (a, b))
+            if (
+                abs(points[c][0] - points[d][0])
+                >= abs(points[a][0] - points[b][0]) - 1e-9 * scale
+                or _orientation(points[c], points[a], points[d]) <= epsilon
+                or _orientation(points[d], points[b], points[c]) <= epsilon
+            ):
+                continue
+            triangles[index] = [c, a, d]
+            triangles[other] = [d, b, c]
+            del owner[(a, b)], owner[(b, a)]
+            for owned, triangle in ((index, (c, a, d)), (other, (d, b, c))):
+                for step in range(3):
+                    owner[(triangle[step], triangle[(step + 1) % 3])] = owned
+            across = (owner.get((q, p)) for p, q in ((c, a), (a, d), (d, b), (b, c)))
+            for touched in (index, other, *across):
+                if touched is not None and not queued[touched]:
+                    queued[touched] = True
+                    heapq.heappush(sweep if touched > index else following, touched)
+            break
+        if not sweep:
+            sweep, following = following, sweep
+            sweeps += 1
+    for triangle in triangles:
+        along = [points[vertex][0] for vertex in triangle]
+        if max(along) - min(along) > 2.0 * _ARC_STEP_RAD * radius * (1.0 + 1e-9):
+            return None
+    return [(keys[a], keys[b], keys[c]) for a, b, c in triangles]
+
+
+def _triangulate_cylinder_multiloop(
+    payload: bytes,
+    loops: tuple[_Face, ...],
+    coordinates: dict[int, Vec3],
+    tolerance: float,
+) -> list[tuple[tuple[str, int, int], ...]] | None:
+    """Triangulate a multi-loop cylinder face (outer boundary + holes) in (u, v)."""
+    basis = _cylinder_basis(payload)
+    if basis is None or len(loops) < 2:
+        return None
+    origin, u_axis, v_axis, radius = basis[:4]
+    w_axis = (
+        u_axis[1] * v_axis[2] - u_axis[2] * v_axis[1],
+        u_axis[2] * v_axis[0] - u_axis[0] * v_axis[2],
+        u_axis[0] * v_axis[1] - u_axis[1] * v_axis[0],
+    )
+    period = 2.0 * math.pi * radius
+    projected: list[tuple[list[tuple[str, int, int]], list[Vec2], float]] = []
+    for loop in loops:
+        sequence = _loop_sequence(loop, coordinates)
+        if sequence is None:
+            return None
+        keys, points3 = sequence
+        points: list[Vec2] = []
+        for point in (*points3, points3[0]):
+            relative = tuple(point[i] - origin[i] for i in range(3))
+            x = sum(relative[i] * u_axis[i] for i in range(3))
+            y = sum(relative[i] * v_axis[i] for i in range(3))
+            if abs(math.hypot(x, y) - radius) > tolerance:
+                return None
+            u = radius * math.atan2(y, x)
+            if points:
+                u = _unwrap(u, points[-1][0], period)
+            points.append((u, sum(relative[i] * w_axis[i] for i in range(3))))
+        closing = points.pop()
+        if abs(closing[0] - points[0][0]) > radius or not _is_simple_polygon2d(points):
+            return None
+        projected.append((keys, points, abs(_signed_area(points))))
+
+    ordered = sorted(projected, key=lambda polygon: -polygon[2])
+    outer_points = ordered[0][1]
+    outer_u_mid = 0.5 * (
+        min(point[0] for point in outer_points) + max(point[0] for point in outer_points)
+    )
+    first_u, first_v = outer_points[0]
+
+    polygons: list[tuple[list[tuple[str, int, int]], list[Vec2], float]] = []
+    all_keys: list[tuple[str, int, int]] = []
+    all_points: list[Vec2] = []
+    key_index: dict[tuple[str, int, int], int] = {}
+    for index, (keys, points, area) in enumerate(ordered):
+        if index == 0:
+            shift = 0.0
+        else:
+            hole_u_mid = 0.5 * (
+                min(point[0] for point in points) + max(point[0] for point in points)
+            )
+            shift = round((outer_u_mid - hole_u_mid) / period) * period
+        shifted = [(u + shift - first_u, v - first_v) for u, v in points]
+        polygons.append((keys, shifted, area))
+        for key, uv in zip(keys, shifted, strict=True):
+            if key in key_index:
+                return None
+            key_index[key] = len(all_keys)
+            all_keys.append(key)
+            all_points.append(uv)
+
+    triangulated = _triangulate_loops(polygons)  # type: ignore[arg-type]
+    if triangulated is None:
+        return None
+    triangles = [[key_index[a], key_index[b], key_index[c]] for a, b, c in triangulated]
+    owner: dict[tuple[int, int], int] = {}
+    for index, triangle in enumerate(triangles):
+        for k in range(3):
+            edge = (triangle[k], triangle[(k + 1) % 3])
+            if edge in owner:
+                return None
+            owner[edge] = index
+    scale = max(1.0, *(abs(value) for point in all_points for value in point))
+    epsilon = 1e-9 * scale * scale
+    for _ in range(len(all_points) * len(all_points)):
         turned = False
         for index in range(len(triangles)):
             for k in range(3):
@@ -3448,10 +3665,10 @@ def _triangulate_cylinder_polygon(
                     continue
                 d = next(v for v in triangles[other] if v not in (a, b))
                 if (
-                    abs(points[c][0] - points[d][0])
-                    >= abs(points[a][0] - points[b][0]) - 1e-9 * scale
-                    or _orientation(points[c], points[a], points[d]) <= epsilon
-                    or _orientation(points[d], points[b], points[c]) <= epsilon
+                    abs(all_points[c][0] - all_points[d][0])
+                    >= abs(all_points[a][0] - all_points[b][0]) - 1e-9 * scale
+                    or _orientation(all_points[c], all_points[a], all_points[d]) <= epsilon
+                    or _orientation(all_points[d], all_points[b], all_points[c]) <= epsilon
                 ):
                     continue
                 triangles[index] = [c, a, d]
@@ -3465,10 +3682,10 @@ def _triangulate_cylinder_polygon(
         if not turned:
             break
     for triangle in triangles:
-        along = [points[vertex][0] for vertex in triangle]
+        along = [all_points[vertex][0] for vertex in triangle]
         if max(along) - min(along) > 2.0 * _ARC_STEP_RAD * radius * (1.0 + 1e-9):
             return None
-    return [(keys[a], keys[b], keys[c]) for a, b, c in triangles]
+    return [(all_keys[a], all_keys[b], all_keys[c]) for a, b, c in triangles]
 
 
 def _ball_centre(
@@ -3945,6 +4162,7 @@ def _triangulate_loops(
             hole_polygons,
             hole_ids,
             hole_points,
+            "midpoint",
         )
         if merged is None:
             return _triangulate_loops_visible(ordered)
@@ -4003,19 +4221,59 @@ def _reproduces_area(
     )
 
 
-def _bridge_hole_visible(
+def _triangulate_loops_visible(
+    ordered: list[tuple[list[int], list[Vec2], float]],
+) -> list[tuple[int, int, int]] | None:
+    """Fallback: bridge the holes rightmost-first, then ear clip."""
+    outer_ids, outer_points, _ = ordered[0]
+    holes = ordered[1:]
+    if _signed_area(outer_points) < 0.0:
+        outer_ids = outer_ids[::-1]
+        outer_points = outer_points[::-1]
+    remaining = sorted(
+        holes,
+        key=lambda polygon: -max(point[0] for point in polygon[1]),
+    )
+    remaining_points = [points for _, points, _ in remaining]
+    merged_ids = list(outer_ids)
+    merged_points = list(outer_points)
+    for index, (hole_ids, hole_points, _) in enumerate(remaining):
+        if _signed_area(hole_points) > 0.0:
+            hole_ids = hole_ids[::-1]
+            hole_points = hole_points[::-1]
+        merged = _bridge_hole(
+            merged_ids,
+            merged_points,
+            outer_points,
+            remaining_points[index + 1 :],
+            hole_ids,
+            hole_points,
+            "visible",
+        )
+        if merged is None:
+            return None
+        merged_ids, merged_points = merged
+    triangles = _ear_clip(merged_points, merged_ids)
+    if triangles is None or not _reproduces_area(triangles, ordered):
+        return None
+    return triangles
+
+
+def _bridge_hole(
     merged_ids: list[int],
     merged_points: list[Vec2],
     outer_points: list[Vec2],
-    remaining_holes: list[list[Vec2]],
+    obstacle_holes: list[list[Vec2]],
     hole_ids: list[int],
     hole_points: list[Vec2],
+    obstacle_mode: Literal["midpoint", "visible"],
 ) -> tuple[list[int], list[Vec2]] | None:
-    """Bridge one hole at its rightmost vertex to a mutually visible vertex.
+    """Splice one clockwise hole into the merged polygon by a bridge.
 
-    Unlike :func:`_bridge_hole` the segment is tested against every hole not
-    merged yet, so a bridge never crosses a hole. Only used when the present
-    path returns no triangulation.
+    ``obstacle_mode`` selects how ``obstacle_holes`` are checked:
+    ``"midpoint"`` rejects bridges whose midpoint lies inside any obstacle
+    hole, while ``"visible"`` rejects bridges that cross an edge or touch a
+    vertex of any remaining hole.
     """
     hole_start = max(
         range(len(hole_points)),
@@ -4047,115 +4305,29 @@ def _bridge_hole_visible(
             continue
         if _segment_blocked(hole_point, bridge_point, hole_points, hole_start):
             continue
-        blocked = False
-        for hole in remaining_holes:
-            if any(
-                _segments_cross(
-                    hole_point,
-                    bridge_point,
-                    hole[index],
-                    hole[(index + 1) % len(hole)],
+        if obstacle_mode == "midpoint":
+            blocked = any(_point_in_polygon(midpoint, hole) for hole in obstacle_holes)
+        elif obstacle_mode == "visible":
+            blocked = any(
+                any(
+                    _segments_cross(
+                        hole_point,
+                        bridge_point,
+                        hole[index],
+                        hole[(index + 1) % len(hole)],
+                    )
+                    for index in range(len(hole))
                 )
-                for index in range(len(hole))
-            ) or any(
-                _point_on_segment(point, hole_point, bridge_point)
-                for point in hole
-                if point not in (hole_point, bridge_point)
-            ):
-                blocked = True
-                break
+                or any(
+                    _point_on_segment(point, hole_point, bridge_point)
+                    for point in hole
+                    if point not in (hole_point, bridge_point)
+                )
+                for hole in obstacle_holes
+            )
+        else:
+            raise ValueError(f"Unknown obstacle mode: {obstacle_mode!r}")
         if blocked:
-            continue
-        return (
-            merged_ids[: bridge_index + 1]
-            + rotated_ids
-            + [rotated_ids[0], merged_ids[bridge_index]]
-            + merged_ids[bridge_index + 1 :],
-            merged_points[: bridge_index + 1]
-            + rotated_points
-            + [hole_point, bridge_point]
-            + merged_points[bridge_index + 1 :],
-        )
-    return None
-
-
-def _triangulate_loops_visible(
-    ordered: list[tuple[list[int], list[Vec2], float]],
-) -> list[tuple[int, int, int]] | None:
-    """Fallback: bridge the holes rightmost-first, then ear clip."""
-    outer_ids, outer_points, _ = ordered[0]
-    holes = ordered[1:]
-    if _signed_area(outer_points) < 0.0:
-        outer_ids = outer_ids[::-1]
-        outer_points = outer_points[::-1]
-    remaining = sorted(
-        holes,
-        key=lambda polygon: -max(point[0] for point in polygon[1]),
-    )
-    merged_ids = list(outer_ids)
-    merged_points = list(outer_points)
-    while remaining:
-        hole_ids, hole_points, _ = remaining.pop(0)
-        if _signed_area(hole_points) > 0.0:
-            hole_ids = hole_ids[::-1]
-            hole_points = hole_points[::-1]
-        merged = _bridge_hole_visible(
-            merged_ids,
-            merged_points,
-            outer_points,
-            [points for _, points, _ in remaining],
-            hole_ids,
-            hole_points,
-        )
-        if merged is None:
-            return None
-        merged_ids, merged_points = merged
-    triangles = _ear_clip(merged_points, merged_ids)
-    if triangles is None or not _reproduces_area(triangles, ordered):
-        return None
-    return triangles
-
-
-def _bridge_hole(
-    merged_ids: list[int],
-    merged_points: list[Vec2],
-    outer_points: list[Vec2],
-    hole_polygons: list[list[Vec2]],
-    hole_ids: list[int],
-    hole_points: list[Vec2],
-) -> tuple[list[int], list[Vec2]] | None:
-    """Splice one clockwise hole into the merged polygon by a bridge."""
-    hole_start = max(
-        range(len(hole_points)),
-        key=lambda index: (hole_points[index][0], hole_points[index][1]),
-    )
-    hole_point = hole_points[hole_start]
-    rotated_ids = [
-        hole_ids[(hole_start + i) % len(hole_ids)] for i in range(len(hole_ids))
-    ]
-    rotated_points = [
-        hole_points[(hole_start + i) % len(hole_points)]
-        for i in range(len(hole_points))
-    ]
-    candidates = sorted(
-        range(len(merged_points)),
-        key=lambda index: math.dist(merged_points[index], hole_point),
-    )
-    for bridge_index in candidates:
-        bridge_point = merged_points[bridge_index]
-        if bridge_point == hole_point:
-            continue
-        midpoint = (
-            (hole_point[0] + bridge_point[0]) / 2.0,
-            (hole_point[1] + bridge_point[1]) / 2.0,
-        )
-        if not _point_in_polygon(midpoint, outer_points):
-            continue
-        if any(_point_in_polygon(midpoint, hole) for hole in hole_polygons):
-            continue
-        if _segment_blocked(hole_point, bridge_point, merged_points, bridge_index):
-            continue
-        if _segment_blocked(hole_point, bridge_point, hole_points, hole_start):
             continue
         return (
             merged_ids[: bridge_index + 1]
@@ -4200,8 +4372,6 @@ def _ear_clip(
     when no rotation cleans up.
     """
     result = _ear_clip_once(points, vertex_ids)
-    if result is None:
-        return None
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
     point_by_id = dict(zip(vertex_ids, points, strict=True))
@@ -4212,23 +4382,41 @@ def _ear_clip(
             for a, b, c in triangles
         )
 
-    if clean(result):
+    if result is not None and clean(result):
         return result
-    for rotation in range(1, len(points)):
-        rotated = _ear_clip_once(
-            points[rotation:] + points[:rotation],
-            vertex_ids[rotation:] + vertex_ids[:rotation],
-        )
-        if rotated is not None and clean(rotated):
-            return rotated
+    n = len(points)
+    min_x = min(p[0] for p in points)
+    max_x = max(p[0] for p in points)
+    min_y = min(p[1] for p in points)
+    max_y = max(p[1] for p in points)
+    # Only a first scan that succeeded can be returned without rotating.
+    for i in range(n) if result is not None else ():
+        a = points[i]
+        b = points[(i + 1) % n]
+        dx = b[0] - a[0]
+        dy = b[1] - a[1]
+        best_x = min_x if dy >= 0.0 else max_x
+        best_y = max_y if dx >= 0.0 else min_y
+        if dx * (best_y - a[1]) - dy * (best_x - a[0]) <= epsilon:
+            return result
+    for rotation in range(1, n):
+        rotated = _ear_clip_once(points, vertex_ids, rotation)
+        if rotated is not None:
+            if clean(rotated):
+                return rotated
+            if result is None:
+                result = rotated
     return result
 
 
 def _ear_clip_once(
-    points: list[Vec2], vertex_ids: list[int]
+    points: list[Vec2],
+    vertex_ids: list[int],
+    start_offset: int = 0,
 ) -> list[tuple[int, int, int]] | None:
-    remaining = list(range(len(points)))
-    triangles: list[tuple[int, int, int]] = []
+    n = len(points)
+    if n < 3:
+        return None
     # Ears must clear the same collinearity threshold as the convex
     # test: writer noise can make a collinear intermediate vertex
     # look like a sliver ear (measured on Jack_Branch_3 face 1758),
@@ -4236,50 +4424,89 @@ def _ear_clip_once(
     # clipping the neighbouring corner first.
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
+
+    prev_idx = [(i - 1) % n for i in range(n)]
+    next_idx = [(i + 1) % n for i in range(n)]
+    alive = [True] * n
+    reflex: set[int] = {
+        i
+        for i in range(n)
+        if _orientation(points[prev_idx[i]], points[i], points[next_idx[i]]) <= epsilon
+    }
+
+    head = start_offset % n
+    remaining_count = n
+    triangles: list[tuple[int, int, int]] = []
     guard = 0
-    while len(remaining) > 3:
+    while remaining_count > 3:
         guard += 1
-        if guard > len(points) * len(points) + 16:
+        if guard > n * n + 16:
             return None
         clipped = False
-        for position in range(len(remaining)):
-            previous = remaining[position - 1]
-            current = remaining[position]
-            following = remaining[(position + 1) % len(remaining)]
-            if (
-                _orientation(points[previous], points[current], points[following])
-                <= epsilon
-            ):
+        current = head
+        for _ in range(remaining_count):
+            previous = prev_idx[current]
+            following = next_idx[current]
+            a = points[previous]
+            b = points[current]
+            c = points[following]
+            if _orientation(a, b, c) <= epsilon:
+                current = following
                 continue
-            if any(
-                index not in (previous, current, following)
-                and _orientation(points[previous], points[current], points[index]) > 0.0
-                and _orientation(points[current], points[following], points[index])
-                > 0.0
-                and _orientation(points[following], points[previous], points[index])
-                > 0.0
-                for index in remaining
-            ):
+            min_x = min(a[0], b[0], c[0])
+            max_x = max(a[0], b[0], c[0])
+            min_y = min(a[1], b[1], c[1])
+            max_y = max(a[1], b[1], c[1])
+            blocked = False
+            for index in reflex:
+                if index == previous or index == current or index == following:
+                    continue
+                p = points[index]
+                if p[0] < min_x or p[0] > max_x or p[1] < min_y or p[1] > max_y:
+                    continue
+                if (
+                    _orientation(a, b, p) > 0.0
+                    and _orientation(b, c, p) > 0.0
+                    and _orientation(c, a, p) > 0.0
+                ):
+                    blocked = True
+                    break
+            if blocked:
+                current = following
                 continue
             triangles.append(
                 (vertex_ids[previous], vertex_ids[current], vertex_ids[following])
             )
-            del remaining[position]
+            next_idx[previous] = following
+            prev_idx[following] = previous
+            alive[current] = False
+            reflex.discard(current)
+            if current == head:
+                head = following
+            remaining_count -= 1
+            for neighbor in (previous, following):
+                if (
+                    _orientation(
+                        points[prev_idx[neighbor]],
+                        points[neighbor],
+                        points[next_idx[neighbor]],
+                    )
+                    <= epsilon
+                ):
+                    reflex.add(neighbor)
+                else:
+                    reflex.discard(neighbor)
             clipped = True
             break
         if not clipped:
             return None
-    triangles.append(
-        (
-            vertex_ids[remaining[0]],
-            vertex_ids[remaining[1]],
-            vertex_ids[remaining[2]],
-        )
-    )
-    if (
-        _orientation(points[remaining[0]], points[remaining[1]], points[remaining[2]])
-        <= 0.0
-    ):
+    if remaining_count < 3 or not alive[head]:
+        return None
+    i0 = head
+    i1 = next_idx[i0]
+    i2 = next_idx[i1]
+    triangles.append((vertex_ids[i0], vertex_ids[i1], vertex_ids[i2]))
+    if _orientation(points[i0], points[i1], points[i2]) <= 0.0:
         return None
     return triangles
 

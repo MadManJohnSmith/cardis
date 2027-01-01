@@ -85,6 +85,10 @@ MAX_VERTEX_DIST_MM = 1e-3  # metric-constant: ADR-0006
 #: Rule 3: relative volume tolerance for all-planar solids.
 PLANE_VOLUME_TOL_REL = 1e-6  # metric-constant: ADR-0006
 
+#: Rule 3: upper ceiling on the declared chord-height relative volume tolerance.
+#: A tolerance >= 1.0 is vacuous; calibrated on Dev where max valid error is 0.222.
+MAX_CHORD_VOLUME_TOL_REL = 0.25  # metric-constant: ADR-0006
+
 #: ``ADVANCED_FACE`` provenance name.  The id and the numeric tokens are
 #: ASCII-only and the pattern is anchored with ``\Z`` (not ``$``, which
 #: also matches before a trailing newline).  The tokens themselves are
@@ -986,6 +990,7 @@ class _FaceProbe:
     __slots__ = (
         "face", "box", "kind", "params", "cost", "edges", "edge_boxes",
         "accel", "surface_analysis", "uv_bounds", "tolerance", "sub_boxes",
+        "last_uv",
     )
 
     def __init__(
@@ -1014,6 +1019,58 @@ class _FaceProbe:
         self.uv_bounds = uv_bounds
         self.tolerance = tolerance
         self.sub_boxes = sub_boxes
+        self.last_uv: Any = None
+
+    def upper_bound(self, point: tuple[float, float, float]) -> float:
+        """Distance to one point of this face, or ``inf`` when none is known.
+
+        A warm-started local projection gives a point of the surface; it counts
+        only if it is inside the trim, so its distance bounds the face distance
+        from above.
+        """
+        from OCP.BRep import BRep_Tool
+        from OCP.BRepClass import BRepClass_FaceClassifier
+        from OCP.BRepTools import BRepTools
+        from OCP.gp import gp_Pnt, gp_Pnt2d
+        from OCP.ShapeAnalysis import ShapeAnalysis_Surface
+        from OCP.TopAbs import TopAbs_IN
+
+        if self.surface_analysis is None:
+            try:
+                self.surface_analysis = ShapeAnalysis_Surface(
+                    BRep_Tool.Surface_s(self.face)
+                )
+                self.uv_bounds = BRepTools.UVBounds_s(self.face)
+                self.tolerance = BRep_Tool.Tolerance_s(self.face)
+            except Exception:  # noqa: BLE001 - the shortcut is optional
+                return math.inf
+        target = gp_Pnt(*point)
+        if self.last_uv is None:
+            uv = self.surface_analysis.ValueOfUV(target, self.tolerance)
+        else:
+            uv = self.surface_analysis.NextValueOfUV(
+                self.last_uv, target, self.tolerance
+            )
+        self.last_uv = uv
+        u, v = uv.X(), uv.Y()
+        surface = self.surface_analysis.Surface()
+        distance = surface.Value(u, v).Distance(target)
+        if distance > MAX_VERTEX_DIST_MM:
+            uv = self.surface_analysis.ValueOfUV(target, self.tolerance)
+            self.last_uv = uv
+            u, v = uv.X(), uv.Y()
+            distance = surface.Value(u, v).Distance(target)
+        if distance > MAX_VERTEX_DIST_MM:
+            return math.inf
+        u0, u1, v0, v1 = self.uv_bounds
+        if surface.IsUPeriodic() and surface.UPeriod() > 0.0:
+            u = _into_range(u, u0, u1, surface.UPeriod())
+        if surface.IsVPeriodic() and surface.VPeriod() > 0.0:
+            v = _into_range(v, v0, v1, surface.VPeriod())
+        classifier = BRepClass_FaceClassifier(
+            self.face, gp_Pnt2d(u, v), self.tolerance, True
+        )
+        return distance if classifier.State() == TopAbs_IN else math.inf
 
     def lower_bound(self, point: tuple[float, float, float]) -> float:
         lower = _point_to_aabb_lower_bound(point, self.box) - _BND_BOX_SAFETY_MM
@@ -1397,8 +1454,27 @@ def _max_vertex_face_distance(
     def _cost(index: int) -> int:
         return probes[index].cost
 
+    # A vertex known to be within the running maximum cannot raise it, so its
+    # exact distance is not needed.  B-spline queries are the slow ones: bound
+    # each vertex near one from above, and take the largest bounds first.
+    splines = [probe for probe in probes if probe.kind == 6]
+    upper: dict[tuple[float, float, float], float] = {}
+    if splines:
+        for coord, _ in ordered:
+            bound = math.inf
+            for probe in splines:
+                if probe.lower_bound(coord) <= MAX_VERTEX_DIST_MM:
+                    try:
+                        bound = min(bound, probe.upper_bound(coord))
+                    except Exception:  # noqa: BLE001 - the shortcut is optional
+                        pass
+            upper[coord] = bound
+        ordered = sorted(ordered, key=lambda item: -upper[item[0]])
+
     for coord, first_index in ordered:
         try:
+            if upper.get(coord, math.inf) <= worst:
+                continue
             vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*coord)).Vertex()
             if bvh is None:
                 lower_bounds = [probe.lower_bound(coord) for probe in probes]
@@ -1482,6 +1558,49 @@ def _signed_mesh_volume_mm3(
     return signed / 6.0
 
 
+def _split_loose_sheets(
+    vertices: list[list[float]], triangles: list[list[int]]
+) -> tuple[list[list[int]], int]:
+    """Triangles of the closed shells, and how many loose open sheets were left out.
+
+    Owner decision D2 (2026-12-26): Rule 3 counts the volume of closed shells
+    only.  A sheet is an edge-connected component with an edge used by one
+    triangle; points with equal coordinates are one point.  A mesh with no
+    closed shell is returned unchanged.  The vertex-distance check does not
+    use this and still measures every vertex.
+    """
+    point: dict[tuple[float, ...], int] = {}
+    keys = []
+    for triangle in triangles:
+        keys.append(
+            [
+                point.setdefault(tuple(vertices[int(i)]), len(point))
+                for i in triangle
+            ]
+        )
+    parent = list(range(len(keys)))
+
+    def find(item: int) -> int:
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    edges: dict[tuple[int, int], list[int]] = {}
+    for index, (a, b, c) in enumerate(keys):
+        for u, v in ((a, b), (b, c), (c, a)):
+            if u != v:
+                edges.setdefault((u, v) if u < v else (v, u), []).append(index)
+    for users in edges.values():
+        for other in users[1:]:
+            parent[find(other)] = find(users[0])
+    open_roots = {find(users[0]) for users in edges.values() if len(users) == 1}
+    closed = [t for i, t in enumerate(triangles) if find(i) not in open_roots]
+    if not closed:
+        return triangles, 0
+    return closed, len(open_roots)
+
+
 def _effective_mesh_volume_mm3(
     mesh_volume_mm3: float | None,
     vertices: list[list[float]] | None,
@@ -1496,7 +1615,9 @@ def _effective_mesh_volume_mm3(
     if mesh_volume_mm3 is not None:
         return mesh_volume_mm3
     if triangles and vertices:
-        return _signed_mesh_volume_mm3(vertices, triangles)
+        return _signed_mesh_volume_mm3(
+            vertices, _split_loose_sheets(vertices, triangles)[0]
+        )
     return None
 
 
@@ -2274,12 +2395,27 @@ def validate_exact_step(
         and volume_mm3 is not None
         and volume_mm3 > 0
         and all(v > 0 for v in per_solid)
+        and "BRepCheck_UnorientableShape" not in statuses
     )
 
     # Rule 3 thresholds: exact planar tolerance for all-planar solids,
-    # declared chord tolerance when any curved surface is present.
+    # declared chord tolerance (capped at MAX_CHORD_VOLUME_TOL_REL) when
+    # any curved surface is present.  Non-finite, non-positive, or >= 1.0
+    # declared tolerances fail closed.
     all_planar = set(rule1.by_surface) <= {"PLANE"}
-    volume_tol = PLANE_VOLUME_TOL_REL if all_planar else chord_tol
+    volume_tol: float | None
+    if all_planar:
+        volume_tol = PLANE_VOLUME_TOL_REL
+    elif (
+        isinstance(chord_tol, bool)
+        or not isinstance(chord_tol, (int, float))
+        or not math.isfinite(chord_tol)
+        or chord_tol <= 0.0
+        or chord_tol >= 1.0
+    ):
+        volume_tol = None
+    else:
+        volume_tol = min(float(chord_tol), MAX_CHORD_VOLUME_TOL_REL)
     mesh_volume = resp.get("mesh_volume_mm3")
     max_dist = resp.get("max_vertex_dist_mm")
 
@@ -2296,7 +2432,8 @@ def validate_exact_step(
     rel_volume_err = None
     if require_volume:
         if (
-            mesh_volume is None
+            volume_tol is None
+            or mesh_volume is None
             or not math.isfinite(mesh_volume)
             or mesh_volume <= 0.0
             or volume_mm3 is None

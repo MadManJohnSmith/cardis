@@ -127,6 +127,7 @@ _FALLBACK_SURFACE_PROVENANCES = frozenset({"decoded", "fitted"})
 #: Rule 3 thresholds (cp-00 exact values).
 _FALLBACK_MAX_VERTEX_DIST_MM = 1e-3
 _FALLBACK_PLANE_VOLUME_TOL_REL = 1e-6
+_FALLBACK_MAX_CHORD_VOLUME_TOL_REL = 0.25
 
 #: Default dedicated OCCT venv interpreter (cp-00 preflight).
 DEFAULT_OCC_PYTHON = Path.home() / ".local" / "share" / "catpart-occ" / "bin" / "python"
@@ -357,6 +358,19 @@ def _signed_mesh_volume_mm3(
     return total / 6.0
 
 
+def _rule3_mesh_volume_mm3(
+    vertices: list[list[float]], triangles: list[list[int]]
+) -> tuple[float | None, int]:
+    """Volume Rule 3 compares, and the loose open sheets left out of it (D2)."""
+    module = _load_validator_module()
+    split = getattr(module, "_split_loose_sheets", None)
+    omitted = 0
+    if split is not None:
+        _signed_mesh_volume_mm3(vertices, triangles)  # same index errors
+        triangles, omitted = split(vertices, triangles)
+    return _signed_mesh_volume_mm3(vertices, triangles), omitted
+
+
 # ---------------------------------------------------------------------------
 # Per-part validation metric (delegation to cp-00, or fallback)
 # ---------------------------------------------------------------------------
@@ -546,13 +560,21 @@ def _fallback_metric(
         and volume_mm3 is not None
         and volume_mm3 > 0
         and all(volume is not None and volume > 0 for volume in per_solid)
+        and "BRepCheck_UnorientableShape" not in statuses
     )
 
     all_planar = set(by_surface) <= {"PLANE"}
-    declared = _json_num(getattr(export, "chord_vol_tol_rel", None))
-    volume_tol = (
-        _FALLBACK_PLANE_VOLUME_TOL_REL if all_planar else (declared or 1e-4)
-    )
+    raw_declared = getattr(export, "chord_vol_tol_rel", None)
+    if all_planar:
+        volume_tol: float | None = _FALLBACK_PLANE_VOLUME_TOL_REL
+    elif raw_declared is None:
+        volume_tol = 1e-4
+    else:
+        declared = _json_num(raw_declared)
+        if declared is None or declared <= 0.0 or declared >= 1.0:
+            volume_tol = None
+        else:
+            volume_tol = min(declared, _FALLBACK_MAX_CHORD_VOLUME_TOL_REL)
     require_volume = (
         not allow_missing_rule3
         or mesh_volume_mm3 is not None
@@ -562,7 +584,8 @@ def _fallback_metric(
     rel_volume_err = None
     if require_volume:
         if (
-            mesh_volume is None
+            volume_tol is None
+            or mesh_volume is None
             or not math.isfinite(mesh_volume)
             or mesh_volume <= 0.0
             or volume_mm3 is None
@@ -828,15 +851,16 @@ def _process_part(
         return row
 
     try:
-        mesh_volume = (
-            _signed_mesh_volume_mm3(vertices, triangles)
+        mesh_volume, open_sheets = (
+            _rule3_mesh_volume_mm3(vertices, triangles)
             if vertices is not None and triangles is not None
-            else None
+            else (None, 0)
         )
     except Exception as exc:  # noqa: BLE001
         row["refusal"] = f"mesh volume: {type(exc).__name__}: {exc}"
         return row
     row["mesh_volume_mm3"] = _json_num(mesh_volume)
+    row["open_sheets_omitted"] = open_sheets
 
     declared_tol = _json_num(getattr(export, "chord_vol_tol_rel", None))
     chord_tol = declared_tol if declared_tol and declared_tol > 0.0 else 1e-4
@@ -891,10 +915,10 @@ def _process_part(
                 fb_step_path.write_text(fb_step_text, encoding="utf-8")
                 fb_verts = fb_vertices if fb_vertices is not None else vertices
                 fb_tris = fb_triangles if fb_triangles is not None else triangles
-                fb_mesh_volume = (
-                    _signed_mesh_volume_mm3(fb_verts, fb_tris)
+                fb_mesh_volume, fb_open_sheets = (
+                    _rule3_mesh_volume_mm3(fb_verts, fb_tris)
                     if fb_verts is not None and fb_tris is not None
-                    else mesh_volume
+                    else (mesh_volume, open_sheets)
                 )
                 fb_declared_tol = _json_num(
                     getattr(fb_export, "chord_vol_tol_rel", None)
@@ -934,6 +958,7 @@ def _process_part(
                 row["n_faces"] = len(fb_faces)
                 row["by_surface"], row["by_provenance"] = _counts_from_faces(fb_faces)
                 row["mesh_volume_mm3"] = _json_num(fb_mesh_volume)
+                row["open_sheets_omitted"] = fb_open_sheets
                 row["emit_ms"] = round((row["emit_ms"] or 0.0) + fb_emit_ms, 3)
                 metric = fb_metric
 

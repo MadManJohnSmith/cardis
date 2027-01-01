@@ -205,11 +205,34 @@ pub fn block_name(data: &[u8], blk: usize) -> (String, bool) {
     (ascii_replace(name), true)
 }
 
+#[cfg(test)]
+thread_local! {
+    static VALID_BLOCKS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_valid_blocks_calls() {
+    VALID_BLOCKS_CALLS.with(|calls| calls.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn valid_blocks_calls() -> usize {
+    VALID_BLOCKS_CALLS.with(std::cell::Cell::get)
+}
+
 /// (start, name) of every storage block whose name field parses — the
 /// twin's :func:`catpart.geometry.store.valid_blocks`. The ``o - 2``
 /// BLOCK_TAG lookback reproduces the twin's negative-slice semantics
 /// for ``o < 2`` (the slice is empty there, so no shift).
+///
+/// The returned offsets are strictly increasing: ``STORAGE_WORD`` is
+/// 18 bytes with no self-overlap, so consecutive ``find_all`` hits
+/// differ by at least 18 bytes and a 2-byte ``BLOCK_TAG`` lookback
+/// cannot reorder or collide adjacent blocks.
 pub fn valid_blocks(data: &[u8]) -> Vec<(usize, String)> {
+    #[cfg(test)]
+    VALID_BLOCKS_CALLS.with(|calls| calls.set(calls.get() + 1));
+
     let mut out = Vec::new();
     for o in find_all(data, STORAGE_WORD, 0, data.len()) {
         let blk = if o >= 2 && data[o - 2..o] == BLOCK_TAG[..] {
@@ -229,16 +252,20 @@ pub fn valid_blocks(data: &[u8]) -> Vec<(usize, String)> {
 /// the twin's :func:`catpart.geometry.store.probe_region`. ``nxt`` is
 /// the first later block in ``blocks`` order (the twin's
 /// ``next(...)``), not a minimum over names.
+///
+/// ``blocks`` is sorted by ascending offset (as returned by
+/// [`valid_blocks`]), so the first block strictly past ``blk`` is
+/// found in ``O(log B)`` time without heap allocation.
 pub fn probe_region(blk: usize, blocks: &[(usize, String)], d8_outer: usize, size: usize) -> usize {
-    let nxt = blocks.iter().find(|(b, _)| *b > blk).map(|(b, _)| *b);
-    let mut ends = vec![size];
-    if let Some(nxt) = nxt {
-        ends.push(nxt);
+    let mut end = size;
+    let idx = blocks.partition_point(|(b, _)| *b <= blk);
+    if let Some(&(nxt, _)) = blocks.get(idx) {
+        end = end.min(nxt);
     }
     if d8_outer > blk {
-        ends.push(d8_outer);
+        end = end.min(d8_outer);
     }
-    *ends.iter().min().unwrap()
+    end
 }
 
 /// Structural trailer laws of a nested catalog tail (G1 N6) — the
@@ -315,15 +342,21 @@ fn relaxed_tail_span(
     cb: usize,
     container: &'static str,
 ) -> Option<StoreSpan> {
-    let k = j + d8n - cb;
+    let body_lo = j.checked_add(HEADER_LEN)?;
+    if cb < body_lo {
+        return None;
+    }
+    let expected_cb = j.checked_add(d8n)?;
+    let k = expected_cb.checked_sub(cb)?;
     if k > 0 {
-        let tail = slice_clamped(data, cb, cb + d12n);
+        let overshoot_end = cb.checked_add(d12n)?;
+        let tail = slice_clamped(data, cb, overshoot_end);
         if validate_catalog_tail(tail) {
             return Some(StoreSpan {
                 block_start: blk,
                 origin: j,
                 origin_kind: ORIGIN_KIND_HEADER,
-                body_lo: j + HEADER_LEN,
+                body_lo,
                 body_hi: cb,
                 catalog_len: d12n,
                 container,
@@ -331,7 +364,8 @@ fn relaxed_tail_span(
             });
         }
     }
-    let ship_tail = slice_clamped(data, cb, j + d8n + d12n);
+    let ship_end = expected_cb.checked_add(d12n)?;
+    let ship_tail = slice_clamped(data, cb, ship_end);
     if let Some(pos) = find(ship_tail, CB_END, 0, ship_tail.len()) {
         let tail = &ship_tail[..pos + 8];
         if validate_catalog_tail(tail) {
@@ -339,7 +373,7 @@ fn relaxed_tail_span(
                 block_start: blk,
                 origin: j,
                 origin_kind: ORIGIN_KIND_HEADER,
-                body_lo: j + HEADER_LEN,
+                body_lo,
                 body_hi: cb,
                 catalog_len: tail.len(),
                 container,
@@ -375,7 +409,8 @@ pub fn locate_store(
 
     // ---- header variant
     if let Some(j) = find(data, V5_CFV2, blk, rend) {
-        let nh = slice_clamped(data, j, j + HEADER_LEN);
+        let body_lo = j.saturating_add(HEADER_LEN);
+        let nh = slice_clamped(data, j, body_lo);
         let ff8 = nh.len() == HEADER_LEN && nh[16..24] == [0xff; 8];
         let zeros8 = nh.len() == HEADER_LEN && nh[24..32] == [0x00; 8];
         let (d8n, d12n) = if nh.len() == HEADER_LEN {
@@ -386,22 +421,29 @@ pub fn locate_store(
         } else {
             (0, 0)
         };
-        let sane = d8n > 0 && d12n > 0 && j + d8n + d12n <= size;
+        let expected_cb = j.checked_add(d8n);
+        let tail_end = expected_cb.and_then(|c| c.checked_add(d12n));
+        let sane = d8n >= HEADER_LEN && d12n > 0 && tail_end.is_some_and(|end| end <= size);
         let mut cb: Option<usize> = None;
-        if sane && slice_clamped(data, j + d8n, j + d8n + 16) == CB0001.as_slice() {
-            cb = Some(j + d8n);
-        } else if sane {
-            // dword8-overshoot variant (C3): the catalog magic sits up to
-            // 64 B before origin + dword8; everything else standard.
-            let cand = find(data, CB0001, j, rend.min(j + d8n + d12n + 512));
-            if let Some(cand) = cand {
-                let overshoot = (j + d8n) as isize - cand as isize;
-                if (1..=64).contains(&overshoot) {
+        if let (true, Some(expected_cb), Some(tail_end)) = (sane, expected_cb, tail_end) {
+            if expected_cb
+                .checked_add(CB0001.len())
+                .is_some_and(|cb_end| slice_clamped(data, expected_cb, cb_end) == CB0001.as_slice())
+            {
+                cb = Some(expected_cb);
+            } else {
+                // dword8-overshoot variant (C3): the catalog magic sits up to
+                // 64 B before origin + dword8; everything else standard.
+                let cand = find(data, CB0001, j, rend.min(tail_end.saturating_add(512)));
+                if let Some(cand) = cand
+                    && let Some(overshoot) = expected_cb.checked_sub(cand)
+                    && (1..=64).contains(&overshoot)
+                {
                     cb = Some(cand);
                 }
             }
         }
-        if !(ff8 && zeros8) || cb.is_none() {
+        if !(ff8 && zeros8) || cb.is_none_or(|c| c < body_lo) {
             return Err(ExportError::new(
                 super::errors::MALFORMED_STORE_HEADER,
                 format!(
@@ -412,7 +454,8 @@ pub fn locate_store(
             ));
         }
         let cb = cb.unwrap();
-        let tail = slice_clamped(data, cb, j + d8n + d12n);
+        let tail_end = tail_end.unwrap();
+        let tail = slice_clamped(data, cb, tail_end);
         if !validate_catalog_tail(tail) {
             // Stage 3a (#34): the shipped tail window is wrong for two
             // G1-documented families — the dword8-overshoot tail (the
@@ -437,7 +480,7 @@ pub fn locate_store(
             block_start: blk,
             origin: j,
             origin_kind: ORIGIN_KIND_HEADER,
-            body_lo: j + HEADER_LEN,
+            body_lo,
             body_hi: cb,
             catalog_len: d12n,
             container,
@@ -447,24 +490,34 @@ pub fn locate_store(
 
     // ---- header-less variant / embedded document
     if let Some(cb) = find(data, CB0001, blk, rend) {
-        // Python's candidates may go negative (rend - 126 - cb); the
-        // `<= 100` guard skips them, so isize here mirrors that.
+        let Some(body_lo) = blk.checked_add(HDRLESS_BODY) else {
+            return Ok(None);
+        };
+        if cb < body_lo {
+            return Ok(None);
+        }
         for tail_len in [
-            rend as isize - TAIL126 as isize - cb as isize,
-            (rend - cb) as isize,
-        ] {
+            rend.saturating_sub(cb).checked_sub(TAIL126),
+            rend.checked_sub(cb),
+        ]
+        .into_iter()
+        .flatten()
+        {
             if tail_len <= 100 {
                 continue;
             }
-            let tail = slice_clamped(data, cb, cb + tail_len as usize);
+            let Some(tail_end) = cb.checked_add(tail_len) else {
+                continue;
+            };
+            let tail = slice_clamped(data, cb, tail_end);
             if validate_catalog_tail(tail) {
                 return Ok(Some(StoreSpan {
                     block_start: blk,
                     origin: blk,
                     origin_kind: ORIGIN_KIND_BLOCK,
-                    body_lo: blk + HDRLESS_BODY,
+                    body_lo,
                     body_hi: cb,
-                    catalog_len: tail_len as usize,
+                    catalog_len: tail_len,
                     container,
                     tail_law: TAIL_LAW_SHIPPED,
                 }));
@@ -725,6 +778,66 @@ mod tests {
     }
 
     #[test]
+    fn probe_region_matches_linear_scan_on_edge_cases() {
+        fn linear_probe_region(
+            blk: usize,
+            blocks: &[(usize, String)],
+            d8_outer: usize,
+            size: usize,
+        ) -> usize {
+            let nxt = blocks.iter().find(|(b, _)| *b > blk).map(|(b, _)| *b);
+            let mut ends = vec![size];
+            if let Some(nxt) = nxt {
+                ends.push(nxt);
+            }
+            if d8_outer > blk {
+                ends.push(d8_outer);
+            }
+            *ends.iter().min().unwrap()
+        }
+
+        let cases: Vec<Vec<(usize, String)>> = vec![
+            vec![],
+            vec![(100, "CATStdCont".to_string())],
+            vec![
+                (100, "CATStdCont".to_string()),
+                (300, "CATPrtCont".to_string()),
+                (700, "CATSeeBodyCont".to_string()),
+            ],
+        ];
+        let size = 1000;
+        let probes = [0, 50, 100, 200, 300, 500, 700, 900, 1000];
+        let d8_values = [0, 50, 100, 250, 300, 600, 1000, 1500];
+
+        for blocks in &cases {
+            for &blk in &probes {
+                for &d8_outer in &d8_values {
+                    assert_eq!(
+                        probe_region(blk, blocks, d8_outer, size),
+                        linear_probe_region(blk, blocks, d8_outer, size),
+                        "mismatch for blocks={blocks:?} blk={blk} d8_outer={d8_outer} size={size}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn valid_blocks_offsets_are_strictly_increasing() {
+        let mut data = region(&[0x11; 40], &catalog_tail(0xE7, 0xE7, 52));
+        data.extend_from_slice(&region(&[0x22; 40], &catalog_tail(0xE7, 0xE7, 52)));
+        // Also append a block without BLOCK_TAG prefix immediately after.
+        let mut bare = Vec::new();
+        bare.extend_from_slice(STORAGE_WORD);
+        bare.extend_from_slice(b"CATUnicodeString\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+        data.extend_from_slice(&bare);
+
+        let blocks = valid_blocks(&data);
+        assert_eq!(blocks.len(), 3);
+        assert!(blocks.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    #[test]
     fn block_name_rejects_truncated_header_at_22_and_23() {
         let mut trunc72 = Vec::new();
         trunc72.extend_from_slice(b"V5_CFV2\x00");
@@ -742,5 +855,91 @@ mod tests {
             let err = crate::geometry::export::export_data(payload).unwrap_err();
             assert_eq!(err.error_class, "missing-geometry-store");
         }
+    }
+
+    #[test]
+    fn locate_store_rejects_wrapping_d8n_offset() {
+        // Crafted 300-byte buffer: valid 64-byte CB0001..CB__END tail at [0..64),
+        // V5_CFV2 header at j=200 with d8n = u32::MAX - j + 1 (wraps j + d8n to 0
+        // on 32-bit wasm32). Must fail closed with malformed-store-header.
+        let mut data = vec![0u8; 300];
+        let mut tail = Vec::new();
+        tail.extend_from_slice(CB0001);
+        tail.extend_from_slice(&[0u8; 12]);
+        for dword in [1u32, 0, 0xE7, 0xE7, 0, 0, 64] {
+            tail.extend_from_slice(&dword.to_be_bytes());
+        }
+        tail.extend_from_slice(CB_END);
+        assert_eq!(tail.len(), 64);
+        data[..64].copy_from_slice(&tail);
+
+        let j = 200usize;
+        let d8n = 0u32.wrapping_sub(j as u32);
+        let d12n = 64u32;
+        data[j..j + 8].copy_from_slice(V5_CFV2);
+        data[j + 8..j + 12].copy_from_slice(&d8n.to_be_bytes());
+        data[j + 12..j + 16].copy_from_slice(&d12n.to_be_bytes());
+        data[j + 16..j + 24].copy_from_slice(&[0xff; 8]);
+        data[j + 24..j + 32].copy_from_slice(&[0x00; 8]);
+
+        let blocks = blocks_with(64, "CATStdCont");
+        let err = locate_store(&data, 64, &blocks, data.len(), CONTAINER_STDCONT).unwrap_err();
+        assert_eq!(err.error_class, "malformed-store-header");
+    }
+
+    #[test]
+    fn locate_store_rejects_d8n_smaller_than_header_len() {
+        let mut data = vec![0u8; 256];
+        let j = 64usize;
+        let d8n = (HEADER_LEN - 8) as u32;
+        let d12n = 52u32;
+        data[j..j + 8].copy_from_slice(V5_CFV2);
+        data[j + 8..j + 12].copy_from_slice(&d8n.to_be_bytes());
+        data[j + 12..j + 16].copy_from_slice(&d12n.to_be_bytes());
+        data[j + 16..j + 24].copy_from_slice(&[0xff; 8]);
+        data[j + 24..j + 32].copy_from_slice(&[0x00; 8]);
+
+        let blocks = blocks_with(0, "CATStdCont");
+        let err = locate_store(&data, 0, &blocks, data.len(), CONTAINER_STDCONT).unwrap_err();
+        assert_eq!(err.error_class, "malformed-store-header");
+    }
+
+    #[test]
+    fn relaxed_tail_span_rejects_inverted_and_overflowing_offsets() {
+        let tail = catalog_tail(0xE7, 0xE7, 52);
+        let mut data = vec![0u8; 256];
+        data[80..80 + tail.len()].copy_from_slice(&tail);
+
+        // cb < j + HEADER_LEN must return None even when tail validates.
+        assert!(relaxed_tail_span(&data, 0, 64, 32, tail.len(), 80, CONTAINER_STDCONT).is_none());
+        // Overflowing j + d8n must return None.
+        assert!(
+            relaxed_tail_span(&data, 0, 64, usize::MAX, tail.len(), 96, CONTAINER_STDCONT)
+                .is_none()
+        );
+        // Overflowing cb + d12n must return None.
+        assert!(relaxed_tail_span(&data, 0, 64, 48, usize::MAX, 96, CONTAINER_STDCONT).is_none());
+    }
+
+    #[test]
+    fn header_less_store_rejects_cb_before_body_start() {
+        // A valid >100B catalog tail placed inside [blk, blk + HDRLESS_BODY)
+        // would invert body_lo > body_hi; locate_store must return Ok(None).
+        let mut tail = Vec::new();
+        tail.extend_from_slice(CB0001);
+        tail.extend_from_slice(&[0x55u8; 60]);
+        for dword in [1u32, 0, 0xE7, 0xE7, 0, 0, (16 + 60 + 36) as u32] {
+            tail.extend_from_slice(&dword.to_be_bytes());
+        }
+        tail.extend_from_slice(CB_END);
+        assert_eq!(tail.len(), 112);
+
+        let mut data = vec![0u8; 32]; // cb = 32 < blk (0) + HDRLESS_BODY (64)
+        data.extend_from_slice(&tail);
+        data.extend_from_slice(&[0x44u8; TAIL126]);
+
+        let blocks = blocks_with(0, "CATStdCont");
+        let located = locate_store(&data, 0, &blocks, data.len(), CONTAINER_STDCONT).unwrap();
+        assert!(located.is_none());
     }
 }

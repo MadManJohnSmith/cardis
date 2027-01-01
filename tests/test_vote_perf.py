@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import random
 import struct
-import time
 
 import pytest
 
@@ -28,6 +27,7 @@ from catpart.geometry.vote import (
     refs_oob,
     vote_ref_width,
 )
+from timing_guard import best_seconds
 
 
 # --- the pre-change reference (verbatim, renamed) -------------------------
@@ -442,15 +442,9 @@ def test_read_refs_is_substantially_faster_on_a_large_batch():
     # Warm both paths once.
     assert read_refs(raw, 0, n, 1, False) == _orig_read_refs(raw, 0, n, 1, False)
 
-    def best(fn, rounds=3):
-        times = []
-        for _ in range(rounds):
-            t0 = time.perf_counter()
-            fn(raw, 0, n, 1, False)
-            times.append(time.perf_counter() - t0)
-        return min(times)
-
-    fast = best(read_refs)
-    slow = best(_orig_read_refs)
+    (fast, slow), _ = best_seconds(
+        lambda: read_refs(raw, 0, n, 1, False),
+        lambda: _orig_read_refs(raw, 0, n, 1, False),
+    )
     # The u8 path is a C-level slice; even a loaded runner clears this.
     assert fast < slow * 0.5, (fast, slow)

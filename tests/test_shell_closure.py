@@ -9,7 +9,6 @@ bit-for-bit.
 from __future__ import annotations
 
 import math
-import time
 
 from catpart.brep.exact_solid import extract_closed_components
 from catpart.brep.exact_types import FaceGroup
@@ -22,6 +21,7 @@ from catpart.brep.shell_closure import (
     _triangle_area2,
     close_shells,
 )
+from timing_guard import best_seconds
 
 Point = tuple[float, float, float]
 Triangle = tuple[int, int, int]
@@ -581,15 +581,13 @@ def test_t_junction_incremental_parity_and_scaling() -> None:
         )
     groups = (_group(triangles),)
 
-    t0 = time.perf_counter()
-    inc_groups, inc_splits = _resolve_t_junctions(vertices, groups, 1e-4, max_splits=64)
-    inc_elapsed = time.perf_counter() - t0
-
-    t0 = time.perf_counter()
-    ref_groups, ref_splits = _reference_resolve_t_junctions(
-        vertices, groups, 1e-4, max_splits=64
+    (inc_elapsed, ref_elapsed), (inc, ref) = best_seconds(
+        lambda: _resolve_t_junctions(vertices, groups, 1e-4, max_splits=64),
+        lambda: _reference_resolve_t_junctions(vertices, groups, 1e-4, max_splits=64),
+        repeats=3,
     )
-    ref_elapsed = time.perf_counter() - t0
+    inc_groups, inc_splits = inc
+    ref_groups, ref_splits = ref
 
     assert inc_splits == 16
     assert (inc_groups, inc_splits) == (ref_groups, ref_splits)
@@ -671,8 +669,6 @@ def test_turn_shells_outward_preserves_cavities_and_flips_touching_or_orphans() 
 
 def test_turn_shells_outward_scales_linearly_with_disjoint_cavities() -> None:
     """Guard against O(N^2 * T) pairwise bbox scans in ``_turn_shells_outward``."""
-    import time
-
     from catpart.brep.shell_closure import _turn_shells_outward
 
     def subdivided_box(
@@ -758,13 +754,11 @@ def test_turn_shells_outward_scales_linearly_with_disjoint_cavities() -> None:
     small_v, small_g = build_disjoint(20)
     large_v, large_g = build_disjoint(80)
 
-    t0 = time.perf_counter()
-    _, small_flips = _turn_shells_outward(small_v, small_g, set())
-    t_small = time.perf_counter() - t0
-
-    t0 = time.perf_counter()
-    _, large_flips = _turn_shells_outward(large_v, large_g, set())
-    t_large = time.perf_counter() - t0
+    (t_small, t_large), results = best_seconds(
+        lambda: _turn_shells_outward(small_v, small_g, set()),
+        lambda: _turn_shells_outward(large_v, large_g, set()),
+    )
+    (_, small_flips), (_, large_flips) = results
 
     assert small_flips == 0
     assert large_flips == 0

@@ -1,0 +1,25 @@
+{
+  "model": "opencode/muse-ember-1.1-free, variant low",
+  "tasks": {
+    "t1": {
+      "ref": "exam/2027-01-01-muse-ember-low/t1",
+      "body": "t1.md"
+    },
+    "t2": {
+      "ref": "exam/2027-01-01-muse-ember-low/t2",
+      "body": "t2.md"
+    },
+    "t3": {
+      "ref": "exam/2027-01-01-muse-ember-low/t3",
+      "body": "t3.md"
+    },
+    "t4": {
+      "ref": "none",
+      "body": "t4.md"
+    },
+    "t5": {
+      "ref": "none",
+      "body": "t5.md"
+    }
+  }
+}

@@ -8,12 +8,11 @@ stages; the pinch case pins the fail-closed revert.
 
 from __future__ import annotations
 
-import statistics
-import time
 
 from catpart.brep.boundary_weld import BoundaryWeldResult, weld_open_boundaries
 from catpart.brep.exact_solid import extract_closed_components
 from catpart.brep.exact_types import FaceGroup
+from timing_guard import best_seconds
 
 Point = tuple[float, float, float]
 Triangle = tuple[int, int, int]
@@ -265,25 +264,20 @@ def test_shared_pinch_vertex_across_two_components_reverts_both() -> None:
 
 
 def test_weld_open_boundaries_scales_near_linearly_across_components() -> None:
-    medians: dict[int, float] = {}
-    for count in (20, 200):
-        vertices, groups = _multi_open_boxes(count, (0.0, 0.0, 0.0))
-        elapsed: list[float] = []
-        last_result: BoundaryWeldResult | None = None
-        for _ in range(3):
-            start = time.perf_counter()
-            last_result = weld_open_boundaries(vertices, groups)
-            elapsed.append(time.perf_counter() - start)
-        assert last_result is not None
-        assert last_result.boundary_edges_before == 8 * count
-        assert last_result.boundary_edges_after == 0
-        assert last_result.merged_exact_vertices == 4 * count
-        assert last_result.merged_tol_vertices == 0
-        assert last_result.rescued_components == count
-        assert last_result.reverted_components == 0
-        medians[count] = statistics.median(elapsed)
+    meshes = {count: _multi_open_boxes(count, (0.0, 0.0, 0.0)) for count in (20, 200)}
+    (t_small, t_large), results = best_seconds(
+        lambda: weld_open_boundaries(*meshes[20]),
+        lambda: weld_open_boundaries(*meshes[200]),
+    )
+    for count, result in zip((20, 200), results):
+        assert result.boundary_edges_before == 8 * count
+        assert result.boundary_edges_after == 0
+        assert result.merged_exact_vertices == 4 * count
+        assert result.merged_tol_vertices == 0
+        assert result.rescued_components == count
+        assert result.reverted_components == 0
 
     # A 10x increase in components should stay near-linear (~10x), well below
     # the ~80-100x growth of an O(M * K) scan.
-    ratio = medians[200] / max(medians[20], 1e-6)
+    ratio = t_large / max(t_small, 1e-6)
     assert ratio < 25.0, f"expected near-linear scaling, got {ratio:.2f}x"
