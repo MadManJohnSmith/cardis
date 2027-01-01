@@ -127,6 +127,9 @@ import {
   formatVolume,
 } from "./geometry_metrics.js";
 import {
+  buildCreaseBuffers,
+} from "./crease_geometry.js";
+import {
   buildDirectLink,
   buildEmbedSnippet,
   buildEmbedUrl,
@@ -874,129 +877,21 @@ function clearScene() {
  * Optionally attaches per-triangle native CATIA RGB colors (Uint8Array, 3 B/tri).
  */
 function buildCreaseGeometry(vertices, triangles, creaseDeg = CREASE_ANGLE_DEG, triColors = null) {
-  const triCount = (triangles.length / 3) | 0;
-  if (triCount === 0) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
-    g.setIndex(new THREE.BufferAttribute(triangles, 1));
-    return g;
-  }
-  const useColors = !!(triColors && triColors.length >= triCount * 3);
-  const cosLimit = Math.cos((creaseDeg * Math.PI) / 180);
-  const faceNx = new Float32Array(triCount);
-  const faceNy = new Float32Array(triCount);
-  const faceNz = new Float32Array(triCount);
-  const faceArea = new Float32Array(triCount);
-
-  const edgeMap = new Map();
-  const vCount = (vertices.length / 3) | 0;
-  for (let t = 0; t < triCount; t++) {
-    const a = triangles[3 * t], b = triangles[3 * t + 1], c = triangles[3 * t + 2];
-    const ax = vertices[3 * a], ay = vertices[3 * a + 1], az = vertices[3 * a + 2];
-    const ux = vertices[3 * b] - ax, uy = vertices[3 * b + 1] - ay, uz = vertices[3 * b + 2] - az;
-    const vx = vertices[3 * c] - ax, vy = vertices[3 * c + 1] - ay, vz = vertices[3 * c + 2] - az;
-    const nx = uy * vz - uz * vy;
-    const ny = uz * vx - ux * vz;
-    const nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz);
-    if (len > 1e-12) {
-      faceNx[t] = nx / len;
-      faceNy[t] = ny / len;
-      faceNz[t] = nz / len;
-      faceArea[t] = 0.5 * len;
-    }
-    const pairs = [[a, b], [b, c], [c, a]];
-    for (let p = 0; p < 3; p++) {
-      const u = pairs[p][0] < pairs[p][1] ? pairs[p][0] : pairs[p][1];
-      const v = pairs[p][0] < pairs[p][1] ? pairs[p][1] : pairs[p][0];
-      const key = u * vCount + v;
-      const prev = edgeMap.get(key);
-      if (prev === undefined) {
-        edgeMap.set(key, t);
-      } else if (prev >= 0) {
-        edgeMap.set(key, -(prev * triCount + t + 1));
-      } else {
-        edgeMap.set(key, -Number.MAX_SAFE_INTEGER);
-      }
-    }
-  }
-
-  const parent = new Int32Array(triCount);
-  for (let t = 0; t < triCount; t++) parent[t] = t;
-  const find = (x) => {
-    while (parent[x] !== x) {
-      parent[x] = parent[parent[x]];
-      x = parent[x];
-    }
-    return x;
-  };
-  for (const val of edgeMap.values()) {
-    if (val < 0 && val > -Number.MAX_SAFE_INTEGER) {
-      const code = -val - 1;
-      const t0 = Math.floor(code / triCount);
-      const t1 = code - t0 * triCount;
-      const dot = faceNx[t0] * faceNx[t1] + faceNy[t0] * faceNy[t1] + faceNz[t0] * faceNz[t1];
-      if (dot >= cosLimit) {
-        const r0 = find(t0), r1 = find(t1);
-        if (r0 !== r1) parent[r1] = r0;
-      }
-    }
-  }
-
-  const slotMap = new Map();
-  const outPos = [];
-  const outNx = [];
-  const outNy = [];
-  const outNz = [];
-  const outCol = useColors ? [] : null;
-  const outIdx = new Uint32Array(triangles.length);
-  for (let t = 0; t < triCount; t++) {
-    const grp = find(t);
-    const w = faceArea[t] || 1e-6;
-    const wx = faceNx[t] * w, wy = faceNy[t] * w, wz = faceNz[t] * w;
-    const cTag = useColors
-      ? `${triColors[3 * t]},${triColors[3 * t + 1]},${triColors[3 * t + 2]}`
-      : "";
-    for (let k = 0; k < 3; k++) {
-      const vi = triangles[3 * t + k];
-      const skey = useColors ? `${vi}:${grp}:${cTag}` : `${vi}:${grp}`;
-      let slot = slotMap.get(skey);
-      if (slot === undefined) {
-        slot = outNx.length;
-        slotMap.set(skey, slot);
-        outPos.push(vertices[3 * vi], vertices[3 * vi + 1], vertices[3 * vi + 2]);
-        outNx.push(wx);
-        outNy.push(wy);
-        outNz.push(wz);
-        if (useColors) {
-          outCol.push(
-            triColors[3 * t] / 255,
-            triColors[3 * t + 1] / 255,
-            triColors[3 * t + 2] / 255,
-          );
-        }
-      } else {
-        outNx[slot] += wx;
-        outNy[slot] += wy;
-        outNz[slot] += wz;
-      }
-      outIdx[3 * t + k] = slot;
-    }
-  }
-  const outNorm = new Float32Array(outNx.length * 3);
-  for (let i = 0; i < outNx.length; i++) {
-    const len = Math.hypot(outNx[i], outNy[i], outNz[i]) || 1;
-    outNorm[3 * i] = outNx[i] / len;
-    outNorm[3 * i + 1] = outNy[i] / len;
-    outNorm[3 * i + 2] = outNz[i] / len;
-  }
+  const { positions, normals, colors, indices } = buildCreaseBuffers(
+    vertices,
+    triangles,
+    creaseDeg,
+    triColors,
+  );
   const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(outPos), 3));
-  g.setAttribute("normal", new THREE.BufferAttribute(outNorm, 3));
-  if (useColors) {
-    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(outCol), 3));
+  g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  if (normals) {
+    g.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   }
-  g.setIndex(new THREE.BufferAttribute(outIdx, 1));
+  if (colors) {
+    g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  }
+  g.setIndex(new THREE.BufferAttribute(indices, 1));
   return g;
 }
 
