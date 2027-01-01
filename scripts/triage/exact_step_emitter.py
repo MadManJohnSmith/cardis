@@ -75,12 +75,14 @@ from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.stored_extrusions import read_stored_extrusions
+from catpart.brep.stored_profiles import StoredCurve, stored_profiles
 from catpart.brep.stored_revolutions import read_stored_revolutions
 from catpart.brep.stored_solid import stored_solid_step
 from catpart.brep.stored_spindles import read_stored_spindles
 from catpart.brep.stored_surfaces import (
     StoredSurface,
     TwoPatches,
+    join_same_cylinders,
     read_stored_surfaces,
     refine_with_stored_surfaces,
 )
@@ -425,10 +427,13 @@ def _emit_from_groups(
     decoded_error: str | None = None,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
     store_circle_index: Sequence[object] = (),
+    stored_curves: Sequence[object] = (),
     stored_surfaces: Sequence[StoredSurface] | None = None,
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    join_cylinders: bool = False,
+    adaptive_resplit: bool = False,
     closure_cache: dict[
         tuple[bool, bool],
         tuple[list[Point], list[Triangle], tuple[FaceGroup, ...], dict[str, Any]],
@@ -439,7 +444,7 @@ def _emit_from_groups(
     ]
     | None = None,
     refine_cache: dict[
-        tuple[tuple[bool, bool], bool, bool],
+        tuple[tuple[bool, bool], bool, bool, bool],
         tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int],
     ]
     | None = None,
@@ -589,7 +594,12 @@ def _emit_from_groups(
         final_triangles = [
             tuple(int(index) for index in triangle) for triangle in triangles
         ]
-        refine_key = (closure_key, stored_surfaces is not None, bool(patches_first))
+        refine_key = (
+            closure_key,
+            stored_surfaces is not None,
+            bool(patches_first),
+            bool(adaptive_resplit),
+        )
         try:
             if refine_cache is not None and refine_key in refine_cache:
                 cached_refined, cached_fitted, stored_count = refine_cache[refine_key]
@@ -607,6 +617,8 @@ def _emit_from_groups(
                     "merge_cosurface": merge_cosurface,
                     "rule1_only": True,
                 }
+                if adaptive_resplit:
+                    refine_kwargs["adaptive_resplit"] = True
                 if cached_fits:
                     refine_kwargs["cached_fits"] = cached_fits
                 refined, fitted, stored_count = refine_with_stored_surfaces(
@@ -618,7 +630,11 @@ def _emit_from_groups(
                 )
                 if refine_cache is not None:
                     refine_cache[refine_key] = (refined, dict(fitted), stored_count)
-                if fit_cache is not None and stored_surfaces is None:
+                if (
+                    fit_cache is not None
+                    and stored_surfaces is None
+                    and not adaptive_resplit
+                ):
                     input_by_key = {
                         (group.face_id, group.component_id): group.triangles
                         for group in groups
@@ -648,6 +664,11 @@ def _emit_from_groups(
         base["refined_group_count"] = len(refined)
         if stored_surfaces is not None:
             base["stored_surface_groups"] = stored_count
+            joined_groups, joined_fits, joined = join_same_cylinders(refined, fitted)
+            if joined:
+                base["same_cylinder_faces"] = joined
+                if join_cylinders:
+                    refined, fitted = joined_groups, joined_fits
 
         if absorb_slivers_enabled:
             try:
@@ -763,6 +784,7 @@ def _emit_from_groups(
                 surfaces,
                 part_name=header_name or DEFAULT_HEADER_NAME,
                 store_circles=store_circles,
+                stored_curves=stored_curves,
             )
         except TimeoutError:
             raise
@@ -796,10 +818,13 @@ def _emit_from_groups(
                     decoded_error=decoded_error,
                     store_circles=store_circles,
                     store_circle_index=store_circle_index,
+                    stored_curves=stored_curves,
                     stored_surfaces=stored_surfaces,
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
                     patches_first=patches_first,
+                    join_cylinders=join_cylinders,
+                    adaptive_resplit=adaptive_resplit,
                 )
                 if capped.refusal is None:
                     return (
@@ -881,6 +906,7 @@ def emit_exact_step(
     decoded_error: str | None = None
     store_circles: tuple[tuple[tuple[float, float, float], float], ...] = ()
     store_circle_index: tuple[object, ...] = ()
+    stored_curves: tuple[StoredCurve, ...] = ()
     stored_surfaces: tuple[StoredSurface, ...] = ()
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ())
     store_records = None
@@ -910,6 +936,16 @@ def emit_exact_step(
                 raise
             except Exception:  # noqa: BLE001 - the index is an optional seed
                 store_circles = ()
+            try:
+                stored_curves = tuple(
+                    item.record
+                    for item in stored_profiles(whole)
+                    if isinstance(item.record, StoredCurve)
+                )
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - stored curves are an optional fallback
+                stored_curves = ()
         if use_stored_surfaces:
             try:
                 stored_surfaces = (
@@ -963,7 +999,7 @@ def emit_exact_step(
     ) = {} if use_retry_cache else None
     refine_cache: (
         dict[
-            tuple[tuple[bool, bool], bool, bool],
+            tuple[tuple[bool, bool], bool, bool, bool],
             tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int],
         ]
         | None
@@ -990,6 +1026,7 @@ def emit_exact_step(
         decoded_error=decoded_error,
         store_circles=store_circles,
         store_circle_index=store_circle_index,
+        stored_curves=stored_curves,
         e5_surfaces=e5_surfaces,
         closure_cache=closure_cache,
         fit_cache=fit_cache,
@@ -1013,7 +1050,19 @@ def emit_exact_step(
         work_triangles += fit_triangles
         return True
 
+    def repair_the_facets(
+        export: ExactStepExport, triangle_list: list[Triangle], retry: dict[str, Any]
+    ) -> tuple[ExactStepExport, list[Triangle]]:
+        if export.refusal is not None or not (export.metadata or {}).get("facet_pieces"):
+            return export, triangle_list
+        again, again_triangles = emit(repair_facets=True, **retry)
+        error = (again.metadata or {}).get("facet_error")
+        if again.refusal is None and not error:
+            return _with_metadata(again, {"facet_repair": "taken"}), again_triangles
+        return _with_metadata(export, {"facet_repair": again.refusal or error}), triangle_list
+
     retry: dict[str, Any] = {}
+    join_options: dict[str, Any] = {}
     export, triangle_list = emit()
     # A fitted arc is a surface that nobody stored, so the file goes first (#1191).
     arcs = export.refusal is None and any(
@@ -1041,6 +1090,8 @@ def emit_exact_step(
                 again = _with_metadata(again, {"patches_first": True, **second})
             else:
                 budget_exhausted = True
+        if not arcs and again.refusal is not None and again.metadata.get("same_cylinder_faces"):
+            join_options = {**options, "join_cylinders": True}
         if budget_exhausted:
             export = _with_metadata(
                 export,
@@ -1057,14 +1108,7 @@ def emit_exact_step(
         elif not arcs:
             kept = {k: v for k, v in again.metadata.items() if k in ("patches_first", "second_refusal")}
             export = _with_metadata(export, {"stored_surface_retry": again.refusal, **kept})
-    if export.refusal is None and (export.metadata or {}).get("facet_pieces"):
-        again, again_triangles = emit(repair_facets=True, **retry)
-        error = (again.metadata or {}).get("facet_error")
-        if again.refusal is None and not error:
-            export = _with_metadata(again, {"facet_repair": "taken"})
-            triangle_list = again_triangles
-        else:
-            export = _with_metadata(export, {"facet_repair": again.refusal or error})
+    export, triangle_list = repair_the_facets(export, triangle_list, retry)
     if framed and export.refusal is not None:
         name = header_name or "catpart_exact_solid"
         roads = {"framed_solids": lambda: framed_solid_step(framed, vertices, groups, name)}
@@ -1079,6 +1123,44 @@ def emit_exact_step(
                 triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
                 break
             export = _with_metadata(export, {road: solid.refusal})
+    if join_options and export.refusal is not None:
+        # Last of all, one face for the faces that touch on one stored cylinder:
+        # no part that another road writes changes or waits for this try.
+        if _consume_retry_budget():
+            joined_try, joined_triangles = emit(**join_options)
+            if joined_try.refusal is None:
+                joined_try = _with_metadata(joined_try, {"first_refusal": export.refusal})
+                export, triangle_list = repair_the_facets(joined_try, joined_triangles, join_options)
+        else:
+            export = _with_metadata(
+                export,
+                {
+                    "retry_budget_exceeded": True,
+                    "retry_work_triangles": work_triangles,
+                    "retry_budget_triangles": retry_budget,
+                },
+            )
+    if groups and export.refusal in ("unfitted-faces", "sliver-unabsorbable"):
+        # Adaptive re-split runs only after all exact/stored roads refuse with
+        # unfitted faces, so no part that already passes on main (or fails for
+        # non-fitting reasons) is slowed down or spoiled by sharper splits.
+        resplit_attempts: list[dict[str, Any]] = []
+        if stored_surfaces:
+            resplit_attempts.append(
+                {"adaptive_resplit": True, "stored_surfaces": stored_surfaces}
+            )
+        resplit_attempts.append({"adaptive_resplit": True})
+        first_refusal = export.refusal
+        for attempt_options in resplit_attempts:
+            again, again_triangles = emit(**attempt_options)
+            if again.refusal is None:
+                export = _with_metadata(
+                    again,
+                    {"first_refusal": first_refusal, "adaptive_resplit": True},
+                )
+                triangle_list = again_triangles
+                break
+            export = _with_metadata(export, {"adaptive_resplit_refusal": again.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
 

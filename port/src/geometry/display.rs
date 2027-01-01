@@ -61,7 +61,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::bytes::{f32_le_widen, outer_dword8};
+use crate::bytes::{f32_be_widen, f32_le_widen, outer_dword8};
 
 use super::{facets, grid, pool, store};
 
@@ -219,51 +219,71 @@ fn exponent_table_like(data: &[u8], start: usize, triples: usize) -> bool {
     seen >= 4 && largest / smallest <= 1.0 + 1e-3
 }
 
+/// Whether the 12-byte f32le triple at `off` sits in the run envelope (the
+/// twin's `_f32_run_triple_ok`).
+fn f32_run_triple_ok(data: &[u8], off: usize) -> bool {
+    let x = f32_le_widen(data, off);
+    let y = f32_le_widen(data, off + 4);
+    let z = f32_le_widen(data, off + 8);
+    x.is_finite()
+        && y.is_finite()
+        && z.is_finite()
+        && F32_RUN_FLOOR < x.abs()
+        && x.abs() < F32_RUN_CEIL
+        && F32_RUN_FLOOR < y.abs()
+        && y.abs() < F32_RUN_CEIL
+        && F32_RUN_FLOOR < z.abs()
+        && z.abs() < F32_RUN_CEIL
+}
+
+/// Find the next occurrence of `F32_RUN_TAG` inside `data[start..end]`.
+fn find_f32_run_tag(data: &[u8], start: usize, end: usize) -> Option<usize> {
+    if start + 2 > end {
+        return None;
+    }
+    data[start..end]
+        .windows(2)
+        .position(|pair| pair == F32_RUN_TAG)
+        .map(|rel| start + rel)
+}
+
 /// Maximal 12-byte-stride f32 point runs in `[lo, hi)` as
 /// `(start, triples)` (the twin's `_f32_point_runs`).
 fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
-    let size = hi.saturating_sub(lo);
-    if size < 12 {
+    let hi = hi.min(data.len());
+    let min_start = lo.max(4);
+    if hi < min_start + 12 * F32_RUN_MIN_TRIPLES {
         return Vec::new();
     }
-    let mut ok = vec![0u8; size - 11];
-    for (offset, flag) in ok.iter_mut().enumerate() {
-        let o = lo + offset;
-        let x = f32_le_widen(data, o);
-        let y = f32_le_widen(data, o + 4);
-        let z = f32_le_widen(data, o + 8);
-        *flag = (x.is_finite()
-            && y.is_finite()
-            && z.is_finite()
-            && F32_RUN_FLOOR < x.abs()
-            && x.abs() < F32_RUN_CEIL
-            && F32_RUN_FLOOR < y.abs()
-            && y.abs() < F32_RUN_CEIL
-            && F32_RUN_FLOOR < z.abs()
-            && z.abs() < F32_RUN_CEIL) as u8;
-    }
     let mut runs = Vec::new();
-    let mut offset = 0usize;
-    while offset < ok.len() {
-        if ok[offset] == 1 && (offset < 12 || ok[offset - 12] == 0) {
+    let mut search_pos = min_start - 4;
+    let search_end = hi - 12 * F32_RUN_MIN_TRIPLES - 2;
+    let last_triple_start = hi - 12;
+    while search_pos < search_end {
+        let Some(tag_pos) = find_f32_run_tag(data, search_pos, search_end) else {
+            break;
+        };
+        let start = tag_pos + 4;
+        if data[start - 1] == 0x01
+            && (data[start - 2] as usize) >= F32_RUN_MIN_TRIPLES
+            && (start - lo < 12 || !f32_run_triple_ok(data, start - 12))
+        {
             let mut length = 0usize;
-            let start = offset;
-            let mut cursor = offset;
-            while cursor < ok.len() && ok[cursor] == 1 {
+            let mut cursor = start;
+            while cursor <= last_triple_start && f32_run_triple_ok(data, cursor) {
                 length += 1;
                 cursor += 12;
             }
-            offset += 1; // a refused run must not hide one that starts inside it
             if length >= F32_RUN_MIN_TRIPLES
-                && let Some(framed) = framed_run(data, lo + start, length)
+                && let Some(framed) = framed_run(data, start, length)
                 && !exponent_table_like(data, framed.0, framed.1)
             {
                 runs.push(framed);
-                offset = cursor;
+                search_pos = cursor - 4;
+                continue;
             }
-        } else {
-            offset += 1;
         }
+        search_pos = tag_pos + 1;
     }
     runs
 }
@@ -272,14 +292,22 @@ fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
 /// twin's `_raw_block_regions`) — the empty-scan fallback's scope.  The
 /// parametric blocks (`F32_RUN_SKIP_BLOCKS`) are dropped from the scan
 /// set, but every valid block still bounds its neighbours' regions.
+#[cfg(test)]
 fn raw_block_regions(data: &[u8]) -> Vec<(usize, usize)> {
+    let blocks = store::valid_blocks(data);
+    raw_block_regions_with_blocks(data, &blocks)
+}
+
+pub(crate) fn raw_block_regions_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let size = data.len();
     let outer = outer_dword8(data);
-    let blocks = store::valid_blocks(data);
     let mut regions: Vec<(usize, usize)> = blocks
         .iter()
         .filter(|(_, name)| !F32_RUN_SKIP_BLOCKS.contains(&name.as_str()))
-        .map(|(blk, _)| (*blk, store::probe_region(*blk, &blocks, outer, size)))
+        .map(|(blk, _)| (*blk, store::probe_region(*blk, blocks, outer, size)))
         .collect();
     regions.sort_unstable();
     regions.dedup();
@@ -506,10 +534,14 @@ fn f32_round(value: f64) -> f64 {
 }
 
 /// The part's carrier regions: the located store bodies + ``CATPrtCont``.
-fn region_list(data: &[u8], spans: &[(usize, usize)]) -> Vec<(usize, usize)> {
+pub(crate) fn region_list_with_blocks(
+    data: &[u8],
+    spans: &[(usize, usize)],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let mut regions: Vec<(usize, usize)> = spans.to_vec();
-    regions.extend(grid::regions(data));
-    regions.extend(located_store_regions(data));
+    regions.extend(grid::regions_with_blocks(data, blocks));
+    regions.extend(located_store_regions_with_blocks(data, blocks));
     regions.sort_unstable();
     regions.dedup();
     regions
@@ -518,9 +550,11 @@ fn region_list(data: &[u8], spans: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// The container-probing law's store bodies (the census/brep-probe law;
 /// the twin's `_located_store_regions`): CATStdCont, CATXDocLinkCont,
 /// CATSeeBodyCont, then any other block.  Failures contribute nothing.
-fn located_store_regions(data: &[u8]) -> Vec<(usize, usize)> {
+pub(crate) fn located_store_regions_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let d8 = outer_dword8(data);
-    let blocks = store::valid_blocks(data);
     let mut out: Vec<(usize, usize)> = Vec::new();
     for container in [
         store::CONTAINER_STDCONT,
@@ -534,11 +568,15 @@ fn located_store_regions(data: &[u8]) -> Vec<(usize, usize)> {
             store::CONTAINER_SEEBODY => Some("CATSeeBodyCont"),
             _ => None,
         };
-        for (blk, name) in &blocks {
-            if want.is_some_and(|want| name != want) {
+        for (blk, name) in blocks {
+            let matches = match want {
+                Some(want) => name == want,
+                None => !store::NAMED_PROBE_CONTAINERS.contains(&name.as_str()),
+            };
+            if !matches {
                 continue;
             }
-            if let Ok(Some(span)) = store::locate_store(data, *blk, &blocks, d8, container) {
+            if let Ok(Some(span)) = store::locate_store(data, *blk, blocks, d8, container) {
                 out.push((span.body_lo, span.body_hi));
             }
         }
@@ -548,14 +586,16 @@ fn located_store_regions(data: &[u8]) -> Vec<(usize, usize)> {
 
 /// The bag-rep payload containers' ``(start, end)``, in byte order (the
 /// twin's ``_bagrep_regions``).
-fn bagrep_regions(data: &[u8]) -> Vec<(usize, usize)> {
+pub(crate) fn bagrep_regions_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let size = data.len();
     let outer = outer_dword8(data);
-    let blocks = store::valid_blocks(data);
     let mut regions: Vec<(usize, usize)> = blocks
         .iter()
         .filter(|(_, name)| BAGREP_PAYLOAD_BLOCKS.contains(&name.as_str()))
-        .map(|(blk, _)| (*blk, store::probe_region(*blk, &blocks, outer, size)))
+        .map(|(blk, _)| (*blk, store::probe_region(*blk, blocks, outer, size)))
         .filter(|(lo, hi)| hi - lo <= BAGREP_MAX_REGION)
         .collect();
     regions.sort_unstable();
@@ -773,7 +813,17 @@ pub fn scan_part(
     spans: &[(usize, usize)],
     pool_points: &[(f64, f64, f64)],
 ) -> DisplayScan {
-    let regions = region_list(data, spans);
+    let blocks = store::valid_blocks(data);
+    scan_part_with_blocks(data, spans, pool_points, &blocks)
+}
+
+pub(crate) fn scan_part_with_blocks(
+    data: &[u8],
+    spans: &[(usize, usize)],
+    pool_points: &[(f64, f64, f64)],
+    blocks: &[(usize, String)],
+) -> DisplayScan {
+    let regions = region_list_with_blocks(data, spans, blocks);
     let mut points: Vec<(f64, f64, f64)> = Vec::new();
     let mut segments: Vec<(u32, u32)> = Vec::new();
 
@@ -786,7 +836,7 @@ pub fn scan_part(
 
     let mut point_runs = 0usize;
     let mut run_points = 0usize;
-    for run in grid::iter_runs(data) {
+    for run in grid::iter_runs_with_blocks(data, blocks) {
         point_runs += 1;
         for point in &run.points {
             if append_point(&mut points, *point).is_some() {
@@ -795,7 +845,7 @@ pub fn scan_part(
         }
     }
 
-    let bagrep_spans = bagrep_regions(data);
+    let bagrep_spans = bagrep_regions_with_blocks(data, blocks);
     let mut bagrep_array_count = 0usize;
     let mut bagrep_floats = 0usize;
     let mut bagrep_points = 0usize;
@@ -874,7 +924,7 @@ pub fn scan_part(
     let mut f32_runs = 0usize;
     let mut f32_points = 0usize;
     if points.is_empty() {
-        for (lo, hi) in raw_block_regions(data) {
+        for (lo, hi) in raw_block_regions_with_blocks(data, blocks) {
             for (start, length) in f32_point_runs(data, lo, hi) {
                 f32_runs += 1;
                 for index in 0..length {
@@ -1196,10 +1246,6 @@ fn line_segment(
     Some((first, second))
 }
 
-fn be_f32(data: &[u8], off: usize) -> f64 {
-    f32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) as f64
-}
-
 /// The decoded center of a ``33 33`` / ``33 37`` / ``33 38`` record.
 fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
     let payload = record.payload;
@@ -1211,10 +1257,10 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v = [
-                be_f32(data, payload),
-                be_f32(data, payload + 4),
-                be_f32(data, payload + 8),
-                be_f32(data, payload + 12),
+                f32_be_widen(data, payload),
+                f32_be_widen(data, payload + 4),
+                f32_be_widen(data, payload + 8),
+                f32_be_widen(data, payload + 12),
             ];
             if !v.iter().all(|value| value.is_finite()) || v[3] == 0.0 {
                 return None;
@@ -1227,7 +1273,7 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v: Vec<f64> = (0..6)
-                .map(|index| be_f32(data, payload + 4 * index))
+                .map(|index| f32_be_widen(data, payload + 4 * index))
                 .collect();
             if !v
                 .iter()
@@ -1252,7 +1298,7 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v: Vec<f64> = (0..7)
-                .map(|index| be_f32(data, payload + 4 * index))
+                .map(|index| f32_be_widen(data, payload + 4 * index))
                 .collect();
             if !v
                 .iter()
@@ -1586,6 +1632,69 @@ mod tests {
         assert!(f32_point_runs(&flat, 0, flat.len()).is_empty());
     }
 
+    #[test]
+    fn f32_point_runs_edge_cases_and_back_to_back() {
+        let make_run = |base: f32, count: usize| -> Vec<u8> {
+            let mut buf = vec![0x52, 0x00, count as u8, 0x01];
+            for i in 1..=count {
+                buf.extend_from_slice(&(base + i as f32).to_le_bytes());
+                buf.extend_from_slice(&(base + 2.0 * i as f32).to_le_bytes());
+                buf.extend_from_slice(&(base + 3.0 * i as f32).to_le_bytes());
+            }
+            buf
+        };
+
+        // Empty and short buffers (< 12 bytes, < 40 bytes from lo=0)
+        assert!(f32_point_runs(&[], 0, 0).is_empty());
+        let short11 = [0x52, 0x00, 3, 0x01, 0, 0, 0, 0, 0, 0, 0];
+        assert!(f32_point_runs(&short11, 0, short11.len()).is_empty());
+        assert!(f32_point_runs(&[0u8; 39], 0, 39).is_empty());
+
+        // Frame preceding lo (tag_pos = lo - 4 when lo >= 4)
+        let mut pre_lo = vec![0u8; 12];
+        pre_lo.extend_from_slice(&make_run(10.0, 4));
+        assert_eq!(f32_point_runs(&pre_lo, 16, pre_lo.len()), vec![(16, 4)]);
+
+        // Refused framed candidate (too few triples) followed by a valid run
+        let valid = make_run(20.0, 3);
+        let mut too_short = vec![0x52, 0x00, 5, 0x01];
+        for v in [1.0f32, 2.0, 3.0] {
+            too_short.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut seq = too_short.clone();
+        seq.extend_from_slice(&valid);
+        assert_eq!(
+            f32_point_runs(&seq, 0, seq.len()),
+            vec![(too_short.len() + 4, 3)]
+        );
+
+        // Nested 52 00 tag immediately inside a refused header
+        let mut nested = vec![0x52, 0x00, 0x52, 0x00, 3, 0x01];
+        nested.extend_from_slice(&valid[4..]);
+        assert_eq!(f32_point_runs(&nested, 0, nested.len()), vec![(6, 3)]);
+
+        // Declared count smaller than actual maximal run length, followed by valid run
+        let mut under_declared = vec![0x52, 0x00, 3, 0x01];
+        under_declared.extend_from_slice(&make_run(5.0, 4)[4..]);
+        let mut seq2 = under_declared.clone();
+        seq2.extend_from_slice(&[0u8; 4]);
+        seq2.extend_from_slice(&valid);
+        assert_eq!(
+            f32_point_runs(&seq2, 0, seq2.len()),
+            vec![(under_declared.len() + 8, 3)]
+        );
+
+        // Back-to-back framed runs
+        let run1 = make_run(10.0, 3);
+        let run2 = make_run(50.0, 4);
+        let mut b2b = run1.clone();
+        b2b.extend_from_slice(&run2);
+        assert_eq!(
+            f32_point_runs(&b2b, 0, b2b.len()),
+            vec![(4, 3), (run1.len() + 4, 4)]
+        );
+    }
+
     /// One CATStorageProperty storage block named `name` (the
     /// `tests/fixtures_gen.py::storage_property_block` layout).
     fn storage_block(name: &str) -> Vec<u8> {
@@ -1681,5 +1790,66 @@ mod tests {
         assert_eq!(tree.containers, 2);
         assert_eq!(tree.feature_names, 1);
         assert!(tree.has_tree());
+    }
+
+    #[test]
+    fn located_store_regions_skips_named_containers_in_other_pass() {
+        fn build_nested_store(body_len: usize) -> Vec<u8> {
+            let mut tail = Vec::new();
+            tail.extend_from_slice(store::CB0001);
+            tail.extend_from_slice(&[0x55u8; 40]);
+            let tail_len = tail.len() + 36;
+            for dword in [1u32, 0, 0xE7, 0xE7, 0, 0, tail_len as u32] {
+                tail.extend_from_slice(&dword.to_be_bytes());
+            }
+            tail.extend_from_slice(store::CB_END);
+
+            let d8 = store::HEADER_LEN + body_len;
+            let mut nested = Vec::new();
+            nested.extend_from_slice(store::V5_CFV2);
+            nested.extend_from_slice(&(d8 as u32).to_be_bytes());
+            nested.extend_from_slice(&(tail.len() as u32).to_be_bytes());
+            nested.extend_from_slice(&[0xff; 8]);
+            nested.extend_from_slice(&[0x00; 8]);
+            nested.extend_from_slice(&vec![0x11u8; body_len]);
+            nested.extend_from_slice(&tail);
+            nested
+        }
+
+        let mut data = vec![0u8; 64];
+        data[0..8].copy_from_slice(store::V5_CFV2);
+
+        let std_blk = data.len();
+        data.extend_from_slice(&storage_block("CATStdCont"));
+        let std_nested_at = data.len();
+        data.extend_from_slice(&build_nested_store(32));
+
+        let custom_blk = data.len();
+        data.extend_from_slice(&storage_block("CustomCont"));
+        let custom_nested_at = data.len();
+        data.extend_from_slice(&build_nested_store(48));
+
+        let total = data.len();
+        data[8..12].copy_from_slice(&(total as u32).to_be_bytes());
+
+        let blocks = store::valid_blocks(&data);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0], (std_blk, "CATStdCont".to_string()));
+        assert_eq!(blocks[1], (custom_blk, "CustomCont".to_string()));
+
+        let located = located_store_regions_with_blocks(&data, &blocks);
+        assert_eq!(
+            located,
+            vec![
+                (
+                    std_nested_at + store::HEADER_LEN,
+                    std_nested_at + store::HEADER_LEN + 32
+                ),
+                (
+                    custom_nested_at + store::HEADER_LEN,
+                    custom_nested_at + store::HEADER_LEN + 48
+                ),
+            ]
+        );
     }
 }

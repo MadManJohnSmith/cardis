@@ -83,7 +83,6 @@ from __future__ import annotations
 
 import csv
 import hashlib
-import importlib.util
 import json
 import os
 import shutil
@@ -94,6 +93,12 @@ import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from _viewer_harness import load_fixtures_gen  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = REPO_ROOT / "manifests" / "corpus-manifest.csv"
@@ -591,17 +596,6 @@ def compare_row_export(
 
 
 # --- fixture mode (§4) ----------------------------------------------------
-
-
-def load_fixtures_gen():
-    """Import ``tests/fixtures_gen.py`` by file path (standalone module)."""
-    spec = importlib.util.spec_from_file_location(
-        "fidelity_fixtures_gen", REPO_ROOT / "tests" / "fixtures_gen.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def fixture_matrix() -> list[dict]:
