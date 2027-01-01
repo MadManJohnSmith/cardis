@@ -129,7 +129,12 @@ def adapt_records(
 
 def decode(data) -> e5_planar.PlanarBodyMesh | None:
     """Return a mesh for one fully resolved length-framed CATPrtCont solid."""
-    records = framed_solid.read_framed_records(in_one_piece(data))
+    try:
+        records = framed_solid.read_framed_records(in_one_piece(data))
+    except TimeoutError:
+        raise
+    except Exception:  # noqa: BLE001 - malformed framed records fail closed
+        return None
     if not records:
         return None
     adapted = adapt_records(records)

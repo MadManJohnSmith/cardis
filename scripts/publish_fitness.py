@@ -108,8 +108,13 @@ FORMAT_DOCS_DIRNAME = "docs/format"
 #: The project documents the site's results page and docs hub render;
 #: published under ``docs/`` in the gh-pages tree, each only if it exists.
 PROJECT_DOCS = (
+    "docs/viewer-manual.md",
+    "docs/supported-formats.md",
+    "docs/cli-reference.md",
+    "docs/troubleshooting.md",
     "docs/results.md",
     "docs/architecture.md",
+    "docs/cli-and-python.md",
     "docs/ROADMAP.md",
     "docs/exact-step-progress.md",
     "docs/releases/v1.0.md",

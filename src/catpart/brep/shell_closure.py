@@ -65,6 +65,7 @@ above the current maximum).
 from __future__ import annotations
 
 import dataclasses
+import heapq
 import itertools
 import math
 from collections import defaultdict
@@ -77,6 +78,7 @@ from catpart.brep.boundary_weld import (
 )
 from catpart.brep.exact_solid import (
     _bbox,
+    _bbox_strictly_contains,
     _point_inside_shell,
     _shell_contains,
 )
@@ -386,24 +388,54 @@ def _turn_shells_outward(
     flat = _flat_triangles(groups)
     closed = [report for report in _component_reports(vertices, flat) if report.closed]
     turned: set[int] = set()
-    for report in closed:
+    component_cache: dict[int, tuple[list[Triangle], tuple[Point, Point]]] = {}
+
+    def _component_geometry(index: int) -> tuple[list[Triangle], tuple[Point, Point]]:
+        cached = component_cache.get(index)
+        if cached is None:
+            triangles = [flat[position][1] for position in closed[index].positions]
+            bounds = _bbox(
+                vertices, [corner for triangle in triangles for corner in triangle]
+            )
+            cached = (triangles, bounds)
+            component_cache[index] = cached
+        return cached
+
+    for index, report in enumerate(closed):
         if report.signed_volume >= 0.0:
             continue
-        if (
-            report.oriented
-            and unified.isdisjoint(flat[position][0] for position in report.positions)
-            and any(
-                _shell_contains(
-                    vertices,
-                    [flat[position][1] for position in other.positions],
-                    [flat[position][1] for position in report.positions],
-                    report.signed_volume,
-                )
-                for other in closed
-                if other is not report and other.oriented and abs(other.signed_volume) > 1e-12
-            )
+        if report.oriented and unified.isdisjoint(
+            flat[position][0] for position in report.positions
         ):
-            continue
+            inner_triangles: list[Triangle] | None = None
+            inner_bbox: tuple[Point, Point] | None = None
+            contained = False
+            for other_index, other in enumerate(closed):
+                if (
+                    other is report
+                    or not other.oriented
+                    or abs(other.signed_volume) <= 1e-12
+                ):
+                    continue
+                if inner_triangles is None or inner_bbox is None:
+                    inner_triangles, inner_bbox = _component_geometry(index)
+                other_triangles, other_bbox = _component_geometry(other_index)
+                if not _bbox_strictly_contains(
+                    other_bbox[0], other_bbox[1], inner_bbox[0], inner_bbox[1]
+                ):
+                    continue
+                if _shell_contains(
+                    vertices,
+                    other_triangles,
+                    inner_triangles,
+                    report.signed_volume,
+                    outer_bbox=other_bbox,
+                    inner_bbox=inner_bbox,
+                ):
+                    contained = True
+                    break
+            if contained:
+                continue
         turned.update(report.positions)
     if not turned:
         return tuple(groups), 0
@@ -489,114 +521,194 @@ def _resolve_t_junctions(
     non-degenerate triangles) and a split that adds a non-manifold edge
     or raises the boundary count is never applied.
 
-    The flat triangle list and its per-edge use counts are maintained
-    incrementally: one split only rewrites the triangles that carry the
-    chosen edge, so the boundary/non-manifold post-check is a local
-    delta instead of two full-mesh statistic passes per candidate.  The
-    accepted splits and their order are identical to the rebuild-based
-    formulation.
+    The flat triangle list, per-edge use counts, open-edge set,
+    edge-to-triangle index, active boundary vertex grid, and candidate
+    min-heap are all maintained incrementally: one split only touches
+    the triangles carrying the chosen edge and the edges whose boundary
+    status changes, avoiding per-split full-mesh scans and ``list.insert``
+    shifts.  The accepted splits and output triangle order are identical
+    to the rebuild-based formulation.
     """
-    if tol_mm <= 0.0:
+    if tol_mm <= 0.0 or max_splits <= 0:
         return tuple(groups), 0
-    flat = _flat_triangles(groups)
-    if not flat:
+    initial_flat = _flat_triangles(groups)
+    if not initial_flat:
         return tuple(groups), 0
+    flat: list[tuple[int, Triangle] | None] = list(initial_flat)
+    initial_len = len(flat)
     counts: dict[Edge, int] = {}
-    for _group, (a, b, c) in flat:
+    edge_triangles: dict[Edge, int] = {}
+    for position, (_group, (a, b, c)) in enumerate(initial_flat):
         for start, end in ((a, b), (b, c), (c, a)):
             edge = (start, end) if start <= end else (end, start)
-            counts[edge] = counts.get(edge, 0) + 1
-    boundary_count = sum(1 for value in counts.values() if value == 1)
+            prev = counts.get(edge, 0)
+            if prev == 0:
+                counts[edge] = 1
+                edge_triangles[edge] = position
+            else:
+                counts[edge] = prev + 1
+                if prev == 1:
+                    edge_triangles.pop(edge, None)
+    boundary_edges: set[Edge] = set(edge_triangles)
+    boundary_count = len(boundary_edges)
     non_manifold_count = sum(1 for value in counts.values() if value > 2)
-    splits = 0
-    for _ in range(max_splits):
-        boundary_edges = [edge for edge, value in counts.items() if value == 1]
-        boundary_vertices = sorted({corner for edge in boundary_edges for corner in edge})
-        if not boundary_edges or len(boundary_vertices) < 3:
-            break
-        indices = {corner for edge in boundary_edges for corner in edge}
-        xs = [vertices[index][0] for index in indices]
-        ys = [vertices[index][1] for index in indices]
-        zs = [vertices[index][2] for index in indices]
-        diagonal = math.dist(
-            (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
+    vertex_boundary_degree: dict[int, int] = {}
+    for u, v in boundary_edges:
+        vertex_boundary_degree[u] = vertex_boundary_degree.get(u, 0) + 1
+        if v != u:
+            vertex_boundary_degree[v] = vertex_boundary_degree.get(v, 0) + 1
+    if not boundary_edges or len(vertex_boundary_degree) < 3:
+        return tuple(groups), 0
+
+    xs = [vertices[index][0] for index in vertex_boundary_degree]
+    ys = [vertices[index][1] for index in vertex_boundary_degree]
+    zs = [vertices[index][2] for index in vertex_boundary_degree]
+    diagonal = math.dist(
+        (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
+    )
+    cell = max(tol_mm * 4.0, diagonal / 512.0, 1e-9)
+    offsets = tuple(
+        (dx, dy, dz)
+        for dx in (-1, 0, 1)
+        for dy in (-1, 0, 1)
+        for dz in (-1, 0, 1)
+    )
+
+    def _vertex_cell(vertex: int) -> tuple[int, int, int]:
+        point = vertices[vertex]
+        return (
+            math.floor(point[0] / cell),
+            math.floor(point[1] / cell),
+            math.floor(point[2] / cell),
         )
-        cell = max(tol_mm * 4.0, diagonal / 512.0, 1e-9)
-        grid: dict[tuple[int, int, int], list[Edge]] = defaultdict(list)
-        for edge in boundary_edges:
-            start, end = vertices[edge[0]], vertices[edge[1]]
-            length = math.dist(start, end)
-            steps = max(1, int(math.ceil(length / cell)))
-            for step in range(steps + 1):
-                fraction = step / steps
-                sample = (
-                    start[0] + (end[0] - start[0]) * fraction,
-                    start[1] + (end[1] - start[1]) * fraction,
-                    start[2] + (end[2] - start[2]) * fraction,
-                )
-                key = (
-                    math.floor(sample[0] / cell),
-                    math.floor(sample[1] / cell),
-                    math.floor(sample[2] / cell),
-                )
-                grid[key].append(edge)
-        offsets = [
-            (dx, dy, dz)
-            for dx in (-1, 0, 1)
-            for dy in (-1, 0, 1)
-            for dz in (-1, 0, 1)
-        ]
-        best: tuple[float, int, Edge] | None = None
-        for vertex in boundary_vertices:
-            point = vertices[vertex]
-            key = (
-                math.floor(point[0] / cell),
-                math.floor(point[1] / cell),
-                math.floor(point[2] / cell),
+
+    vertex_grid: dict[tuple[int, int, int], set[int]] = defaultdict(set)
+    for vertex in vertex_boundary_degree:
+        vertex_grid[_vertex_cell(vertex)].add(vertex)
+
+    def _add_boundary_edge_vertices(edge: Edge) -> None:
+        u, v = edge
+        deg_u = vertex_boundary_degree.get(u, 0)
+        if deg_u == 0:
+            vertex_grid[_vertex_cell(u)].add(u)
+        vertex_boundary_degree[u] = deg_u + 1
+        if v != u:
+            deg_v = vertex_boundary_degree.get(v, 0)
+            if deg_v == 0:
+                vertex_grid[_vertex_cell(v)].add(v)
+            vertex_boundary_degree[v] = deg_v + 1
+
+    def _remove_boundary_edge_vertices(edge: Edge) -> None:
+        u, v = edge
+        deg_u = vertex_boundary_degree.get(u, 0)
+        if deg_u <= 1:
+            vertex_boundary_degree.pop(u, None)
+            u_cell = _vertex_cell(u)
+            bucket = vertex_grid.get(u_cell)
+            if bucket is not None:
+                bucket.discard(u)
+                if not bucket:
+                    del vertex_grid[u_cell]
+        else:
+            vertex_boundary_degree[u] = deg_u - 1
+        if v != u:
+            deg_v = vertex_boundary_degree.get(v, 0)
+            if deg_v <= 1:
+                vertex_boundary_degree.pop(v, None)
+                v_cell = _vertex_cell(v)
+                bucket = vertex_grid.get(v_cell)
+                if bucket is not None:
+                    bucket.discard(v)
+                    if not bucket:
+                        del vertex_grid[v_cell]
+            else:
+                vertex_boundary_degree[v] = deg_v - 1
+
+    candidates: list[tuple[float, int, Edge]] = []
+
+    def _push_edge_candidates(edge: Edge) -> None:
+        start, end = vertices[edge[0]], vertices[edge[1]]
+        edge_length = math.dist(start, end)
+        if edge_length <= _EPS:
+            return
+        margin = tol_mm / edge_length
+        steps = max(1, int(math.ceil(edge_length / cell)))
+        visited_cells: set[tuple[int, int, int]] = set()
+        for step in range(steps + 1):
+            fraction = step / steps
+            sample = (
+                start[0] + (end[0] - start[0]) * fraction,
+                start[1] + (end[1] - start[1]) * fraction,
+                start[2] + (end[2] - start[2]) * fraction,
             )
-            seen: set[Edge] = set()
+            base_x = math.floor(sample[0] / cell)
+            base_y = math.floor(sample[1] / cell)
+            base_z = math.floor(sample[2] / cell)
             for dx, dy, dz in offsets:
-                for edge in grid.get((key[0] + dx, key[1] + dy, key[2] + dz), ()):
-                    if edge in seen or vertex in edge:
+                cell_key = (base_x + dx, base_y + dy, base_z + dz)
+                if cell_key in visited_cells:
+                    continue
+                visited_cells.add(cell_key)
+                bucket = vertex_grid.get(cell_key)
+                if not bucket:
+                    continue
+                for vertex in bucket:
+                    if vertex in edge:
                         continue
-                    seen.add(edge)
-                    start, end = vertices[edge[0]], vertices[edge[1]]
-                    distance, parameter = _distance_point_segment(point, start, end)
+                    distance, parameter = _distance_point_segment(
+                        vertices[vertex], start, end
+                    )
                     if distance > tol_mm:
                         continue
-                    edge_length = math.dist(start, end)
-                    if edge_length <= _EPS:
-                        continue
-                    margin = tol_mm / edge_length
                     if parameter <= margin or parameter >= 1.0 - margin:
                         continue
-                    candidate = (distance, vertex, edge)
-                    if best is None or candidate < best:
-                        best = candidate
+                    heapq.heappush(candidates, (distance, vertex, edge))
+
+    for edge in boundary_edges:
+        _push_edge_candidates(edge)
+
+    split_children: dict[int, tuple[int, int]] = {}
+    splits = 0
+    for _ in range(max_splits):
+        if not boundary_edges or len(vertex_boundary_degree) < 3:
+            break
+        best: tuple[float, int, Edge] | None = None
+        while candidates:
+            candidate = heapq.heappop(candidates)
+            _cand_distance, cand_vertex, cand_edge = candidate
+            if cand_edge not in boundary_edges:
+                continue
+            if vertex_boundary_degree.get(cand_vertex, 0) <= 0:
+                continue
+            best = candidate
+            break
         if best is None:
             break
         _distance, vertex, edge = best
         pending: list[tuple[int, Triangle, Triangle]] = []
-        for position, (_group_index, triangle) in enumerate(flat):
-            if edge[0] not in triangle or edge[1] not in triangle:
-                continue
-            split = _split_triangle(triangle, edge[0], edge[1], vertex)
-            if split is None:
-                continue
-            first, second = split
-            if (
-                _triangle_area2(vertices, first) <= _EPS
-                or _triangle_area2(vertices, second) <= _EPS
-            ):
-                continue
-            pending.append((position, first, second))
+        position = edge_triangles.get(edge)
+        if position is not None:
+            entry = flat[position]
+            if entry is not None:
+                _group_index, triangle = entry
+                if edge[0] in triangle and edge[1] in triangle:
+                    split = _split_triangle(triangle, edge[0], edge[1], vertex)
+                    if split is not None:
+                        first, second = split
+                        if (
+                            _triangle_area2(vertices, first) > _EPS
+                            and _triangle_area2(vertices, second) > _EPS
+                        ):
+                            pending.append((position, first, second))
         if not pending:
             break
         # Predicted edge-use deltas of every pending split; the post-check
         # is the same "boundary and non-manifold must not grow" rule.
         delta: dict[Edge, int] = {}
         for position, first, second in pending:
-            old = flat[position][1]
+            entry = flat[position]
+            assert entry is not None
+            old = entry[1]
             for triangle, change in ((old, -1), (first, 1), (second, 1)):
                 for start, end in (
                     (triangle[0], triangle[1]),
@@ -622,22 +734,77 @@ def _resolve_t_junctions(
             break
         if after_boundary > boundary_count:
             break
-        for position, first, second in sorted(
-            pending, key=lambda item: item[0], reverse=True
-        ):
-            group_index = flat[position][0]
-            flat[position] = (group_index, first)
-            flat.insert(position + 1, (group_index, second))
+        newly_open_edges: list[Edge] = []
         for key, change in delta.items():
-            counts[key] = counts.get(key, 0) + change
+            if change == 0:
+                continue
+            before_value = counts.get(key, 0)
+            after_value = before_value + change
+            if after_value == 0:
+                counts.pop(key, None)
+            else:
+                counts[key] = after_value
+            if before_value == 1 and after_value != 1:
+                boundary_edges.discard(key)
+                _remove_boundary_edge_vertices(key)
+            elif before_value != 1 and after_value == 1:
+                boundary_edges.add(key)
+                _add_boundary_edge_vertices(key)
+                newly_open_edges.append(key)
+        for position, first, second in pending:
+            entry = flat[position]
+            assert entry is not None
+            group_index, old = entry
+            flat[position] = None
+            for start, end in (
+                (old[0], old[1]),
+                (old[1], old[2]),
+                (old[2], old[0]),
+            ):
+                key = (start, end) if start <= end else (end, start)
+                if edge_triangles.get(key) == position:
+                    del edge_triangles[key]
+            first_index = len(flat)
+            flat.append((group_index, first))
+            second_index = len(flat)
+            flat.append((group_index, second))
+            split_children[position] = (first_index, second_index)
+            for tri_index, tri in ((first_index, first), (second_index, second)):
+                for start, end in (
+                    (tri[0], tri[1]),
+                    (tri[1], tri[2]),
+                    (tri[2], tri[0]),
+                ):
+                    key = (start, end) if start <= end else (end, start)
+                    if counts.get(key, 0) == 1:
+                        edge_triangles[key] = tri_index
+                    else:
+                        edge_triangles.pop(key, None)
+        for new_edge in newly_open_edges:
+            _push_edge_candidates(new_edge)
         boundary_count = after_boundary
         non_manifold_count = after_non_manifold
         splits += 1
     if not splits:
         return tuple(groups), 0
     grouped: dict[int, list[Triangle]] = defaultdict(list)
-    for group_index, triangle in flat:
-        grouped[group_index].append(triangle)
+    for root in range(initial_len):
+        if root not in split_children:
+            entry = flat[root]
+            if entry is not None:
+                grouped[entry[0]].append(entry[1])
+            continue
+        stack = [root]
+        while stack:
+            idx = stack.pop()
+            children = split_children.get(idx)
+            if children is not None:
+                stack.append(children[1])
+                stack.append(children[0])
+            else:
+                entry = flat[idx]
+                if entry is not None:
+                    grouped[entry[0]].append(entry[1])
     output: list[FaceGroup] = []
     for group_index, group in enumerate(groups):
         new = grouped.get(group_index)
@@ -1285,7 +1452,7 @@ def _caps_with_openings(
         starts = [0]
         for ring in rings:
             starts.append(starts[-1] + len(ring))
-        spans = [list(range(a, b)) for a, b in zip(starts, starts[1:])]
+        spans = [list(range(a, b)) for a, b in itertools.pairwise(starts)]
         if _rings_cross(points, spans):
             continue
         triangulation = _triangulate_with_holes(points, spans[0], spans[1:])
