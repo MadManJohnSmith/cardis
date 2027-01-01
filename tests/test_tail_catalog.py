@@ -11,7 +11,10 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 from catpart import rewrite, tail_catalog
+from fixtures_gen import extent_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 CB0001 = b"CATIA_V5 CB0001\x00"
@@ -235,3 +238,50 @@ def test_dyn830_note_rederives_and_every_measured_tail_round_trips() -> None:
     measured = [r for r in rows if r["status"] == dyn830.STATUS_MEASURED]
     assert measured and all(r["round_trip"] == "yes" for r in measured)
     assert all(r["rewrite_walk_agrees"] == "yes" for r in measured)
+
+
+STREAMS = [
+    ("CATIA1", [(500, 94)]),
+    ("Data", [(300, 40), (100, 20), (200, 5)]),
+    ("Empty", []),
+    ("Format", [(600, 30)]),
+]
+
+
+def test_extent_catalog_reads_split_empty_and_free_extents() -> None:
+    image = extent_catalog([(64, 3), (120, 7)], STREAMS, padding=50)
+    catalog = tail_catalog.decode_extent_catalog(image)
+    assert catalog is not None and catalog.length == len(image) - 50
+    assert [(e.start, e.length) for e in catalog.free] == [(64, 3), (120, 7)]
+    assert [(s.name, [(e.start, e.length) for e in s.extents]) for s in catalog.streams] == STREAMS
+    data = catalog.streams[1]
+    assert data.size == 65 and [e.logical for e in data.extents] == [0, 40, 60]
+
+
+@pytest.mark.parametrize("law", ["copy", "logical", "size", "count", "length", "padding", "cut"])
+def test_extent_catalog_refuses_a_record_that_breaks_a_law(law: str) -> None:
+    image = bytearray(extent_catalog([], STREAMS, padding=8))
+    row = image.index((100).to_bytes(4, "big") + (20).to_bytes(4, "big") * 2)
+    if law == "cut":
+        del image[row:]
+    else:
+        at = {
+            "copy": row + 11,
+            "logical": row + 15,
+            "size": row - 20 - 86 + 17,
+            "count": row - 20 - 1,
+            "length": len(image) - 8 - 9,
+            "padding": len(image) - 1,
+        }[law]
+        image[at] ^= 1
+    assert tail_catalog.decode_extent_catalog(bytes(image)) is None
+
+
+def test_n84_note_table_rederives_from_its_csv() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "n84_catalog_extents", ROOT / "scripts/triage/n84_catalog_extents.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.main(["--check"]) == 0
