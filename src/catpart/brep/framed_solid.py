@@ -524,6 +524,34 @@ def _pole_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     )
 
 
+def _long_trailer(trailer: bytes) -> bool:
+    """A trailer after packed poles with one or two of its optional numbers.
+
+    ``05 n 05 m``, eight f64, ``01 01 01`` or ``05 05 01`` (the two triples
+    of the Dev records), eight f64, then for each of two directions a number and an option, and ``07 07``.  An option is ``00``, or
+    ``01`` and a number.  With both options ``00`` the trailer is 141 bytes;
+    each one that is there adds a byte or more.
+    """
+    if trailer[0:1] != b"\x05" or trailer[2:3] != b"\x05" or trailer[68:71] not in (b"\1\1\1", b"\5\5\1"):
+        return False
+    at = 135
+    for _ in range(2):
+        number = _signed(trailer, at)
+        if number is None:
+            return False
+        at = number[1]
+        option = trailer[at : at + 1]
+        at += 1
+        if option == b"\x01":
+            number = _signed(trailer, at)
+            if number is None:
+                return False
+            at = number[1]
+        elif option != b"\0":
+            return False
+    return trailer[at:] == b"\x07\x07"
+
+
 def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     """Two lanes of knots, a marker and the poles."""
     out, at, shape = b"", 0, []
@@ -549,8 +577,10 @@ def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
         (b"\x05", 1, (141,)),
     ):
         begin = at + len(marker)
+        after = begin + (32 if rational else 24) * size
         if tail.startswith(marker, at) and (
-            len(tail) - begin - (32 if rational else 24) * size in ends
+            len(tail) - after in ends
+            or (len(marker) == 1 and len(tail) - after in (142, 143) and _long_trailer(tail[after:]))
         ):
             return out + struct.pack("<H", rational) + tail[begin:]
     return None
