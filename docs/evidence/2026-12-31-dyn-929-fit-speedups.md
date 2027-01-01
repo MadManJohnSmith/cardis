@@ -59,10 +59,16 @@ All 988 exact parts of dyn-939 that were run are still `exact_ok` on `main`.
 No part ends differently on the two sides. The gain in time is small. It was
 measured once, so a few percent may be noise.
 
-Three exact parts get another file with another volume or face set, and stay
-exact on both sides. In `0f0ff88b4bab` and `eb8df968f4e0` the volume error
-against the mesh goes down. `7d20d4f1708f` has other cylinder faces and all of
-them decoded in place of fitted.
+Some parts that are `exact_ok` on both sides get another volume. Among the 988
+exact parts of dyn-939 that were run, five change it by more than 1e-5 relative
+[derived: count of rows with set = exact where
+abs(head_volume_mm3 - base_volume_mm3) / base_volume_mm3 > 1e-5]:
+`0f0ff88b4bab` and `eb8df968f4e0` (both 7.6e-3), `60c4f882106a` (4.9e-4),
+`7c9244b6c088` (3.7e-4) and `7d20d4f1708f` (2.3e-5). Smaller differences are not
+listed. In `0f0ff88b4bab` and `eb8df968f4e0` the volume error against the mesh
+goes down. `7d20d4f1708f` has 68 faces in place of 63: other cylinder faces, all
+of them decoded in place of fitted. The CSV has no mesh volume and no face types,
+so it does not show these last two statements.
 
 `9b1c847216a3`, the part that stopped the first try (PR #1299), is `exact_ok`
 on both sides and ends in seconds.
