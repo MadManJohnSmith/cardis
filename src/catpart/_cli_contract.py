@@ -15,6 +15,7 @@ Centralizes:
 from __future__ import annotations
 
 import argparse
+import errno
 import functools
 import importlib.metadata
 import json
@@ -47,6 +48,16 @@ class InputValidationError(ValueError):
         self.detail = detail
 
 
+def _flush_stdout() -> None:
+    try:
+        sys.stdout.flush()
+    except OSError as exc:
+        # Windows reports a closed pipe as EINVAL instead of EPIPE.
+        if os.name == "nt" and exc.errno == errno.EINVAL:
+            raise BrokenPipeError(str(exc)) from exc
+        raise
+
+
 def quiet_broken_pipe(main: Callable[..., int]) -> Callable[..., int]:
     """Exit 1 without a traceback when the reader of stdout goes away.
 
@@ -58,8 +69,12 @@ def quiet_broken_pipe(main: Callable[..., int]) -> Callable[..., int]:
     @functools.wraps(main)
     def wrapper(*args, **kwargs) -> int:
         try:
-            code = main(*args, **kwargs)
-            sys.stdout.flush()  # a short output fails here, not in main
+            try:
+                code = main(*args, **kwargs)
+            except SystemExit:
+                _flush_stdout()  # --help and usage errors leave through here
+                raise
+            _flush_stdout()  # a short output fails here, not in main
             return code
         except BrokenPipeError:
             try:

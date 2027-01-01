@@ -49,6 +49,26 @@ def test_closed_stdout_pipe_prints_no_traceback(tmp_path: Path, command) -> None
     assert proc.returncode == 1
 
 
+def test_closed_stdout_pipe_on_help() -> None:
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+    env.pop("PYTHONUNBUFFERED", None)
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "catpart", "inspect", "--help"],
+            stdout=write_end,
+            stderr=subprocess.PIPE,
+            env=env,
+            text=True,
+            timeout=120,
+        )
+    finally:
+        os.close(write_end)
+    assert "BrokenPipeError" not in proc.stderr, proc.stderr
+    assert proc.returncode == 1
+
+
 @pytest.mark.parametrize("module", ["catpart.diff", "catpart.assembly"])
 def test_closed_stdout_pipe_in_module_clis(tmp_path: Path, module: str) -> None:
     part = tmp_path / "part.CATProduct"
