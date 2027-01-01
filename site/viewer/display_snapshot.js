@@ -38,6 +38,7 @@ export const DEFAULT_DISPLAY_SETTINGS = Object.freeze({
   lightingPreset: "default",
   edgeColor: "#1c1d20",
   creaseAngleDeg: 28,
+  showGrid: false,
 });
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -125,6 +126,7 @@ export function clampCreaseAngle(value, fallback = DEFAULT_DISPLAY_SETTINGS.crea
  *   lightingPreset: string,
  *   edgeColor: string,
  *   creaseAngleDeg: number,
+ *   showGrid: boolean,
  * }}
  */
 export function normalizeDisplaySettings(raw) {
@@ -141,6 +143,7 @@ export function normalizeDisplaySettings(raw) {
     lightingPreset,
     edgeColor: sanitizeHexColor(src.edgeColor, DEFAULT_DISPLAY_SETTINGS.edgeColor),
     creaseAngleDeg: clampCreaseAngle(src.creaseAngleDeg, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg),
+    showGrid: typeof src.showGrid === "boolean" ? src.showGrid : DEFAULT_DISPLAY_SETTINGS.showGrid,
   };
 }
 
