@@ -1006,3 +1006,30 @@ def test_the_vertex_of_two_arcs_that_touch_stays_in_the_middle_of_their_ends() -
     second = flat_edge(2, (-9.0, 0.0), 9.0, 3e-6 / 9.0, 0.5)
     middle = tuple((a + b) / 2.0 for a, b in zip(first.ends[0], second.ends[0]))
     assert placed(first, second) == pytest.approx(middle, abs=1e-12)
+
+
+def straight_side(record_id: int, end_x: float, curved: bool = False) -> ss.Edge:
+    """A side of the plane z=0 from (0, 0) to (end_x, 1), between vertices 1 and 2."""
+    surface = ss.Surface(
+        ss.PLANE,
+        lambda u, v: (u, v, 0.0),
+        ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    )
+    kind = ss.SPLINE_FORM if curved else ss.LINE_FORM
+    bow = 0.1 if curved else 0.0
+    form = ss.Form(kind, 0, lambda t: (end_x * t + bow * t * (1.0 - t), t), ())
+    return ss.Edge(record_id, 1, 2, form, surface, 0.0, 1.0)
+
+
+def test_a_sliver_that_comes_to_a_point_keeps_two_sides() -> None:
+    # Both sides leave (0, 0); their other ends are 1.05 micrometres apart.
+    first, second = straight_side(1, 0.0), straight_side(2, 1.05e-3)
+
+    ((vertex, one, other),) = ss._thin(first, second)
+
+    assert vertex == 2
+    assert math.dist(one, other) == pytest.approx(1.05e-3)
+
+
+def test_two_curves_with_one_end_shared_keep_their_two_vertices() -> None:
+    assert ss._thin(straight_side(1, 0.0, True), straight_side(2, 1.05e-3, True)) == []
