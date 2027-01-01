@@ -576,19 +576,23 @@ def find_embedded_catalogs(data, limit: int, *, resync: bool = True) -> list[Emb
     for at in _positions(data, _V5_MAGIC, 1, limit):
         d8 = int.from_bytes(data[at + 8 : at + 12], "big")
         bases[at + d8] = at
+    # One pass over the markers, keyed by the start each trailer names: a
+    # search from every magic is quadratic on a damaged file.
+    ends: dict[int, int] = {}
+    for marker in _positions(data, CB_END, 1, limit):
+        end = marker + len(CB_END)
+        start = end - int.from_bytes(data[marker - 4 : marker], "big")
+        if 1 <= start <= marker:
+            ends.setdefault(start, end)
     out: list[EmbeddedCatalog] = []
     for start in _positions(data, CB0001, 1, limit):
-        if out and start < out[-1].end:
+        end = ends.get(start)
+        if end is None or (out and start < out[-1].end):
             continue
-        for marker in _positions(data, CB_END, start, limit):
-            end = marker + len(CB_END)
-            if int.from_bytes(data[marker - 4 : marker], "big") != end - start:
-                continue
-            catalog = parse_tail_catalog(bytes(data[start:end]), resync=resync)
-            if catalog is not None:
-                base = bases.get(start, 0)
-                out.append(EmbeddedCatalog(start, end, base, start in bases, catalog))
-            break
+        catalog = parse_tail_catalog(bytes(data[start:end]), resync=resync)
+        if catalog is not None:
+            base = bases.get(start, 0)
+            out.append(EmbeddedCatalog(start, end, base, start in bases, catalog))
     return out
 
 

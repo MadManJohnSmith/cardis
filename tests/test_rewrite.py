@@ -233,6 +233,20 @@ def test_embedded_magic_without_a_matching_trailer_is_not_claimed() -> None:
     assert tail_catalog.find_embedded_catalogs(data, int.from_bytes(data[8:12], "big")) == []
 
 
+def test_many_magics_and_markers_are_searched_in_one_pass() -> None:
+    """A damaged body repeating both markers must not cost a search per magic."""
+    data = (CB0001 + b"CB__END\x00") * 20_000
+    calls = []
+
+    class Counted(bytes):
+        def find(self, *args):  # type: ignore[override]
+            calls.append(args[0])
+            return super().find(*args)
+
+    assert tail_catalog.find_embedded_catalogs(Counted(data), len(data)) == []
+    assert len(calls) < 3 * 20_000
+
+
 def test_not_a_catia_container_is_refused(tmp_path: Path) -> None:
     source = tmp_path / "junk.CATPart"
     source.write_bytes(b"# CATIA placeholder\n" * 8)
