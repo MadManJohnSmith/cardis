@@ -36,7 +36,8 @@ unchanged file.
 | Integer too large for an exact JavaScript number | 1 | harness artefact, values equal |
 
 After the fix and the WASM rebuild, the 30 inputs were run again: the
-`node_bytes` case matches in the three builds.
+`node_bytes` case matches in the three builds, and the other classes are as
+before, also after merging `main` `eeeea07c`.
 
 ## What this does NOT show
 
