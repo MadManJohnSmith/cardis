@@ -30,6 +30,8 @@ Coverage sources, and the page each one cites:
   resync re-anchoring of TL-walk-ok, whose entries are labelled candidate),
   plus the trailer's final region record ``(B, C)`` (TL-trailer-xrec).  A
   region is accepted only inside the body ``[64, dword8)`` (laws R1/R2).
+- catalogs embedded in the body: the catalog itself, the zero run after it
+  and the regions it names (tail-catalog.md 2.6);
 - storage block property sections: from a ``34 12 CATStorageProperty``
   block start to the nearest next block, ``OSMX``, ``CATIA_V5 CB0001\\0`` or
   dword8 (payload-blocks.md 5.1, PL-C2 region rule).  The bytes from an
@@ -54,6 +56,7 @@ import hashlib
 import heapq
 import mmap
 import os
+import re
 from pathlib import Path
 
 from catpart import containers, header, tail_catalog, trailer
@@ -102,6 +105,10 @@ _PRIO_TAIL = 60
 _PRIO_HEADER_AREA = 55
 _PRIO_PROPERTY = 50
 _PRIO_CATALOG = 40
+_PRIO_EMBEDDED_REGION = 30
+_PRIO_PADDING = 20
+
+_ZERO_RUN = re.compile(rb"\x00*")
 
 ERROR_NOT_CATIA = "not-a-catia-container"
 ERROR_HEADER_RANGE = "header-out-of-range"
@@ -473,6 +480,33 @@ def _storage_sections(data, d8: int) -> tuple[list[Span], list[tuple[int, int]]]
     return sections, territories
 
 
+def _embedded_claims(data, d8: int, *, resync: bool) -> list[tuple[Span, int]]:
+    """Catalogs in the body, their zero padding and regions (tail-catalog.md 2.6)."""
+    out: list[tuple[Span, int]] = []
+    for found in tail_catalog.find_embedded_catalogs(data, d8, resync=resync):
+        out.append(
+            (Span(found.start, found.end, MODE_CARRIED, "embedded_catalog", STRUCT_TAIL,
+                  PAGE_TAIL, "TL-emb-trailer"), _PRIO_TAIL)
+        )
+        pad_end = _ZERO_RUN.match(data, found.end, d8).end()
+        out.append(
+            (Span(found.end, pad_end, MODE_CARRIED, "embedded_catalog_padding", STRUCT_TAIL,
+                  PAGE_TAIL, "TL-emb-padding", confidence=CONFIDENCE_CANDIDATE), _PRIO_PADDING)
+        )
+        # A nested document's regions obey the tail laws (TL-emb-nested); what a
+        # catalog with no header of its own names is only a candidate.
+        confidence = CONFIDENCE_ESTABLISHED if found.nested else CONFIDENCE_CANDIDATE
+        claim = "TL-emb-nested" if found.nested else "TL-emb-before"
+        for lo, hi, name in found.regions:
+            if lo >= HEADER_AREA_END:
+                out.append(
+                    (Span(lo, hi, MODE_CARRIED, "embedded_catalog_region", STRUCT_TAIL,
+                          PAGE_TAIL, claim, confidence=confidence, label=name),
+                     _PRIO_EMBEDDED_REGION)
+                )
+    return out
+
+
 def _partition(size: int, claims: list[_Claim]) -> tuple[list[Span], list[tuple[int, int]]]:
     """Assign every byte to the highest-priority claim; return spans + holes."""
     points = {0, size}
@@ -583,6 +617,8 @@ def plan_rewrite(data, *, resync: bool = True) -> RewritePlan:
                      label=name),
                 _PRIO_CATALOG,
             )
+    for span, priority in _embedded_claims(data, d8, resync=resync):
+        add(span, priority)
     sections, territories = _storage_sections(data, d8)
     for span in sections:
         add(span, _PRIO_PROPERTY)
