@@ -22,6 +22,7 @@ from catpart.diff import SCHEMA_NAME, VersionDiff, diff_versions, summarize
 from catpart.diff.__main__ import main as diff_main
 from catpart.schema import load_schema
 from catpart.schema.validate import validate
+import fixtures_gen
 from fixtures_gen import build_catpart, build_fixture
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +98,64 @@ def test_non_dimensional_name_has_no_unit():
     (change,) = diff_versions(a, b)["parameters"]["changed"]
     assert change["unit"] is None
     assert change["unit_confidence"] is None
+
+
+def camera(view_angle: float, focus: float, zoom: float) -> bytes:
+    return (
+        parameter("viewAngle", view_angle)
+        + parameter("focus", focus)
+        + parameter("zoom", zoom)
+    )
+
+
+def test_saved_view_is_marked_and_kept_out_of_the_parameter_sentence():
+    a = parameter("Hole_Depth", 10.0) + camera(13.5, 947.3, 0.0044)
+    b = parameter("Hole_Depth", 12.5) + camera(13.5, 406.9, 0.0102)
+    diff = diff_versions(a, b)
+    _validate(diff)
+    marked = {entry["name"]: entry["saved_view"] for entry in diff["parameters"]["changed"]}
+    assert marked == {"Hole_Depth": False, "focus": True, "zoom": True}
+    text = summarize(diff)
+    assert "Parameters: 1 changed (Hole_Depth 10 -> 12.5)." in text
+    assert "Saved view (camera, not the design): 2 changed." in text
+
+
+def test_camera_names_alone_are_design_parameters():
+    a = parameter("zoom", 1.0) + parameter("focus", 10.0)
+    b = parameter("zoom", 2.0) + parameter("focus", 10.0)
+    diff = diff_versions(a, b)
+    (change,) = diff["parameters"]["changed"]
+    assert change["saved_view"] is False
+    assert "zoom 1 -> 2" in summarize(diff)
+
+
+def test_added_camera_is_a_saved_view():
+    diff = diff_versions(parameter("Hole_Depth", 1.0), parameter("Hole_Depth", 1.0) + camera(13.5, 9.0, 0.1))
+    assert [entry["saved_view"] for entry in diff["parameters"]["added"]] == [True] * 3
+    text = summarize(diff)
+    assert "Parameters:" not in text
+    assert "Saved view (camera, not the design): 3 added." in text
+
+
+def test_removed_camera_is_a_saved_view():
+    diff = diff_versions(parameter("Hole_Depth", 1.0) + camera(13.5, 9.0, 0.1), parameter("Hole_Depth", 1.0))
+    assert [entry["saved_view"] for entry in diff["parameters"]["removed"]] == [True] * 3
+
+
+def test_last_bits_of_a_value_are_not_a_change():
+    a = parameter("Hole_Depth", 62.5) + parameter("Hole_Depth", 20.0)
+    b = parameter("Hole_Depth", 62.49999999999994) + parameter("Hole_Depth", 21.0)
+    (change,) = diff_versions(a, b)["parameters"]["changed"]
+    assert (change["old"], change["new"]) == (20.0, 21.0)
+
+
+@pytest.mark.parametrize("old", [1e-8, 0.5, 5e6])
+def test_small_change_above_the_tolerance_is_reported(old):
+    new = old * (1 + 1e-8)
+    (change,) = diff_versions(parameter("Hole_Depth", old), parameter("Hole_Depth", new))[
+        "parameters"
+    ]["changed"]
+    assert (change["old"], change["new"]) == (old, new)
 
 
 def test_parameter_occurrences_align_on_equal_values():
@@ -205,6 +264,23 @@ def test_open_shell_diff_withholds_volume_and_closed_diff_preserves_delta():
     assert closed_diff["geometry"]["mesh_a"]["volume"] > 0
     assert closed_diff["geometry"]["mesh_b"]["volume"] > 0
     assert closed_diff["geometry"]["volume_delta"] == pytest.approx(0.0)
+
+
+def test_summary_says_that_the_solid_moved(monkeypatch):
+    a = build_fixture("part", seed=3, variant="geometry")
+    same_place = build_fixture("part", seed=4, variant="geometry")
+    monkeypatch.setattr(
+        fixtures_gen,
+        "GEOMETRY_POOL_WALK",
+        tuple((x, y, z - 5.0) for x, y, z in fixtures_gen.GEOMETRY_POOL_WALK),
+    )
+    b = build_fixture("part", seed=3, variant="geometry")
+    diff = diff_versions(a, b)
+    assert diff["geometry"]["bbox_delta"]["extent"] == [0.0, 0.0, 0.0]
+    assert diff["geometry"]["face_groups_changed"] == 0
+    moved = "bbox extent delta 0, 0, 0; bbox min delta 0, 0, -5; bbox max delta 0, 0, -5;"
+    assert moved in summarize(diff)
+    assert "bbox min delta" not in summarize(diff_versions(a, same_place))
 
 
 def test_mesh_false_skips_geometry():

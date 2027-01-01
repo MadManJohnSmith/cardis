@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 from catpart._cli_contract import (
+    quiet_broken_pipe,
     ERROR_UNREADABLE,
     InputValidationError,
     build_parser,
@@ -77,6 +78,7 @@ def _attribution_text(attribution: ByteDiffAttribution) -> str:
     return "\n".join(lines)
 
 
+@quiet_broken_pipe
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     parser = build_parser(
         "catpart-diff",
