@@ -109,6 +109,8 @@ POOL_TOKENS: tuple[str, ...] = (
     "_Reps",
     "3DIC",
 )
+_POOL_TOKEN_BYTES: frozenset[bytes] = frozenset(t.encode("ascii") for t in POOL_TOKENS)
+_MAX_WALKED_ITEMS_FACTOR = 4
 
 CLASS_TOKENS: frozenset[str] = frozenset({
     "ASMPRODUCT",
@@ -862,6 +864,38 @@ def walk_chain(data: bytes, start: int, end: int) -> list[tuple[str, bytes]]:
     return items
 
 
+def _walk_chain_bounded(
+    data: bytes, start: int, end: int, budget: int
+) -> tuple[list[tuple[str, bytes]], int]:
+    """Decode typed item chain in [start, end), consuming from ``budget``.
+
+    Each item loop step decrements ``budget`` by 1. Returns ``([], remaining)``
+    if the chain fails to tile ``[start, end)`` or exhausts ``budget``.
+    """
+    items: list[tuple[str, bytes]] = []
+    i = start
+    while i < end:
+        if budget <= 0:
+            return [], 0
+        budget -= 1
+        lead = data[i]
+        if lead == 0x00:
+            if i + 5 > end:
+                return [], budget
+            str_len = struct.unpack_from("<I", data, i + 1)[0]
+            if str_len == 0 or i + 5 + str_len > end:
+                return [], budget
+            items.append(("L", data[i + 5 : i + 5 + str_len]))
+            i += 5 + str_len
+        else:
+            total_len = lead
+            if total_len == 0 or i + total_len > end:
+                return [], budget
+            items.append(("S", data[i + 1 : i + total_len]))
+            i += total_len
+    return items, budget
+
+
 def _scan_structure_pool_candidate(
     data: bytes,
 ) -> tuple[int, int, int, int, int, list[str]] | None:
@@ -877,45 +911,51 @@ def _scan_structure_pool_candidate(
         return None
     # Match only header offsets pos < size - 7 (i.e. pos + 3 <= size - 5).
     search_end = limit + 2
-    candidates: list[tuple[int, int, int, int, int, list[str]]] = []
+    budget = size * _MAX_WALKED_ITEMS_FACTOR
+    best: tuple[int, int, int, int, int, list[tuple[str, bytes]]] | None = None
     i = 0
-    while i < limit:
+    while i < limit and budget > 0:
         pos = data.find(_POOL_HEADER, i, search_end)
         if pos < 0:
             break
         ln = struct.unpack_from("<I", data, pos + 3)[0]
         for tb in (0, 1, 2):
+            if budget <= 0:
+                break
             payload_start = pos + 7 + tb
             payload_end = pos + 1 + ln
             if (
                 int(ln) == 6 + tb + (payload_end - payload_start)
                 and payload_end <= size
             ):
-                chain = walk_chain(data, payload_start, payload_end)
+                chain, budget = _walk_chain_bounded(
+                    data, payload_start, payload_end, budget
+                )
                 if chain:
-                    texts = [
-                        payload.decode("utf-8", "replace")
-                        for _, payload in chain
-                    ]
-                    tok_count = sum(1 for t in texts if t in POOL_TOKENS)
+                    tok_count = sum(
+                        1 for _, payload in chain if payload in _POOL_TOKEN_BYTES
+                    )
                     if tok_count >= 2:
-                        candidates.append(
-                            (
+                        item_count = len(chain)
+                        if best is None or (tok_count, item_count) > (
+                            best[0],
+                            best[1],
+                        ):
+                            best = (
                                 tok_count,
-                                len(texts),
+                                item_count,
                                 pos,
                                 payload_start,
                                 payload_end,
-                                texts,
+                                chain,
                             )
-                        )
         i = pos + 7
 
-    if not candidates:
+    if best is None:
         return None
-    # Pick candidate with max vocabulary tokens, then max items
-    candidates.sort(key=lambda c: (c[0], c[1]), reverse=True)
-    return candidates[0]
+    tok_count, item_count, pos, payload_start, payload_end, chain = best
+    texts = [payload.decode("utf-8", "replace") for _, payload in chain]
+    return (tok_count, item_count, pos, payload_start, payload_end, texts)
 
 
 def scan_structure_pool(data: bytes) -> tuple[int, int, list[str]] | None:
