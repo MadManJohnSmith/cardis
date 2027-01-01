@@ -8,6 +8,10 @@ export const SHORTCUT_STORAGE_KEY = "cardis-viewer-shortcuts";
 export const SHORTCUT_MODES = ["on", "focus", "off"];
 export const DEFAULT_SHORTCUT_MODE = "on";
 
+export const NAVIGATION_STORAGE_KEY = "cardis-viewer-nav-style";
+export const NAVIGATION_STYLES = ["cardis", "catia", "solidworks", "unigraphics", "proengineer"];
+export const DEFAULT_NAVIGATION_STYLE = "cardis";
+
 export function normalizeShortcutMode(value) {
   return SHORTCUT_MODES.includes(value) ? value : DEFAULT_SHORTCUT_MODE;
 }
@@ -33,6 +37,31 @@ export function saveShortcutMode(mode, storage = typeof localStorage !== "undefi
   return normalized;
 }
 
+export function normalizeNavigationStyle(value) {
+  return NAVIGATION_STYLES.includes(value) ? value : DEFAULT_NAVIGATION_STYLE;
+}
+
+export function loadNavigationStyle(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  try {
+    if (!storage || typeof storage.getItem !== "function") return DEFAULT_NAVIGATION_STYLE;
+    return normalizeNavigationStyle(storage.getItem(NAVIGATION_STORAGE_KEY));
+  } catch {
+    return DEFAULT_NAVIGATION_STYLE;
+  }
+}
+
+export function saveNavigationStyle(style, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  const normalized = normalizeNavigationStyle(style);
+  try {
+    if (storage && typeof storage.setItem === "function") {
+      storage.setItem(NAVIGATION_STORAGE_KEY, normalized);
+    }
+  } catch {
+    /* storage unavailable or disabled */
+  }
+  return normalized;
+}
+
 export function isEditableTarget(target) {
   if (!target) return false;
   const tag = target.tagName || "";
@@ -51,16 +80,24 @@ const KEY_TO_ACTION = {
   7: "view-right",
   o: "projection-toggle",
   O: "projection-toggle",
+  k: "orbit-mode-toggle",
+  K: "orbit-mode-toggle",
   w: "wire-toggle",
   W: "wire-toggle",
   e: "edges-toggle",
   E: "edges-toggle",
   a: "axes-toggle",
   A: "axes-toggle",
+  g: "grid-toggle",
+  G: "grid-toggle",
   s: "section-toggle",
   S: "section-toggle",
   m: "measure-toggle",
   M: "measure-toggle",
+  "[": "part-prev",
+  "]": "part-next",
+  b: "saved-views-toggle",
+  B: "saved-views-toggle",
   "?": "keys-help",
 };
 
@@ -72,6 +109,8 @@ const SHIFTED_KEY_TO_ACTION = {
   "%": "view-bottom",
   "^": "view-left",
   "&": "view-right",
+  "{": "part-prev",
+  "}": "part-next",
   "/": "keys-help",
 };
 
@@ -85,13 +124,26 @@ const CODE_TO_ACTION = {
   Digit6: "view-left",
   Digit7: "view-right",
   KeyO: "projection-toggle",
+  KeyK: "orbit-mode-toggle",
   KeyW: "wire-toggle",
   KeyE: "edges-toggle",
   KeyA: "axes-toggle",
+  KeyG: "grid-toggle",
   KeyS: "section-toggle",
   KeyM: "measure-toggle",
+  BracketLeft: "part-prev",
+  BracketRight: "part-next",
+  KeyB: "saved-views-toggle",
   Slash: "keys-help",
 };
+
+/**
+ * Returns true when a "fit" shortcut event explicitly requests framing the
+ * full model (Shift+F) rather than the active selection (F or Alt+Shift+F).
+ */
+export function isFitAllShortcut(ev) {
+  return Boolean(ev && ev.shiftKey && !ev.altKey);
+}
 
 /**
  * Resolve a keydown event to a viewer shortcut action name, or null if

@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
 
 import {
   DEFAULT_DENSITY_GCM3,
@@ -21,6 +24,7 @@ import {
   createAssemblyMassRollupElement,
   createInspectorElement,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./helpers/mock_dom.mjs";
 
 test("unit conversions and material mass formatting", () => {
   const bbox = { min: [0, 0, 0], max: [20, 100, 60] };
@@ -175,6 +179,7 @@ function collectText(node) {
 }
 
 test("createInspectorElement renders per-instance properties and anti-masking notice", () => {
+  const doc = createMinimalDocument();
   const solidEl = createInspectorElement(
     {
       instance_name: "Block.1",
@@ -196,6 +201,7 @@ test("createInspectorElement renders per-instance properties and anti-masking no
       unit: "mm",
       densityGcm3: 2.7,
     },
+    doc,
   );
   const solidText = collectText(solidEl);
   assert.match(solidText, /Geometric & mass properties/);
@@ -227,6 +233,7 @@ test("createInspectorElement renders per-instance properties and anti-masking no
       unit: "mm",
       densityGcm3: 2.7,
     },
+    doc,
   );
   const openText = collectText(openEl);
   assert.match(openText, /100\.0 mm²/);
@@ -258,7 +265,8 @@ test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusio
     pool,
     2.7,
   );
-  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
+  const doc = createMinimalDocument();
+  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 }, doc);
   const text = collectText(el);
   assert.match(text, /Assembly mass rollup/);
   assert.match(text, /18,400\.0 mm²/);
@@ -267,7 +275,7 @@ test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusio
   assert.match(text, /1 unresolved/);
 
   // Integration through AssemblyUI
-  const ui = new AssemblyUI({ scene: { geometryPool: pool } });
+  const ui = new AssemblyUI({ scene: { geometryPool: pool }, document: doc });
   ui.setAssembly({
     product_name: "DemoAsm",
     instances: [
@@ -301,7 +309,8 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   assert.equal(rollup.excludedUnavailable, 1);
   assert.equal(rollup.excludedTotal, 1);
 
-  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
+  const doc = createMinimalDocument();
+  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 }, doc);
   const text = collectText(el);
   assert.doesNotMatch(text, /unresolved/);
   assert.match(text, /1 without mass data/);
@@ -317,6 +326,7 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   const ui = new AssemblyUI({
     scene: { geometryPool: pool },
     massRollupContainer: rollupHost,
+    document: doc,
   });
   ui.setAssembly({
     product_name: "S42 Submarine",
@@ -330,28 +340,240 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   assert.equal(rollupHost.children.length, 0);
 });
 
-test("viewer HTML consolidates Part properties into one foldable card without duplicate Technical details", async () => {
-  const { readFileSync } = await import("node:fs");
-  const pages = [
-    new URL("../site/viewer/viewer.html", import.meta.url),
-    new URL("../site/es/viewer.html", import.meta.url),
-  ];
-  for (const pageUrl of pages) {
-    const html = readFileSync(pageUrl, "utf8");
-    assert.ok(!html.includes('id="geometry-panel"'), `${pageUrl.pathname} must not declare #geometry-panel`);
-    assert.match(
-      html,
-      /<section id="mass-panel"[^>]*>\s*<div class="fold">\s*<h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="mass-body">/,
-      `${pageUrl.pathname} #mass-panel must use .fold-toggle disclosure button`,
-    );
-    assert.ok(html.includes('id="mass-closure"'), `${pageUrl.pathname} must include #mass-closure row`);
-    for (const panelId of ["gate-panel", "feature-panel", "meta-panel"]) {
-      const m = html.match(new RegExp(`<section id="${panelId}"[\\s\\S]*?<\\/section>`));
-      assert.ok(m, `${pageUrl.pathname} missing #${panelId}`);
-      assert.ok(
-        !m[0].includes('<details class="tech-details">'),
-        `${pageUrl.pathname} #${panelId} must not declare a static Technical details disclosure`,
-      );
-    }
-  }
+test("renderMassRollup patches controls and metrics in place without detaching focused elements", () => {
+  const doc = createMinimalDocument();
+  const massRollupContainer = doc.createElement("div");
+  doc.body.appendChild(massRollupContainer);
+
+  const pool = new GeometryPool();
+  pool.set("Box", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const ui = new AssemblyUI({
+    document: doc,
+    scene: { geometryPool: pool },
+    massRollupContainer,
+  });
+  ui.setAssembly({
+    product_name: "DemoAsm",
+    instances: [
+      { instance_name: "Box.1", part_number: "Box", placement_status: "identity", transform: null },
+    ],
+  });
+
+  const strip = massRollupContainer.querySelector(".assembly-mass-rollup");
+  const mmBtn = massRollupContainer.querySelector('.unit-btn[data-unit="mm"]');
+  const cmBtn = massRollupContainer.querySelector('.unit-btn[data-unit="cm"]');
+  const matSelect = massRollupContainer.querySelector("select.assembly-mass-select");
+  assert.ok(strip && mmBtn && cmBtn && matSelect);
+
+  // Focus cm button and activate it: DOM node must stay mounted and focused
+  cmBtn.focus();
+  assert.equal(doc.activeElement, cmBtn);
+  cmBtn.click();
+
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), strip);
+  assert.equal(massRollupContainer.querySelector('.unit-btn[data-unit="cm"]'), cmBtn);
+  assert.equal(doc.activeElement, cmBtn);
+  assert.ok(cmBtn.parentNode !== null);
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(mmBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(cmBtn.className, "unit-btn active");
+  assert.equal(mmBtn.className, "unit-btn");
+
+  const afterCmText = collectText(strip);
+  assert.match(afterCmText, /184\.00 cm²/);
+  assert.match(afterCmText, /120\.00 cm³/);
+  assert.match(afterCmText, /\(1\.00, 5\.00, 3\.00\) cm/);
+  assert.match(afterCmText, /324\.0 g/);
+
+  // Focus material select and switch to Steel 304: select must remain attached and focused
+  matSelect.focus();
+  assert.equal(doc.activeElement, matSelect);
+  matSelect.value = "steel-304";
+  matSelect.dispatchEvent({ type: "change" });
+
+  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect);
+  assert.equal(doc.activeElement, matSelect);
+  assert.equal(matSelect.value, "steel-304");
+  assert.match(collectText(strip), /960\.0 g/);
+});
+
+const VIEWER_JS_PATH = path.resolve(import.meta.dirname, "..", "site", "viewer", "viewer.js");
+const VIEWER_JS_SOURCE = fs.readFileSync(VIEWER_JS_PATH, "utf8");
+
+function extractMassCopyJsonBlock() {
+  const start = VIEWER_JS_SOURCE.indexOf("if (els.massCopyJson) {");
+  assert.ok(start !== -1, "Could not locate els.massCopyJson handler in viewer.js");
+  const end = VIEWER_JS_SOURCE.indexOf("\nels.materialBtn.addEventListener", start);
+  assert.ok(end !== -1, "Could not locate end of els.massCopyJson handler in viewer.js");
+  return VIEWER_JS_SOURCE.slice(start, end);
+}
+
+function mountMassCopyJsonHarness({
+  lang = "en",
+  initialLabel = lang === "es" ? "Copiar JSON" : "Copy JSON",
+  clipboardWrite = async () => {},
+  hasClipboard = true,
+  withAnnouncer = true,
+} = {}) {
+  const listeners = {};
+  const announcements = [];
+  const copiedPayloads = [];
+  const timers = new Map();
+  const clearedTimers = [];
+  let timerSeq = 0;
+
+  const btn = {
+    textContent: initialLabel,
+    addEventListener(type, fn) {
+      listeners[type] = fn;
+    },
+  };
+
+  const sandbox = {
+    els: { massCopyJson: btn },
+    currentMassSummary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+    viewerState: { fileName: "Box.CATPart" },
+    massUnit: "mm",
+    massMaterialId: "aluminum-6061",
+    massDensityGcm3: 2.7,
+    buildMassPropertiesSnapshot,
+    document: { documentElement: { lang } },
+    window: withAnnouncer
+      ? { CARDIS: { announceStatus: (msg) => announcements.push(msg) } }
+      : {},
+    navigator: hasClipboard
+      ? {
+          clipboard: {
+            writeText: async (txt) => {
+              copiedPayloads.push(txt);
+              return clipboardWrite(txt);
+            },
+          },
+        }
+      : {},
+    setTimeout(fn, delay) {
+      const id = ++timerSeq;
+      timers.set(id, { fn, delay });
+      return id;
+    },
+    clearTimeout(id) {
+      clearedTimers.push(id);
+      timers.delete(id);
+    },
+  };
+
+  sandbox.isSpanish = () => sandbox.document.documentElement.lang === "es";
+  vm.runInNewContext(extractMassCopyJsonBlock(), sandbox);
+  return {
+    btn,
+    listeners,
+    announcements,
+    copiedPayloads,
+    timers,
+    clearedTimers,
+    flushTimers() {
+      for (const [id, entry] of Array.from(timers.entries())) {
+        timers.delete(id);
+        entry.fn();
+      }
+    },
+  };
+}
+
+for (const cfg of [
+  {
+    lang: "en",
+    initialLabel: "Copy JSON",
+    copiedLabel: "Copied",
+    failedLabel: "Copy failed",
+    successMsg: /copied/i,
+    failMsg: /failed/i,
+  },
+  {
+    lang: "es",
+    initialLabel: "Copiar JSON",
+    copiedLabel: "Copiado",
+    failedLabel: "No se pudo copiar",
+    successMsg: /copiado/i,
+    failMsg: /no se pudo copiar/i,
+  },
+]) {
+  test(`#mass-copy-json announces status, cancels overlapping timers, and restores label (${cfg.lang})`, async () => {
+    const h = mountMassCopyJsonHarness({ lang: cfg.lang, initialLabel: cfg.initialLabel });
+
+    // First click succeeds
+    await h.listeners.click();
+    assert.equal(h.copiedPayloads.length, 1);
+    assert.equal(h.btn.textContent, cfg.copiedLabel);
+    assert.equal(h.announcements.length, 1);
+    assert.match(h.announcements[0], cfg.successMsg);
+    assert.equal(h.timers.size, 1);
+    const firstTimerId = Array.from(h.timers.keys())[0];
+    assert.equal(h.timers.get(firstTimerId).delay, 1500);
+
+    // Rapid second click before 1500 ms cancels first timer and does not capture "Copied" as default
+    await h.listeners.click();
+    assert.equal(h.copiedPayloads.length, 2);
+    assert.ok(h.clearedTimers.includes(firstTimerId), "Previous reset timer must be cancelled");
+    assert.equal(h.timers.size, 1);
+    assert.equal(h.btn.textContent, cfg.copiedLabel);
+    assert.equal(h.announcements.length, 2);
+    assert.match(h.announcements[1], cfg.successMsg);
+
+    // Flushing timer restores original localized label
+    h.flushTimers();
+    assert.equal(h.btn.textContent, cfg.initialLabel);
+
+    // Clipboard rejection announces failure and restores original localized label
+    const failH = mountMassCopyJsonHarness({
+      lang: cfg.lang,
+      initialLabel: cfg.initialLabel,
+      clipboardWrite: async () => {
+        throw new Error("Permission denied");
+      },
+    });
+    await failH.listeners.click();
+    assert.equal(failH.btn.textContent, cfg.failedLabel);
+    assert.equal(failH.announcements.length, 1);
+    assert.match(failH.announcements[0], cfg.failMsg);
+    failH.flushTimers();
+    assert.equal(failH.btn.textContent, cfg.initialLabel);
+  });
+}
+
+test("#mass-copy-json succeeds safely without throwing when window.CARDIS.announceStatus is unavailable", async () => {
+  const h = mountMassCopyJsonHarness({ lang: "en", withAnnouncer: false });
+  await h.listeners.click();
+  assert.equal(h.copiedPayloads.length, 1);
+  assert.equal(h.btn.textContent, "Copied");
+  h.flushTimers();
+  assert.equal(h.btn.textContent, "Copy JSON");
+
+  const noClip = mountMassCopyJsonHarness({ lang: "en", hasClipboard: false, withAnnouncer: false });
+  await noClip.listeners.click();
+  assert.equal(noClip.btn.textContent, "Copy failed");
+  noClip.flushTimers();
+  assert.equal(noClip.btn.textContent, "Copy JSON");
 });

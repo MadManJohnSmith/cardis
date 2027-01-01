@@ -9,14 +9,16 @@
    from assumed millimetre file units and label the assumption explicitly. */
 
 import * as THREE from "./three.module.min.js";
+import { UNIT_CONFIG } from "./mass_properties.js";
 
 export const MEASURE_MODES = ["distance", "angle", "parallel"];
 
-export const UNITS = {
-  mm: { id: "mm", label: "mm", factorFromMm: 1 },
-  cm: { id: "cm", label: "cm", factorFromMm: 0.1 },
-  in: { id: "in", label: "in", factorFromMm: 1 / 25.4 },
-};
+export const UNITS = Object.fromEntries(
+  Object.entries(UNIT_CONFIG).map(([id, cfg]) => [
+    id,
+    { id: cfg.id, label: cfg.label, factorFromMm: cfg.lengthFactor },
+  ]),
+);
 
 export const PARALLEL_TOLERANCE_DEG = 2.0;
 
@@ -167,21 +169,58 @@ export function formatMeasurementRow(entry, unit = "mm") {
   return "";
 }
 
+export const CENTER_RETICLE_NDC = Object.freeze({ x: 0, y: 0 });
+
+/**
+ * Convert viewport client coordinates within `rect` into Three.js
+ * normalized device coordinates ([-1, 1] x [-1, 1]), or `null` if the
+ * canvas rect is degenerate.
+ */
+export function clientToNdc(clientX, clientY, rect) {
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  return {
+    x: ((clientX - rect.left) / rect.width) * 2 - 1,
+    y: -((clientY - rect.top) / rect.height) * 2 + 1,
+  };
+}
+
+/**
+ * Configure `raycaster` from normalized device coordinates `(ndcX, ndcY)`
+ * for both perspective and orthographic cameras, and return intersections
+ * against `target`.
+ */
+export function raycastObjectAtNdc(
+  raycaster,
+  ndcX,
+  ndcY,
+  camera,
+  target,
+  ndcVec = new THREE.Vector2(),
+) {
+  if (!raycaster || !camera || !target) return [];
+  ndcVec.set(ndcX, ndcY);
+  raycaster.setFromCamera(ndcVec, camera);
+  if (camera.isOrthographicCamera) {
+    raycaster.ray.origin.set(ndcVec.x, ndcVec.y, -1).unproject(camera);
+  }
+  return raycaster.intersectObject(target, true);
+}
+
 /**
  * Live status prompt for the active measurement mode and pick step.
  */
 export function measurePrompt(mode, step) {
   if (mode === "angle") {
     return step === 0
-      ? "Face angle: click a first face on the model"
-      : "Face angle: now click a second face";
+      ? "Face angle: click a first face on the model, or focus the 3D view and press Enter or Space"
+      : "Face angle: now click a second face, or press Enter or Space (Esc to cancel)";
   }
   if (mode === "parallel") {
     return step === 0
-      ? "Parallel faces: click a first face on the model"
-      : "Parallel faces: now click a second parallel face";
+      ? "Parallel faces: click a first face on the model, or focus the 3D view and press Enter or Space"
+      : "Parallel faces: now click a second parallel face, or press Enter or Space (Esc to cancel)";
   }
   return step === 0
-    ? "Distance: click a first point on the model"
-    : "Distance: now click a second point";
+    ? "Distance: click a first point on the model, or focus the 3D view and press Enter or Space"
+    : "Distance: now click a second point, or press Enter or Space (Esc to cancel)";
 }

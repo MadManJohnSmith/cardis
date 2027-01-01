@@ -373,83 +373,17 @@ export function formatMetricNumber(value) {
   return Number(value.toPrecision(4)).toString();
 }
 
-const GEOM_UNIT_CONFIG = {
-  mm: {
-    label: "mm",
-    areaLabel: "mm²",
-    volumeLabel: "mm³",
-    lengthFactor: 1,
-    areaFactor: 1,
-    volumeFactor: 1,
-  },
-  cm: {
-    label: "cm",
-    areaLabel: "cm²",
-    volumeLabel: "cm³",
-    lengthFactor: 0.1,
-    areaFactor: 0.01,
-    volumeFactor: 0.001,
-  },
-  in: {
-    label: "in",
-    areaLabel: "in²",
-    volumeLabel: "in³",
-    lengthFactor: 1 / 25.4,
-    areaFactor: 1 / (25.4 * 25.4),
-    volumeFactor: 1 / (25.4 * 25.4 * 25.4),
-  },
-};
-
-function getGeomUnitConfig(unit = "mm") {
-  return GEOM_UNIT_CONFIG[unit] || GEOM_UNIT_CONFIG.mm;
-}
-
 /**
  * Formats X × Y × Z dimensions.
  *
  * @param {number[]} dims
  * @param {boolean} [includeUnit=true]
- * @param {string} [unit="mm"]
  * @returns {string}
  */
-export function formatDimensions(dims, includeUnit = true, unit = "mm") {
+export function formatDimensions(dims, includeUnit = true) {
   if (!Array.isArray(dims) || dims.length < 3) return "—";
-  const cfg = getGeomUnitConfig(unit);
-  const text = dims
-    .slice(0, 3)
-    .map((v) => formatMetricNumber(v * cfg.lengthFactor))
-    .join(" × ");
-  return includeUnit ? `${text} ${cfg.label}` : text;
-}
-
-/**
- * Formats surface area in the selected unit squared (default mm²).
- *
- * @param {number} area
- * @param {string} [unit="mm"]
- * @returns {string}
- */
-export function formatArea(area, unit = "mm") {
-  if (!Number.isFinite(area)) return "—";
-  const cfg = getGeomUnitConfig(unit);
-  return `${formatMetricNumber(area * cfg.areaFactor)} ${cfg.areaLabel}`;
-}
-
-/**
- * Formats guarded enclosed volume or explicit unavailability notice.
- *
- * @param {{ volume: number|null, volumeUnavailableReason?: string|null }} metrics
- * @param {string} [unit="mm"]
- * @returns {string}
- */
-export function formatVolume(metrics, unit = "mm") {
-  if (!metrics) return "—";
-  if (metrics.volume !== null && Number.isFinite(metrics.volume)) {
-    const cfg = getGeomUnitConfig(unit);
-    return `${formatMetricNumber(metrics.volume * cfg.volumeFactor)} ${cfg.volumeLabel}`;
-  }
-  const reason = metrics.volumeUnavailableReason || "open shell";
-  return `Unavailable (${reason})`;
+  const text = dims.slice(0, 3).map((v) => formatMetricNumber(v)).join(" × ");
+  return includeUnit ? `${text} mm` : text;
 }
 
 /**
@@ -469,24 +403,4 @@ export function formatClosureLabel(status) {
     default:
       return "Unverified";
   }
-}
-
-/**
- * Formats the compact toolbar #size-readout string matching Part Mode's convention.
- *
- * @param {number[]} dims - [dx, dy, dz]
- * @param {string} [unit="mm"]
- * @returns {string}
- */
-export function formatSizeReadout(dims, unit = "mm") {
-  if (!Array.isArray(dims) || dims.length < 3) return "";
-  if (!dims.every((v) => Number.isFinite(v))) return "";
-  const cfg = getGeomUnitConfig(unit);
-  const formatted = dims
-    .slice(0, 3)
-    .map((v) => Number((v * cfg.lengthFactor).toPrecision(4)))
-    .join(" × ");
-  return cfg.label === "mm"
-    ? `size ${formatted} (file units, most likely mm)`
-    : `size ${formatted} ${cfg.label} (converted from assumed mm)`;
 }

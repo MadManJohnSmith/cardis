@@ -65,7 +65,7 @@ building the parser; the third row uses files it had never seen.
 | Read the file's structure and details | **1,745/1,751** files (99.66%) |
 | Turn a part into a 3D mesh | **1,297/1,381** parts (93.92%) |
 | The same, on parts it had never seen | **292/319 (91.54%)** |
-| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a check of `main` on 2026-12-25 found 1,381/1,381 Dev parts equal ([rows](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). The viewer on the site is that build |
+| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a check of `main` (`b22f1561`) on 2026-12-25 found 1,381/1,381 Dev parts equal ([rows](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). The viewer has since been rebuilt; awaiting a new Dev parity run |
 | Build exact CAD solids (STEP, research) | **1,028/1,381** parts (74.44%) |
 | Recognize the kinds of shapes CATIA stores | **20 decoded** of 23 kinds; 2 ruled out, 1 still open |
 

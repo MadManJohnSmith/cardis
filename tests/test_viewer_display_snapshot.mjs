@@ -77,6 +77,7 @@ test("localStorage display settings load, save, normalize, and survive storage e
     lightingPreset: "bright",
     edgeColor: "#223344",
     creaseAngleDeg: 42,
+    showGrid: true,
   });
   assert.equal(saved, true);
   assert.ok(store.has(DISPLAY_STORAGE_KEY));
@@ -86,6 +87,7 @@ test("localStorage display settings load, save, normalize, and survive storage e
     lightingPreset: "bright",
     edgeColor: "#223344",
     creaseAngleDeg: 42,
+    showGrid: true,
   });
 
   // Corrupted JSON and throwing storage must fall back cleanly
@@ -103,10 +105,12 @@ test("localStorage display settings load, save, normalize, and survive storage e
   assert.deepEqual(loadDisplaySettings(brokenStorage), DEFAULT_DISPLAY_SETTINGS);
   assert.equal(saveDisplaySettings(brokenStorage, DEFAULT_DISPLAY_SETTINGS), false);
 
-  assert.deepEqual(normalizeDisplaySettings({ backgroundPreset: "bogus", creaseAngleDeg: 500 }), {
+  assert.deepEqual(normalizeDisplaySettings({ backgroundPreset: "bogus", creaseAngleDeg: 500, showGrid: "yes" }), {
     ...DEFAULT_DISPLAY_SETTINGS,
     creaseAngleDeg: 90,
+    showGrid: false,
   });
+  assert.equal(DEFAULT_DISPLAY_SETTINGS.showGrid, false);
 });
 
 test("snapshot dimension clamping respects WebGL limits and 4096 cap", () => {
