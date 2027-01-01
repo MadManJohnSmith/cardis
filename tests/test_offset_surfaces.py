@@ -8,6 +8,7 @@ import struct
 import pytest
 
 from catpart.brep import framed_solid as fs
+from catpart.brep import spline_geometry
 from catpart.brep import stored_solid as ss
 from catpart.brep.exact_types import FaceGroup
 from tests.test_framed_solid import Records, bits, shorts, solid_cube, torus
@@ -56,17 +57,22 @@ def _sphere_payload(radius: float = 5.0) -> bytes:
     )
 
 
-def _cone_payload(wall: float = math.pi / 4.0, radius: float = 3.0) -> bytes:
+def _cone_payload(
+    wall: float = math.pi / 4.0,
+    radius: float = 3.0,
+    w: float = 1.0,
+    v_high: float = 10.0,
+) -> bytes:
     return b"\x80" + struct.pack(
         "<23d",
         0.0, 0.0, 0.0,
         1.0, 0.0, 0.0,
         0.0, 1.0, 0.0,
-        0.0, 0.0, 1.0,
+        0.0, 0.0, w,
         wall,
         radius,
         0.0, 2.0 * math.pi,
-        0.0, 10.0,
+        0.0, v_high,
         1.0,
         1.0, 0.0,
         0.0, 0.0,
@@ -299,3 +305,118 @@ def test_framed_cube_baseline_unchanged() -> None:
     records, points, groups = solid_cube()
     export = fs.framed_solid_step(records.part(False), points, groups)
     assert export.refusal is None
+
+
+def test_stored_solid_offset_tip_origin_cone() -> None:
+    """Tip-origin cones (radius < 1e-3) keep point(u, v) aligned with base.point(u, v) + d*n."""
+    wall = math.pi / 4.0
+    out, up = math.cos(wall), math.sin(wall)
+    store = ss.Store(
+        {
+            1: (ss.CONE, _cone_payload(wall=wall, radius=0.0, v_high=10.0)),
+            2: (ss.OFFSET, _e5_ref(1) + struct.pack("<d", 0.5)),
+            3: (ss.OFFSET, _e5_ref(2) + struct.pack("<d", 0.3)),
+            4: (ss.CONE, _cone_payload(wall=wall, radius=0.0, w=-1.0, v_high=10.0)),
+            5: (ss.OFFSET, _e5_ref(4) + struct.pack("<d", 0.5)),
+        }
+    )
+    base = store.surface(1)
+    off = store.surface(2)
+    chained = store.surface(3)
+    assert off.kind == ss.CONE
+    assert off.frame[5] > 0.0  # STEP placement radius stays positive
+    for u in (0.0, 0.7, 2.1):
+        for v in (1.0, 5.0, 9.0):
+            p0 = base.point(u, v)
+            normal = (up * math.cos(u), up * math.sin(u), -out)
+            expected = tuple(p0[i] + 0.5 * normal[i] for i in range(3))
+            assert off.point(u, v) == pytest.approx(expected, abs=1e-12)
+            assert ss._distance(off, off.point(u, v)) == pytest.approx(0.0, abs=1e-12)
+            expected_chained = tuple(p0[i] + 0.8 * normal[i] for i in range(3))
+            assert chained.point(u, v) == pytest.approx(expected_chained, abs=1e-12)
+
+    # Left-handed tip-origin cone: analytic offset matches _surface_unit_normal (du x dv).
+    lh_base = store.surface(4)
+    lh_off = store.surface(5)
+    assert lh_base.flipped is True
+    assert lh_off.flipped is True
+    for u in (0.5, 1.2):
+        for v in (2.0, 6.0):
+            n_fd = ss._surface_unit_normal(lh_base, u, v, (0.0, 2.0 * math.pi), (0.0, 10.0))
+            assert n_fd is not None
+            p0 = lh_base.point(u, v)
+            expected = tuple(p0[i] + 0.5 * n_fd[i] for i in range(3))
+            assert lh_off.point(u, v) == pytest.approx(expected, abs=1e-8)
+            assert ss._distance(lh_off, lh_off.point(u, v)) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_stored_solid_offset_self_intersecting_torus() -> None:
+    """Self-intersecting tori (minor >= major) offset analytically without transposing (u, v)."""
+    store = ss.Store(
+        {
+            1: (ss.TORUS, torus(2.0, 3.0)),
+            2: (ss.OFFSET, _e5_ref(1) + struct.pack("<d", 0.2)),
+            3: (ss.TORUS, torus(2.0, 2.1)),
+            4: (ss.OFFSET, _e5_ref(3) + struct.pack("<d", -0.5)),
+            5: (ss.TORUS, torus(2.0, 3.0, w=-1.0)),
+            6: (ss.OFFSET, _e5_ref(5) + struct.pack("<d", 0.2)),
+        }
+    )
+    # Case 1: stays self-intersecting (minor 3.0 -> 3.2 >= major 2.0).
+    base = store.surface(1)
+    off = store.surface(2)
+    assert base.patch is not None
+    assert base.flipped is True
+    assert off.kind == ss.TORUS
+    assert off.frame[5] == pytest.approx(3.2)
+    assert off.patch is not None
+    assert off.flipped is True
+    su, sv = base.scales
+    for turn in (0.0, 1.0, 2.5):
+        for tube in (0.2, 0.8, 1.2):
+            u, v = turn * su, tube * sv
+            p0 = base.point(u, v)
+            # Outward tube normal at (turn, tube):
+            normal = (
+                math.cos(tube) * math.cos(turn),
+                math.cos(tube) * math.sin(turn),
+                math.sin(tube),
+            )
+            expected = tuple(p0[i] + 0.2 * normal[i] for i in range(3))
+            assert off.point(u, v) == pytest.approx(expected, abs=1e-12)
+            # Written rational B-spline patch contains off.point(u, v) exactly.
+            _pu, _pv, _pt, gap = spline_geometry.surface_nearest(
+                off.patch, expected, span_seeds=True, descend=True
+            )
+            assert gap == pytest.approx(0.0, abs=1e-9)
+
+    # Case 2: offset inward past major (minor 2.1 -> 1.6 < major 2.0) drops patch & un-flips.
+    in_base = store.surface(3)
+    in_off = store.surface(4)
+    assert in_base.patch is not None
+    assert in_off.kind == ss.TORUS
+    assert in_off.frame[5] == pytest.approx(1.6)
+    assert in_off.patch is None
+    assert in_off.flipped is False
+    assert in_off.point(0.0, 0.0) == pytest.approx((3.6, 0.0, 0.0))
+
+    # Case 3: left-handed self-intersecting torus keeps flipped=False and offsets along du x dv.
+    lh_base = store.surface(5)
+    lh_off = store.surface(6)
+    assert lh_base.patch is not None
+    assert lh_base.flipped is False
+    assert lh_off.kind == ss.TORUS
+    assert lh_off.frame[5] == pytest.approx(2.8)
+    assert lh_off.patch is not None
+    assert lh_off.flipped is False
+    su, sv = lh_base.scales
+    u, v = 0.5 * su, 0.4 * sv
+    n_fd = ss._surface_unit_normal(lh_base, u, v, (0.0, 2.0 * math.pi * su), (0.0, math.pi * sv))
+    assert n_fd is not None
+    p0 = lh_base.point(u, v)
+    expected = tuple(p0[i] + 0.2 * n_fd[i] for i in range(3))
+    assert lh_off.point(u, v) == pytest.approx(expected, abs=1e-7)
+    _pu, _pv, _pt, gap = spline_geometry.surface_nearest(
+        lh_off.patch, lh_off.point(u, v), span_seeds=True, descend=True
+    )
+    assert gap == pytest.approx(0.0, abs=1e-9)

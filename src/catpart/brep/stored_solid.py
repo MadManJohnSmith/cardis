@@ -597,8 +597,7 @@ def _surface_unit_normal(
     length = math.sqrt(_dot(normal, normal))
     if not math.isfinite(length) or length <= 1e-12:
         return None
-    sign = -1.0 if surface.flipped else 1.0
-    return tuple(sign * component / length for component in normal)
+    return tuple(component / length for component in normal)
 
 
 def _offset_nurbs(base: Surface, distance: float) -> Surface | None:
@@ -606,10 +605,12 @@ def _offset_nurbs(base: Surface, distance: float) -> Surface | None:
     patch = base.patch or base.frame
     if not isinstance(patch, dict):
         return None
-    u_knots_raw = patch["u_knots"]
-    v_knots_raw = patch["v_knots"]
-    u_dom = (float(u_knots_raw[0]), float(u_knots_raw[-1]))
-    v_dom = (float(v_knots_raw[0]), float(v_knots_raw[-1]))
+    u_scale = base.scales[0] if base.scales[0] is not None else 1.0
+    v_scale = base.scales[1] if base.scales[1] is not None else 1.0
+    u_knots_raw = [float(k) * u_scale for k in patch["u_knots"]]
+    v_knots_raw = [float(k) * v_scale for k in patch["v_knots"]]
+    u_dom = (u_knots_raw[0], u_knots_raw[-1])
+    v_dom = (v_knots_raw[0], v_knots_raw[-1])
     if not (u_dom[0] < u_dom[1] and v_dom[0] < v_dom[1]):
         return None
 
@@ -770,31 +771,60 @@ def _offset_surface(base: Surface, distance: float) -> Surface | None:
             base.flipped,
         )
     if base.kind == CONE:
-        origin, u_axis, v_axis, w_axis, wall, radius = base.frame
+        frame_origin, u_axis, v_axis, w_axis, wall, frame_radius = base.frame
         out, up = math.cos(wall), math.sin(wall)
-        new_origin = _along(origin, (-signed_distance * out, w_axis))
-        new_radius = radius + signed_distance * up
-        if new_radius < -1e-9:
+        # `_cone` shifts `base.frame` by `away` along the cone when the stored
+        # origin is at the tip (`radius < 1e-3`), while `base.point(u, v)` still
+        # measures `v` from the original tip/origin.
+        p0 = base.point(0.0, 0.0)
+        away = -_dot(tuple(a - b for a, b in zip(p0, frame_origin)), w_axis) / up
+        point_origin = _along(frame_origin, (-away * up, w_axis))
+        point_radius = frame_radius - away * out
+        new_frame_origin = _along(frame_origin, (-signed_distance * out, w_axis))
+        new_frame_radius = frame_radius + signed_distance * up
+        if new_frame_radius < -1e-9:
             return None
+        new_point_origin = _along(point_origin, (-signed_distance * out, w_axis))
+        new_point_radius = point_radius + signed_distance * up
         scale = base.scales[0]
 
         def cone_point(u: float, v: float) -> Point3:
-            ring = new_radius + v * out
+            ring = new_point_radius + v * out
             x, y = ring * math.cos(u / scale), ring * math.sin(u / scale)
-            return _along(new_origin, (x, u_axis), (y, v_axis), (v * up, w_axis))
+            return _along(new_point_origin, (x, u_axis), (y, v_axis), (v * up, w_axis))
 
         return Surface(
             CONE,
             cone_point,
-            (new_origin, u_axis, v_axis, w_axis, wall, max(0.0, new_radius)),
+            (new_frame_origin, u_axis, v_axis, w_axis, wall, max(0.0, new_frame_radius)),
             base.scales,
             base.flipped,
         )
-    if base.kind == TORUS and base.patch is None:
+    if base.kind == TORUS:
         origin, u_axis, v_axis, w_axis, major, minor = base.frame
-        new_minor = minor + signed_distance
-        if new_minor <= 1e-9 or new_minor >= major:
+        left_handed = _dot(_cross(u_axis, v_axis), w_axis) < 0.0
+        torus_signed_distance = (-1.0 if left_handed else 1.0) * distance
+        new_minor = minor + torus_signed_distance
+        if new_minor <= 1e-9:
             return None
+        new_patch = None
+        if new_minor >= major:
+            if base.patch is None:
+                return None
+            tube = (base.patch["u_knots"][0], base.patch["u_knots"][-1])
+            turn = (base.patch["v_knots"][0], base.patch["v_knots"][-1])
+            knots, arc = _turns(*tube)
+            profile = {
+                "degree": 2,
+                "control_points": [
+                    _along(origin, (major + new_minor * x, u_axis), (new_minor * y, w_axis))
+                    for x, y, _w in arc
+                ],
+                "knots": knots,
+                "multiplicities": [3, *[2] * (len(knots) - 2), 3],
+                "weights": [w for _x, _y, w in arc],
+            }
+            new_patch = _revolved(profile, origin, u_axis, v_axis, w_axis, turn)
         scale_u, scale_v = base.scales
 
         def torus_point(u: float, v: float) -> Point3:
@@ -810,7 +840,8 @@ def _offset_surface(base: Surface, distance: float) -> Surface | None:
             torus_point,
             (origin, u_axis, v_axis, w_axis, major, new_minor),
             base.scales,
-            base.flipped,
+            left_handed != (new_patch is not None),
+            new_patch,
         )
     return _offset_nurbs(base, distance)
 
