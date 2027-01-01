@@ -563,7 +563,10 @@ def compare_row_export(
             return OUTCOME_MATCH, "", ""
         return OUTCOME_CLASS_MISMATCH, f"error_class python={py_class} port={port_class}", ""
     if py_doc is not None and port_doc is not None:
-        found = first_divergence(py_doc, port_doc)
+        cli_only_keys = ("format", "output_path")
+        py_compare = {k: v for k, v in py_doc.items() if k not in cli_only_keys}
+        port_compare = {k: v for k, v in port_doc.items() if k not in cli_only_keys}
+        found = first_divergence(py_compare, port_compare)
         if found is not None:
             return OUTCOME_OUTPUT_MISMATCH, found, ""
         if not ply_py_path.is_file() or not ply_port_path.is_file():
