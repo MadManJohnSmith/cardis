@@ -809,3 +809,4 @@ id,family,note,issue,date,collision
 939,dyn-939-dev-rerun,docs/evidence/2026-12-25-dyn-939-dev-rerun.md,1309,2026-12-25,
 941,dyn-941-no-closed-shell-census,docs/evidence/2026-12-31-dyn-941-no-closed-shell-census.md,838,2026-12-31,
 942,dyn-942-n480-no-mesh-census,docs/evidence/2026-12-31-dyn-942-n480-no-mesh-census.md,1681,2026-12-31,
+944,dyn-944-bspline-kernels,docs/evidence/2026-12-31-dyn-944-bspline-kernels.md,,2026-12-31,
