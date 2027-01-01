@@ -145,6 +145,23 @@ export function normalizeDisplaySettings(raw) {
 }
 
 /**
+ * Returns true when the normalized display settings match DEFAULT_DISPLAY_SETTINGS.
+ *
+ * @param {unknown} settings
+ * @returns {boolean}
+ */
+export function isDefaultDisplaySettings(settings) {
+  const norm = normalizeDisplaySettings(settings);
+  return (
+    norm.backgroundPreset === DEFAULT_DISPLAY_SETTINGS.backgroundPreset &&
+    norm.customBackground === DEFAULT_DISPLAY_SETTINGS.customBackground &&
+    norm.lightingPreset === DEFAULT_DISPLAY_SETTINGS.lightingPreset &&
+    norm.edgeColor === DEFAULT_DISPLAY_SETTINGS.edgeColor &&
+    norm.creaseAngleDeg === DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg
+  );
+}
+
+/**
  * Safely loads persisted display settings from a Storage-like object.
  *
  * @param {{ getItem?: (k: string) => string|null }|null|undefined} storage

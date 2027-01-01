@@ -142,6 +142,9 @@
               </div>
               <input type="range" id="display-edge-angle" class="display-angle-slider" min="0" max="90" step="1" value="28" aria-label="Crease angle threshold in degrees">
             </div>
+            <div class="display-footer">
+              <button type="button" id="display-reset" class="display-reset-btn" disabled>Reset to defaults</button>
+            </div>
           </div>
         </div>
         <span id="curve-state" class="dim">0 loops</span>
@@ -323,14 +326,19 @@
                 <span>Transparent background</span>
               </label>
             </div>
-            <div class="snapshot-display-bar">
-              <span class="snapshot-label">Viewport display</span>
-              <div class="snapshot-swatches" role="group" aria-label="Viewport background">
+            <div class="snapshot-display-bar" id="snapshot-bg-group">
+              <span class="snapshot-label">Snapshot background</span>
+              <div class="snapshot-swatches" role="group" aria-label="Snapshot background">
                 <button type="button" class="display-swatch-btn" data-snap-bg="theme" aria-pressed="true"><span class="swatch-dot swatch-theme" aria-hidden="true"></span>Theme</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="dark" aria-pressed="false"><span class="swatch-dot swatch-dark" aria-hidden="true"></span>Dark</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="light" aria-pressed="false"><span class="swatch-dot swatch-light" aria-hidden="true"></span>Light</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="white" aria-pressed="false"><span class="swatch-dot swatch-white" aria-hidden="true"></span>White</button>
+                <label class="display-color-pill" for="snapshot-bg-color">
+                  <input type="color" id="snapshot-bg-color" value="#111214" aria-label="Custom snapshot background color">
+                  <span>Custom</span>
+                </label>
               </div>
+              <p class="snapshot-bg-note">Affects exported image only</p>
             </div>
           </div>
         </div>

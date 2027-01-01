@@ -101,12 +101,14 @@ import {
   saveShortcutMode,
 } from "./shortcuts.js";
 import {
+  DEFAULT_DISPLAY_SETTINGS,
   SNAPSHOT_PRESETS,
   applyAspectLock,
   clampCreaseAngle,
   clampSnapshotDimensions,
   computePreviewDimensions,
   formatSnapshotCaption,
+  isDefaultDisplaySettings,
   loadDisplaySettings,
   resolveBackgroundColor,
   resolveLightingPreset,
@@ -3866,6 +3868,7 @@ const displayBgColorInput = document.getElementById("display-bg-color");
 const displayEdgeColorInput = document.getElementById("display-edge-color");
 const displayEdgeAngleInput = document.getElementById("display-edge-angle");
 const displayEdgeAngleValue = document.getElementById("display-edge-angle-value");
+const displayResetBtn = document.getElementById("display-reset");
 let edgeRebuildTimerId = null;
 
 function applyBackground() {
@@ -3965,9 +3968,6 @@ function syncDisplayControls() {
     document.querySelectorAll("[data-bg-preset]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.bgPreset === displaySettings.backgroundPreset));
     });
-    document.querySelectorAll("[data-snap-bg]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === displaySettings.backgroundPreset));
-    });
     document.querySelectorAll("[data-light-preset]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.lightPreset === displaySettings.lightingPreset));
     });
@@ -3986,6 +3986,9 @@ function syncDisplayControls() {
   if (displayEdgeAngleValue) {
     displayEdgeAngleValue.textContent = `${displaySettings.creaseAngleDeg}°`;
   }
+  if (displayResetBtn) {
+    displayResetBtn.disabled = isDefaultDisplaySettings(displaySettings);
+  }
 }
 
 function setBackgroundPreset(preset, customHex = null) {
@@ -3997,6 +4000,26 @@ function setBackgroundPreset(preset, customHex = null) {
   saveDisplaySettings(safeLocalStorage(), displaySettings);
   syncDisplayControls();
   applyBackground();
+  if (snapshotDialog && snapshotDialog.open) {
+    updateSnapshotPreview();
+  }
+}
+
+function resetDisplaySettings() {
+  if (edgeRebuildTimerId !== null) {
+    clearTimeout(edgeRebuildTimerId);
+    edgeRebuildTimerId = null;
+  }
+  displaySettings = { ...DEFAULT_DISPLAY_SETTINGS };
+  saveDisplaySettings(safeLocalStorage(), displaySettings);
+  syncDisplayControls();
+  applyBackground();
+  applyLighting();
+  applyEdgeColor();
+  rebuildPartEdges(displaySettings.creaseAngleDeg);
+  assemblyScene.setEdgeAngle(displaySettings.creaseAngleDeg);
+  publishState();
+  requestRender();
   if (snapshotDialog && snapshotDialog.open) {
     updateSnapshotPreview();
   }
@@ -4072,15 +4095,18 @@ if (displayToggle && displayPopover) {
       scheduleEdgeAngleRebuild(angle);
     });
   }
+  if (displayResetBtn) {
+    displayResetBtn.addEventListener("click", resetDisplaySettings);
+  }
 }
 
 // Sync viewport background when the top-bar theme toggle or OS scheme changes.
 document.addEventListener("cardis-theme", () => {
   if (displaySettings.backgroundPreset === "theme") {
     applyBackground();
-    if (snapshotDialog && snapshotDialog.open) {
-      updateSnapshotPreview();
-    }
+  }
+  if (snapshotDialog && snapshotDialog.open && snapshotBackground.preset === "theme") {
+    updateSnapshotPreview();
   }
 });
 if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
@@ -4088,9 +4114,9 @@ if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
   const onSchemeChange = () => {
     if (displaySettings.backgroundPreset === "theme") {
       applyBackground();
-      if (snapshotDialog && snapshotDialog.open) {
-        updateSnapshotPreview();
-      }
+    }
+    if (snapshotDialog && snapshotDialog.open && snapshotBackground.preset === "theme") {
+      updateSnapshotPreview();
     }
   };
   if (colorSchemeMedia && typeof colorSchemeMedia.addEventListener === "function") {
@@ -4113,9 +4139,23 @@ const snapshotWidthInput = document.getElementById("snapshot-width");
 const snapshotHeightInput = document.getElementById("snapshot-height");
 const snapshotLockAspect = document.getElementById("snapshot-lock-aspect");
 const snapshotTransparent = document.getElementById("snapshot-transparent");
+const snapshotBgGroup = document.getElementById("snapshot-bg-group");
+const snapshotBgColorInput = document.getElementById("snapshot-bg-color");
 
 let snapshotPreset = "current";
 let snapshotAspectRatio = 16 / 9;
+let snapshotBackground = {
+  preset: displaySettings.backgroundPreset,
+  customColor: displaySettings.customBackground,
+};
+
+function resolveSnapshotBackgroundColor() {
+  return resolveBackgroundColor(
+    snapshotBackground.preset,
+    snapshotBackground.customColor,
+    getActiveThemeName(),
+  );
+}
 
 function getWebGLLimits() {
   const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
@@ -4147,9 +4187,10 @@ function getSelectedSnapshotDimensions() {
   );
 }
 
-function renderOffscreenFrame(width, height, transparent, captureFn) {
+function renderOffscreenFrame(width, height, transparent, captureFn, bgColor = resolvedBackground) {
   const limits = getWebGLLimits();
   const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  const clearBg = bgColor || resolvedBackground;
   isCapturingSnapshot = true;
   try {
     renderer.setPixelRatio(1);
@@ -4160,12 +4201,12 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
     orbit.setAspect(aspect);
     orbit.update();
     if (transparent) {
-      renderer.setClearColor(resolvedBackground, 0);
+      renderer.setClearColor(clearBg, 0);
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(0);
       }
     } else {
-      renderer.setClearColor(resolvedBackground, 1);
+      renderer.setClearColor(clearBg, 1);
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(1);
       }
@@ -4187,15 +4228,16 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
   }
 }
 
-function captureSnapshotDataUrl(width, height, transparent) {
+function captureSnapshotDataUrl(width, height, transparent, bgColor = resolvedBackground) {
   return renderOffscreenFrame(width, height, transparent, () => {
     return typeof els.canvas.toDataURL === "function" ? els.canvas.toDataURL("image/png") : "";
-  });
+  }, bgColor);
 }
 
-function captureSnapshotBlob(width, height, transparent) {
+function captureSnapshotBlob(width, height, transparent, bgColor = resolvedBackground) {
   const limits = getWebGLLimits();
   const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  const clearBg = bgColor || resolvedBackground;
   isCapturingSnapshot = true;
   return new Promise((resolve) => {
     let restored = false;
@@ -4221,12 +4263,12 @@ function captureSnapshotBlob(width, height, transparent) {
       orbit.setAspect(aspect);
       orbit.update();
       if (transparent) {
-        renderer.setClearColor(resolvedBackground, 0);
+        renderer.setClearColor(clearBg, 0);
         if (typeof renderer.setClearAlpha === "function") {
           renderer.setClearAlpha(0);
         }
       } else {
-        renderer.setClearColor(resolvedBackground, 1);
+        renderer.setClearColor(clearBg, 1);
         if (typeof renderer.setClearAlpha === "function") {
           renderer.setClearAlpha(1);
         }
@@ -4257,6 +4299,31 @@ function syncSnapshotPresetButtons() {
   });
 }
 
+function syncSnapshotBackgroundControls() {
+  if (!snapshotDialog) return;
+  const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+  if (typeof snapshotDialog.querySelectorAll === "function") {
+    snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === snapshotBackground.preset));
+      btn.disabled = transparent;
+    });
+  }
+  if (snapshotBgColorInput) {
+    snapshotBgColorInput.value = snapshotBackground.customColor;
+    snapshotBgColorInput.disabled = transparent;
+    const pill = snapshotBgColorInput.closest ? snapshotBgColorInput.closest(".display-color-pill") : null;
+    if (pill) {
+      pill.classList.toggle("active", snapshotBackground.preset === "custom");
+      pill.setAttribute("aria-disabled", String(transparent));
+    }
+  }
+  if (snapshotBgGroup) {
+    snapshotBgGroup.classList.toggle("is-disabled", transparent);
+    const group = snapshotBgGroup.querySelector ? snapshotBgGroup.querySelector(".snapshot-swatches") : null;
+    if (group) group.setAttribute("aria-disabled", String(transparent));
+  }
+}
+
 function updateSnapshotPreview() {
   if (!snapshotDialog) return;
   const dims = getSelectedSnapshotDimensions();
@@ -4266,7 +4333,12 @@ function updateSnapshotPreview() {
   }
   if (snapshotPreviewImg) {
     const previewDims = computePreviewDimensions(dims.width, dims.height, 640);
-    const dataUrl = captureSnapshotDataUrl(previewDims.width, previewDims.height, transparent);
+    const dataUrl = captureSnapshotDataUrl(
+      previewDims.width,
+      previewDims.height,
+      transparent,
+      resolveSnapshotBackgroundColor(),
+    );
     if (dataUrl) {
       snapshotPreviewImg.src = dataUrl;
     }
@@ -4318,7 +4390,11 @@ function openSnapshotDialog() {
     return;
   }
   setSnapshotStatus("");
-  syncDisplayControls();
+  snapshotBackground = {
+    preset: displaySettings.backgroundPreset,
+    customColor: displaySettings.customBackground,
+  };
+  syncSnapshotBackgroundControls();
   if (snapshotPreset === "current") {
     selectSnapshotPreset("current");
   } else {
@@ -4352,8 +4428,27 @@ if (snapshotDialog) {
     });
     snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        setBackgroundPreset(btn.dataset.snapBg);
+        if (snapshotTransparent && snapshotTransparent.checked) return;
+        snapshotBackground = {
+          ...snapshotBackground,
+          preset: btn.dataset.snapBg,
+        };
+        syncSnapshotBackgroundControls();
+        setSnapshotStatus("");
+        updateSnapshotPreview();
       });
+    });
+  }
+  if (snapshotBgColorInput) {
+    snapshotBgColorInput.addEventListener("input", () => {
+      if (snapshotTransparent && snapshotTransparent.checked) return;
+      snapshotBackground = {
+        preset: "custom",
+        customColor: sanitizeHexColor(snapshotBgColorInput.value, snapshotBackground.customColor),
+      };
+      syncSnapshotBackgroundControls();
+      setSnapshotStatus("");
+      updateSnapshotPreview();
     });
   }
   const onDimChange = (axis) => {
@@ -4386,6 +4481,7 @@ if (snapshotDialog) {
   }
   if (snapshotTransparent) {
     snapshotTransparent.addEventListener("change", () => {
+      syncSnapshotBackgroundControls();
       setSnapshotStatus("");
       updateSnapshotPreview();
     });
@@ -4396,7 +4492,12 @@ if (snapshotDialog) {
       const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
       snapshotDownloadBtn.disabled = true;
       try {
-        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        const blob = await captureSnapshotBlob(
+          dims.width,
+          dims.height,
+          transparent,
+          resolveSnapshotBackgroundColor(),
+        );
         if (!blob) {
           setSnapshotStatus("Could not render snapshot.");
           return;
@@ -4430,7 +4531,12 @@ if (snapshotDialog) {
           setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
           return;
         }
-        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        const blob = await captureSnapshotBlob(
+          dims.width,
+          dims.height,
+          transparent,
+          resolveSnapshotBackgroundColor(),
+        );
         if (!blob) {
           setSnapshotStatus("Could not render snapshot.");
           return;

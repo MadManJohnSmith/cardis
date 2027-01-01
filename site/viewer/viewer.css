@@ -2299,11 +2299,16 @@ button.feature-row { min-width: 24px; min-height: 24px; }
   font-weight: 500;
   cursor: pointer;
 }
-.display-popover button:hover,
-.display-swatch-btn:hover,
-.snapshot-preset-btn:hover {
+.display-popover button:hover:not(:disabled),
+.display-swatch-btn:hover:not(:disabled),
+.snapshot-preset-btn:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--ink);
+}
+.display-popover button:disabled,
+.display-swatch-btn:disabled {
+  opacity: .48;
+  cursor: not-allowed;
 }
 .display-popover button[aria-pressed="true"],
 .display-swatch-btn[aria-pressed="true"],
@@ -2363,6 +2368,16 @@ button.feature-row { min-width: 24px; min-height: 24px; }
   min-height: 24px;
   accent-color: var(--accent);
   cursor: pointer;
+}
+.display-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--card-edge);
+}
+.display-popover .display-reset-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 6px 12px;
+  color: var(--ink);
 }
 
 /* ---- Save snapshot native dialog ---- */
@@ -2546,10 +2561,22 @@ dialog.snapshot-dialog::backdrop {
   padding-top: 12px;
   border-top: 1px solid var(--card-edge);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.snapshot-bg-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+.snapshot-display-bar.is-disabled .display-color-pill {
+  opacity: .48;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.snapshot-display-bar.is-disabled .display-color-pill input[type="color"] {
+  cursor: not-allowed;
 }
 .snapshot-foot {
   display: flex;

@@ -13,6 +13,7 @@ import {
   computePreviewDimensions,
   computeSnapshotLimits,
   formatSnapshotCaption,
+  isDefaultDisplaySettings,
   loadDisplaySettings,
   normalizeDisplaySettings,
   resolveBackgroundColor,
@@ -107,6 +108,37 @@ test("localStorage display settings load, save, normalize, and survive storage e
     ...DEFAULT_DISPLAY_SETTINGS,
     creaseAngleDeg: 90,
   });
+});
+
+test("isDefaultDisplaySettings detects defaults and flags any single setting divergence", () => {
+  assert.equal(isDefaultDisplaySettings(DEFAULT_DISPLAY_SETTINGS), true);
+  assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS }), true);
+  assert.equal(isDefaultDisplaySettings(null), true);
+  assert.equal(isDefaultDisplaySettings(undefined), true);
+  assert.equal(
+    isDefaultDisplaySettings({
+      ...DEFAULT_DISPLAY_SETTINGS,
+      customBackground: "#111214",
+      edgeColor: "#1C1D20",
+    }),
+    true,
+  );
+
+  assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, backgroundPreset: "white" }), false);
+  assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, backgroundPreset: "custom" }), false);
+  assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, customBackground: "#223344" }), false);
+  assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, lightingPreset: "bright" }), false);
+  assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, edgeColor: "#ff5a36" }), false);
+  assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, creaseAngleDeg: 45 }), false);
+});
+
+test("custom snapshot background color resolution normalizes hex and falls back to active theme", () => {
+  assert.equal(resolveBackgroundColor("custom", " #0A1B2C ", "dark"), "#0a1b2c");
+  assert.equal(resolveBackgroundColor("custom", "#FFFFFF", "light"), "#ffffff");
+  assert.equal(resolveBackgroundColor("custom", "", "dark"), THEME_BG_COLORS.dark);
+  assert.equal(resolveBackgroundColor("custom", "#123", "light"), THEME_BG_COLORS.light);
+  assert.equal(resolveBackgroundColor("white", "#0a1b2c", "dark"), "#ffffff");
+  assert.equal(resolveBackgroundColor("theme", "#0a1b2c", "light"), THEME_BG_COLORS.light);
 });
 
 test("snapshot dimension clamping respects WebGL limits and 4096 cap", () => {
