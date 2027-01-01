@@ -1176,7 +1176,7 @@ function clearMassProperties() {
   if (els.massWeight) els.massWeight.textContent = "—";
   if (els.massNotice) {
     els.massNotice.hidden = true;
-    els.massNotice.classList.remove("is-error");
+    els.massNotice.classList.toggle("is-error", false);
     els.massNotice.textContent = "";
   }
   if (els.cogToggle) {
@@ -1214,7 +1214,7 @@ function renderMassProperties(summary) {
     if (!valid) {
       const notice = formatInvalidVolumeNotice(mp.volume_invalid_reason);
       els.massNotice.textContent = notice;
-      els.massNotice.classList.remove("is-error");
+      els.massNotice.classList.toggle("is-error", false);
       els.massNotice.hidden = false;
       if (notice && notice !== lastAnnouncedMassNotice) {
         lastAnnouncedMassNotice = notice;
@@ -1222,7 +1222,7 @@ function renderMassProperties(summary) {
       }
     } else if (!densityValid) {
       els.massNotice.textContent = t("mass.invalidDensity");
-      els.massNotice.classList.add("is-error");
+      els.massNotice.classList.toggle("is-error", true);
       els.massNotice.hidden = false;
       if (lastAnnouncedMassNotice !== els.massNotice.textContent) {
         lastAnnouncedMassNotice = els.massNotice.textContent;
@@ -1235,7 +1235,7 @@ function renderMassProperties(summary) {
       }
     } else {
       els.massNotice.hidden = true;
-      els.massNotice.classList.remove("is-error");
+      els.massNotice.classList.toggle("is-error", false);
       els.massNotice.textContent = "";
       lastAnnouncedMassNotice = "";
     }
