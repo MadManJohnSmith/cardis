@@ -106,10 +106,169 @@ def test_the_plane_proves_the_pins_and_not_the_stored_points(elements, loops) ->
     assert (pin["loops"], len(pin["triangles"])) == (loops, 3 * loops)
 
 
-def test_a_curved_record_joins_and_a_flat_one_stays_out() -> None:
-    points, records = _store(None)
-    triangles, _degenerate, stats = composite._triangulate(points, (), records)
-    assert (len(triangles), stats["extended_declined"]) == (6, 0)
-    points, records = _store((0.0, 0.0, 1.0))
-    triangles, _degenerate, stats = composite._triangulate(points, (), records)
-    assert (len(triangles), stats["extended_declined"]) == (4, 1)
+def test_both_curved_and_planar_extended_records_strip_shared_folds() -> None:
+    for normal in (None, (0.0, 0.0, 1.0)):
+        points, records = _store(normal)
+        triangles, degenerate, stats = composite._triangulate(
+            points, (), records, track_faces=True
+        )
+        assert (len(triangles), degenerate, stats["extended_declined"]) == (6, 0, 0)
+        assert max(edge_uses(triangles).values()) <= 2
+        assert stats["_tri_face_ids"] == [0, 0, 0, 1, 1, 1]
+
+
+def test_edge_guard_admit_partial_is_deterministic_and_manifold() -> None:
+    base = [(0, 1, 2), (1, 0, 3)]  # edge (0, 1) already has 2 uses
+    guard = EdgeGuard.from_triangles(base)
+    candidate = [(0, 1, 4), (2, 3, 4), (3, 4, 5), (0, 1, 6)]
+    admitted, refused = guard.admit_partial(candidate)
+    assert admitted == [(2, 3, 4), (3, 4, 5)]
+    assert refused == 2
+    uses = edge_uses(base + admitted)
+    assert max(uses.values()) <= 2
+    assert {edge: n for edge, n in guard.uses.items() if n} == uses
+
+    # All-conflicting batch leaves histogram untouched.
+    before = dict(guard.uses)
+    admitted2, refused2 = guard.admit_partial([(0, 1, 7), (1, 0, 8)])
+    assert (admitted2, refused2) == ([], 2)
+    assert guard.uses == before
+
+
+@pytest.mark.parametrize(
+    ("marker", "normal"),
+    [
+        pytest.param(0x47, None, id="0x47-curved"),
+        pytest.param(0x4F, (0.0, 0.0, 1.0), id="0x4f-planar"),
+    ],
+)
+def test_extended_header_partial_salvage_around_contact_seam(marker, normal) -> None:
+    """When a contact seam blocks one triangle of a 0x47/0x4f record, salvage
+    admits the non-conflicting triangles in record order and keeps tri_face_ids
+    aligned."""
+    points = [
+        (0, (0.0, 0.0, 0.0)),  # 0
+        (0, (1.0, 0.0, 0.0)),  # 1
+        (0, (0.5, 1.0, 0.0)),  # 2
+        (0, (0.5, -1.0, 0.0)),  # 3
+        (0, (2.0, 1.0, 0.0)),  # 4
+        (0, (3.0, 0.0, 0.0)),  # 5
+        (0, (3.0, 1.0, 0.0)),  # 6
+    ]
+    # Base record uses undirected edge (0, 1) twice: (0, 1, 2) and (1, 0, 3).
+    base_rec = composite.ExtendedFacetRecord(
+        0, marker, 2, 0, 0, (), (0, 1, 2, 1, 0, 3), 0, normal
+    )
+    # Second record has 3 triangles: (0, 1, 4) conflicts on (0, 1); (1, 4, 5)
+    # and (4, 5, 6) are clean non-conflicting triangles.
+    seam_rec = composite.ExtendedFacetRecord(
+        1, marker, 3, 0, 0, (), (0, 1, 4, 1, 4, 5, 4, 5, 6), 0, normal
+    )
+    triangles, degenerate, stats = composite._triangulate(
+        points, (), [base_rec, seam_rec], track_faces=True
+    )
+    assert degenerate == 0
+    assert stats["extended_declined"] == 0
+    assert stats["extended_triangles_declined"] == 1
+    assert stats["extended_triangles"] == 4
+    assert triangles == [(0, 1, 2), (1, 0, 3), (1, 4, 5), (4, 5, 6)]
+    assert stats["_tri_face_ids"] == [0, 0, 1, 1]
+    assert max(edge_uses(triangles).values()) <= 2
+
+
+def test_extended_header_all_conflicting_record_stays_declined() -> None:
+    points = [
+        (0, (0.0, 0.0, 0.0)),
+        (0, (1.0, 0.0, 0.0)),
+        (0, (0.5, 1.0, 0.0)),
+        (0, (0.5, -1.0, 0.0)),
+        (0, (0.5, 2.0, 0.0)),
+    ]
+    base_rec = composite.ExtendedFacetRecord(
+        0, 0x4F, 2, 0, 0, (), (0, 1, 2, 1, 0, 3), 0, (0.0, 0.0, 1.0)
+    )
+    blocked_rec = composite.ExtendedFacetRecord(
+        1, 0x4F, 1, 0, 0, (), (0, 1, 4), 0, (0.0, 0.0, 1.0)
+    )
+    triangles, degenerate, stats = composite._triangulate(
+        points, (), [base_rec, blocked_rec], track_faces=True
+    )
+    assert degenerate == 0
+    assert stats["extended_declined"] == 1
+    assert "extended_triangles_declined" not in stats
+    assert stats["extended_triangles"] == 2
+    assert triangles == [(0, 1, 2), (1, 0, 3)]
+    assert stats["_tri_face_ids"] == [0, 0]
+
+
+def test_e0b_dup_pin_planar_shared_fold_and_partial_salvage() -> None:
+    """Planar curve-entry loops with stored normals can strip shared folds and
+    isolate single-seam conflicts per triangle while preserving tri_face_ids."""
+    # Nine coplanar points on z = 0, plus a skip slot at index 9 pinning to 8.
+    coords = [
+        (0.0, 0.0, 0.0),  # 0
+        (2.0, 0.0, 0.0),  # 1
+        (1.0, 1.0, 0.0),  # 2
+        (0.0, 2.0, 0.0),  # 3
+        (3.0, 1.0, 0.0),  # 4
+        (1.0, -1.0, 0.0),  # 5
+        (2.0, 2.0, 0.0),  # 6
+        (3.0, 2.0, 0.0),  # 7
+        (4.0, 1.0, 0.0),  # 8
+    ]
+    elements = [(0, p) for p in coords] + [(1, None)]
+    points = [p for _v, p in elements if p is not None]
+    rank = {i: n for n, i in enumerate(i for i, (_v, p) in enumerate(elements) if p)}
+
+    # Case 1: planar loop with a shared fold (2, 1, 0) against placed (0, 1, 2).
+    # 0x42 strip [2, 1, 0, 6] emits (2, 1, 0) and (6, 0, 1) -> fold (0,1,2)/(2,1,0)
+    # is stripped and (6, 0, 1) welds cleanly.
+    placed = [(0, 1, 2), (0, 2, 3), (2, 1, 4), (1, 0, 5)]
+    placed_faces = [10, 10, 10, 10]
+    # Add skip slot 9 (pins to 8) as 5th vertex in a planar 0x42 strip:
+    # [2, 1, 0, 6, 9] -> (2, 1, 0), (6, 0, 1), (0, 6, 8)
+    dropped_fold = [(0x42, (0.0, 0.0, 1.0), (2, 1, 0, 6, 9), 20)]
+    pin = composite._e0b_dup_pin(
+        elements, points, rank, dropped_fold, placed, track_faces=True, face_ids=placed_faces
+    )
+    assert pin["loops"] == 1
+    assert pin["refused"] == 0
+    assert pin["degenerate"] == 0
+    assert pin["triangles_declined"] == 0
+    assert placed == [(0, 2, 3), (2, 1, 4), (1, 0, 5)]
+    assert placed_faces == [10, 10, 10]
+    assert len(pin["triangles"]) == 2
+    assert pin["tri_face_ids"] == [20, 20]
+    assert max(edge_uses(placed + pin["triangles"]).values()) <= 2
+
+    # Case 2: planar loop blocked on one seam edge (0, 1) already at 2 uses
+    # (no reversed fold) isolates the conflicting triangle and admits the rest
+    # when the salvaged triangles stitch onto an open boundary edge (0, 2).
+    base = [(0, 1, 2), (1, 0, 5)]
+    base_faces = [30, 30]
+    # 0x4C polygon fan [0, 1, 2, 7, 9(->8)] -> (0, 1, 2) conflicts on (0, 1);
+    # (0, 2, 7) closes boundary edge (0, 2) and (0, 7, 8) follows in order.
+    dropped_seam = [(0x4C, (0.0, 0.0, 1.0), (0, 1, 2, 7, 9), 40)]
+    pin2 = composite._e0b_dup_pin(
+        elements, points, rank, dropped_seam, base, track_faces=True, face_ids=base_faces
+    )
+    assert pin2["loops"] == 1
+    assert pin2["refused"] == 0
+    assert pin2["degenerate"] == 0
+    assert pin2["triangles_declined"] == 1
+    assert pin2["triangles"] == [(0, 2, 7), (0, 7, 8)]
+    assert pin2["tri_face_ids"] == [40, 40]
+    assert max(edge_uses(base + pin2["triangles"]).values()) <= 2
+
+    # Case 3: disconnected fragment (no boundary edge touched) is refused so
+    # partial salvage never breaks a closed shell by attaching a stray triangle.
+    dropped_detached = [(0x4C, (0.0, 0.0, 1.0), (0, 1, 4, 7, 9), 50)]
+    pin3 = composite._e0b_dup_pin(
+        elements, points, rank, dropped_detached, base, track_faces=True, face_ids=base_faces
+    )
+    assert pin3["loops"] == 0
+    assert pin3["refused"] == 1
+    assert pin3["triangles_declined"] == 0
+    assert pin3["triangles"] == []
+    assert pin3["tri_face_ids"] == []
+
