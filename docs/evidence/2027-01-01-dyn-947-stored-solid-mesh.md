@@ -106,3 +106,8 @@ A `0x3d` record whose edges do not meet the ones of the next face.
 - `docs/evidence/data/dyn-947-stored-solid-mesh.csv`, written by
   `scripts/triage/build_dyn947_stored_solid_mesh.py --measure`
 - Issues #810, #813
+
+## A/B on all Dev
+
+L2 on all 1,381 Dev parts, `47a9c21f` against `24076c99`
+([rows](data/ab-47a9c21-24076c9-all-dev.csv)): 1,380 same, 1 gained, 0 lost.
