@@ -802,7 +802,6 @@ def test_pcurve_returns_none_when_out_of_tolerance_and_leaves_no_orphans() -> No
         edge,
         off_ellipse,
         {0: v0, 1: v1},
-        {},
         surface_pair=(
             (surf_a, plane, plane_frame, None),
             (surf_b, cyl, cyl_frame, None),

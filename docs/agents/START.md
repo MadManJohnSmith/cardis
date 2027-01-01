@@ -19,14 +19,20 @@ Read this first. `AGENTS.md` and `CLAUDE.md` point here.
 - No-regret (ADR-0001): L1/L2/L3 move only through an accepted no-regret fitness row.
 - Exact metric (ADR-0006/0007): exact-STEP rate moves only under the preregistered OCCT metric, Rules 1-3, with the tolerance law.
 - Negative results are deliverables (ADR-0008): commit the evidence note + CSV, never silently drop.
-- Python ≡ Rust ≡ WASM: changes under `src/catpart/geometry/` or `version.py`/`containers.py` need the matching `port/src/` change and green parity (`python scripts/fidelity_run.py --fixtures`, `python scripts/wasm_parity.py --files <parts> --out /tmp/wasm.json`).
+- Python ≡ Rust ≡ WASM: changes under `src/catpart/geometry/` or `version.py`/`containers.py` need the matching `port/src/` change, rebuilt synced WASM artifacts (`scripts/rebuild_wasm.sh`), fresh bindings (`python scripts/check_wasm_freshness.py`), and green parity (`SPEC_TREE_PARITY_REQUIRE=1`, `PRODUCT_PARITY_REQUIRE=1`, `GEOMETRY_PARITY_REQUIRE=1`, `BYTE_MAP_PARITY_REQUIRE=1`, plus `python scripts/fidelity_run.py --fixtures` and `python scripts/wasm_parity.py --files <parts> --out /tmp/wasm.json`).
 - Part lists: `sha12  local_path  [extra]` from committed CSVs via the list generator attached to the map issue (#798); resolve a sha12 with `grep ^<sha12> manifests/corpus-manifest.csv`.
 
 ## 4. Commands
 
 Run them from the repo root with the venv active (`python` is `.venv/bin/python`).
 
-- R-CHECK: `scripts/check-fast.sh` while iterating; `scripts/check.sh` before the PR, on the build VM: `cloud-build run -- 'scripts/check.sh'`.
+- R-CHECK: `scripts/check-fast.sh` while iterating; `scripts/check.sh` before the PR, on the build VM: `cloud-build run -- 'scripts/check.sh'` (enforces `cargo`, `wasm-pack`, `node --test tests/*.mjs`, `scripts/check_wasm_freshness.py`, and all four strict `*_PARITY_REQUIRE=1` suites).
+- R-WASM (rebuild and verify synced WASM packages): `scripts/rebuild_wasm.sh`, then `python scripts/check_wasm_freshness.py`.
+- R-PARITY (strict parity suites matching CI `port`):
+  - `cd port && SPEC_TREE_PARITY_REQUIRE=1 cargo test --locked --test spec_tree_parity`
+  - `PRODUCT_PARITY_REQUIRE=1 python -m pytest -v tests/test_product_parity.py`
+  - `GEOMETRY_PARITY_REQUIRE=1 python -m pytest -v tests/test_geometry_parity.py`
+  - `BYTE_MAP_PARITY_REQUIRE=1 python -m pytest -v tests/test_byte_map_rust_parity.py`
 - R-EXPORT (L2 of one part): `catpart-export <file> -o /tmp/out.ply > /tmp/out.json`, then `jq .quality /tmp/out.json`.
 - R-EXACT (one part): `python scripts/triage/exact_step_emitter.py --part <file> --out-stp /tmp/p.stp --validate --json`.
 - R-EXACT-SLICE (Dev slice, Rules 1-3): `python scripts/triage/exact_step_corpus_run.py --manifest manifests/corpus-manifest.csv --corpus-root <root> --split dev --limit <n> --offset <k> --out-jsonl /tmp/x.jsonl --emitter exact_step_emitter:emit_exact_step --part-timeout-s 300`.

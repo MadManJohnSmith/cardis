@@ -81,7 +81,7 @@
         <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
           <div class="scene-loader-card">
             <div id="scene-loader-title" class="scene-loader-title">Loading S42 submarine mesh preview…</div>
-            <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-labelledby="scene-loader-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <div id="scene-loader-fill" class="scene-loader-fill"></div>
             </div>
             <div class="scene-loader-meta">
@@ -255,6 +255,7 @@
         </dl>
         <p class="dim">With single-key shortcuts off, press Alt+Shift with any shortcut key (for example Alt+Shift+W for wireframe).</p>
         <p class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
+        <p class="keys-guide-link"><a href="../docs.html#viewer-manual">Read the full viewer manual</a></p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-header">
@@ -273,7 +274,10 @@
         </div>
         <div class="error-links">
           <p class="error-report"><a id="error-report-link" href="https://github.com/MadManJohnSmith/cardis/issues/new" target="_blank" rel="noopener noreferrer">Report a problem (pre-filled diagnostics)</a> <span class="error-privacy-note">No local filenames included</span></p>
-          <a class="error-docs-link" href="../docs.html#format/README">Supported CATIA V5 versions</a>
+          <div class="error-docs-links">
+            <a class="error-docs-link" href="../docs.html#supported-formats">Supported CATIA V5 versions</a>
+            <a class="error-docs-link" href="../docs.html#troubleshooting">Troubleshooting</a>
+          </div>
         </div>
       </div>
       <dialog id="snapshot-dialog" class="snapshot-dialog" aria-labelledby="snapshot-dialog-title">
@@ -351,6 +355,7 @@
         <p class="lede">Parts and sub-assemblies in this product, with placement status for each instance.</p>
         <details class="tech-details"><summary>Technical details</summary><p class="dim">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-mass-rollup" class="assembly-mass-rollup-host"></div>
         <div id="assembly-missing-banner" class="missing-parts-banner" hidden></div>
         <input type="file" id="assembly-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Assembly bulk actions">
@@ -393,6 +398,60 @@
       </section>
 
       <!-- Part Mode Panels (Phase 5 Preserved) -->
+      <section id="mass-panel" class="panel" hidden>
+        <details class="fold" open><summary><h2>Mass properties</h2></summary>
+        <div class="mass-body">
+          <div class="mass-unit-row">
+            <span class="mass-unit-label">Units</span>
+            <div id="mass-unit-toggle" class="unit-toggle" role="group" aria-label="Unit selection">
+              <button type="button" class="unit-btn active" data-unit="mm" aria-pressed="true">mm</button>
+              <button type="button" class="unit-btn" data-unit="cm" aria-pressed="false">cm</button>
+              <button type="button" class="unit-btn" data-unit="in" aria-pressed="false">in</button>
+            </div>
+          </div>
+          <div class="mass-material-row">
+            <select id="mass-material" class="mass-material-select" aria-label="Material preset">
+              <option value="aluminum-6061" selected>Aluminum 6061</option>
+              <option value="steel-304">Steel 304</option>
+              <option value="titanium-ti6al4v">Titanium Ti-6Al-4V</option>
+              <option value="abs">ABS</option>
+              <option value="custom">Custom</option>
+            </select>
+            <div class="mass-density-wrap">
+              <input id="mass-density" class="mass-density-input" type="number" step="0.01" min="0.01" value="2.70" aria-label="Material density in g/cm3">
+              <span class="mass-density-unit">g/cm³</span>
+            </div>
+          </div>
+          <dl class="mass-dl">
+            <div class="mass-row">
+              <dt>Extents</dt>
+              <dd id="mass-extents">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Surface area</dt>
+              <dd id="mass-area">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Volume</dt>
+              <dd id="mass-volume">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Center of gravity</dt>
+              <dd id="mass-cog">—</dd>
+            </div>
+            <div class="mass-row mass-row-total">
+              <dt>Mass</dt>
+              <dd id="mass-weight">—</dd>
+            </div>
+          </dl>
+          <div id="mass-notice" class="mass-notice" role="status" hidden></div>
+          <div class="mass-actions">
+            <button id="cog-toggle" type="button" class="mass-action-btn" aria-pressed="false" disabled>Show CoG marker</button>
+            <button id="mass-copy-json" type="button" class="mass-action-btn">Copy JSON</button>
+          </div>
+        </div>
+        </details>
+      </section>
       <section id="geometry-panel" class="panel" hidden>
         <div class="fold">
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="geometry-body">Geometric Properties</button></h2>
@@ -580,7 +639,7 @@
 </main>
 
   <!-- chrome:footer -->
-<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="../viewer/viewer.html">Open the viewer</a></li><li><a href="../viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="../gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="../results.html">All results</a></li><li><a href="../exact-step.html">Exact STEP progress</a></li><li><a href="../grind.html">Progress log</a></li><li><a href="../evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="../docs.html#architecture">How it's built</a></li><li><a href="../docs.html#format/README">File format</a></li><li><a href="../docs.html#roadmap">Roadmap</a></li><li><a href="../docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="../viewer/viewer.html">Open the viewer</a></li><li><a href="../viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="../gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="../results.html">All results</a></li><li><a href="../exact-step.html">Exact STEP progress</a></li><li><a href="../grind.html">Progress log</a></li><li><a href="../evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="../docs.html#viewer-manual">User guide</a></li><li><a href="../docs.html#supported-formats">Supported formats</a></li><li><a href="../docs.html#troubleshooting">Troubleshooting</a></li><li><a href="../docs.html#architecture">How it's built</a></li><li><a href="../docs.html#format/README">File format</a></li><li><a href="../docs.html#roadmap">Roadmap</a></li><li><a href="../docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="../licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 </div>
 <script src="../handoff.js"></script>
