@@ -103,10 +103,15 @@ import {
   resolveAxisOffset,
 } from "./section.js";
 import {
+  isFitAllShortcut,
   loadShortcutMode,
   resolveShortcutAction,
   saveShortcutMode,
 } from "./shortcuts.js";
+import {
+  createViewportContextMenu,
+  isShortRightClick,
+} from "./context_menu.js";
 import {
   SNAPSHOT_PRESETS,
   applyAspectLock,
@@ -508,6 +513,10 @@ let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesDom = null; // cached DOM nodes patched in place per decoded part
 let bodiesEpoch = 0; // guards the async body labeling across reloads
+let bodySelectionMaterial = null; // non-mutating terracotta highlight material in Part Mode
+let selectedBodyIndex = null; // currently selected Part Mode body index (0..N-1) or null
+let isolatedBodyIndex = null; // currently isolated Part Mode body index (0..N-1) or null
+let viewportContextMenu = null; // custom right-click context menu anchored in #scene-wrap
 let loadEpoch = 0; // monotonic counter guarding overlapping async model loads
 let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
 let metricsEpoch = 0; // guards the async geometric properties calculation across reloads
@@ -564,16 +573,22 @@ const assemblyUI = new AssemblyUI({
   onExplodeChange: () => {
     requestRender();
   },
-  onSelectInstance: (rec) => {
-    if (rec && rec.instance_name) {
+  onSelectInstance: (rec, _el, opts) => {
+    if (rec && rec.instance_name && (!opts || opts.frame !== false)) {
       assemblyScene.frameInstance(rec.instance_name, orbit);
     }
+    requestRender();
+    publishState();
   },
   onToggleVisibility: () => {
     requestRender();
   },
-  onIsolateInstance: () => {
+  onIsolateInstance: (instanceId, isIsolated) => {
+    if (isIsolated && instanceId) {
+      assemblyScene.frameInstance(instanceId, orbit);
+    }
     requestRender();
+    publishState();
   },
   onShowAll: () => {
     requestRender();
@@ -935,6 +950,13 @@ function clearScene() {
       if (child.material) child.material.dispose();
     });
   }
+  if (viewportContextMenu) viewportContextMenu.close();
+  if (bodySelectionMaterial && typeof bodySelectionMaterial.dispose === "function") {
+    bodySelectionMaterial.dispose();
+  }
+  bodySelectionMaterial = null;
+  selectedBodyIndex = null;
+  isolatedBodyIndex = null;
   meshObject = null;
   edgesObject = null;
   curveGroup = null;
@@ -1277,18 +1299,269 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices
     refreshEdgesVisibility();
     requestRender();
   }
+  selectedBodyIndex = null;
+  isolatedBodyIndex = null;
+  syncBodiesState();
+  renderBodiesPanel();
+  publishState();
+}
+
+function getBodySelectionMaterial() {
+  if (!bodySelectionMaterial) {
+    bodySelectionMaterial = new THREE.MeshStandardMaterial({
+      color: 0xc84b31,
+      emissive: 0x3d140c,
+      emissiveIntensity: 0.25,
+      metalness: 0.1,
+      roughness: 0.45,
+      wireframe: showWireframe,
+      flatShading: showEvenShading,
+      side: THREE.DoubleSide,
+    });
+  } else {
+    bodySelectionMaterial.wireframe = showWireframe;
+    if (bodySelectionMaterial.flatShading !== showEvenShading) {
+      bodySelectionMaterial.flatShading = showEvenShading;
+      bodySelectionMaterial.needsUpdate = true;
+    }
+  }
+  return bodySelectionMaterial;
+}
+
+function computeBodyBounds(comp) {
+  if (!comp || !comp.mesh || !comp.mesh.geometry) return null;
+  if (comp.boundingSphere) return comp.boundingSphere;
+  const geom = comp.mesh.geometry;
+  const pos = geom.getAttribute("position");
+  const idx = geom.getIndex();
+  if (!pos) return null;
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  if (idx) {
+    const arr = idx.array;
+    for (let i = 0; i < idx.count; i++) {
+      const vi = arr[i];
+      v.set(pos.getX(vi), pos.getY(vi), pos.getZ(vi));
+      box.expandByPoint(v);
+    }
+  } else {
+    for (let i = 0; i < pos.count; i++) {
+      v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+      box.expandByPoint(v);
+    }
+  }
+  if (box.isEmpty()) return null;
+  if (comp.mesh.matrixWorld) {
+    comp.mesh.updateMatrixWorld(true);
+    box.applyMatrix4(comp.mesh.matrixWorld);
+  }
+  const sphere = new THREE.Sphere();
+  box.getBoundingSphere(sphere);
+  comp.boundingSphere = {
+    center: sphere.center.clone(),
+    radius: Math.max(sphere.radius, 1e-4),
+  };
+  return comp.boundingSphere;
+}
+
+function frameBody(index) {
+  if (bodiesComponents && bodiesComponents[index]) {
+    const bounds = computeBodyBounds(bodiesComponents[index]);
+    if (bounds) {
+      orbit.frame(bounds.center, bounds.radius);
+      requestRender();
+      publishState();
+      return true;
+    }
+  }
+  const fit = currentFit();
+  orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+  requestRender();
+  publishState();
+  return true;
+}
+
+function syncBodiesState() {
+  if (!bodiesComponents) {
+    viewerState.bodies = {
+      count: 1,
+      components: [],
+      allVisible: true,
+      measuring: false,
+      selectedIndex: selectedBodyIndex,
+      isolatedIndex: isolatedBodyIndex,
+    };
+    return;
+  }
+  const allVisible = bodiesComponents.every((c) => c.visible);
   viewerState.bodies = {
-    count: result.count,
-    components: (bodiesComponents || []).map((comp) => ({
+    count: bodiesComponents.length,
+    components: bodiesComponents.map((comp) => ({
       triangles: comp.triangles,
       visible: comp.visible,
       dimensions: comp.dimensions,
       surfaceArea: comp.surfaceArea,
     })),
-    allVisible: true,
+    allVisible,
     measuring: false,
+    selectedIndex: selectedBodyIndex,
+    isolatedIndex: isolatedBodyIndex,
   };
+}
+
+function selectBody(index, { frame = false, scroll = false } = {}) {
+  if (bodiesComponents) {
+    for (const comp of bodiesComponents) {
+      if (comp.mesh && solidMaterial) comp.mesh.material = solidMaterial;
+    }
+  } else if (meshObject && solidMaterial) {
+    for (const child of meshObject.children) {
+      if (child.isMesh) child.material = solidMaterial;
+    }
+  }
+
+  if (index === null || index === undefined || index < 0) {
+    selectedBodyIndex = null;
+  } else if (bodiesComponents && bodiesComponents[index]) {
+    selectedBodyIndex = index;
+    bodiesComponents[index].mesh.material = getBodySelectionMaterial();
+    if (scroll && bodiesDom && bodiesDom.rows[index] && bodiesDom.rows[index].row.scrollIntoView) {
+      bodiesDom.rows[index].row.scrollIntoView({ block: "nearest" });
+    }
+    if (frame) {
+      frameBody(index);
+    }
+  } else if (!bodiesComponents && index === 0 && meshObject) {
+    selectedBodyIndex = 0;
+    for (const child of meshObject.children) {
+      if (child.isMesh) {
+        child.material = getBodySelectionMaterial();
+        break;
+      }
+    }
+    if (frame) {
+      const fit = currentFit();
+      orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+    }
+  } else {
+    selectedBodyIndex = null;
+  }
+
+  syncBodiesState();
   renderBodiesPanel();
+  requestRender();
+  publishState();
+}
+
+function setBodyVisibility(index, visible) {
+  if (bodiesComponents && bodiesComponents[index]) {
+    const comp = bodiesComponents[index];
+    comp.visible = !!visible;
+    comp.mesh.visible = comp.visible;
+    if (!comp.visible && selectedBodyIndex === index) {
+      if (solidMaterial) comp.mesh.material = solidMaterial;
+      selectedBodyIndex = null;
+    }
+    if (isolatedBodyIndex !== null) {
+      const stillIsolated = bodiesComponents.every((c, i) => (i === isolatedBodyIndex ? c.visible : !c.visible));
+      if (!stillIsolated) isolatedBodyIndex = null;
+    }
+    refreshEdgesVisibility();
+    syncBodiesState();
+    renderBodiesPanel();
+    requestRender();
+    publishState();
+    return;
+  }
+  if (!bodiesComponents && index === 0 && meshObject) {
+    for (const child of meshObject.children) {
+      if (child.isMesh) {
+        child.visible = !!visible;
+        if (!visible && selectedBodyIndex === 0) {
+          if (solidMaterial) child.material = solidMaterial;
+          selectedBodyIndex = null;
+        }
+      }
+    }
+    if (edgesObject) edgesObject.visible = showEdges && !!visible;
+    if (!visible) isolatedBodyIndex = null;
+    syncBodiesState();
+    requestRender();
+    publishState();
+  }
+}
+
+function isolateBody(index) {
+  if (bodiesComponents && bodiesComponents[index]) {
+    if (isolatedBodyIndex === index) {
+      isolatedBodyIndex = null;
+      for (const comp of bodiesComponents) {
+        comp.visible = true;
+        comp.mesh.visible = true;
+      }
+      refreshEdgesVisibility();
+      syncBodiesState();
+      renderBodiesPanel();
+      requestRender();
+      publishState();
+      return;
+    }
+    isolatedBodyIndex = index;
+    for (let i = 0; i < bodiesComponents.length; i++) {
+      const vis = i === index;
+      bodiesComponents[i].visible = vis;
+      bodiesComponents[i].mesh.visible = vis;
+    }
+    refreshEdgesVisibility();
+    frameBody(index);
+    syncBodiesState();
+    renderBodiesPanel();
+    requestRender();
+    publishState();
+    return;
+  }
+  if (!bodiesComponents && index === 0 && meshObject) {
+    if (isolatedBodyIndex === 0) {
+      isolatedBodyIndex = null;
+    } else {
+      isolatedBodyIndex = 0;
+      for (const child of meshObject.children) {
+        if (child.isMesh) child.visible = true;
+      }
+      if (edgesObject) edgesObject.visible = showEdges;
+      const fit = currentFit();
+      orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+    }
+    syncBodiesState();
+    requestRender();
+    publishState();
+  }
+}
+
+function showAllBodies({ focusFirst = false } = {}) {
+  isolatedBodyIndex = null;
+  if (bodiesComponents) {
+    for (const comp of bodiesComponents) {
+      comp.visible = true;
+      comp.mesh.visible = true;
+    }
+    refreshEdgesVisibility();
+    syncBodiesState();
+    renderBodiesPanel();
+    if (focusFirst) {
+      const firstToggle = bodiesDom && bodiesDom.rows[0]
+        ? bodiesDom.rows[0].toggle
+        : els.bodiesList.querySelector("button.body-toggle");
+      if (firstToggle) firstToggle.focus();
+    }
+  } else if (meshObject) {
+    for (const child of meshObject.children) {
+      if (child.isMesh) child.visible = true;
+    }
+    if (edgesObject) edgesObject.visible = showEdges;
+    syncBodiesState();
+  }
+  requestRender();
   publishState();
 }
 
@@ -1324,14 +1597,8 @@ function renderBodiesPanel() {
       const comp = bodiesComponents[k];
       const row = document.createElement("div");
       row.className = "body-row";
-
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "body-toggle";
-      toggle.dataset.body = String(k);
-      toggle.setAttribute("aria-label", `Show Component ${k + 1}`);
-      toggle.textContent = "Show";
-      row.appendChild(toggle);
+      row.dataset.body = String(k);
+      row.setAttribute("aria-selected", "false");
 
       const infoEl = document.createElement("div");
       infoEl.className = "body-info";
@@ -1359,8 +1626,38 @@ function renderBodiesPanel() {
       }
 
       row.appendChild(infoEl);
+
+      const actionsEl = document.createElement("div");
+      actionsEl.className = "body-actions";
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "body-toggle";
+      toggle.dataset.body = String(k);
+      toggle.setAttribute("aria-label", `Show Component ${k + 1}`);
+      toggle.textContent = "Show";
+      actionsEl.appendChild(toggle);
+
+      const isoBtn = document.createElement("button");
+      isoBtn.type = "button";
+      isoBtn.className = "body-isolate";
+      isoBtn.dataset.body = String(k);
+      isoBtn.setAttribute("aria-label", `Isolate Component ${k + 1}`);
+      isoBtn.setAttribute("aria-pressed", "false");
+      isoBtn.textContent = "Isolate";
+      actionsEl.appendChild(isoBtn);
+
+      const fitBtn = document.createElement("button");
+      fitBtn.type = "button";
+      fitBtn.className = "body-fit";
+      fitBtn.dataset.body = String(k);
+      fitBtn.setAttribute("aria-label", `Fit Component ${k + 1} to window`);
+      fitBtn.textContent = "Fit";
+      actionsEl.appendChild(fitBtn);
+
+      row.appendChild(actionsEl);
       frag.appendChild(row);
-      rows.push({ row, toggle });
+      rows.push({ row, toggle, isoBtn, fitBtn });
     }
 
     const showAllBtn = document.createElement("button");
@@ -1377,8 +1674,13 @@ function renderBodiesPanel() {
   for (let k = 0; k < count; k++) {
     const comp = bodiesComponents[k];
     const entry = bodiesDom.rows[k];
+    const isSel = selectedBodyIndex === k;
+    const isIso = isolatedBodyIndex === k;
     entry.row.classList.toggle("body-hidden", !comp.visible);
+    entry.row.classList.toggle("selected", isSel);
+    entry.row.setAttribute("aria-selected", isSel ? "true" : "false");
     entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
+    entry.isoBtn.setAttribute("aria-pressed", isIso ? "true" : "false");
   }
   bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
@@ -2404,6 +2706,29 @@ function currentFit() {
   return sceneBounds || { center: new THREE.Vector3(), radius: 10 };
 }
 
+function fitToWindow({ forceFull = false } = {}) {
+  if (!forceFull) {
+    if (viewerState.mode === "assembly") {
+      const sel = assemblyUI.getSelectedInstance();
+      if (sel && sel.instance_name) {
+        const sphere = assemblyScene.frameInstance(sel.instance_name, orbit);
+        if (sphere) {
+          requestRender();
+          publishState();
+          return;
+        }
+      }
+    } else if (viewerState.mode === "part" && selectedBodyIndex !== null && bodiesComponents && bodiesComponents[selectedBodyIndex]) {
+      frameBody(selectedBodyIndex);
+      return;
+    }
+  }
+  const fit = currentFit();
+  orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+  requestRender();
+  publishState();
+}
+
 /* The even-shading option (w22): flat shading on the material only —
    three.js derives per-fragment normals from screen-space derivatives
    (always front-facing), so mixed winding in the exported mesh stops
@@ -2424,10 +2749,12 @@ function applyMaterialPreset(name) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
+        let targetMat = child.material;
+        if (targetMat === assemblyScene.selectionMaterial) {
+          targetMat = assemblyScene._savedSelectionMaterials.get(child);
+        } else if (targetMat === assemblyScene.ghostMaterial) {
+          targetMat = assemblyScene._savedMaterials.get(child);
+        }
         if (!targetMat) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
@@ -2457,13 +2784,23 @@ function applyEvenShading(on) {
     solidMaterial.flatShading = showEvenShading;
     solidMaterial.needsUpdate = true;
   }
+  if (bodySelectionMaterial) {
+    bodySelectionMaterial.flatShading = showEvenShading;
+    bodySelectionMaterial.needsUpdate = true;
+  }
+  if (assemblyScene.selectionMaterial) {
+    assemblyScene.selectionMaterial.flatShading = showEvenShading;
+    assemblyScene.selectionMaterial.needsUpdate = true;
+  }
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
+        let targetMat = child.material;
+        if (targetMat === assemblyScene.selectionMaterial) {
+          targetMat = assemblyScene._savedSelectionMaterials.get(child);
+        } else if (targetMat === assemblyScene.ghostMaterial) {
+          targetMat = assemblyScene._savedMaterials.get(child);
+        }
         if (targetMat && targetMat.flatShading !== showEvenShading) {
           targetMat.flatShading = showEvenShading;
           targetMat.needsUpdate = true;
@@ -3382,6 +3719,7 @@ els.curvesBtn.addEventListener("click", () => {
 els.wireBtn.addEventListener("click", () => {
   showWireframe = !showWireframe;
   if (solidMaterial) solidMaterial.wireframe = showWireframe;
+  if (bodySelectionMaterial) bodySelectionMaterial.wireframe = showWireframe;
   assemblyScene.setWireframe(showWireframe);
   refreshToggles(viewerState.curveCount);
   requestRender();
@@ -3654,41 +3992,34 @@ els.bodiesList.addEventListener("click", (ev) => {
     const k = Number(toggle.dataset.body);
     const comp = bodiesComponents && bodiesComponents[k];
     if (!comp) return;
-    comp.visible = !comp.visible;
-    comp.mesh.visible = comp.visible;
-    refreshEdgesVisibility();
-    const allVisible = bodiesComponents.every((c) => c.visible);
-    viewerState.bodies = {
-      count: bodiesComponents.length,
-      components: bodiesComponents.map((c) => ({ triangles: c.triangles, visible: c.visible })),
-      allVisible,
-      measuring: false,
-    };
-    renderBodiesPanel();
-    requestRender();
-    publishState();
+    setBodyVisibility(k, !comp.visible);
+    return;
+  }
+  const isoBtn = ev.target.closest("button.body-isolate");
+  if (isoBtn) {
+    const k = Number(isoBtn.dataset.body);
+    if (Number.isInteger(k)) isolateBody(k);
+    return;
+  }
+  const fitBtn = ev.target.closest("button.body-fit");
+  if (fitBtn) {
+    const k = Number(fitBtn.dataset.body);
+    if (Number.isInteger(k)) {
+      selectBody(k, { frame: true, scroll: false });
+    }
     return;
   }
   const showAll = ev.target.closest("button.bodies-show-all");
   if (showAll) {
-    for (const comp of bodiesComponents) {
-      comp.visible = true;
-      comp.mesh.visible = true;
+    showAllBodies({ focusFirst: true });
+    return;
+  }
+  const row = ev.target.closest(".body-row");
+  if (row) {
+    const k = Number(row.dataset.body);
+    if (Number.isInteger(k)) {
+      selectBody(k, { frame: true, scroll: false });
     }
-    refreshEdgesVisibility();
-    viewerState.bodies = {
-      count: bodiesComponents.length,
-      components: bodiesComponents.map((c) => ({ triangles: c.triangles, visible: c.visible })),
-      allVisible: true,
-      measuring: false,
-    };
-    const firstToggle = bodiesDom && bodiesDom.rows[0]
-      ? bodiesDom.rows[0].toggle
-      : els.bodiesList.querySelector("button.body-toggle");
-    if (firstToggle) firstToggle.focus();
-    renderBodiesPanel();
-    requestRender();
-    publishState();
   }
 });
 
@@ -3877,44 +4208,208 @@ if (searchInput) {
     .observe(els.assemblyTreeContainer, { childList: true });
 }
 
-// Tap or click a part of an assembly in 3D to select it in the tree.
+// 3D left-click picking (Part Mode & Assembly Mode) + short right-click viewport context menu.
 {
   const raycaster = new THREE.Raycaster();
-  let down = null;
-  els.canvas.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0 || ev.shiftKey) {
-      down = null;
-      return;
+  let leftDown = null;
+  let rightDown = null;
+
+  function isEffectivelyVisible(obj) {
+    for (let cur = obj; cur; cur = cur.parent) {
+      if (cur.visible === false) return false;
     }
-    down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
-  });
-  els.canvas.addEventListener("pointerup", (ev) => {
-    const d = down;
-    down = null;
-    if (measuring) return;
-    if (ev.button !== 0 || ev.shiftKey) return;
-    if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
-    if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
+    return true;
+  }
+
+  function pickSceneTarget(clientX, clientY) {
     const rect = els.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
     const ndc = new THREE.Vector2(
-      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-      -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(ndc, camera);
     if (camera.isOrthographicCamera) {
       raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
     }
-    const hit = firstVisibleHit(
-      raycaster
-        .intersectObject(assemblyScene.root, true)
-        .filter((h) => /__mesh$/.test(h.object.name || "")),
-      renderer.clippingPlanes,
-    );
-    if (!hit) return;
-    const name = hit.object.name.replace(/__mesh$/, "");
-    assemblyUI.selectInstance(name);
-    const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
-    if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+
+    if (viewerState.mode === "assembly" && assemblyScene.root) {
+      const hit = firstVisibleHit(
+        raycaster
+          .intersectObject(assemblyScene.root, true)
+          .filter((h) => /__mesh$/.test(h.object.name || "") && isEffectivelyVisible(h.object)),
+        renderer.clippingPlanes,
+      );
+      if (!hit) return null;
+      return {
+        kind: "assembly-instance",
+        instanceId: hit.object.name.replace(/__mesh$/, ""),
+        hit,
+      };
+    }
+
+    if (viewerState.mode === "part" && meshObject) {
+      const targets = bodiesComponents
+        ? bodiesComponents.filter((c) => c.visible && c.mesh).map((c) => c.mesh)
+        : meshObject.children.filter((c) => c.isMesh && c.visible);
+      if (!targets.length) return null;
+      const hit = firstVisibleHit(
+        raycaster.intersectObjects(targets, false),
+        renderer.clippingPlanes,
+      );
+      if (!hit) return null;
+      if (bodiesComponents) {
+        const match = /^body-(\d+)$/.exec(hit.object.name || "");
+        const bodyIndex = match
+          ? Number(match[1])
+          : bodiesComponents.findIndex((c) => c.mesh === hit.object);
+        if (bodyIndex >= 0 && bodyIndex < bodiesComponents.length) {
+          return { kind: "part-body", bodyIndex, hit };
+        }
+        return null;
+      }
+      return { kind: "part-surface", bodyIndex: 0, hit };
+    }
+
+    return null;
+  }
+
+  const sceneWrapEl = document.getElementById("scene-wrap") || els.canvas.parentElement;
+  viewportContextMenu = createViewportContextMenu({
+    container: sceneWrapEl,
+    document: window.document,
+    returnFocusTo: els.canvas,
+    onAction: (actionId, ctx) => {
+      if (viewerState.mode === "assembly") {
+        const targetId = ctx && ctx.kind === "assembly-instance" ? ctx.instanceId : null;
+        if (actionId === "hide" && targetId) {
+          if (assemblyUI.getIsolatedInstance() === targetId) {
+            assemblyUI.isolatedInstanceId = null;
+            assemblyScene.isolatedInstanceId = null;
+          }
+          assemblyUI.setInstanceVisibility(targetId, false);
+          if (assemblyUI.getSelectedInstance() && assemblyUI.getSelectedInstance().instance_name === targetId) {
+            assemblyUI.clearSelection();
+          }
+          requestRender();
+          publishState();
+        } else if (actionId === "isolate" && targetId) {
+          assemblyUI.isolateInstance(targetId);
+        } else if (actionId === "fit") {
+          if (targetId) {
+            assemblyScene.frameInstance(targetId, orbit);
+            requestRender();
+            publishState();
+          } else {
+            fitToWindow();
+          }
+        } else if (actionId === "show-all") {
+          assemblyUI.showAllInstances();
+        }
+        return;
+      }
+
+      if (viewerState.mode === "part") {
+        const bodyIndex = ctx && (ctx.kind === "part-body" || ctx.kind === "part-surface")
+          ? ctx.bodyIndex
+          : null;
+        if (actionId === "hide" && bodyIndex !== null) {
+          setBodyVisibility(bodyIndex, false);
+        } else if (actionId === "isolate" && bodyIndex !== null) {
+          isolateBody(bodyIndex);
+        } else if (actionId === "fit") {
+          if (bodyIndex !== null) {
+            frameBody(bodyIndex);
+          } else {
+            fitToWindow();
+          }
+        } else if (actionId === "show-all") {
+          showAllBodies();
+        }
+      }
+    },
+  });
+
+  els.canvas.addEventListener("pointerdown", (ev) => {
+    if (ev.button === 0 && !ev.shiftKey) {
+      leftDown = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+      rightDown = null;
+      return;
+    }
+    if (ev.button === 2) {
+      rightDown = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+      leftDown = null;
+      return;
+    }
+    leftDown = null;
+    rightDown = null;
+  });
+
+  els.canvas.addEventListener("pointerup", (ev) => {
+    if (ev.button === 0) {
+      const d = leftDown;
+      leftDown = null;
+      if (measuring) return;
+      if (ev.shiftKey) return;
+      if (!d || d.id !== ev.pointerId) return;
+      if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
+      if (viewportContextMenu && viewportContextMenu.isOpen()) {
+        viewportContextMenu.close();
+      }
+      if (viewerState.status !== "loaded") return;
+
+      const picked = pickSceneTarget(ev.clientX, ev.clientY);
+      if (!picked) {
+        if (viewerState.mode === "assembly") {
+          assemblyUI.clearSelection();
+        } else if (viewerState.mode === "part") {
+          selectBody(null);
+        }
+        return;
+      }
+
+      if (picked.kind === "assembly-instance") {
+        assemblyUI.selectInstance(picked.instanceId);
+        const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
+        if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+      } else if (picked.kind === "part-body" || picked.kind === "part-surface") {
+        selectBody(picked.bodyIndex, { frame: false, scroll: true });
+      }
+      return;
+    }
+
+    if (ev.button === 2) {
+      const d = rightDown;
+      rightDown = null;
+      if (measuring) return;
+      if (viewerState.status !== "loaded") return;
+      const up = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+      if (!isShortRightClick(d, up)) return;
+
+      const picked = pickSceneTarget(ev.clientX, ev.clientY);
+      let isIsolated = false;
+      if (picked) {
+        if (picked.kind === "assembly-instance") {
+          assemblyUI.selectInstance(picked.instanceId, { frame: false });
+          const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
+          if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+          isIsolated = assemblyUI.getIsolatedInstance() === picked.instanceId;
+        } else if (picked.kind === "part-body" || picked.kind === "part-surface") {
+          selectBody(picked.bodyIndex, { frame: false, scroll: true });
+          isIsolated = isolatedBodyIndex === picked.bodyIndex;
+        }
+      }
+
+      if (viewportContextMenu) {
+        viewportContextMenu.open({
+          clientX: ev.clientX,
+          clientY: ev.clientY,
+          hasTarget: Boolean(picked),
+          isIsolated,
+          context: picked,
+        });
+      }
+    }
   });
 }
 
@@ -5221,6 +5716,7 @@ if (measureBtn) {
       hideHoverReticle();
       setMeasureStatus("", false);
     } else {
+      if (viewportContextMenu) viewportContextMenu.close();
       setMeasureStatus(measurePrompt(measureMode, 0), false);
     }
   });
@@ -5638,6 +6134,11 @@ if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
   if (overlayController.isAnyDialogOpen()) return;
   if (ev.key === "Escape" && overlayController.isPopoverOpen()) return;
+  if (ev.key === "Escape" && viewportContextMenu && viewportContextMenu.isOpen()) {
+    viewportContextMenu.close({ restoreFocus: true });
+    ev.preventDefault();
+    return;
+  }
   const action = resolveShortcutAction(ev, shortcutMode, {
     canvas: els.canvas,
     stage: stageEl,
@@ -5647,8 +6148,7 @@ document.addEventListener("keydown", (ev) => {
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
   switch (action) {
     case "fit": {
-      const fit = currentFit();
-      orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+      fitToWindow({ forceFull: isFitAllShortcut(ev) });
       break;
     }
     case "view-iso": click("view-iso"); break;

@@ -97,6 +97,14 @@ const CODE_TO_ACTION = {
 };
 
 /**
+ * Returns true when a "fit" shortcut event explicitly requests framing the
+ * full model (Shift+F) rather than the active selection (F or Alt+Shift+F).
+ */
+export function isFitAllShortcut(ev) {
+  return Boolean(ev && ev.shiftKey && !ev.altKey);
+}
+
+/**
  * Resolve a keydown event to a viewer shortcut action name, or null if
  * the event should be ignored under the current shortcut mode.
  */
