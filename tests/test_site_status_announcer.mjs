@@ -158,6 +158,38 @@ for (const [lang, expectedDone, expectedFail] of [
   });
 }
 
+test("common.js copies only <code> text for .md-codebox blocks without .cmd spans", async () => {
+  let copiedText = "";
+  const { sandbox, byId, docListeners, flushRaf } = runCommonJs("en");
+  sandbox.navigator.clipboard.writeText = (t) => {
+    copiedText = t;
+    return Promise.resolve();
+  };
+
+  const preEl = {
+    textContent: "BASH\ncardis-inspect model.CATPart",
+    querySelectorAll: () => [],
+    querySelector: (sel) => (sel === "code" ? { textContent: "cardis-inspect model.CATPart" } : null),
+  };
+  const codeboxEl = {
+    querySelector: (sel) => (sel === "pre" ? preEl : null),
+  };
+  const mdCopyBtn = {
+    textContent: "Copy",
+    closest: (sel) => (sel === ".copy" ? mdCopyBtn : sel === ".codebox" ? codeboxEl : null),
+    parentNode: { querySelector: () => null },
+  };
+
+  docListeners.click[0]({ target: mdCopyBtn });
+  await new Promise((r) => setTimeout(r, 0));
+  flushRaf();
+
+  assert.equal(copiedText, "cardis-inspect model.CATPart");
+  assert.equal(mdCopyBtn.textContent, "Copied");
+  assert.equal(byId.get("cardis-status-live").textContent, "Copied");
+  if (mdCopyBtn._copyTimer) clearTimeout(mdCopyBtn._copyTimer);
+});
+
 test("evidence.html debounces search updates, writes #ev-count once, and announces sort", async () => {
   const scripts = [...EVIDENCE_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   assert.ok(scripts.length >= 2);

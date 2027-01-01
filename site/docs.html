@@ -39,7 +39,7 @@
     Each page is rendered from the repository, so it always matches what is committed.</p>
   </header>
 
-  <div class="doc-grid">
+  <div class="doc-grid" id="doc-grid">
     <aside class="toc-wrap">
       <div class="doc-search">
         <label class="sr" for="doc-search">Search the docs</label>
@@ -57,6 +57,23 @@
           </svg>
         </summary>
         <nav class="toc" aria-label="Documents" id="toc"></nav>
+      </details>
+    </aside>
+    <aside class="outline-wrap" id="doc-outline-wrap" hidden>
+      <details class="outline-drawer" id="outline-drawer">
+        <summary class="outline-summary">
+          <span class="outline-summary-text">
+            <span class="toc-summary-label">On this page</span>
+            <span class="toc-summary-current" id="outline-current"></span>
+          </span>
+          <svg class="toc-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </summary>
+        <nav class="outline-nav" aria-label="On this page">
+          <p class="toc-head">On this page</p>
+          <ul class="outline-list" id="doc-outline"></ul>
+        </nav>
       </details>
     </aside>
     <article class="doc-pane md">
@@ -107,9 +124,14 @@
     ]],
   ];
   const DOCS = GROUPS.flatMap(g => g[1]);
+  const docGrid = document.getElementById("doc-grid");
   const toc = document.getElementById("toc");
   const drawer = document.getElementById("toc-drawer");
   const tocCurrent = document.getElementById("toc-current");
+  const outlineWrap = document.getElementById("doc-outline-wrap");
+  const outlineDrawer = document.getElementById("outline-drawer");
+  const outlineCurrent = document.getElementById("outline-current");
+  const outlineList = document.getElementById("doc-outline");
   const docPane = document.querySelector(".doc-pane");
   const docStatus = document.getElementById("doc-status");
   const body = document.getElementById("doc-body");
@@ -117,6 +139,7 @@
   const search = document.getElementById("doc-search");
   const clearBtn = document.getElementById("doc-search-clear");
   const desktopMQ = window.matchMedia("(min-width: 980px)");
+  const wideMQ = window.matchMedia("(min-width: 1200px)");
   const reducedMotionMQ = window.matchMedia("(prefers-reduced-motion: reduce)");
   const scrollBehavior = () => (reducedMotionMQ.matches ? "auto" : "smooth");
 
@@ -126,8 +149,18 @@
   syncDrawerForViewport();
   desktopMQ.addEventListener("change", syncDrawerForViewport);
 
+  function syncOutlineForViewport() {
+    if (outlineDrawer) outlineDrawer.open = wideMQ.matches;
+  }
+  syncOutlineForViewport();
+  wideMQ.addEventListener("change", syncOutlineForViewport);
+
   function closeMobileDrawer() {
     if (!desktopMQ.matches) drawer.open = false;
+  }
+
+  function closeNarrowOutline() {
+    if (outlineDrawer && !wideMQ.matches) outlineDrawer.open = false;
   }
 
   toc.innerHTML = GROUPS.map(g => '<div class="group"><p class="toc-head">' + g[0] + "</p>" +
@@ -135,14 +168,96 @@
     '<div class="group"><p class="toc-head">Also</p><a href="results.html">Full results</a><a href="' + REPO + 'CONTRIBUTING.md">Contributing</a></div>';
 
   // In-document anchors scroll and move focus without replacing the document route in the hash.
-  window.MD.bindAnchorFocus(body, { ignoreSelector: ".search-hits" });
+  window.MD.bindAnchorFocus(body, { ignoreSelector: ".search-hits, .doc-pager" });
+  if (outlineList) {
+    window.MD.bindAnchorFocus(outlineList);
+    outlineList.addEventListener("click", e => {
+      const a = e.target.closest("a[data-id]");
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      setActiveOutline(a.dataset.id, a.textContent.trim());
+      closeNarrowOutline();
+    });
+  }
 
   let activeDoc = DOCS[0];
   let activeRoute = DOCS[0][0];
   let inSearch = false;
   let activeController = null;
   let requestSeq = 0;
+  let outlineObserver = null;
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function setActiveOutline(id, label) {
+    if (!outlineList) return;
+    const matched = window.MD.setActiveLink(outlineList, id, { current: "location" });
+    const text = label || (matched && matched.textContent ? matched.textContent.trim() : "");
+    if (outlineCurrent && text) outlineCurrent.textContent = text;
+  }
+
+  function clearOutline() {
+    if (outlineObserver) {
+      outlineObserver.disconnect();
+      outlineObserver = null;
+    }
+    if (outlineList) outlineList.innerHTML = "";
+    if (outlineCurrent) outlineCurrent.textContent = "";
+    if (outlineWrap) outlineWrap.hidden = true;
+    if (docGrid) docGrid.classList.remove("has-outline");
+  }
+
+  function buildOutline(initialAnchor) {
+    clearOutline();
+    if (!outlineList || !outlineWrap) return;
+    const headings = Array.from(body.querySelectorAll("h2[id], h3[id]"));
+    if (!headings.length) return;
+    const hasH2 = headings.some(h => h.tagName === "H2");
+    outlineList.innerHTML = headings.map(h => {
+      const cls = hasH2 && h.tagName === "H3" ? ' class="outline-l3"' : "";
+      return '<li><a href="#' + esc(h.id) + '" data-id="' + esc(h.id) + '"' + cls + ">" + esc(h.textContent.trim()) + "</a></li>";
+    }).join("");
+    outlineWrap.hidden = false;
+    if (docGrid) docGrid.classList.add("has-outline");
+    syncOutlineForViewport();
+    const initial = (initialAnchor && headings.find(h => h.id === initialAnchor)) || headings[0];
+    if (initial) setActiveOutline(initial.id, initial.textContent.trim());
+    if (typeof IntersectionObserver === "function") {
+      const visible = new Set();
+      outlineObserver = new IntersectionObserver(
+        entries => {
+          entries.forEach(entry => {
+            if (entry.isIntersecting) visible.add(entry.target);
+            else visible.delete(entry.target);
+          });
+          if (visible.size > 0) {
+            const first = headings.find(h => visible.has(h));
+            if (first) setActiveOutline(first.id, first.textContent.trim());
+          }
+        },
+        { rootMargin: "-80px 0px -70% 0px", threshold: 0 }
+      );
+      headings.forEach(h => outlineObserver.observe(h));
+    }
+  }
+
+  function renderPagerHtml(doc) {
+    const idx = DOCS.findIndex(x => x[0] === doc[0]);
+    if (idx < 0) return "";
+    const prev = idx > 0 ? DOCS[idx - 1] : null;
+    const next = idx < DOCS.length - 1 ? DOCS[idx + 1] : null;
+    if (!prev && !next) return "";
+    return '<nav class="doc-pager" aria-label="Document pagination">' +
+      (prev
+        ? '<a class="doc-pager-link doc-pager-prev" href="#' + esc(prev[0]) + '">' +
+            '<span class="doc-pager-dir">Previous:</span> ' +
+            '<span class="doc-pager-title">' + esc(prev[1]) + "</span></a>"
+        : "") +
+      (next
+        ? '<a class="doc-pager-link doc-pager-next" href="#' + esc(next[0]) + '">' +
+            '<span class="doc-pager-dir">Next:</span> ' +
+            '<span class="doc-pager-title">' + esc(next[1]) + "</span></a>"
+        : "") +
+      "</nav>";
+  }
 
   function scrollToArticle(anchor, allowScroll, moveFocus) {
     const target = anchor && document.getElementById(anchor);
@@ -200,6 +315,7 @@
     tocCurrent.textContent = d[1];
     window.MD.setActiveLink(toc, d[0]);
     src.innerHTML = 'Rendered from <a href="' + REPO + repoPath + '">' + repoPath + "</a>.";
+    clearOutline();
     body.innerHTML = '<p class="status">Loading…</p>';
     announce(window.MD.statusText("loading", { title: d[1] }));
     const fetchOpts = controller ? { cache: "no-cache", signal: controller.signal } : { cache: "no-cache" };
@@ -208,7 +324,8 @@
       .then(text => {
         if (seq !== requestSeq) return;
         activeController = null;
-        body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute, headingOffset: 1 });
+        body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute, headingOffset: 1 }) + renderPagerHtml(d);
+        buildOutline(anchor);
         document.title = d[1] + " — CARDIS";
         announce(window.MD.statusText("loaded", { title: d[1] }));
         scrollToArticle(anchor, opts.scroll !== false, opts.focus === true);
@@ -216,6 +333,7 @@
       .catch(e => {
         if ((e && e.name === "AbortError") || seq !== requestSeq) return;
         activeController = null;
+        clearOutline();
         const msg = e && e.message ? e.message : "network error";
         body.innerHTML = '<div class="doc-error" role="alert">' +
           '<span class="doc-error-msg">Could not load ' + esc(repoPath) + " (" + esc(msg) + ").</span>" +
@@ -291,6 +409,7 @@
       activeController = null;
     }
     inSearch = true;
+    clearOutline();
     body.innerHTML = '<p class="status">Searching…</p>';
     src.textContent = "";
     announce(window.MD.statusText("searching"));
@@ -300,6 +419,7 @@
     for (const d of DOCS) {
       if (!(d[0] in texts)) continue;
       let heading = "";
+      let headingText = "";
       let fence = null;
       for (const rawLine of texts[d[0]].replace(/\r\n/g, "\n").split("\n")) {
         const fenceMatch = rawLine.match(/^\s*(`{3,}|~{3,})/);
@@ -310,14 +430,21 @@
           } else if (marker[0] === fence[0] && marker.length >= fence.length && /^\s*(`{3,}|~{3,})\s*$/.test(rawLine)) {
             fence = null;
           }
+          continue;
         }
         if (!fence) {
+          if (/^\s*\|?[\s:|-]+\|?\s*$/.test(rawLine) && rawLine.includes("|") && rawLine.includes("-")) {
+            continue;
+          }
           const h = rawLine.match(/^#{1,6}\s+(.*)$/);
-          if (h) heading = h[1].trim();
+          if (h) {
+            heading = h[1].trim();
+            headingText = window.MD.stripMarkdown(heading);
+          }
         }
-        if (rawLine.toLowerCase().includes(needle)) {
-          const snippetLine = fence ? rawLine.trim() : rawLine.replace(/^#{1,6}\s+/, "").trim();
-          hits.push({ d, heading, line: snippetLine });
+        const snippetLine = fence ? rawLine.trim() : window.MD.stripMarkdown(rawLine);
+        if (snippetLine && snippetLine.toLowerCase().includes(needle)) {
+          hits.push({ d, heading, headingText, line: snippetLine });
         }
         if (hits.length >= 60) break;
       }
@@ -346,7 +473,7 @@
     const resultsHtml = hits.length
       ? '<ul class="search-hits">' + hits.map(h =>
           '<li><a href="#' + h.d[0] + (h.heading ? "~" + window.MD.slug(h.heading) : "") + '"><b>' + esc(h.d[1]) + "</b>" +
-          (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
+          (h.headingText ? " · " + esc(h.headingText) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
       : (failedCount > 0 ? "" : '<p class="status">Nothing matches. Try another word.</p>');
     body.innerHTML = bar + notice + resultsHtml;
     if (hits.length > 0 || !failedCount) {

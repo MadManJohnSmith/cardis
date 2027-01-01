@@ -332,8 +332,15 @@
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest(".copy") : null;
     if (!b) return;
-    var pre = b.parentNode.querySelector("pre");
-    var text = Array.prototype.map.call(pre.querySelectorAll(".cmd"), function (n) { return n.textContent; }).join("\n") || pre.textContent;
+    var box = b.closest ? b.closest(".codebox") : null;
+    var pre = (box && box.querySelector ? box.querySelector("pre") : null) ||
+      (b.parentNode && b.parentNode.querySelector ? b.parentNode.querySelector("pre") : null);
+    if (!pre) return;
+    var cmdText = pre.querySelectorAll
+      ? Array.prototype.map.call(pre.querySelectorAll(".cmd"), function (n) { return n.textContent; }).join("\n")
+      : "";
+    var codeEl = !cmdText && pre.querySelector ? pre.querySelector("code") : null;
+    var text = cmdText || (codeEl ? codeEl.textContent : pre.textContent);
     var done = function (ok) {
       var msg = ok ? words.done : words.fail;
       b.textContent = msg;
