@@ -307,10 +307,17 @@ def _flat(edge: Edge, low: float, high: float, ends: tuple[Point3, Point3], sag:
     )
 
 
+#: Moves of one :func:`_lowest` search; the Dev part that uses it needs under 170.
+_MAX_MOVES = 2000
+
+
 def _lowest(value: Callable[[float], float], start: float, step: float) -> float:
     """The lowest place of a distance that is close to a first guess."""
     best, smallest = (value(start), start), 1e-9 * step
-    while best[0] > 1e-7 and step > smallest:
+    # A damaged file can put the place far from the guess: stop after a fixed number of moves.
+    for _ in range(_MAX_MOVES):
+        if not (best[0] > 1e-7 and step > smallest):
+            break
         near = min((value(t), t) for t in (best[1] - step, best[1] + step))
         if near[0] < best[0]:
             best = near

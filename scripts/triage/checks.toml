@@ -990,7 +990,14 @@ seconds = 0.0
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn964_emitter_speed.py"
+script = "scripts/triage/build_dyn959_rule3_face_order.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn961_edge_spline_close.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -1001,6 +1008,20 @@ script = "scripts/triage/build_dyn962_srf05_torus_whole.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn963_cylinder_walls.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn964_emitter_speed.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]

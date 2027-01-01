@@ -2475,3 +2475,21 @@ def test_multiloop_cylinder_face_triangulates_hole_and_fails_closed_outside() ->
         )
         is None
     )
+
+
+@pytest.mark.parametrize("sides, tries", [(10, 10), (251, 251), (1000, 17), (5000, 2)])
+def test_ear_clip_bounds_the_rotations_of_a_large_polygon(
+    monkeypatch: pytest.MonkeyPatch, sides: int, tries: int
+) -> None:
+    # A damaged part can give a loop of hundreds of corners that never clips;
+    # every rotation of it is quadratic.
+    calls: list[int] = []
+    monkeypatch.setattr(
+        e5_planar, "_ear_clip_once", lambda points, ids, start=0: calls.append(start)
+    )
+    points = [
+        (math.cos(2 * math.pi * k / sides), math.sin(2 * math.pi * k / sides))
+        for k in range(sides)
+    ]
+    assert e5_planar._ear_clip(points, list(range(sides))) is None
+    assert len(calls) == tries

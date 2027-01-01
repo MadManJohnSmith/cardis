@@ -158,6 +158,29 @@ def test_bvh_pruning_matches_bruteforce_on_randomized_boxes() -> None:
     assert total_evals < 80 * 40
 
 
+def test_bvh_stop_at_tries_the_cheap_item_first_and_keeps_the_exact_minimum() -> None:
+    """Bounds up to ``stop_at`` tie: cost decides, and a larger result is exact."""
+    box = (0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+    root = esv._build_bvh([(box, 0), (box, 1)])
+    assert root is not None
+    bounds = [0.0, 2e-7]  # item 0 is costly with the smaller bound
+    costs = [1000, 3]
+    for values, expected_calls in (([3e-7, 3e-7], [1]), ([0.5, 2.0], [1, 0])):
+        calls: list[int] = []
+
+        def _eval(idx: int, _best: float) -> float:
+            calls.append(idx)
+            return values[idx]
+
+        got = esv._bvh_best_first_distance(
+            root, (0.5, 0.5, 0.5), eval_item=_eval,
+            item_lower_bound=lambda idx, _box: bounds[idx],
+            item_cost=costs.__getitem__, stop_at=1e-3,
+        )
+        assert calls == expected_calls
+        assert got == values[calls[0]] if values[1] < 1e-3 else got == min(values)
+
+
 def test_face_probe_lower_bound_is_o1_and_bspline_cost_defers_to_analytic() -> None:
     """_FaceProbe.lower_bound stays O(1) even with sub_boxes, and B-splines defer on ties."""
     box = (0.0, 0.0, 0.0, 10.0, 10.0, 10.0)
