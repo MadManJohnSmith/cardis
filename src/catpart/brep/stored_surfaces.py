@@ -30,7 +30,7 @@ from typing import Any
 from catpart.brep import surface_fit as sf
 from catpart.brep.exact_types import FaceGroup, FaceSurface
 from catpart.brep.spline_geometry import surface_nearest, surface_normal
-from catpart.geometry import e5_planar, grid
+from catpart.geometry import e5_planar, early_brep, grid
 
 Point3 = tuple[float, float, float]
 
@@ -337,8 +337,13 @@ def _stored_surface(record_class: int, payload: bytes) -> StoredSurface | None:
 
 
 def read_stored_surfaces(data) -> tuple[StoredSurface, ...]:
-    """The cylinders, cones, spheres and ring tori that the part stores."""
-    records = [*(e5_planar._record_index(data) or {}).values(), *_framed_records(data)]
+    """The cylinders, cones, spheres and ring tori that the part stores.
+
+    An early-V5 part has no E5 stream: its records are in the ``early_brep``
+    chain, which is read in that case only, as the mesh export does.
+    """
+    e5 = e5_planar._record_index(data) or early_brep.frame_records(data) or {}
+    records = [*e5.values(), *_framed_records(data)]
     found = {
         (surface.entity, *surface.params.values()): surface
         for record in records
