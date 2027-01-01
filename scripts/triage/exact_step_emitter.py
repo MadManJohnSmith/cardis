@@ -372,6 +372,7 @@ def _apply_shell_closure(
         "shell_closure_t_junction_splits": result.t_junction_splits,
         "shell_closure_planar_caps": len(result.planar_caps),
         "shell_closure_bridged_vertices": result.bridged_vertices,
+        "shell_closure_planar_cap_solids": list(result.capped_solid_indices),
     }
     if result.refused is not None:
         info["shell_closure_refused"] = result.refused
