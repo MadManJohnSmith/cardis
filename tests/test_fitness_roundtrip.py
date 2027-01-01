@@ -217,7 +217,9 @@ def test_roundtrip_never_gates(
 
     def fake(record: dict | None) -> None:
         outcome = record if record is not None else unavailable("not measured")
-        monkeypatch.setattr("catpart.fitness.runner.measure_roundtrip", lambda _p: dict(outcome))
+        monkeypatch.setattr(
+            "catpart.fitness.runner.measure_roundtrip_buffer", lambda _data: dict(outcome)
+        )
 
     row, report = two_runs(tmp_path / "variant", first, second)
     control_row, _ = two_runs(tmp_path / "control", first, first)

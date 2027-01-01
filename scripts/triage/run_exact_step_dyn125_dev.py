@@ -40,6 +40,10 @@ DEFAULT_CORPUS_ROOT = Path("/home/alan/dev/catpart-corpus")
 DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
+# Re-pinned for owner decision D2 (2026-12-26): Rule 3 compares the STEP volume
+# with the closed shells of the mesh only; loose open sheets are counted in the
+# row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
+# and the emitter are unchanged.
 # Re-pinned for B-spline Rule 3 acceleration, guarded edge_boxes, and OCCT stage
 # timing (per #837): exact_step_validate.py guards per-edge BRepBndLib.Add_s and
 # UVBounds_s setup behind use_accel/kind==6, adds a local B-spline sub-box BVH
@@ -47,9 +51,9 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # and emits flushed per-stage OCCT timings + stage_ms (ADR-0006 tolerances and
 # Rules 1-3 unchanged).
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
+    "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
     "scripts/triage/exact_step_emitter.py": "c8f446eb0f65550db0f1d4ee4ca3763b835dde57e1612f83b7faebed8d6e6aaf",
-    "scripts/triage/exact_step_validate.py": "f274b548f942618a2d7288beeeb2c4ad82a22041e8f0002dd5e5edb41f67e06a",
+    "scripts/triage/exact_step_validate.py": "4221dbd6bf265cf8ac2bda5c8e69fa82145edd15a5e966f1fe0f5a0738f89ae8",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }
 EXPECTED_PARTS = 1381

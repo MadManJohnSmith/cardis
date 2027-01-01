@@ -1668,6 +1668,49 @@ def _signed_mesh_volume_mm3(
     return signed / 6.0
 
 
+def _split_loose_sheets(
+    vertices: list[list[float]], triangles: list[list[int]]
+) -> tuple[list[list[int]], int]:
+    """Triangles of the closed shells, and how many loose open sheets were left out.
+
+    Owner decision D2 (2026-12-26): Rule 3 counts the volume of closed shells
+    only.  A sheet is an edge-connected component with an edge used by one
+    triangle; points with equal coordinates are one point.  A mesh with no
+    closed shell is returned unchanged.  The vertex-distance check does not
+    use this and still measures every vertex.
+    """
+    point: dict[tuple[float, ...], int] = {}
+    keys = []
+    for triangle in triangles:
+        keys.append(
+            [
+                point.setdefault(tuple(vertices[int(i)]), len(point))
+                for i in triangle
+            ]
+        )
+    parent = list(range(len(keys)))
+
+    def find(item: int) -> int:
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    edges: dict[tuple[int, int], list[int]] = {}
+    for index, (a, b, c) in enumerate(keys):
+        for u, v in ((a, b), (b, c), (c, a)):
+            if u != v:
+                edges.setdefault((u, v) if u < v else (v, u), []).append(index)
+    for users in edges.values():
+        for other in users[1:]:
+            parent[find(other)] = find(users[0])
+    open_roots = {find(users[0]) for users in edges.values() if len(users) == 1}
+    closed = [t for i, t in enumerate(triangles) if find(i) not in open_roots]
+    if not closed:
+        return triangles, 0
+    return closed, len(open_roots)
+
+
 def _effective_mesh_volume_mm3(
     mesh_volume_mm3: float | None,
     vertices: list[list[float]] | None,
@@ -1682,7 +1725,9 @@ def _effective_mesh_volume_mm3(
     if mesh_volume_mm3 is not None:
         return mesh_volume_mm3
     if triangles and vertices:
-        return _signed_mesh_volume_mm3(vertices, triangles)
+        return _signed_mesh_volume_mm3(
+            vertices, _split_loose_sheets(vertices, triangles)[0]
+        )
     return None
 
 
