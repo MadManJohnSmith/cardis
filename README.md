@@ -81,17 +81,18 @@ Every figure, how it is measured and its evidence: [Full results](docs/results.m
 |---|---|
 | [Browser viewer](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) | Drop in a part, or a whole assembly with its parts, and look at it in 3D |
 | `cardis inspect` | The file's details (name, version, contents) as JSON |
-| `cardis export` | A 3D mesh (PLY file) and a report of anything it skipped or guessed |
+| `cardis export` | A 3D mesh (PLY, STL, OBJ, or GLB), single file or batch directory (`--output-dir`, `-r`, `-j`), and a report of anything it skipped or guessed |
 | `cardis describe` | A readable summary: units, size, features, parameters, assembly parts |
 | `cardis diff` | What changed between two versions of a file |
 | `cardis assembly` | The assembly graph of a `.CATProduct`: nodes, transforms, constraints, unresolved parts |
 
-All five subcommands also run via `python -m catpart <subcommand>`. The
-previous `cardis-*` and `catpart-*` commands (`cardis-inspect`,
-`catpart-inspect`, and so on) remain installed as compatibility aliases.
-The Python package is `cardis`, and code imports it as `catpart`.
+All five subcommands also run via `python -m catpart <subcommand>`. Legacy
+`cardis-*` and `catpart-*` compatibility aliases remain installed for the four
+pre-unification commands (`inspect`, `export`, `describe`, `diff`); `cardis assembly`
+is available via the unified `cardis` CLI and `python -m catpart`. The Python
+package is `cardis`, and code imports it as `catpart`.
 
-How the pieces fit together: [How it's built](docs/architecture.md).
+How the pieces fit together: [How it's built](docs/architecture.md). Full CLI flags and Python API: [CLI and Python API reference](docs/cli-and-python.md).
 
 ## Try it
 
@@ -104,7 +105,8 @@ For the command-line tools (Python 3.11 or newer, no CATIA needed):
 ```console
 $ pip install cardis
 $ cardis inspect model.CATPart              # file details
-$ cardis export model.CATPart -o mesh.ply   # 3D mesh + report
+$ cardis export model.CATPart -o mesh.ply                      # 3D mesh (PLY, STL, OBJ, GLB) + report
+$ cardis export ./parts --format glb --output-dir out/ -r -j 4 # batch directory export
 $ cardis describe model.CATPart             # readable summary
 $ cardis diff A.CATPart B.CATPart --json    # what changed
 $ cardis assembly model.CATProduct          # assembly graph
@@ -160,6 +162,7 @@ or reach the maintainer through
 
 - [Full results](docs/results.md): every figure, the run behind it and its evidence
 - [How it's built](docs/architecture.md) and [Our method](docs/architecture.md#our-method)
+- [CLI and Python API reference](docs/cli-and-python.md): all five `cardis` subcommands, export flags, and public `catpart` functions
 - [Roadmap](docs/ROADMAP.md): phases, status and long-term plan
 - [Contributing](CONTRIBUTING.md): setup, tests and how to pick an issue
 - [Format documentation](docs/format/README.md): the file format as worked out so far

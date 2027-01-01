@@ -56,8 +56,9 @@ import mmap
 import os
 from pathlib import Path
 
-from catpart import containers, header, trailer
+from catpart import containers, header, tail_catalog, trailer
 from catpart.geometry import store as store_lib
+from catpart.tail_catalog import CB0001
 
 #: Version of the summary document :func:`rewrite_file` returns.
 REWRITE_SCHEMA_VERSION = 0
@@ -89,11 +90,7 @@ CONFIDENCE_CANDIDATE = "candidate"
 HEADER_AREA_END = 64
 #: Header bytes 24-32: zeros (24-28) / uncaptured (28-32), not parsed.
 _HEADER_PARSED_END = 24
-CB0001 = b"CATIA_V5 CB0001\x00"
 OSMX = b"OSMX"
-_ENTRY_FIXED = 184  # hdr84 + xrec13 + fil87 (tail-catalog.md 2.3)
-_XREC_AT = 84
-_HDR84_ANCHOR = b"\x00\x00\x6a\x00\x00"
 _REGISTRATION_SIZE = 41
 _F7_AT = 24  # container record field f7 (open, not reported): S+24..S+28
 
@@ -328,120 +325,21 @@ def serialise_trailer(info: trailer.TrailerInfo) -> bytes:
 # locate the regions it names)
 
 
-def _u16le(buf, at: int) -> int:
-    return int.from_bytes(buf[at : at + 2], "little")
-
-
-def _u32be(buf, at: int) -> int:
-    return int.from_bytes(buf[at : at + 4], "big")
-
-
-def _name_field(tail: bytes, at: int, *, relaxed: bool) -> tuple[str, int] | None:
-    """A catalog name field at ``at`` (law N1): ``(text, end)`` or ``None``.
-
-    Storage form: ``u16le len`` with ``len == 2*chars + 2``; property form:
-    ``len == 2*chars + 4`` with a marker u16 3 or 5 before the text; chars
-    are UTF-16LE >= U+0020.  The strict form (primary walk) requires the
-    next record's ``00 00`` right after the field; the relaxed form (resync)
-    requires the field's own NUL character instead.
-    """
-    size = len(tail)
-    if at + 4 > size:
-        return None
-    length = _u16le(tail, at)
-    if length % 2 or length < 6 or length > 1024 or at + 2 + length > size:
-        return None
-    end = at + 2 + length
-    if relaxed:
-        if tail[end - 2 : end] != b"\x00\x00":
-            return None
-    elif tail[end : end + 2] != b"\x00\x00":
-        return None
-    for text_at, chars in ((at + 2, (length - 2) // 2), (at + 4, (length - 4) // 2)):
-        if text_at == at + 4 and _u16le(tail, at + 2) not in (3, 5):
-            continue
-        if chars < 1:
-            continue
-        try:
-            text = tail[text_at : text_at + 2 * chars].decode("utf-16-le")
-        except UnicodeDecodeError:
-            continue
-        if text and all(ord(char) >= 32 for char in text):
-            return text, end
-    return None
-
-
-def _entry_at(tail: bytes, base: int, *, relaxed: bool) -> CatalogEntry | tuple[str, int] | None:
-    """Read one ``[hdr84][xrec13][fil87][name]`` entry at ``base``."""
-    if tail[base + _XREC_AT] != 0x01:
-        return None
-    x = _u32be(tail, base + _XREC_AT + 1)
-    y1 = _u32be(tail, base + _XREC_AT + 5)
-    y2 = _u32be(tail, base + _XREC_AT + 9)
-    if y1 != y2:
-        return None
-    name = _name_field(tail, base + _ENTRY_FIXED, relaxed=relaxed)
-    if name is None or name[1] > len(tail) - 28:
-        return None
-    return CatalogEntry(name=name[0], x=x, y=y1, resync=relaxed), name[1]
-
-
 def walk_catalog(tail: bytes, *, resync: bool = True) -> tuple[tuple[CatalogEntry, ...], bool]:
     """Walk the catalog of a tail image (bytes ``dword8..EOF``).
 
-    Returns ``(entries, complete)``.  Entry 0 is the first name field at or
-    past tail offset 72 whose ``[01][X0][0]`` record sits 72 bytes before it
-    (TL-e0-laws); then entries follow law W1 until the trailer zone.  A walk
-    that stops on a byte pattern it rejects is continued by the resync of
-    TL-walk-ok: re-anchor on the next ``00 00 6a 00 00`` whose entry
-    validates (flag 01, Y1 == Y2, relaxed name).  ``resync=False`` stops at
-    the primary walk (only established entries).
+    Delegates to :func:`catpart.tail_catalog.parse_tail_catalog` and returns
+    ``(entries, complete)``.  ``resync=False`` stops at the primary walk
+    (only established entries).
     """
-    if tail[:16] != CB0001 or len(tail) < 100:
+    catalog = tail_catalog.parse_tail_catalog(tail, resync=resync)
+    if catalog is None or catalog.entry0 is None:
         return (), False
-    limit = len(tail) - 36
-    position = None
-    at = 72
-    while at < limit:
-        name = _name_field(tail, at, relaxed=False)
-        if name is not None:
-            record = tail[at - 72 : at - 55]
-            if len(record) == 17 and record[0] == 0x01 and _u32be(record, 5) == 0:
-                position = name[1]
-                break
-        at += 1
-    if position is None:
-        return (), False
-    entries: list[CatalogEntry] = []
-    complete = False
-    while True:
-        if position + _ENTRY_FIXED > len(tail) or position + _XREC_AT > limit:
-            complete = True  # trailer territory: clean end
-            break
-        if tail[position + _XREC_AT] != 0x01 or _u32be(
-            tail, position + _XREC_AT + 5
-        ) != _u32be(tail, position + _XREC_AT + 9):
-            break  # flag or Y1 == Y2 check: the walk stops here
-        if position + _ENTRY_FIXED >= limit:
-            complete = True  # no room for another name: clean end
-            break
-        read = _entry_at(tail, position, relaxed=False)
-        if read is None:
-            break  # name check
-        entries.append(read[0])
-        position = read[1]
-    if resync and not complete:
-        while position + _ENTRY_FIXED + 8 <= limit:
-            base = tail.find(_HDR84_ANCHOR, position, limit)
-            if base < 0 or base + _ENTRY_FIXED > len(tail):
-                break
-            read = _entry_at(tail, base, relaxed=True)
-            if read is None:
-                position = base + 1
-                continue
-            entries.append(read[0])
-            position = read[1]
-    return tuple(entries), complete
+    entries = tuple(
+        CatalogEntry(name=entry.name.text, x=entry.x, y=entry.y, resync=entry.resync)
+        for entry in catalog.entries
+    )
+    return entries, catalog.walk_complete
 
 
 # ---------------------------------------------------------------------------

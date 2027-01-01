@@ -20,8 +20,12 @@ import struct
 import subprocess
 from pathlib import Path
 
+import pytest
+
+from catpart.brep import framed_solid
 from catpart.fitness.runner import L2_PASS, _score_export
 from catpart.geometry import build_export, e5_planar, early_brep, framed_brep
+from catpart.geometry.errors import ExportError
 from catpart.geometry.export import WARN_FRAMED_BREP_BODY_MESHED
 from catpart.schema import load_schema
 from catpart.schema.validate import validate
@@ -343,6 +347,134 @@ def test_framed_brep_cyclic_curve_fails_closed(tmp_path: Path, capsys):
         assert proc.returncode == 1
         assert "missing-geometry-store" in (proc.stdout + proc.stderr)
         assert not rs_ply.exists()
+
+
+def _overflowing_e7_part() -> bytes:
+    """Build a minimal V5_CFV2 .CATPart with an overflowing 0xE7 surface record."""
+    tail_e7 = b"\xff" * 12 + struct.pack("<I", 0x1FFF_FFFE) + b"\x00" * 12
+    rec1 = bytes([0xB2, 0x03, 0x34, 1 + len(tail_e7), 1]) + b"\x80" + tail_e7
+    rec2 = bytes([0xB2, 0x03, 0x18, 11, 2]) + b"\x81\x81\x04" + b"\x00" * 8
+    rec3 = bytes([0xB2, 0x03, 0x37, 1, 3]) + b"\x80"
+    rec4 = bytes([0xB2, 0x03, 0x37, 1, 4]) + b"\x80"
+    stream = rec1 + rec2 + rec3 + rec4
+    return fg.build_catpart(
+        header_dword=0x0000_0100,
+        payload=fg.storage_property_block(b"CATPrtCont", b"CATContainer") + stream,
+        pad_before_table=0x80,
+    )
+
+
+def _malformed_plane_part() -> bytes:
+    """Build a minimal V5_CFV2 .CATPart with a malformed 80-byte framed plane record.
+
+    The plane is refused before it is a ``0xC8`` record; the unit tests of
+    ``_extent`` cover the length guard of that class.
+    """
+    rec1 = bytes([0xB2, 0x03, 0x27, 80, 1]) + b"\x80" + b"\x00" * 79
+    rec2 = bytes([0xB2, 0x03, 0x18, 11, 2]) + b"\x81\x81\x04" + b"\x00" * 8
+    rec3 = bytes([0xB2, 0x03, 0x37, 1, 3]) + b"\x80"
+    rec4 = bytes([0xB2, 0x03, 0x37, 1, 4]) + b"\x80"
+    stream = rec1 + rec2 + rec3 + rec4
+    return fg.build_catpart(
+        header_dword=0x0000_0100,
+        payload=fg.storage_property_block(b"CATPrtCont", b"CATContainer") + stream,
+        pad_before_table=0x80,
+    )
+
+
+def _cyclic_curve_part() -> bytes:
+    """Build a minimal V5_CFV2 .CATPart with a self-referential 0x1BF curve."""
+
+    def _record(token: int, cls: int, refs: list[int], tail: bytes) -> bytes:
+        payload = _compact(len(refs)) + b"".join(_compact(r) for r in refs) + tail
+        return _frame_record(bytes([token]), cls, payload)
+
+    stream = (
+        _record(1, 0x23, [1], b"")
+        + _record(2, 0x06, [1, 1], b"\x14")
+        + _record(3, 0x60, [], b"")
+        + _record(4, 0x60, [], b"")
+    )
+    return fg.build_catpart(
+        header_dword=0x0000_0100,
+        payload=fg.storage_property_block(b"CATPrtCont", b"CATContainer") + stream,
+        pad_before_table=0x100,
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "raw"),
+    [
+        ("overflow_e7", _overflowing_e7_part()),
+        ("malformed_plane", _malformed_plane_part()),
+        ("cyclic_curve", _cyclic_curve_part()),
+    ],
+)
+def test_framed_brep_malformed_reproducers_fail_closed_in_python_and_rust(
+    tmp_path: Path, name: str, raw: bytes
+):
+    assert framed_brep.decode(raw) is None
+
+    part = tmp_path / f"{name}.CATPart"
+    part.write_bytes(raw)
+    with pytest.raises(ExportError) as exc_info:
+        build_export(part, tmp_path / "py.ply")
+    assert exc_info.value.error_class == "missing-geometry-store"
+
+    cli = _fidelity_cli()
+    if cli is not None:
+        proc = subprocess.run(
+            [str(cli), "export", str(part), str(tmp_path / "rs.ply")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 1
+        err = json.loads(proc.stderr or proc.stdout)
+        assert err["error_class"] == "missing-geometry-store"
+
+
+def test_framed_brep_decode_exception_boundary_and_timeout_passthrough(monkeypatch):
+    def boom(_data):
+        raise struct.error("malformed")
+
+    monkeypatch.setattr(framed_solid, "read_framed_records", boom)
+    assert framed_brep.decode(b"V5_CFV2\x00" + b"\x00" * 24) is None
+
+    def timed_out(_data):
+        raise TimeoutError("budget exceeded")
+
+    monkeypatch.setattr(framed_solid, "read_framed_records", timed_out)
+    with pytest.raises(TimeoutError, match="budget exceeded"):
+        framed_brep.decode(b"V5_CFV2\x00" + b"\x00" * 24)
+
+
+def test_curve_limit_rejects_cycles_and_excessive_hops():
+    self_cycle = {1: (framed_solid._CURVE, framed_brep._named([1]))}
+    assert framed_solid._limit(self_cycle, 1, False) is None
+    assert framed_solid._limit(self_cycle, 1, True) is None
+
+    two_cycle = {
+        1: (framed_solid._CURVE, framed_brep._named([2])),
+        2: (framed_solid._CURVE, framed_brep._named([1])),
+    }
+    assert framed_solid._limit(two_cycle, 1, False) is None
+    assert framed_solid._limit(two_cycle, 1, True) is None
+
+    terminal = framed_brep._named([100, 101]) + b"\x00\x00\x00" + struct.pack("<2d", -2.5, 7.25)
+    hops = framed_solid._MAX_CURVE_LIMIT_HOPS
+
+    at_limit = {i: (framed_solid._CURVE, framed_brep._named([i + 1])) for i in range(1, hops + 1)}
+    at_limit[hops + 1] = (framed_solid._CURVE, terminal)
+    assert framed_solid._limit(at_limit, 1, False) == -2.5
+    assert framed_solid._limit(at_limit, 1, True) == 7.25
+
+    over_limit = {
+        i: (framed_solid._CURVE, framed_brep._named([i + 1])) for i in range(1, hops + 2)
+    }
+    over_limit[hops + 2] = (framed_solid._CURVE, terminal)
+    assert framed_solid._limit(over_limit, 1, False) is None
+    assert framed_solid._limit(over_limit, 1, True) is None
 
 
 def test_framed_brep_negative_base_fails_closed_in_python_and_rust(tmp_path: Path, capsys):
