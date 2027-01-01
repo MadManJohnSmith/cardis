@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections import Counter
 from collections.abc import Sequence
 
 
@@ -32,20 +31,67 @@ class MeshStats:
 
 
 def mesh_stats(triangles: list[tuple[int, int, int]]) -> MeshStats:
-    """Edge histogram and closure/orientation invariants (G3 soup_stats)."""
-    edge: Counter[tuple[int, int]] = Counter()
-    directed: Counter[tuple[int, int]] = Counter()
-    for tri in triangles:
-        for e in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
-            edge[tuple(sorted(e))] += 1
-            directed[e] += 1
+    """Edge histogram and closure/orientation invariants (G3 soup_stats).
+
+    One table with an int key and an int count per undirected edge: a
+    tuple-keyed pair of tables was the peak allocation of a large export.
+    Low 32 bits of a count are the ``lo -> hi`` uses, the rest ``hi -> lo``.
+    """
+    uses: dict[int, int] = {}
+    get = uses.get
+    for i, j, k in triangles:
+        for a, b in ((i, j), (j, k), (k, i)):
+            if a <= b:
+                key = a << 32 | b
+                uses[key] = get(key, 0) + 1
+            else:
+                key = b << 32 | a
+                uses[key] = get(key, 0) + 0x1_0000_0000
+    manifold = closed = oriented = True
+    boundary = 0
+    for key, count in uses.items():
+        forward = count & 0xFFFF_FFFF
+        backward = count >> 32
+        total = forward + backward
+        if total != 2:
+            closed = False
+            if total == 1:
+                boundary += 1
+            else:
+                manifold = False
+        # a self-edge (a, a) is its own reverse, so it is always oriented
+        if forward != backward and key >> 32 != key & 0xFFFF_FFFF:
+            oriented = False
     return MeshStats(
-        edge_count=len(edge),
-        manifold=all(v <= 2 for v in edge.values()),
-        closed=all(v == 2 for v in edge.values()),
-        oriented=all(directed[(a, b)] == directed[(b, a)] for (a, b) in directed),
-        boundary_edges=sum(1 for v in edge.values() if v == 1),
+        edge_count=len(uses),
+        manifold=manifold,
+        closed=closed,
+        oriented=oriented,
+        boundary_edges=boundary,
     )
+
+
+def is_manifold(triangles) -> bool:
+    """``mesh_stats(triangles).manifold`` without the other invariants.
+
+    The decode routes only ask this one question on most of their calls;
+    answering it alone skips the directed-edge histogram and stops at the
+    first third use.  Edges are keyed as one integer (pool indices are
+    non-negative and below 2**32).
+    """
+    uses: dict[int, int] = {}
+    get = uses.get
+    for a, b, c in triangles:
+        for key in (
+            a << 32 | b if a <= b else b << 32 | a,
+            b << 32 | c if b <= c else c << 32 | b,
+            c << 32 | a if c <= a else a << 32 | c,
+        ):
+            count = get(key, 0)
+            if count > 1:
+                return False
+            uses[key] = count + 1
+    return True
 
 
 def used_vertex_count(triangles: list[tuple[int, int, int]], n_vertices: int) -> int:

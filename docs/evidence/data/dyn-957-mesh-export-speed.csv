@@ -1,0 +1,19 @@
+key,value
+slowest parts timed,20
+"slowest parts, export s, base, mean of runs",79.9
+"slowest parts, export s, base, min-max",76.8-81.6
+"slowest parts, export s, new, mean of runs",63.9
+"slowest parts, export s, new, min-max",62.0-66.1
+"slowest parts, export s, am, mean of runs",54.7
+"slowest parts, export s, am, min-max",51.9-58.9
+"slowest parts, export s, both, mean of runs",50.7
+"slowest parts, export s, both, min-max",49.8-51.3
+Dev files run,1682
+"all files, inspect s, base, one run",18.3
+"all files, inspect s, new, one run",18.8
+"all files, inspect s, both, one run",19.5
+inspect outputs that differ from base (new or both),0
+"all files, export s, base, one run",153.9
+"all files, export s, new, one run",128.8
+"all files, export s, both, one run",105.9
+export outputs that differ from base (new or both),0

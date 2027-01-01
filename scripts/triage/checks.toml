@@ -920,6 +920,27 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn948_l2_no_face_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn949_stored_solid_mesh.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn951_nurbs_trailer.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn952_metric_gaps.py"
 args = ["--check"]
 corpus_free = true
@@ -938,6 +959,41 @@ script = "scripts/triage/build_dyn954_issue60_display_close.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn955_export_peak_memory.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn956_letter_walls.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn957_mesh_export_speed.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn958_n461_per_design_speed.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn962_srf05_torus_whole.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
@@ -1589,6 +1645,13 @@ script = "scripts/triage/dyn939_nested_solids.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn940_embedded_catalogs.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
 status = "green"
 
 [[check]]

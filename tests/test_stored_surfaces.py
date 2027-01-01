@@ -833,6 +833,44 @@ def test_the_patches_go_first_only_after_the_second_run(
     assert ("patches_first" in export.metadata) is (runs[-1][1] and not (pieces and not export.refusal))
 
 
+@pytest.mark.parametrize(
+    ("third", "kept"),
+    [
+        # b4367e2d05b1: the second run passed only with a balanced corner, and
+        # its shell was 0.069 mm off the mesh.  The third one is exact.
+        ((None, False), THIRD),
+        ((None, True), SECOND),
+        (("corner-refit-residual-exceeded", False), SECOND),
+    ],
+)
+def test_a_run_with_a_balanced_corner_gives_way_to_one_without(
+    tmp_path: Path, monkeypatch, third, kept
+) -> None:
+    emitter = _emitter()
+    seen = []
+
+    def emit(*_args, stored_surfaces=None, patches_first=False, repair_facets=False, **_options):
+        seen.append((stored_surfaces, patches_first, repair_facets))
+        refusal, balanced = (("unfitted-faces", False), (None, True), third)[len(seen) - 1]
+        corners = exact_solid._BALANCED_CORNERS.get()
+        if balanced and corners is not None:
+            corners.append(0)
+        export = emitter._refusal(refusal or "none")
+        return (export if refusal else dataclasses.replace(export, refusal=None)), []
+
+    monkeypatch.setattr(emitter, "export_mesh_with_faces", lambda _data: ({}, [], [], []))
+    monkeypatch.setattr(emitter, "decode_exact_surfaces", lambda *_a, **_k: (object(),))
+    monkeypatch.setattr(emitter, "read_stored_surfaces", lambda *_a, **_k: ("one",))
+    monkeypatch.setattr(emitter, "_emit_from_groups", emit)
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export = emitter.emit_exact_step(part)[0]
+    assert seen == [FIRST, SECOND, THIRD]
+    assert export.refusal is None
+    assert ("patches_first" in export.metadata) is (kept == THIRD)
+    assert ("balanced_corners" in export.metadata) is (kept == SECOND)
+
+
 def test_the_rule_of_the_tangent_edges_ends_with_its_block() -> None:
     with pytest.raises(TimeoutError), exact_solid.keep_tangent_edges():
         raise TimeoutError

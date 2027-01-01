@@ -72,9 +72,12 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # Re-pinned for step-timeouts (2027-01-01): a corner, a trim edge or a perpendicular
 # foot of any near face now bounds a vertex from above; one solid is integrated once.
 # Rules and tolerances are unchanged (docs/evidence/2027-01-01-step-timeouts.md).
+# Re-pinned for b4367e2d05b1 (2027-01-01): a stored-surface run that needed a
+# balanced tangent corner also runs patches first. Rules and tolerances are
+# unchanged.
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
-    "scripts/triage/exact_step_emitter.py": "2b64babf8ceed93eeb36cf5d11436edb74fdbbe46c072c9bb0cdd822ec6897b6",
+    "scripts/triage/exact_step_emitter.py": "8e84648b778a3291f24acff640f55cc6c7f4ddb85ade5b37b46186f06c6cedd6",
     "scripts/triage/exact_step_validate.py": "647c3b24882aa7e6cf40912f2eb1149f75cc9168ff03ec98b2a347d5db16ef44",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }
