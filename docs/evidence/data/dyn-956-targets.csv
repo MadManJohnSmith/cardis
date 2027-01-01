@@ -1,0 +1,13 @@
+sha256,cause_dyn939,corpus,base_status,head_status,reason
+0a769a61cfbc5263964ac2b1a7cdd0f9270ad13088a4aee7472e6797218d74fe,BRepCheck_SelfIntersectingWire,local,,exact_ok,exact before this change; the new code does not run
+234b04f8927624d812a6b43a808db7f11a87c15856d54ad40811bb70a3ee05de,BRepCheck_InvalidWire,local,,exact_ok,exact before this change; the new code does not run
+612c5e7cc7291c7148a6f10a0309dd09e3e971061d66711ba87b29ec86a9d1c2,BRepCheck_InvalidWire,local,,exact_ok,exact before this change; the new code does not run
+af75eacb99082b61462e4254026a82fec5050017d9da168780c53d3df48daa44,BRepCheck_SelfIntersectingWire,fetched,exact_ok,exact_ok,exact before this change
+e9e06a925d7994be5005cf4467a86f984b3d5b013d2ff5d15af266e632cf4589,BRepCheck_SelfIntersectingWire,fetched,exact_ok,exact_ok,exact before this change
+4f3ac4728a3887df29594c802340cf2b9a1bff3916d2ea54502b6bae1d187c40,BRepCheck_CheckFail,fetched,validation_failed,exact_ok,a wall a micrometre high between a letter and its ground was missing
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,BRepCheck_CheckFail,fetched,validation_failed,exact_ok,a wall a micrometre high between a letter and its ground was missing
+2aa2971373a4db0b1f8afed4b8cd0b2eaa7d0c99ce2238f4cd96cb215e75b093,BRepCheck_InvalidWire,fetched,validation_failed,exact_ok,a wall a micrometre high between a letter and its ground was missing
+d39149ebbfcc49ce5268dd85349347e755405cd1f282de3ee170d6460b571f22,BRepCheck_CheckFail,fetched,validation_failed,validation_failed,no BRepCheck left; Rule 3: a mesh vertex is 0.0094 mm from the solid (limit 0.001)
+c9fdd85256ae1eba5177c2151f1d4b197e72ebb251d722165ebed1b23ceda58f,BRepCheck_InvalidWire,none,,not-measured,not local; the public file no longer has the manifest digest
+58ed8b2875b2734a14030286a58b9f4e3926768b858b923b4ce98553fe1332b3,BRepCheck_SelfIntersectingWire,none,,not-measured,not local; claimed by claude-duet
+f41155d2d1ebae6bb7befa4fd251799f2a31cedd357cfd2783bbdbfb29977cc0,BRepCheck_SelfIntersectingWire,none,,not-measured,not local; claimed by claude-duet
