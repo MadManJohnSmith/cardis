@@ -15,6 +15,7 @@
 
 use crate::bytes::{f64_le, u16_le, u32_le};
 use crate::geometry::e5_planar::{py_dist, py_hypot};
+use crate::geometry::stored_math as math;
 
 pub(crate) type P3 = [f64; 3];
 
@@ -381,14 +382,14 @@ impl Sweep {
         let mut rows: [Vec<[Jet; 4]>; 3] = Default::default();
         for knot in &self.jets {
             let [half, half1, half2] = knot[9].map(|value| 0.5 * value);
-            let w = half.cos();
-            let w1 = -half.sin() * half1;
-            let w2 = -w * half1 * half1 - half.sin() * half2;
+            let w = math::cos(half);
+            let w1 = -math::sin(half) * half1;
+            let w2 = -w * half1 * half1 - math::sin(half) * half2;
             let weight = [w, w1, w2];
             let g = [
                 0.5 / w,
                 -0.5 * w1 / (w * w),
-                -0.5 * w2 / (w * w) + w1 * w1 / w.powf(3.0),
+                -0.5 * w2 / (w * w) + w1 * w1 / math::cube(w),
             ];
             let corner: [Jet; 3] = std::array::from_fn(|k| {
                 let (p, q, c) = (knot[k], knot[3 + k], knot[6 + k]);
@@ -580,7 +581,7 @@ pub(crate) fn read_sweep(kind: SweepKind, payload: &[u8], max_angle_deg: f64) ->
                 || (norm(&v) - radius).abs() > LAW_TOL
                 || !(angle > 0.0 || (angle > -LAW_TOL && (index == 0 || index == jets.len() - 1)))
                 || angle >= max_angle
-                || (norm(&c).atan2(dot(&u, &v)) - angle).abs() > LAW_TOL
+                || (math::atan2(norm(&c), dot(&u, &v)) - angle).abs() > LAW_TOL
             {
                 return None;
             }
@@ -631,7 +632,7 @@ pub(crate) fn open_fillet(payload: &[u8]) -> Option<Sweep> {
         {
             return None;
         }
-        if (py_dist(&a, &b) - 2.0 * size * (0.5 * angle).sin()).abs() > LAW_TOL {
+        if (py_dist(&a, &b) - 2.0 * size * math::sin(0.5 * angle)).abs() > LAW_TOL {
             return None;
         }
     }
@@ -1003,7 +1004,7 @@ impl Revolution {
             dot(&offset, &self.v_axis),
             dot(&offset, &self.axis),
         );
-        let (cos, sin) = ((u / self.scale).cos(), (u / self.scale).sin());
+        let (cos, sin) = (math::cos(u / self.scale), math::sin(u / self.scale));
         let (x, y) = (x * cos - y * sin, x * sin + y * cos);
         std::array::from_fn(|k| {
             self.origin[k] + x * self.u_axis[k] + y * self.v_axis[k] + height * self.axis[k]

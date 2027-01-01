@@ -20,6 +20,7 @@ use std::rc::Rc;
 use crate::bytes::{f64_le, i16_le, i32_le, u32_le};
 use crate::geometry::e5_planar::{self, fsum, py_dist, py_sum, quintic_coeffs};
 use crate::geometry::e5_tokens::{self, TagMode};
+use crate::geometry::stored_math as math;
 use crate::geometry::stored_sweeps::{
     self as sweeps, Curve3, Grid, P3, Patch, StoredCurve, Sweep, SweepKind, bisect_right, cross,
     f64s, hypot, u32_at,
@@ -587,7 +588,7 @@ fn plane(payload: &[u8]) -> Option<Surface> {
 
 fn cylinder_point(origin: P3, u: P3, v: P3, w: P3, radius: f64, scale: f64) -> PointFn {
     Rc::new(move |a, b| {
-        let (x, y) = (radius * (a / scale).cos(), radius * (a / scale).sin());
+        let (x, y) = (radius * math::cos(a / scale), radius * math::sin(a / scale));
         along(&origin, &[(x, u), (y, v), (b, w)])
     })
 }
@@ -630,10 +631,10 @@ fn cone(payload: &[u8]) -> Option<Surface> {
     {
         return None;
     }
-    let (out, up) = (wall.cos(), wall.sin());
+    let (out, up) = (math::cos(wall), math::sin(wall));
     let point: PointFn = Rc::new(move |a, b| {
         let ring = radius + b * out;
-        let (x, y) = (ring * (a / scale).cos(), ring * (a / scale).sin());
+        let (x, y) = (ring * math::cos(a / scale), ring * math::sin(a / scale));
         along(&origin, &[(x, u), (y, v), (b * up, w)])
     });
     // A written cone needs a radius, so its origin leaves the tip.
@@ -653,6 +654,19 @@ fn cone(payload: &[u8]) -> Option<Surface> {
     Some(surface)
 }
 
+/// ``e5_planar._sphere_point``, on the same bits everywhere.
+fn sphere_point(basis: &e5_planar::SphereBasis, u: f64, v: f64) -> P3 {
+    let (theta, phi) = (u / basis.radius, v / basis.radius);
+    let ring = basis.radius * math::cos(phi);
+    let axial = basis.radius * math::sin(phi);
+    let (cos, sin) = (math::cos(theta), math::sin(theta));
+    std::array::from_fn(|i| {
+        basis.origin[i]
+            + ring * (cos * basis.u_axis[i] + sin * basis.v_axis[i])
+            + axial * basis.w_axis[i]
+    })
+}
+
 fn sphere(payload: &[u8]) -> Option<Surface> {
     let basis = e5_planar::sphere_basis(payload)?;
     let (origin, u, v, w, radius) = (
@@ -664,7 +678,7 @@ fn sphere(payload: &[u8]) -> Option<Surface> {
     );
     let mut surface = Surface::new(
         SPHERE,
-        Rc::new(move |a, b| e5_planar::sphere_point(&basis, a, b).unwrap_or([f64::NAN; 3])),
+        Rc::new(move |a, b| sphere_point(&basis, a, b)),
         axes(origin, u, v, w, [radius, 0.0]),
     );
     surface.scales = [Some(radius), Some(radius)];
@@ -716,9 +730,9 @@ fn torus_surface(
 fn torus_point(origin: P3, u: P3, v: P3, w: P3, major: f64, minor: f64, scales: P2) -> PointFn {
     Rc::new(move |a, b| {
         let (angle, around) = (a / scales[0], b / scales[1]);
-        let ring = major + minor * around.cos();
-        let (x, y) = (ring * angle.cos(), ring * angle.sin());
-        along(&origin, &[(x, u), (y, v), (minor * around.sin(), w)])
+        let ring = major + minor * math::cos(around);
+        let (x, y) = (ring * math::cos(angle), ring * math::sin(angle));
+        along(&origin, &[(x, u), (y, v), (minor * math::sin(around), w)])
     })
 }
 
@@ -907,7 +921,7 @@ fn swept(kind: i32, payload: &[u8]) -> Read<Option<Surface>> {
         if 0.0 < share && share < 1.0 {
             let half = 0.5 * sweep.value(u, 9);
             if half > 0.0 {
-                let (before, after) = ((share * half).sin(), ((1.0 - share) * half).sin());
+                let (before, after) = (math::sin(share * half), math::sin((1.0 - share) * half));
                 share = before / (before + after);
             }
         }
@@ -940,11 +954,11 @@ fn wide_fillet(payload: &[u8]) -> Option<Surface> {
         let (first, second, centre) = (p3(&n, 0), p3(&n, 3), p3(&n, 6));
         let angle = n[9];
         let turned = clamp((v - low) / (high - low), 0.0, 1.0) * angle;
-        if angle.sin() <= 0.0 {
+        if math::sin(angle) <= 0.0 {
             return first;
         }
-        let one = (angle - turned).sin() / angle.sin();
-        let two = turned.sin() / angle.sin();
+        let one = math::sin(angle - turned) / math::sin(angle);
+        let two = math::sin(turned) / math::sin(angle);
         std::array::from_fn(|k| {
             centre[k] + one * (first[k] - centre[k]) + two * (second[k] - centre[k])
         })
@@ -1287,13 +1301,13 @@ fn offset_surface(base: Surface, distance: f64) -> Read<Option<Surface>> {
             let (scale_u, scale_v) = (some(base.scales[0])?, some(base.scales[1])?);
             let point: PointFn = Rc::new(move |s, t| {
                 let (lon, lat) = (s / scale_u, t / scale_v);
-                let cos_lat = lat.cos();
+                let cos_lat = math::cos(lat);
                 along(
                     &origin,
                     &[
-                        (radius * cos_lat * lon.cos(), u),
-                        (radius * cos_lat * lon.sin(), v),
-                        (radius * lat.sin(), w),
+                        (radius * cos_lat * math::cos(lon), u),
+                        (radius * cos_lat * math::sin(lon), v),
+                        (radius * math::sin(lat), w),
                     ],
                 )
             });
@@ -1301,7 +1315,7 @@ fn offset_surface(base: Surface, distance: f64) -> Read<Option<Surface>> {
         }
         CONE => {
             let [wall, radius] = a.numbers;
-            let (out, up) = (wall.cos(), wall.sin());
+            let (out, up) = (math::cos(wall), math::sin(wall));
             let new_origin = along(&origin, &[(-signed * out, w)]);
             let new_radius = radius + signed * up;
             if new_radius < -1e-9 {
@@ -1310,7 +1324,7 @@ fn offset_surface(base: Surface, distance: f64) -> Read<Option<Surface>> {
             let scale = some(base.scales[0])?;
             let under = base.point.clone();
             let point: PointFn = Rc::new(move |s, t| {
-                let (x, y) = (up * (s / scale).cos(), up * (s / scale).sin());
+                let (x, y) = (up * math::cos(s / scale), up * math::sin(s / scale));
                 along(
                     &under(s, t),
                     &[(signed * x, u), (signed * y, v), (-signed * out, w)],
@@ -1584,8 +1598,8 @@ fn arc_form(rest: &[u8], surface_id: u32) -> Option<Form> {
         surface_id,
         Rc::new(move |t| {
             [
-                u + radius * (t / radius).cos(),
-                v + radius * (t / radius).sin(),
+                u + radius * math::cos(t / radius),
+                v + radius * math::sin(t / radius),
             ]
         }),
         Numbers::Arc([u, v, radius, start, end]),
@@ -1611,8 +1625,8 @@ fn ellipse_form(rest: &[u8], surface_id: u32) -> Option<Form> {
         surface_id,
         Rc::new(move |t| {
             let angle = t / scale;
-            let (a, b) = (first * angle.cos(), second * angle.sin());
-            let (cos, sin) = (tilt.cos(), tilt.sin());
+            let (a, b) = (first * math::cos(angle), second * math::sin(angle));
+            let (cos, sin) = (math::cos(tilt), math::sin(tilt));
             [u + a * cos - b * sin, v + a * sin + b * cos]
         }),
         Numbers::Ellipse([u, v, first, second, tilt, scale, start, end]),
@@ -1654,8 +1668,8 @@ fn turns(start: f64, end: f64) -> Read<(Vec<f64>, Vec<P3>)> {
     let poles = (0..2 * count + 1)
         .map(|index| {
             let angle = start + index as f64 * half;
-            let weight = if index % 2 == 1 { half.cos() } else { 1.0 };
-            [angle.cos() / weight, angle.sin() / weight, weight]
+            let weight = if index % 2 == 1 { math::cos(half) } else { 1.0 };
+            [math::cos(angle) / weight, math::sin(angle) / weight, weight]
         })
         .collect();
     let knots = (0..=count)
@@ -1812,7 +1826,7 @@ fn plane_curve(form: &Form, plane: &Surface) -> Read<Profile> {
     let turn = (end - start) / scale;
     need(0.0 < turn && turn <= 2.0 * PI * (1.0 + 1e-6), "profile")?;
     let (knots, poles) = turns(start / scale, end / scale)?;
-    let (cos, sin) = (tilt.cos(), tilt.sin());
+    let (cos, sin) = (math::cos(tilt), math::sin(tilt));
     let multiplicities = arc_multiplicities(knots.len());
     Ok(Profile {
         degree: 2,

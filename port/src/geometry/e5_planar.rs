@@ -1528,7 +1528,7 @@ pub(crate) fn sphere_basis(payload: &[u8]) -> Option<SphereBasis> {
 }
 
 /// Evaluate a sphere at surface (u, v), both arc lengths.
-pub(crate) fn sphere_point(basis: &SphereBasis, u: f64, v: f64) -> Option<V3> {
+fn sphere_point(basis: &SphereBasis, u: f64, v: f64) -> Option<V3> {
     let (theta, phi) = (u / basis.radius, v / basis.radius);
     let (ring, axial) = (basis.radius * phi.cos(), basis.radius * phi.sin());
     let (cos_theta, sin_theta) = (theta.cos(), theta.sin());

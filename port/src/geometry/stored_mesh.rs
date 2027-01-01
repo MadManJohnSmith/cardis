@@ -23,6 +23,7 @@ use crate::geometry::e5_planar::{
     self, PlanarBodyMesh, fsum, py_dist, py_dist2, py_round_int, py_sum,
 };
 use crate::geometry::mesh;
+use crate::geometry::stored_math as math;
 use crate::geometry::stored_solid::{
     self as solid, Edge, Fail, Read, Records, Shell, Store, Surface, Table, VERTEX_TOL_MM, clamp,
     end_on, need, pack,
@@ -45,6 +46,9 @@ fn key_of(tag: u64, id: u32, index: usize) -> Key {
 }
 
 const ARC_STEP_RAD: f64 = PI / 12.0;
+/// ``tan(ARC_STEP_RAD / 4) / 2``: the chord of an arc of 15 degrees is this
+/// part of its length from it.
+const SAG: f64 = 0.03277173140761911;
 const FLAT_MM: f64 = 1e-3;
 const FINER: u32 = 4;
 const MAX_ROUNDS: usize = 60;
@@ -569,12 +573,15 @@ fn on_surface(surface: &Surface, point: &P3) -> Read<Option<P2>> {
     let scale = |i: usize| surface.scales[i].ok_or(Fail::Broken);
     Ok(match surface.kind {
         solid::PLANE => Some([x, y]),
-        solid::CYLINDER => Some([y.atan2(x) * scale(0)?, z]),
+        solid::CYLINDER => Some([math::atan2(y, x) * scale(0)?, z]),
         solid::SPHERE => {
             if hypot(x, y) <= 1e-3 * numbers[0] {
                 None
             } else {
-                Some([y.atan2(x) * scale(0)?, z.atan2(hypot(x, y)) * scale(1)?])
+                Some([
+                    math::atan2(y, x) * scale(0)?,
+                    math::atan2(z, hypot(x, y)) * scale(1)?,
+                ])
             }
         }
         _ => {
@@ -582,8 +589,8 @@ fn on_surface(surface: &Surface, point: &P3) -> Read<Option<P2>> {
             if major <= minor {
                 None
             } else {
-                let tube = z.atan2(hypot(x, y) - major);
-                Some([y.atan2(x) * scale(0)?, tube * scale(1)?])
+                let tube = math::atan2(z, hypot(x, y) - major);
+                Some([math::atan2(y, x) * scale(0)?, tube * scale(1)?])
             }
         }
     })
@@ -686,9 +693,8 @@ impl<'a> Made<'a> {
             return Ok(found.clone());
         }
         let edge = self.store.edge(edge_id)?;
-        // The chord of an arc of 15 degrees is this part of its length from it.
         let finer = self.finer(edge_id);
-        let sag = (ARC_STEP_RAD / 4.0).tan() / 2.0 / f64::from(1u32 << finer);
+        let sag = SAG / f64::from(1u32 << finer);
         let mut done = vec![edge.t_start];
         let mut waiting = vec![edge.t_end];
         while let Some(&high) = waiting.last() {
@@ -1225,8 +1231,8 @@ impl Cut {
                 found
             })
             .collect();
-        let sag = (ARC_STEP_RAD / 4.0).tan() / 2.0;
-        let turn = (1.5 * ARC_STEP_RAD).cos();
+        let sag = SAG;
+        let turn = math::cos(1.5 * ARC_STEP_RAD);
         gap <= sag * py_dist(first, last)
             && across
                 .iter()
