@@ -1,3 +1,0 @@
-claim,construct,statement,scope,observations,passes,rate,label,note
-DYN971_srf05_presence,SRF-05,Dev parts read that hold a torus record the decoder reads exactly,dev parts read,1319,114,0.086429,fact,62 of the 1381 Dev parts were not available
-DYN971_srf05_layout,SRF-05,torus records with located points that the decoder reads with every point within the law,dev parts read,3370,3368,0.999407,confirmed,"not passed: one vertex 0.000945 mm off its torus, and 1 left-handed record that the decoder refuses"

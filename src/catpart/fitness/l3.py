@@ -331,10 +331,10 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
     Resolution(
         construct_id="SRF-05",
         outcome=DECODED,
-        evidence="docs/evidence/data/dyn-971-srf05-l3-claims.csv",
-        claim_id="DYN971_srf05_presence",
+        evidence="docs/evidence/data/dyn-973-srf05-l3-claims.csv",
+        claim_id="DYN973_srf05_presence",
         claim_scope="dev parts read",
-        owner="dyn-971",
+        owner="dyn-973",
         note=(
             "E5 0xcc torus records read by catpart.geometry.e5_planar (dyn-962, "
             "dyn-966); one left-handed record is still refused and one vertex is "

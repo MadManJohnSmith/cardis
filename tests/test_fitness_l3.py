@@ -69,7 +69,7 @@ ARTIFACTS = (
     "docs/evidence/data/dyn-912-stored-profiles-claims.csv",
     "docs/evidence/data/dyn-913-conics-claims.csv",
     "docs/evidence/data/dyn-914-lumps-claims.csv",
-    "docs/evidence/data/dyn-971-srf05-l3-claims.csv",
+    "docs/evidence/data/dyn-973-srf05-l3-claims.csv",
 )
 REGISTRY_BY_ID = {row.construct_id: row for row in RESOLUTION_REGISTRY}
 
