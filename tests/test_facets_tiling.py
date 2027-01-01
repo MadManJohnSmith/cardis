@@ -32,10 +32,7 @@ byte-identity check through the export seam — lives in
 
 from __future__ import annotations
 
-import gc
 import struct
-import sys
-import time
 
 import pytest
 
@@ -49,6 +46,7 @@ from fixtures_gen import (
     NESTED_POOL_SUBKIND,
     NESTED_VREC,
 )
+from timing_guard import best_seconds
 
 
 def u32le(value: int) -> bytes:
@@ -556,33 +554,12 @@ def test_scan_facets_scales_linearly_with_header_count() -> None:
     small = unit * 1000
     large = unit * 4000
 
-    # Best of several alternating samples, garbage collector off, CPU time of
-    # this thread: wall time and collector passes inflate the long sample more
-    # than the short one under load (#1644). Windows keeps wall time: its
-    # thread clock ticks every 16 ms.
-    clock = time.perf_counter if sys.platform == "win32" else time.thread_time
-
-    def seconds(buf: bytes, expected: int) -> float:
-        gc.collect()
-        gc.disable()
-        t0 = clock()
-        scan = scan_facets(buf, 0, len(buf), clean_store=False)
-        elapsed = clock() - t0
-        gc.enable()
-        assert len(scan.records) == expected
-        return elapsed
-
-    t_small = t_large = float("inf")
-    collecting = gc.isenabled()
-    try:
-        for _ in range(5):
-            t_small = min(t_small, seconds(small, 1000))
-            t_large = min(t_large, seconds(large, 4000))
-    finally:
-        if collecting:
-            gc.enable()
-        else:
-            gc.disable()
+    (t_small, t_large), (small_scan, large_scan) = best_seconds(
+        lambda: scan_facets(small, 0, len(small), clean_store=False),
+        lambda: scan_facets(large, 0, len(large), clean_store=False),
+    )
+    assert len(small_scan.records) == 1000
+    assert len(large_scan.records) == 4000
     ratio = t_large / max(t_small, 1e-9)
     assert ratio < 9.0, (
         f"expected near-linear scaling for 4x header count (1000 -> 4000), "
