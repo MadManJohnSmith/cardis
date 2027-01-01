@@ -290,14 +290,14 @@ test("inline URL validation rejects empty, malformed, and http:// URLs without c
     const urlModalLoad = env.getOrCreate("url-modal-load");
 
     openUrlBtn.click();
-    assert.equal(urlModal.hidden, false);
+    assert.equal(urlModal.open, true);
 
     // 1. Empty input
     urlModalInput.value = "   \n  ";
     const focusBeforeEmpty = urlModalInput.focusCount;
     urlModalLoad.click();
     await flushMicrotasks();
-    assert.equal(urlModal.hidden, false);
+    assert.equal(urlModal.open, true);
     assert.equal(urlModalError.hidden, false);
     assert.match(urlModalError.textContent, /at least one HTTPS URL/i);
     assert.equal(urlModalInput.getAttribute("aria-invalid"), "true");
@@ -314,7 +314,7 @@ test("inline URL validation rejects empty, malformed, and http:// URLs without c
     // 2. Malformed URL
     urlModalLoad.click();
     await flushMicrotasks();
-    assert.equal(urlModal.hidden, false);
+    assert.equal(urlModal.open, true);
     assert.equal(urlModalError.hidden, false);
     assert.match(urlModalError.textContent, /Invalid URL/i);
     assert.equal(urlModalInput.getAttribute("aria-invalid"), "true");
@@ -324,7 +324,7 @@ test("inline URL validation rejects empty, malformed, and http:// URLs without c
     urlModalInput.value = "http://example.com/part.CATPart\nhttps://example.com/seal.CATPart";
     urlModalLoad.click();
     await flushMicrotasks();
-    assert.equal(urlModal.hidden, false);
+    assert.equal(urlModal.open, true);
     assert.equal(urlModalError.hidden, false);
     assert.match(urlModalError.textContent, /Disallowed URL scheme "http:"/i);
     assert.equal(urlModalInput.value, "http://example.com/part.CATPart\nhttps://example.com/seal.CATPart");
@@ -395,7 +395,7 @@ test("remote fetch CORS, HTTP 404, and size-limit errors preserve active scene a
       await flushMicrotasks();
 
       // Modal closed, active scene preserved, full-stage error panel NOT shown.
-      assert.equal(urlModal.hidden, true);
+      assert.equal(urlModal.open, false);
       assert.equal(env.win.viewer.status, "loaded");
       assert.equal(env.win.viewer.fileName, "ValveHousing.CATPart");
       assert.equal(env.win.viewer.section.open, true);
@@ -410,10 +410,10 @@ test("remote fetch CORS, HTTP 404, and size-limit errors preserve active scene a
       // Edit URLs reopens modal with last submitted URL even if textarea was cleared.
       urlModalInput.value = "";
       alertEdit.click();
-      assert.equal(urlModal.hidden, false);
+      assert.equal(urlModal.open, true);
       assert.equal(urlModalInput.value, testUrl);
       env.getOrCreate("url-modal-cancel").click();
-      assert.equal(urlModal.hidden, true);
+      assert.equal(urlModal.open, false);
 
       // Dismiss closes the alert banner.
       alertDismiss.click();
