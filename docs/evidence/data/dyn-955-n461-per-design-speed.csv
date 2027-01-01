@@ -1,1 +1,9 @@
-key,value
+design,commit,sample,parts,timeouts_before,timeouts_after,cpu_s_before,cpu_s_after,same_result,other_result
+scan each surface once,15ebaee4,speed-timing-50,13,0,0,46.2,46.1,13,0
+project each vertex once,f3e83b71,speed-timing-50,13,0,0,46.1,46.2,13,0
+remember patch projections,17c9832a,speed-timing-50,13,0,0,46.2,46.2,13,0
+write out the cubic patch sum,97063280,speed-timing-50,13,0,0,46.5,46.8,13,0
+split a spline segment early,e69c3f4d,speed-timing-50,13,0,0,46.1,46.1,13,0
+proof that no quadric fits,d281856e,speed-timing-50,13,0,0,90.3,68.7,13,0
+exact derivatives,964e1e6c,speed-timing-50,13,0,0,68.7,36.9,7,6
+B-spline jets,7f5dd99f,speed-timing-50,13,0,0,83.4,61.7,13,0

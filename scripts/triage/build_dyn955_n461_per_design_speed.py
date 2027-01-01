@@ -47,7 +47,13 @@ END = "<!-- dyn-955:result-table:end -->"
 RAW = ROOT / "docs/evidence/data/dyn-955-n461-per-design-speed-rows.csv"
 CAP_S = 300
 TIMING, SLOW = "speed-timing-50", "dyn-143"
-DYN143 = ("086a4effaab7", "13bb5c0c4961", "34aebc45ad63", "41e4f9c9cd83", "4d1b6c35efc8")
+DYN143 = (
+    "086a4effaab7",
+    "13bb5c0c4961",
+    "34aebc45ad63",
+    "41e4f9c9cd83",
+    "4d1b6c35efc8",
+)
 
 #: (design, commit, parent).  The perf commits of #872 on main, oldest first.
 #: 81772258 is a fix that changes answers and is not in the list.
@@ -87,7 +93,10 @@ def _rows(path: Path) -> list[dict[str, str]]:
 def timing_parts(corpus_root: Path) -> dict[str, Path]:
     """sha12 -> file of each Dev part of the sample that matches the manifest."""
     manifest = {r["sha256"]: r for r in _rows(ROOT / "manifests/corpus-manifest.csv")}
-    wanted = [r["sha256"] for r in _rows(ROOT / "docs/evidence/data/ab-samples/speed-timing-50.csv")]
+    wanted = [
+        r["sha256"]
+        for r in _rows(ROOT / "docs/evidence/data/ab-samples/speed-timing-50.csv")
+    ]
     wanted += [s for s in manifest if s[:12] in DYN143]
     found = {}
     for digest in wanted:
@@ -239,7 +248,10 @@ def main(argv: list[str] | None = None) -> int:
         csv.writer(sys.stdout, lineterminator="\n").writerow(row)
         return 0
     rows = build()
-    want = {CSV: render_csv(rows), NOTE: splice(NOTE.read_text(encoding="utf-8"), render_table(rows))}
+    want = {
+        CSV: render_csv(rows),
+        NOTE: splice(NOTE.read_text(encoding="utf-8"), render_table(rows)),
+    }
     if args.check:
         stale = [
             path.relative_to(ROOT).as_posix()
@@ -247,13 +259,18 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-955: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(
+                f"dyn-955: FAIL, out of date (rerun without --check): {', '.join(stale)}",
+                file=sys.stderr,
+            )
             return 1
         print(f"dyn-955: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-955: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(
+        f"dyn-955: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)"
+    )
     return 0
 
 

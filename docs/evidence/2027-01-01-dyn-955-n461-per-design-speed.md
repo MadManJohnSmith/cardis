@@ -1,59 +1,83 @@
 ---
 sources:
   - docs/evidence/data/dyn-955-n461-per-design-speed.csv
+  - docs/evidence/data/dyn-955-n461-per-design-speed-rows.csv
+  - docs/evidence/data/dyn-955-n461-per-design-speed-validation.csv
 ---
-# dyn-955: N461 per design speed (2027-01-01)
+# dyn-955: time before and after each speed change of #872 (2027-01-01)
 
-Issue #872.
+Issue #872 (N-461). dyn-893 timed the projection changes together. This note
+times each change that landed against its own parent commit.
 
 ## Question
 
-<!-- One or two sentences: what is measured, on which parts, and what answer
-would count as yes or no.  Write the question before the result. -->
-TODO
+How much processor time does each change save, and is the STEP text the same
+byte by byte?
 
 ## Method and reproduce
 
-<!-- Inputs (committed CSVs only, or the run that produced them), the cohort,
-what build() computes, and any tolerance with the ADR that allows it. -->
-`scripts/triage/build_dyn955_n461_per_design_speed.py` writes
-`docs/evidence/data/dyn-955-n461-per-design-speed.csv` and the table under Result from the
-same rows; `--check` recomputes both and writes nothing.
+One process measures one part with the source of one commit, with the limit of
+300 s, on one pinned core of a cloud machine with 4 cores. Each part of
+`speed-timing-50` runs two times for each commit, and the table keeps the median
+of the processor time. Only the Dev parts whose public file still has the digest
+of the manifest run. The parts of dyn-143 run one time, and only for the last
+three changes: dyn-893 timed them out before the first change of the list and
+after the fifth. The commands are in the docstring of
+`scripts/triage/build_dyn955_n461_per_design_speed.py`.
 
 ```sh
 python scripts/triage/build_dyn955_n461_per_design_speed.py
 python scripts/triage/build_dyn955_n461_per_design_speed.py --check
 ```
 
+The commit `81772258` of #872 is not in the list. It is a correction that changes
+answers, not a speed change. The residual reuse of dyn-177 did not land:
+dyn-946 has its negative result.
+
 ## Result
 
-<!-- Every figure in prose is a cell, a row count or arithmetic over the CSV
-(ADR-0008 rule 1); list every CSV it comes from under `sources:` at the top.
-scripts/agents/check_note_figures.py checks the integers >= 10, fractions
-and percentages here; tag any other one [derived: <formula>].  A negative
-result is a result: state it. -->
 <!-- dyn-955:result-table:begin (written by the builder from the CSV; do not edit) -->
-| key | value |
-|---|---|
+| design | commit | sample | parts | timeouts_before | timeouts_after | cpu_s_before | cpu_s_after | same_result | other_result |
+|---|---|---|---|---|---|---|---|---|---|
+| scan each surface once | 15ebaee4 | speed-timing-50 | 13 | 0 | 0 | 46.2 | 46.1 | 13 | 0 |
+| project each vertex once | f3e83b71 | speed-timing-50 | 13 | 0 | 0 | 46.1 | 46.2 | 13 | 0 |
+| remember patch projections | 17c9832a | speed-timing-50 | 13 | 0 | 0 | 46.2 | 46.2 | 13 | 0 |
+| write out the cubic patch sum | 97063280 | speed-timing-50 | 13 | 0 | 0 | 46.5 | 46.8 | 13 | 0 |
+| split a spline segment early | e69c3f4d | speed-timing-50 | 13 | 0 | 0 | 46.1 | 46.1 | 13 | 0 |
+| proof that no quadric fits | d281856e | speed-timing-50 | 13 | 0 | 0 | 90.3 | 68.7 | 13 | 0 |
+| exact derivatives | 964e1e6c | speed-timing-50 | 13 | 0 | 0 | 68.7 | 36.9 | 7 | 6 |
+| B-spline jets | 7f5dd99f | speed-timing-50 | 13 | 0 | 0 | 83.4 | 61.7 | 13 | 0 |
 <!-- dyn-955:result-table:end -->
 
-TODO
+- **Two changes save time on the common parts:** the proof that no quadric fits
+  and the exact derivatives. The others leave the time of `speed-timing-50` as it
+  was, within the difference between repeated runs
+- **Only the exact derivatives change the STEP text**, in the parts that the
+  column `other_result` counts. In each of them the OCCT verdict of Rules 1-3,
+  the face count and the volume to the digits that differ only in rounding are
+  the same before and after
+  (`docs/evidence/data/dyn-955-n461-per-design-speed-validation.csv`)
+- So the clause "byte-identical on the sample" of the issue does not hold for the
+  exact derivatives
 
 ## What this does NOT show
 
-<!-- The limits: parts, versions or splits not covered, effects not measured,
-claims a reader might draw that the data does not support. -->
-TODO
+- The parts of the sample whose public files changed upstream, and one part of
+  dyn-143
+- The parts of dyn-143 for the first five changes: this run did not measure them
+- A repeated time for the parts of dyn-143
+- The speed changes that are not of #872, such as those of dyn-929 (#1264)
 
 ## Reopen criterion (ADR-0008)
 
-<!-- The measured evidence that would reopen this result, and the experiment
-that would produce it (ADR-0008 rule 2). -->
-TODO
+A run on a machine that has the whole corpus, with another verdict or other
+times for a change.
 
 ## Sources
 
 - `docs/evidence/data/dyn-955-n461-per-design-speed.csv` (generated)
+- `docs/evidence/data/dyn-955-n461-per-design-speed-rows.csv`
+- `docs/evidence/data/dyn-955-n461-per-design-speed-validation.csv`
 - `scripts/triage/build_dyn955_n461_per_design_speed.py`
 - `docs/adr/0008-honest-negative-evidence-policy.md`
 - Issue #872
