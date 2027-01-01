@@ -116,6 +116,8 @@ $ cardis diff A.CATPart B.CATPart --json
 $ cardis diff A.CATPart B.CATPart --sections --byte-attribution
 ```
 
+The camera of the saved view (`viewAngle`, `focus`, `zoom`) also changes between most saves. The summary counts it apart from the parameters, and the JSON marks those entries with `"saved_view": true`. Parameter values that differ only in their last bits (relative difference up to 1e-9) count as equal.
+
 Key options:
 
 - `--json` — Emit the full `version-diff-v1` JSON document instead of the text summary.
