@@ -33,7 +33,7 @@ js-sys = "0.3"
 wasm-bindgen-test = "0.3.80"
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = "symbols"

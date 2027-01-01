@@ -27,6 +27,7 @@ from typing import Any
 
 import pytest
 
+from catpart.cli import build_inspect_report
 from catpart.geometry import build_export, e5_planar
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import (
@@ -37,6 +38,7 @@ from catpart.geometry.export import (
 import fixtures_gen as fg
 from test_composite_repeated_vertex import _composite_box_with_extra
 from test_e5_planar import _cube_part
+from test_stored_mesh import _cube_with_a_moved_plane
 from test_framed_brep import (
     E5_TO_FRAMED,
     _compact,
@@ -281,6 +283,8 @@ def _build_geometry_fixtures() -> dict[str, bytes]:
         "framed_cube_by_position_wrapped": framed_by_pos_wrapped,
         "framed_cube_transformed": framed_transformed,
         "framed_cube_truncated": framed_truncated,
+        # Only ``stored_mesh`` meshes it: ``e5_planar`` refuses the moved plane.
+        "framed_cube_moved_plane": _cube_with_a_moved_plane(),
         "composite_repeated_0x49": repeated_049,
         "composite_collinear_0x4a": collinear_04a,
         "bspline_bulged_interior_extreme": _bulged_bspline_part(),
@@ -410,6 +414,7 @@ def test_python_shipped_wasm_geometry_parity(tmp_path: Path) -> None:
         "framed_cube_by_id_wrapped",
         "framed_cube_by_position_wrapped",
         "framed_cube_transformed",
+        "framed_cube_moved_plane",
     ):
         framed_summary = wasm_by_name[framed_name]["summary"]
         assert framed_summary["vertex_count"] == 8
@@ -441,3 +446,33 @@ def test_python_shipped_wasm_geometry_parity(tmp_path: Path) -> None:
     assert collinear_summary["degenerate_triangle_count"] == 1
     assert not wasm_by_name["framed_cube_truncated"]["ok"]
     assert wasm_by_name["framed_cube_truncated"]["error_class"] == "missing-geometry-store"
+
+
+def test_shipped_wasm_inspect_keeps_the_null_keys(tmp_path: Path) -> None:
+    """``decode_inspect`` has every key of the Python document, ``null`` ones too."""
+    if shutil.which("node") is None:
+        if _require_parity():
+            pytest.fail("GEOMETRY_PARITY_REQUIRE=1 but node is not on PATH")
+        return
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(_cube_part())
+    script = (
+        "const {readFileSync} = await import('node:fs');"
+        "const wasm = await import(process.argv[1]);"
+        "wasm.initSync({module: readFileSync(process.argv[2])});"
+        "const document = wasm.decode_inspect(readFileSync(process.argv[3]));"
+        # JSON.stringify drops a key whose value is undefined, and keeps a null.
+        "process.stdout.write(JSON.stringify(document));"
+    )
+    pkg = REPO_ROOT / "port" / "pkg"
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script,
+         (pkg / "port.js").as_uri(), str(pkg / "port_bg.wasm"), str(part)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    expected = json.loads(json.dumps(build_inspect_report(part)))
+    assert None in expected.values()
+    assert json.loads(proc.stdout) == expected

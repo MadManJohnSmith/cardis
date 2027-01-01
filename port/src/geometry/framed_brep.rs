@@ -11,6 +11,13 @@
 //!
 //! Evidence: ``docs/evidence/2026-12-23-dyn-935-framed-solids.md``.
 #![allow(clippy::suboptimal_flops)]
+// The loops and the negated comparisons are the twin's (NaN fails a law as it
+// does there).
+#![allow(
+    clippy::neg_cmp_op_on_partial_ord,
+    clippy::needless_range_loop,
+    clippy::type_complexity
+)]
 
 use crate::sort::SharedSort;
 use std::collections::{HashMap, HashSet};
@@ -19,6 +26,8 @@ use crate::bytes::{f64_le, i16_le, i32_le, u32_le};
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
 use crate::geometry::e5_tokens::{self, TagMode};
 use crate::geometry::grid;
+use crate::geometry::stored_mesh;
+use crate::geometry::stored_solid;
 
 const BODY: u16 = 0x1F4;
 const EDGE: u16 = 0x1FF;
@@ -60,6 +69,7 @@ fn e5_class(framed_class: u8) -> Option<u16> {
         0x1A => 0x98,
         0x20 => 0xA0,
         0x21 => 0xAA,
+        0x0E => 0x82,
         0x15 => 0x78,
         0x16 => 0x82,
         0x27 => 0xC8,
@@ -71,12 +81,14 @@ fn e5_class(framed_class: u8) -> Option<u16> {
         0x2D => 0xD3,
         0x2E => 0xD4,
         0x30 => 0xD6,
+        0x31 => 0xD7,
         0x32 => 0xD8,
         0x34 => 0xE7,
         0x37 => 0xF1,
         0x38 => 0xF2,
         0x39 => 0xF3,
         0x3B => 0xD4,
+        0x3D => 0x3D,
         0x40 => 0xF4,
         _ => return None,
     })
@@ -84,7 +96,7 @@ fn e5_class(framed_class: u8) -> Option<u16> {
 
 fn fixed_ref_count(record_class: u8) -> Option<usize> {
     Some(match record_class {
-        0x18 | 0x19 | 0x1A | 0x20 | 0x21 | 0x2C | 0x2D | 0x2E => 1,
+        0x18 | 0x19 | 0x1A | 0x20 | 0x21 | 0x2C | 0x2D | 0x2E | 0x31 => 1,
         0x30 => 2,
         _ => return None,
     })
@@ -93,7 +105,7 @@ fn fixed_ref_count(record_class: u8) -> Option<usize> {
 fn has_no_refs(record_class: u8) -> bool {
     matches!(
         record_class,
-        0x15 | 0x16 | 0x27 | 0x28 | 0x29 | 0x2A | 0x2B | 0x32 | 0x34 | 0x39
+        0x0E | 0x15 | 0x16 | 0x27 | 0x28 | 0x29 | 0x2A | 0x2B | 0x32 | 0x34 | 0x39
     )
 }
 
@@ -1064,6 +1076,71 @@ fn tail_cylinder(tail: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A line in space (``0x0e``) as the E5 B-spline of degree 1 that it is.
+fn tail_space_line(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    if !by_id || count != 0 || tail.len() != 72 {
+        return None;
+    }
+    let n: [f64; 9] = std::array::from_fn(|i| f64_le(tail, 8 * i));
+    let (one, low, high) = (n[6], n[7], n[8]);
+    let length = crate::geometry::stored_sweeps::norm(&[n[3], n[4], n[5]]);
+    if !n.iter().all(|x| x.is_finite())
+        || one != 1.0
+        || !(low < high)
+        || (length - 1.0).abs() > 1e-9
+    {
+        return None;
+    }
+    let mut out = Vec::new();
+    for v in [1u32, 0, 0, 2, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&low.to_le_bytes());
+    out.extend_from_slice(&high.to_le_bytes());
+    for v in [2u32, 2] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&[0, 0]);
+    for t in [low, high] {
+        for k in 0..3 {
+            out.extend_from_slice(&(n[k] + t * n[3 + k]).to_le_bytes());
+        }
+    }
+    for v in [1u16, 1] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [0.0, high - low, 1.0, 0.0] {
+        out.extend_from_slice(&f64::to_le_bytes(v));
+    }
+    out.push(0);
+    Some(out)
+}
+
+/// An offset surface (``0x31``): one base surface and a finite distance.
+fn tail_offset_surface(count: usize, tail: &[u8]) -> Option<Vec<u8>> {
+    if count != 1 {
+        return None;
+    }
+    let mut body = tail;
+    if (body.len() == 9 || body.len() == 41) && body[0] <= 1 {
+        body = &body[1..];
+    }
+    if !(body.len() == 8 || body.len() == 40)
+        || !(0..body.len() / 8).all(|i| f64_le(body, 8 * i).is_finite())
+    {
+        return None;
+    }
+    Some(body.to_vec())
+}
+
+/// A surface moved to another place (``0x3d``): the move is kept as it is.
+fn tail_moved_surface(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    if !by_id || count != 1 || tail.len() != 132 || tail[32..36] != [5, 5, 5, 5] {
+        return None;
+    }
+    Some(tail[36..].to_vec())
+}
+
 fn translate_tail(record_class: u8, count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     match record_class {
         0x5B | 0x5E | 0x23 | 0x24 | 0x25 | 0x15 | 0x16 | 0x29 | 0x2A | 0x2B | 0x2C | 0x2D
@@ -1089,6 +1166,9 @@ fn translate_tail(record_class: u8, count: usize, tail: &[u8], by_id: bool) -> O
         0x28 => tail_cylinder(tail),
         0x34 => tail_spline_surface(tail, by_id),
         0x37 => Some(vec![0x01, 0x00]),
+        0x0E => tail_space_line(count, tail, by_id),
+        0x31 => tail_offset_surface(count, tail),
+        0x3D => tail_moved_surface(count, tail, by_id),
         _ => None,
     }
 }
@@ -1145,7 +1225,7 @@ impl OrderedRecords {
 fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> {
     let mut rec = records.get(place)?;
     for _ in 0..4 {
-        if !matches!(rec.0, 0xD4 | 0xD6 | 0xF2 | 0xF4) {
+        if !matches!(rec.0, 0xD4 | 0xD6 | 0xD7 | 0xF1 | 0xF2 | 0xF4) {
             break;
         }
         let (refs, _) = e5_tokens::references(rec.1, TagMode::All)?;
@@ -1197,6 +1277,9 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
             out[i] = val * scale;
         }
         return Some(out);
+    }
+    if cls == 0xD8 || cls == 0xF3 {
+        return stored_solid::swept_limits(i32::from(cls), payload);
     }
     if cls == 0xE7 {
         let mut found = [0.0f64; 4];
@@ -1763,12 +1846,23 @@ pub(crate) fn decode_with_blocks(
         return None;
     }
     let adapted = adapt_records(&records);
+    // A face or a surface that ``e5_planar`` cannot cut stops the whole body
+    // there.  The reader of the exact solid knows more of them.
     e5_planar::decode_records(&Records {
         order: adapted.iter().map(|r| r.0).collect(),
         map: adapted
             .iter()
             .map(|(id, cls, payload)| (*id, (*cls, payload.as_slice())))
             .collect(),
+    })
+    .or_else(|| {
+        let mut list = Vec::with_capacity(records.order.len());
+        for &id in &records.order {
+            if let Some((class, payload)) = records.get(id) {
+                list.push((id, class, payload));
+            }
+        }
+        stored_mesh::decode(stored_solid::Records::new(list))
     })
 }
 
