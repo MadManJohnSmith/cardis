@@ -8,6 +8,14 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import {
+  CATALOG,
+  enLangAttr,
+  getLocale,
+  isSpanish,
+  setEnglishLang,
+  t,
+} from "../site/viewer/i18n_helper.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const I18N_PATH = path.resolve(__dirname, "../site/viewer/i18n.js");
@@ -395,5 +403,374 @@ test("i18n.js translates mass-properties notices, inspector rows, and assembly r
   assert.equal(
     nodes.excluded.firstChild.nodeValue,
     "Excluidas de volumen/masa: 2 sin resolver, 1 sin decodificar, 3 cáscara abierta, 4 sin datos de masa",
+  );
+});
+
+test("i18n.js translates dynamic CAD mouse navigation hints", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const hint = createElement("span", {}, [
+    "CATIA V5: middle-drag to pan · middle+left or middle+right drag to orbit · wheel or middle-hold+click drag to zoom",
+  ]);
+  const summary = createElement("p", {}, [
+    "Mouse (CATIA V5): middle-drag to pan, middle+left or middle+right drag to orbit, wheel / Ctrl+middle-drag / middle-hold+click drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  ]);
+  root.appendChild(hint);
+  root.appendChild(summary);
+  runI18n();
+
+  assert.equal(
+    hint.firstChild.nodeValue,
+    "CATIA V5: arrastre central para desplazar · central+izquierdo o central+derecho para girar · rueda o central+clic y arrastre para acercar",
+  );
+  assert.equal(
+    summary.firstChild.nodeValue,
+    "Ratón (CATIA V5): arrastre central para desplazar, central+izquierdo o central+derecho para girar, rueda / Ctrl+arrastre central / central+clic y arrastre para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona.",
+  );
+});
+
+test("i18n.js translates keyboard-inclusive measurement prompts and remove aria-label", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const prompts = [
+    createElement("span", {}, [
+      "Distance: click a first point on the model, or focus the 3D view and press Enter or Space",
+    ]),
+    createElement("span", {}, [
+      "Distance: now click a second point, or press Enter or Space (Esc to cancel)",
+    ]),
+    createElement("span", {}, [
+      "Face angle: click a first face on the model, or focus the 3D view and press Enter or Space",
+    ]),
+    createElement("span", {}, [
+      "Face angle: now click a second face, or press Enter or Space (Esc to cancel)",
+    ]),
+    createElement("span", {}, [
+      "Parallel faces: click a first face on the model, or focus the 3D view and press Enter or Space",
+    ]),
+    createElement("span", {}, [
+      "Parallel faces: now click a second parallel face, or press Enter or Space (Esc to cancel)",
+    ]),
+  ];
+  const removeBtn = createElement("button", { "aria-label": "Remove measurement" }, ["×"]);
+  for (const el of prompts) root.appendChild(el);
+  root.appendChild(removeBtn);
+
+  runI18n();
+
+  assert.equal(
+    prompts[0].firstChild.nodeValue,
+    "Distancia: haz clic en un primer punto del modelo, o enfoca la vista 3D y pulsa Intro o Espacio",
+  );
+  assert.equal(
+    prompts[1].firstChild.nodeValue,
+    "Distancia: ahora haz clic en un segundo punto, o pulsa Intro o Espacio (Esc para cancelar)",
+  );
+  assert.equal(
+    prompts[2].firstChild.nodeValue,
+    "Ángulo entre caras: haz clic en una primera cara del modelo, o enfoca la vista 3D y pulsa Intro o Espacio",
+  );
+  assert.equal(
+    prompts[3].firstChild.nodeValue,
+    "Ángulo entre caras: ahora haz clic en una segunda cara, o pulsa Intro o Espacio (Esc para cancelar)",
+  );
+  assert.equal(
+    prompts[4].firstChild.nodeValue,
+    "Caras paralelas: haz clic en una primera cara del modelo, o enfoca la vista 3D y pulsa Intro o Espacio",
+  );
+  assert.equal(
+    prompts[5].firstChild.nodeValue,
+    "Caras paralelas: ahora haz clic en una segunda cara paralela, o pulsa Intro o Espacio (Esc para cancelar)",
+  );
+  assert.equal(removeBtn.getAttribute("aria-label"), "Quitar medición");
+});
+
+test("i18n.js preserves elements and text nodes marked lang='en' (WCAG 2.2 H58)", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const errDetail = createElement("p", { id: "error-detail", lang: "en", title: "Hide instance" }, [
+    "3 triangles failed check",
+  ]);
+  const warnItem = createElement("li", { lang: "en" }, ["degenerate triangles in surface"]);
+  const spanishLabel = createElement("span", {}, ["Status"]);
+  root.appendChild(errDetail);
+  root.appendChild(warnItem);
+  root.appendChild(spanishLabel);
+
+  runI18n();
+
+  assert.equal(errDetail.firstChild.nodeValue, "3 triangles failed check");
+  assert.equal(errDetail.getAttribute("title"), "Hide instance");
+  assert.equal(warnItem.firstChild.nodeValue, "degenerate triangles in surface");
+  assert.equal(spanishLabel.firstChild.nodeValue, "Estado");
+
+  // Dynamic text update inside a lang="en" element must also stay untouched.
+  errDetail.firstChild.nodeValue = "2 vertices failed check";
+  assert.equal(errDetail.firstChild.nodeValue, "2 vertices failed check");
+});
+
+test("i18n_helper.js CATALOG has exact en/es key parity and valid shapes", () => {
+  const enKeys = Object.keys(CATALOG.en).sort();
+  const esKeys = Object.keys(CATALOG.es).sort();
+  assert.deepEqual(esKeys, enKeys, "English and Spanish catalogs must have identical keys");
+  for (const key of enKeys) {
+    const enVal = CATALOG.en[key];
+    const esVal = CATALOG.es[key];
+    assert.equal(typeof esVal, typeof enVal, `Mismatched entry type for key ${key}`);
+    if (typeof enVal === "string") {
+      assert.ok(enVal.trim().length > 0, `Empty en string for ${key}`);
+      assert.ok(esVal.trim().length > 0, `Empty es string for ${key}`);
+    } else if (typeof enVal === "object" && enVal !== null) {
+      assert.ok(typeof enVal.one === "string" && typeof enVal.other === "string", `Plural en forms for ${key}`);
+      assert.ok(typeof esVal.one === "string" && typeof esVal.other === "string", `Plural es forms for ${key}`);
+    }
+  }
+});
+
+test("i18n_helper.js detects locale via isSpanish()/getLocale() and defaults to English", () => {
+  assert.equal(getLocale(null), "en");
+  assert.equal(isSpanish(null), false);
+  assert.equal(getLocale({ documentElement: { lang: "en" } }), "en");
+  assert.equal(isSpanish({ documentElement: { lang: "en-US" } }), false);
+  assert.equal(getLocale({ documentElement: { lang: "es" } }), "es");
+  assert.equal(isSpanish({ documentElement: { lang: "es" } }), true);
+  assert.equal(isSpanish({ documentElement: { lang: "ES-MX" } }), true);
+});
+
+test("i18n_helper.js t() supports interpolation, single-pass safety, pluralization, and fallback", () => {
+  assert.equal(t("unknown.key", {}, { lang: "es" }), "unknown.key");
+  // Single-pass safety: param value containing another placeholder must not be re-expanded.
+  assert.equal(
+    t("feature.detailSummary", { type: "{count}", count: 0 }, { lang: "en" }),
+    "{count}: 0 feature record(s) in this part (name list only, not 3D geometry).",
+  );
+  // Pluralization for dropCompact.missingParts preserving <code>.CATPart</code>
+  assert.equal(
+    t("dropCompact.missingParts", { count: 1, token: "<code>.CATPart</code>" }, { lang: "en" }),
+    "1 missing <code>.CATPart</code> file — drop it here or click to add to this assembly",
+  );
+  assert.equal(
+    t("dropCompact.missingParts", { count: 3, token: "<code>.CATPart</code>" }, { lang: "en" }),
+    "3 missing <code>.CATPart</code> files — drop them here or click to add to this assembly",
+  );
+  assert.equal(
+    t("dropCompact.missingParts", { count: 1, token: "<code>.CATPart</code>" }, { lang: "es" }),
+    "Falta 1 archivo <code>.CATPart</code> — suéltalo aquí o haz clic para agregarlo a este ensamble",
+  );
+  assert.equal(
+    t("dropCompact.missingParts", { count: 3, token: "<code>.CATPart</code>" }, { lang: "es" }),
+    "Faltan 3 archivos <code>.CATPart</code> — suéltalos aquí o haz clic para agregarlos a este ensamble",
+  );
+});
+
+test("i18n_helper.js translates all migrated Bodies, Assembly Browse, and Technical Detail keys", () => {
+  const enDoc = { documentElement: { lang: "en" } };
+  const esDoc = { documentElement: { lang: "es" } };
+
+  // Bodies panel
+  assert.equal(t("bodies.measuring", {}, { doc: enDoc }), "measuring visual components…");
+  assert.equal(t("bodies.measuring", {}, { doc: esDoc }), "midiendo componentes visuales…");
+  assert.equal(t("bodies.show", {}, { doc: enDoc }), "Show");
+  assert.equal(t("bodies.show", {}, { doc: esDoc }), "Mostrar");
+  assert.equal(t("bodies.showComponentAria", { n: 2 }, { doc: enDoc }), "Show Component 2");
+  assert.equal(t("bodies.showComponentAria", { n: 2 }, { doc: esDoc }), "Mostrar componente 2");
+  assert.equal(t("bodies.component", { n: 2 }, { doc: enDoc }), "Component 2");
+  assert.equal(t("bodies.component", { n: 2 }, { doc: esDoc }), "Componente 2");
+  assert.equal(t("bodies.triCount", { count: 1200, formatted: "1,200" }, { doc: enDoc }), "1,200 tri");
+  assert.equal(t("bodies.triCount", { count: 1200, formatted: "1,200" }, { doc: esDoc }), "1,200 triáng.");
+  assert.equal(t("bodies.showAll", {}, { doc: enDoc }), "Show all");
+  assert.equal(t("bodies.showAll", {}, { doc: esDoc }), "Mostrar todo");
+
+  // Assembly browse button
+  assert.equal(t("assembly.browse", {}, { doc: enDoc }), "Browse");
+  assert.equal(t("assembly.browse", {}, { doc: esDoc }), "Buscar");
+  assert.equal(
+    t("assembly.browseMissingPartAria", { part: "Bolt_M8" }, { doc: enDoc }),
+    "Browse for missing part Bolt_M8",
+  );
+  assert.equal(
+    t("assembly.browseMissingPartAria", { part: "Bolt_M8" }, { doc: esDoc }),
+    "Buscar la pieza faltante Bolt_M8",
+  );
+  assert.equal(
+    t("assembly.browseMissingPartTitle", {}, { doc: enDoc }),
+    "Browse for missing .CATPart file",
+  );
+  assert.equal(
+    t("assembly.browseMissingPartTitle", {}, { doc: esDoc }),
+    "Buscar archivo .CATPart faltante",
+  );
+
+  // Technical details (#gate, #feature-tree, #feature-detail, #meta)
+  assert.equal(
+    t("gate.specMirror", { fn: "<code>_score_export</code>" }, { doc: esDoc }),
+    "Criterio: spec §3.4 (espejo de <code>_score_export</code>)",
+  );
+  assert.equal(t("gate.gateStatus", {}, { doc: esDoc }), "estado de la revisión");
+  assert.equal(t("gate.maxDegenerate", { max: 10 }, { doc: esDoc }), "(máx. 10)");
+  assert.equal(t("feature.mode", {}, { doc: esDoc }), "modo");
+  assert.equal(t("feature.firstOffset", {}, { doc: esDoc }), "primer desplazamiento");
+  assert.equal(t("meta.schema", {}, { doc: esDoc }), "esquema");
+  assert.equal(t("meta.kind", {}, { doc: esDoc }), "tipo");
+  assert.equal(t("meta.sizeBytes", {}, { doc: esDoc }), "tamaño (bytes)");
+  assert.equal(t("meta.containers", { count: 4 }, { doc: esDoc }), "contenedores (4)");
+  assert.equal(t("meta.colName", {}, { doc: esDoc }), "nombre");
+  assert.equal(t("meta.colParent", {}, { doc: esDoc }), "padre");
+  assert.equal(t("meta.inspectFailed", {}, { doc: esDoc }), "error de inspección");
+});
+
+test("i18n_helper.js enLangAttr() and setEnglishLang() apply WCAG H58 lang='en' only on Spanish pages", () => {
+  const enDoc = { documentElement: { lang: "en" } };
+  const esDoc = { documentElement: { lang: "es" } };
+
+  assert.equal(enLangAttr(enDoc), "");
+  assert.equal(enLangAttr(esDoc), ' lang="en"');
+
+  const attrs = new Map();
+  const fakeEl = {
+    setAttribute(k, v) {
+      attrs.set(k, v);
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+    },
+  };
+
+  setEnglishLang(fakeEl, "truncated-header: unexpected EOF", enDoc);
+  assert.equal(attrs.has("lang"), false);
+
+  setEnglishLang(fakeEl, "truncated-header: unexpected EOF", esDoc);
+  assert.equal(attrs.get("lang"), "en");
+
+  setEnglishLang(fakeEl, "", esDoc);
+  assert.equal(attrs.has("lang"), false);
+});
+
+test("i18n.js translates Saved views metadata, tooltips, and status messages", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+
+  const meta1 = createElement("span", {}, ["Perspective"]);
+  const meta2 = createElement("span", {}, ["Ortho · X cut · Exploded 1.4x · 3 hidden"]);
+  const renameBtn = createElement("button", {
+    title: "Rename view",
+    "aria-label": "Rename Bow section cut",
+  });
+  const deleteBtn = createElement("button", {
+    title: "Delete view",
+    "aria-label": "Delete Bow section cut",
+  });
+  const statusEl = createElement("p", {}, ['Restored view "Bow section cut" (2 unknown parts ignored).']);
+  const errEl = createElement("p", {}, ["Invalid JSON syntax."]);
+
+  for (const el of [meta1, meta2, renameBtn, deleteBtn, statusEl, errEl]) {
+    root.appendChild(el);
+  }
+  runI18n();
+
+  assert.equal(meta1.firstChild.nodeValue, "Perspectiva");
+  assert.equal(meta2.firstChild.nodeValue, "Orto · corte X · Explosionada 1.4x · 3 ocultas");
+  assert.equal(renameBtn.getAttribute("title"), "Renombrar vista");
+  assert.equal(renameBtn.getAttribute("aria-label"), "Renombrar Bow section cut");
+  assert.equal(deleteBtn.getAttribute("title"), "Eliminar vista");
+  assert.equal(deleteBtn.getAttribute("aria-label"), "Eliminar Bow section cut");
+  assert.equal(
+    statusEl.firstChild.nodeValue,
+    'Vista "Bow section cut" restaurada (se ignoraron 2 piezas desconocidas).',
+  );
+  assert.equal(errEl.firstChild.nodeValue, "Sintaxis JSON no válida.");
+});
+
+test("i18n.js translates dynamic bounding box readout labels for parts and assembly instances", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+
+  const partMm = createElement("span", { id: "bbox-readout" }, ["Bounding box: 120 × 45 × 30 mm"]);
+  const partCm = createElement("span", {}, ["Bounding box: 12 × 4.5 × 3 cm"]);
+  const instIn = createElement("span", {}, ["Bounding box (Arm.1): 4.724 × 1.772 × 1.181 in"]);
+
+  root.appendChild(partMm);
+  root.appendChild(partCm);
+  root.appendChild(instIn);
+  runI18n();
+
+  assert.equal(partMm.firstChild.nodeValue, "Caja envolvente: 120 × 45 × 30 mm");
+  assert.equal(partCm.firstChild.nodeValue, "Caja envolvente: 12 × 4.5 × 3 cm");
+  assert.equal(instIn.firstChild.nodeValue, "Caja envolvente (Arm.1): 4.724 × 1.772 × 1.181 in");
+
+  // Dynamic text update (e.g., switching units or selecting another instance)
+  partMm.firstChild.nodeValue = "Bounding box (Bracket.2): 25.4 × 12.7 × 6.35 mm";
+  assert.equal(partMm.firstChild.nodeValue, "Caja envolvente (Bracket.2): 25.4 × 12.7 × 6.35 mm");
+});
+
+test("i18n.js translates keyboard measurement prompts, reticle status, and indexed remove labels", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+
+  const prompt0 = createElement("span", {}, [
+    "Distance: click or press Enter/Space on the 3D view for a first point",
+  ]);
+  const prompt1 = createElement("span", {}, [
+    "Face angle: click or press Enter/Space for a second face (Esc cancels)",
+  ]);
+  const reticleHit = createElement("span", {}, [
+    "Reticle on model (10, 20, 30 mm)",
+  ]);
+  const reticlePart = createElement("span", {}, [
+    "Reticle on Bracket.1 (10, 20, 30 mm)",
+  ]);
+  const reticleMiss = createElement("span", {}, ["Reticle off model"]);
+  const removeDist = createElement("button", {
+    "aria-label": "Remove measurement 1: Distance · 40 mm (dx 40 × dy 0 × dz 0)",
+  });
+  const removeAngle = createElement("button", {
+    "aria-label": "Remove measurement 2: Face angle · 90.0° (2 faces)",
+  });
+  const removeParallel = createElement("button", {
+    "aria-label": "Remove measurement 3: Parallel faces · 12 mm (clearance)",
+  });
+
+  for (const el of [prompt0, prompt1, reticleHit, reticlePart, reticleMiss, removeDist, removeAngle, removeParallel]) {
+    root.appendChild(el);
+  }
+  runI18n();
+
+  assert.equal(
+    prompt0.firstChild.nodeValue,
+    "Distancia: haz clic o pulsa Enter/Espacio en la vista 3D para un primer punto",
+  );
+  assert.equal(
+    prompt1.firstChild.nodeValue,
+    "Ángulo entre caras: haz clic o pulsa Enter/Espacio para una segunda cara (Esc cancela)",
+  );
+  assert.equal(reticleHit.firstChild.nodeValue, "Retícula sobre el modelo (10, 20, 30 mm)");
+  assert.equal(reticlePart.firstChild.nodeValue, "Retícula sobre Bracket.1 (10, 20, 30 mm)");
+  assert.equal(reticleMiss.firstChild.nodeValue, "Retícula fuera del modelo");
+  assert.equal(
+    removeDist.getAttribute("aria-label"),
+    "Quitar medición 1: Distancia · 40 mm (dx 40 × dy 0 × dz 0)",
+  );
+  assert.equal(
+    removeAngle.getAttribute("aria-label"),
+    "Quitar medición 2: Ángulo entre caras · 90.0° (2 caras)",
+  );
+  assert.equal(
+    removeParallel.getAttribute("aria-label"),
+    "Quitar medición 3: Caras paralelas · 12 mm (separación)",
+  );
+});
+
+test("i18n.js translates stage drop overlay copy", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const stdTitle = createElement("p", {}, ["Drop anywhere on the 3D stage"]);
+  const stdSub = createElement("p", {}, ["Open a .CATPart, .CATProduct, or .zip file."]);
+  const missingTitle = createElement("p", {}, ["Drop to add missing parts to this assembly"]);
+  const missingSub = createElement("p", {}, ["Drop missing .CATPart files or a .zip to add them to this assembly."]);
+
+  for (const el of [stdTitle, stdSub, missingTitle, missingSub]) {
+    root.appendChild(el);
+  }
+  runI18n();
+
+  assert.equal(stdTitle.firstChild.nodeValue, "Suelta en cualquier lugar del visor 3D");
+  assert.equal(stdSub.firstChild.nodeValue, "Abre un archivo .CATPart, .CATProduct o .zip.");
+  assert.equal(missingTitle.firstChild.nodeValue, "Suelta para agregar las piezas faltantes a este ensamble");
+  assert.equal(
+    missingSub.firstChild.nodeValue,
+    "Suelta los archivos .CATPart faltantes o un .zip para agregarlos a este ensamble.",
   );
 });
