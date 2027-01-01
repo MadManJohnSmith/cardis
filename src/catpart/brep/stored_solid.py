@@ -36,7 +36,12 @@ import types
 from collections.abc import Callable, Iterator, Sequence
 
 from catpart.brep import exact_solid, framed_sweeps, spline_geometry
-from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
+from catpart.brep.exact_types import (
+    MAX_CHORD_VOLUME_TOL_REL,
+    ExactStepExport,
+    FaceGroup,
+    FaceSurface,
+)
 from catpart.brep.step_entities import StepEntityArena
 from catpart.brep.stored_profiles import (
     StoredCurve,
@@ -2177,9 +2182,12 @@ def _volume_tolerance(
     solid = types.SimpleNamespace(outer=shell, voids=())
     known = exact_solid._chord_volume_tolerance([solid], points, surfaces)
     if missed == 0.0 or volume <= 0.0:
-        return known
+        return min(MAX_CHORD_VOLUME_TOL_REL, known)
     # At its floor, the first number says nothing about the other faces.
-    return max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * missed / volume)
+    return min(
+        MAX_CHORD_VOLUME_TOL_REL,
+        max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * missed / volume),
+    )
 
 
 def stored_solid_step(
