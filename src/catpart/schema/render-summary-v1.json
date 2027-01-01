@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/render-summary-v1.json",
+  "title": "cardis render output, schema v1",
+  "description": "Version-1 summary emitted by `cardis render <file>` on success alongside the rendered RGBA PNG image. Evolution is additive within a schema version: consumers must ignore properties they do not know.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this schema. Bumped only by a breaking output change."
+    },
+    "schema": {
+      "const": "render-summary-v1",
+      "description": "Schema identifier for render summaries."
+    },
+    "format": {
+      "const": "png",
+      "description": "Output raster image format."
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096,
+      "description": "Rendered image width in pixels."
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096,
+      "description": "Rendered image height in pixels."
+    },
+    "projection": {
+      "type": "string",
+      "enum": ["perspective", "ortho"],
+      "description": "Camera projection mode."
+    },
+    "view": {
+      "type": ["string", "null"],
+      "enum": ["iso", "front", "back", "top", "bottom", "left", "right", null],
+      "description": "Named CATIA view preset used, or null when custom camera vectors were supplied."
+    },
+    "camera_direction": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3,
+      "description": "Unit direction vector from model center toward the camera in CATIA axes."
+    },
+    "camera_up": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3,
+      "description": "Orthonormalized screen-up unit vector in CATIA axes."
+    },
+    "background": {
+      "type": ["string", "null"],
+      "pattern": "^#[0-9a-f]{6}$",
+      "description": "Resolved 6-digit hex background color, or null when transparent (--no-background)."
+    },
+    "transparent": {
+      "type": "boolean",
+      "description": "True when --no-background produced a transparent RGBA PNG (alpha = 0 on background pixels)."
+    },
+    "render_mode": {
+      "type": "string",
+      "enum": ["triangles", "points", "empty"],
+      "description": "Rasterization mode: triangles (shaded Z-buffer), points (vertices-only fallback), or empty (background-only fallback)."
+    },
+    "vertex_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of decoded vertices passed to the rasterizer."
+    },
+    "triangle_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of decoded triangles passed to the rasterizer."
+    },
+    "bounding_box": {
+      "type": ["object", "null"],
+      "properties": {
+        "min": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "max": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": ["min", "max"],
+      "additionalProperties": true,
+      "description": "3D bounding box of decoded vertices, or null when empty."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "class": {
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["class", "detail"],
+        "additionalProperties": true
+      },
+      "description": "Decode and render warnings (e.g. no-facet-records, empty-mesh)."
+    }
+  },
+  "required": [
+    "schema_version",
+    "schema",
+    "format",
+    "width",
+    "height",
+    "projection",
+    "view",
+    "camera_direction",
+    "camera_up",
+    "background",
+    "transparent",
+    "render_mode",
+    "vertex_count",
+    "triangle_count",
+    "bounding_box",
+    "warnings"
+  ],
+  "additionalProperties": true
+}

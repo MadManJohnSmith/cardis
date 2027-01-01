@@ -5,10 +5,10 @@
 #
 #   git config core.hooksPath scripts/hooks
 #
-# scripts/check.sh and CI stay the authority. ruff, rustfmt and the binary guard
-# read staged blobs; the other checks (notes, triage, pkg sync, site chrome,
-# evidence data) read the working tree, so stage the full change before
-# committing.
+# scripts/check.sh and CI stay the authority. ruff, rustfmt, node --check,
+# eslint and the binary guard read staged blobs; the other checks (notes,
+# triage, pkg sync, site chrome, evidence data) read the working tree, so stage
+# the full change before committing.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=ACMR -z)
@@ -42,11 +42,15 @@ if [ -z "$guard_py" ]; then
 fi
 run "binary guard" "$guard_py" scripts/agents/check_catia_binaries.py --staged
 
-py=() rs=() notes=() evidence=0 triage=0 pkg_sync=0 site_chrome=0 evidence_data=0
+py=() rs=() js=() notes=() evidence=0 triage=0 pkg_sync=0 site_chrome=0 evidence_data=0
 for f in "${files[@]}"; do
   case "$f" in
     *.py) py+=("$f") ;;
     port/*.rs) rs+=("$f") ;;
+  esac
+  case "$f" in
+    port/pkg/* | site/viewer/pkg/* | site/viewer/three.module.min.js) ;;
+    *.js | *.mjs) js+=("$f") ;;
   esac
   case "$f" in
     docs/evidence/*/*) ;;
@@ -63,7 +67,7 @@ for f in "${touched[@]}"; do
     site/*.html | site/*/*.html | site/sitemap.xml | site/robots.txt | scripts/site_chrome.py) site_chrome=1 ;;
   esac
 done
-[ $((${#py[@]} + ${#rs[@]} + evidence + triage + pkg_sync + site_chrome + evidence_data)) -gt 0 ] || finish
+[ $((${#py[@]} + ${#rs[@]} + ${#js[@]} + evidence + triage + pkg_sync + site_chrome + evidence_data)) -gt 0 ] || finish
 
 # This checkout's environment, else the main checkout's (worktrees have none).
 bin=""
@@ -84,6 +88,25 @@ if [ ${#rs[@]} -gt 0 ] && ! command -v rustfmt >/dev/null 2>&1; then
   echo "pre-commit: FAIL: rustfmt not found on PATH." >&2
   echo "            Install rustup, then run 'rustup toolchain install' inside port/ (port/rust-toolchain.toml)." >&2
   exit 1
+fi
+
+eslint_bin=""
+if [ ${#js[@]} -gt 0 ]; then
+  if ! command -v node >/dev/null 2>&1; then
+    [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
+    echo "pre-commit: FAIL: node not found on PATH." >&2
+    echo "            Install Node 22+ to run JS syntax and ESLint checks." >&2
+    exit 1
+  fi
+  for d in node_modules/.bin "$(dirname "$common")/node_modules/.bin"; do
+    [ -x "$d/eslint" ] && { eslint_bin="$d/eslint"; break; }
+  done
+  [ -n "$eslint_bin" ] || {
+    [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
+    echo "pre-commit: FAIL: no node_modules/.bin/eslint here or in the main checkout." >&2
+    echo "            Run 'npm ci' to install the pinned JS linter." >&2
+    exit 1
+  }
 fi
 
 if [ $((site_chrome + evidence_data)) -gt 0 ] && ! command -v python3 >/dev/null 2>&1; then
@@ -115,8 +138,35 @@ fmt_staged_rust() {
   done
   return $bad
 }
+check_staged_js_syntax() {
+  local f input_type out bad=0
+  for f in "${js[@]}"; do
+    input_type="module"
+    case "$f" in
+      site/viewer/i18n.js) input_type="commonjs" ;;
+      site/*/*) ;;
+      site/*.js) input_type="commonjs" ;;
+    esac
+    if ! out=$(node --check "--input-type=$input_type" < <(git show ":$f") 2>&1); then
+      printf 'node --check: %s\n' "$f"
+      [ -z "$out" ] || printf '%s\n' "$out"
+      bad=1
+    fi
+  done
+  return $bad
+}
+lint_staged_js() {
+  local f bad=0
+  for f in "${js[@]}"; do
+    # Not a pipe: avoid SIGPIPE if eslint stops reading early.
+    "$eslint_bin" --max-warnings 0 --stdin --stdin-filename "$f" < <(git show ":$f") || bad=1
+  done
+  return $bad
+}
 [ ${#py[@]} -eq 0 ] || run "ruff" lint_staged
 [ ${#rs[@]} -eq 0 ] || run "rustfmt" fmt_staged_rust
+[ ${#js[@]} -eq 0 ] || run "js syntax" check_staged_js_syntax
+[ ${#js[@]} -eq 0 ] || run "eslint" lint_staged_js
 # git exports these to hooks; a check that runs git itself must not inherit them.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
 [ ${#notes[@]} -eq 0 ] || run "note figures" "$bin/python" scripts/agents/check_note_figures.py --in-scope "${notes[@]}"
