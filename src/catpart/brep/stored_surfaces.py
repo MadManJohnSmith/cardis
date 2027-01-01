@@ -743,6 +743,91 @@ def _join_tips(
     return tuple(joined)
 
 
+#: How far two stored cylinders may be apart and still be one surface: room for
+#: the rounding of the two records, far under the metric tolerance.
+SAME_CYLINDER_MM = 1e-6
+SAME_AXIS_SINE = 1e-7
+
+
+def _same_cylinder(first: FaceSurface, second: FaceSurface) -> bool:
+    """Whether two stored cylinders are one surface with two origins."""
+    if not all(
+        surface.curve_confirmed and surface.entity == "CYLINDRICAL_SURFACE"
+        for surface in (first, second)
+    ) or first.same_sense != second.same_sense:
+        return False
+    axis, other = first.params["axis"], second.params["axis"]
+    if math.hypot(*sf._cross(axis, other)) > SAME_AXIS_SINE:
+        return False
+    step = sf._sub(second.params["origin"], first.params["origin"])
+    return (
+        abs(first.params["radius"] - second.params["radius"]) <= SAME_CYLINDER_MM
+        and math.hypot(*sf._cross(step, axis)) <= SAME_CYLINDER_MM
+    )
+
+
+def join_same_cylinders(
+    groups: Sequence[FaceGroup], fitted: dict[Any, FaceSurface | None]
+) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
+    """Adjacent faces on one stored cylinder, as one face.
+
+    A face with a stored surface skips the co-surface merge of the fit ladder.
+    The edge between two faces on one surface has no surface pair to cross, so
+    the writer cannot make its curve.  The third value is how many faces went
+    into a neighbour; the first face of each set keeps its key and surface.
+    """
+    keys = [(group.face_id, group.component_id) for group in groups]
+    surfaces = [fitted.get(key) for key in keys]
+    root = list(range(len(groups)))
+
+    def find(index: int) -> int:
+        while root[index] != index:
+            index = root[index]
+        return index
+
+    for left, neighbours in sf._group_adjacency(list(groups)).items():
+        for right in neighbours:
+            first, second = surfaces[left], surfaces[right]
+            if (
+                left < right
+                and first is not None
+                and second is not None
+                and groups[left].rgb == groups[right].rgb
+                and _same_cylinder(first, second)
+            ):
+                low, high = sorted((find(left), find(right)))
+                root[high] = low
+    members: dict[int, list[int]] = {}
+    for index in range(len(groups)):
+        members.setdefault(find(index), []).append(index)
+    joined = len(groups) - len(members)
+    if not joined:
+        return tuple(groups), fitted, 0
+    out: list[FaceGroup] = []
+    merged = dict(fitted)
+    for first, indices in members.items():
+        if len(indices) == 1:
+            out.append(groups[first])
+            continue
+        out.append(
+            dataclasses.replace(
+                groups[first],
+                triangles=tuple(
+                    triangle for i in indices for triangle in groups[i].triangles
+                ),
+                provenance="record-merged",
+            )
+        )
+        merged[keys[first]] = dataclasses.replace(
+            surfaces[first],
+            rms_mm=max(surfaces[i].rms_mm for i in indices),
+            max_mm=max(surfaces[i].max_mm for i in indices),
+        )
+        for i in indices[1:]:
+            del merged[keys[i]]
+    return tuple(out), merged, joined
+
+
 def _accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
     """Whether ``func`` accepts keyword argument ``name`` (explicitly or via **kwargs)."""
     try:
