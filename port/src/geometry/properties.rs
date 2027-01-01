@@ -17,7 +17,6 @@
 //! Rust IEEE-754 rounding matches Python bit-for-bit.
 #![allow(clippy::suboptimal_flops)]
 
-use crate::sort::SharedSort;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
