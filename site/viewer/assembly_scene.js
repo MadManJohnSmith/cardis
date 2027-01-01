@@ -480,6 +480,79 @@ export class GeometryPool {
 // --- 4. BufferGeometry and Curve Builder Utilities ----------------------------
 
 /**
+ * Computes area-weighted smooth vertex normals directly from vertex positions
+ * and triangle indices using typed-array indexing, matching Three.js
+ * BufferGeometry.prototype.computeVertexNormals() semantics without per-vertex
+ * Vector3 or BufferAttribute dispatch overhead.
+ *
+ * @param {Float32Array|number[]} positions
+ * @param {Uint32Array|number[]} triangles
+ * @returns {Float32Array}
+ */
+export function computeVertexNormals(positions, triangles) {
+  const vertexCount = (positions.length / 3) | 0;
+  const normals = new Float32Array(vertexCount * 3);
+  const indexCount = ((triangles.length / 3) | 0) * 3;
+
+  for (let i = 0; i < indexCount; i += 3) {
+    const a3 = triangles[i] * 3;
+    const b3 = triangles[i + 1] * 3;
+    const c3 = triangles[i + 2] * 3;
+
+    const ax = positions[a3];
+    const ay = positions[a3 + 1];
+    const az = positions[a3 + 2];
+
+    const bx = positions[b3];
+    const by = positions[b3 + 1];
+    const bz = positions[b3 + 2];
+
+    const cx = positions[c3];
+    const cy = positions[c3 + 1];
+    const cz = positions[c3 + 2];
+
+    const cbx = cx - bx;
+    const cby = cy - by;
+    const cbz = cz - bz;
+
+    const abx = ax - bx;
+    const aby = ay - by;
+    const abz = az - bz;
+
+    const nx = cby * abz - cbz * aby;
+    const ny = cbz * abx - cbx * abz;
+    const nz = cbx * aby - cby * abx;
+
+    normals[a3] += nx;
+    normals[a3 + 1] += ny;
+    normals[a3 + 2] += nz;
+
+    normals[b3] += nx;
+    normals[b3 + 1] += ny;
+    normals[b3 + 2] += nz;
+
+    normals[c3] += nx;
+    normals[c3 + 1] += ny;
+    normals[c3 + 2] += nz;
+  }
+
+  for (let i = 0, len = normals.length; i < len; i += 3) {
+    const nx = normals[i];
+    const ny = normals[i + 1];
+    const nz = normals[i + 2];
+    const lenSq = nx * nx + ny * ny + nz * nz;
+    if (lenSq > 0) {
+      const invLen = 1 / Math.sqrt(lenSq);
+      normals[i] = nx * invLen;
+      normals[i + 1] = ny * invLen;
+      normals[i + 2] = nz * invLen;
+    }
+  }
+
+  return normals;
+}
+
+/**
  * Builds a THREE.BufferGeometry from decoded vertex coordinates and triangle indices.
  * Computes vertex normals automatically. Optionally attaches per-triangle native
  * CATIA RGB colors (Uint8Array, 3 bytes per triangle).
@@ -495,16 +568,13 @@ export function buildBufferGeometry(vertices, triangles, triColors = null) {
   const useColors = !!(triColors && triColors.length >= triCount * 3 && triCount > 0);
 
   if (!useColors) {
-    const vAttr = vertices instanceof Float32Array
-      ? new THREE.BufferAttribute(vertices, 3)
-      : new THREE.BufferAttribute(new Float32Array(vertices), 3);
-    const iAttr = triangles instanceof Uint32Array
-      ? new THREE.BufferAttribute(triangles, 1)
-      : new THREE.BufferAttribute(new Uint32Array(triangles), 1);
+    const posArray = vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
+    const idxArray = triangles instanceof Uint32Array ? triangles : new Uint32Array(triangles);
+    const normals = computeVertexNormals(posArray, idxArray);
 
-    geometry.setAttribute("position", vAttr);
-    geometry.setIndex(iAttr);
-    geometry.computeVertexNormals();
+    geometry.setAttribute("position", new THREE.BufferAttribute(posArray, 3));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    geometry.setIndex(new THREE.BufferAttribute(idxArray, 1));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     return geometry;
@@ -535,10 +605,13 @@ export function buildBufferGeometry(vertices, triangles, triColors = null) {
     }
   }
 
-  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(outPos), 3));
+  const posArray = new Float32Array(outPos);
+  const normals = computeVertexNormals(posArray, outIdx);
+
+  geometry.setAttribute("position", new THREE.BufferAttribute(posArray, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(outCol), 3));
   geometry.setIndex(new THREE.BufferAttribute(outIdx, 1));
-  geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
