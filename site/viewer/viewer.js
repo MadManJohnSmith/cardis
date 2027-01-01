@@ -72,6 +72,7 @@ import {
 } from "./mass_properties.js";
 import {
   PARALLEL_TOLERANCE_DEG,
+  computeCircleFrom3Points,
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
@@ -4746,7 +4747,8 @@ var measureMode = "distance";
 var measureEntries = [];
 var measureNextId = 1;
 var activeMeasureId = null;
-var pendingPick = null;
+var pendingPicks = [];
+var pendingHasPreview = false;
 var pendingGroup = null;
 var hoverReticle = null;
 
@@ -4795,7 +4797,8 @@ function setMeasureStatus(text, isWarn = false) {
 }
 
 function clearPendingPick() {
-  pendingPick = null;
+  pendingPicks = [];
+  pendingHasPreview = false;
   if (pendingGroup) {
     scene.remove(pendingGroup);
     disposeObject3D(pendingGroup);
@@ -4844,10 +4847,16 @@ function ensureHoverReticle() {
 }
 
 function hideHoverReticle() {
+  let changed = false;
   if (hoverReticle && hoverReticle.visible) {
     hoverReticle.visible = false;
-    requestRender();
+    changed = true;
   }
+  if (pendingHasPreview) {
+    drawPendingPick();
+    changed = false;
+  }
+  if (changed) requestRender();
 }
 
 function raycastMeasureTarget(ev) {
@@ -4896,7 +4905,14 @@ function updateHoverReticle(ev) {
   const scale = Math.max(distToCam * 0.015, Math.max(currentFit().radius, 1e-6) * 0.01);
   reticle.scale.setScalar(scale);
   reticle.visible = true;
-  requestRender();
+  if (
+    (measureMode === "radius" && pendingPicks.length === 2) ||
+    (measureMode === "hole_distance" && (pendingPicks.length === 2 || pendingPicks.length === 5))
+  ) {
+    drawPendingPick(hit.point);
+  } else {
+    requestRender();
+  }
 }
 
 function addMarkerDot(group, point, radius, color) {
@@ -4921,21 +4937,177 @@ function addOverlayLine(group, points, color, opacity = 1) {
   group.add(line);
 }
 
-function drawPendingPick() {
+function circlePlaneBasis(normal) {
+  const n = normal.clone().normalize();
+  const ref = Math.abs(n.dot(RETICLE_Z)) < 0.9 ? RETICLE_Z : RETICLE_X;
+  const u = new THREE.Vector3().crossVectors(ref, n).normalize();
+  const v = new THREE.Vector3().crossVectors(n, u).normalize();
+  return { u, v };
+}
+
+function addCircleRing(group, center, radius, normal, color, opacity = 1, segments = 64) {
+  const { u, v } = circlePlaneBasis(normal);
+  const pts = [];
+  for (let i = 0; i < segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    pts.push(
+      center
+        .clone()
+        .addScaledVector(u, Math.cos(a) * radius)
+        .addScaledVector(v, Math.sin(a) * radius),
+    );
+  }
+  const mat = new THREE.LineBasicMaterial({
+    color,
+    depthTest: false,
+    transparent: opacity < 1,
+    opacity,
+  });
+  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), mat);
+  ring.renderOrder = 10;
+  group.add(ring);
+}
+
+function addCenterCrosshair(group, center, normal, armLen, dotR, color, opacity = 1) {
+  const { u, v } = circlePlaneBasis(normal);
+  const pts = [
+    center.clone().addScaledVector(u, -armLen),
+    center.clone().addScaledVector(u, armLen),
+    center.clone().addScaledVector(v, -armLen),
+    center.clone().addScaledVector(v, armLen),
+  ];
+  const mat = new THREE.LineBasicMaterial({
+    color,
+    depthTest: false,
+    transparent: opacity < 1,
+    opacity,
+  });
+  const cross = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), mat);
+  cross.renderOrder = 11;
+  group.add(cross);
+  addMarkerDot(group, center, dotR * 0.7, color);
+}
+
+function addCircleOverlay(group, circle, points, fitR, dotR, color, { opacity = 1, showRadiusLine = true } = {}) {
+  for (const pt of points) {
+    addMarkerDot(group, pt, dotR, color);
+  }
+  addCircleRing(group, circle.center, circle.radius, circle.normal, color, opacity);
+  const armLen = Math.max(fitR * 0.025, Math.min(circle.radius * 0.22, fitR * 0.06));
+  addCenterCrosshair(group, circle.center, circle.normal, armLen, dotR, color, opacity);
+  if (showRadiusLine && points.length > 0) {
+    addOverlayLine(group, [circle.center, points[0]], color, Math.min(opacity, 0.75));
+  }
+}
+
+function drawPendingPick(previewPoint = null) {
   if (pendingGroup) {
     scene.remove(pendingGroup);
     disposeObject3D(pendingGroup);
     pendingGroup = null;
   }
-  if (!pendingPick) return;
+  pendingHasPreview = false;
+  if (pendingPicks.length === 0) {
+    requestRender();
+    return;
+  }
   const g = new THREE.Group();
   const fitR = Math.max(currentFit().radius, 1e-6);
   const dotR = fitR * 0.012;
-  addMarkerDot(g, pendingPick.point, dotR, MEASURE_COLOR);
-  if ((measureMode === "angle" || measureMode === "parallel") && pendingPick.normal) {
-    const tip = pendingPick.point.clone().addScaledVector(pendingPick.normal, fitR * 0.08);
-    addOverlayLine(g, [pendingPick.point, tip], MEASURE_COLOR);
+
+  for (const pick of pendingPicks) {
+    addMarkerDot(g, pick.point, dotR, MEASURE_COLOR);
   }
+
+  if ((measureMode === "angle" || measureMode === "parallel") && pendingPicks[0].normal) {
+    const tip = pendingPicks[0].point.clone().addScaledVector(pendingPicks[0].normal, fitR * 0.08);
+    addOverlayLine(g, [pendingPicks[0].point, tip], MEASURE_COLOR);
+  } else if (measureMode === "radius") {
+    if (pendingPicks.length === 2) {
+      addOverlayLine(g, [pendingPicks[0].point, pendingPicks[1].point], MEASURE_COLOR, 0.45);
+      if (previewPoint) {
+        const preview = computeCircleFrom3Points(
+          pendingPicks[0].point,
+          pendingPicks[1].point,
+          previewPoint,
+        );
+        if (preview.valid) {
+          addCircleOverlay(
+            g,
+            preview,
+            [],
+            fitR,
+            dotR * 0.85,
+            MEASURE_COLOR,
+            { opacity: 0.55, showRadiusLine: false },
+          );
+          addOverlayLine(g, [preview.center, previewPoint], MEASURE_COLOR, 0.45);
+          pendingHasPreview = true;
+        }
+      }
+    }
+  } else if (measureMode === "hole_distance") {
+    if (pendingPicks.length === 2) {
+      addOverlayLine(g, [pendingPicks[0].point, pendingPicks[1].point], MEASURE_COLOR, 0.45);
+      if (previewPoint) {
+        const preview1 = computeCircleFrom3Points(
+          pendingPicks[0].point,
+          pendingPicks[1].point,
+          previewPoint,
+        );
+        if (preview1.valid) {
+          addCircleOverlay(
+            g,
+            preview1,
+            [],
+            fitR,
+            dotR * 0.85,
+            MEASURE_COLOR,
+            { opacity: 0.55, showRadiusLine: false },
+          );
+          pendingHasPreview = true;
+        }
+      }
+    } else if (pendingPicks.length >= 3) {
+      const circle1 = computeCircleFrom3Points(
+        pendingPicks[0].point,
+        pendingPicks[1].point,
+        pendingPicks[2].point,
+      );
+      if (circle1.valid) {
+        addCircleOverlay(g, circle1, [], fitR, dotR, MEASURE_COLOR, {
+          opacity: 0.9,
+          showRadiusLine: false,
+        });
+      }
+      if (pendingPicks.length === 5) {
+        addOverlayLine(g, [pendingPicks[3].point, pendingPicks[4].point], MEASURE_COLOR, 0.45);
+        if (previewPoint) {
+          const preview2 = computeCircleFrom3Points(
+            pendingPicks[3].point,
+            pendingPicks[4].point,
+            previewPoint,
+          );
+          if (preview2.valid) {
+            addCircleOverlay(
+              g,
+              preview2,
+              [],
+              fitR,
+              dotR * 0.85,
+              MEASURE_COLOR,
+              { opacity: 0.55, showRadiusLine: false },
+            );
+            if (circle1.valid) {
+              addOverlayLine(g, [circle1.center, preview2.center], MEASURE_COLOR, 0.55);
+            }
+            pendingHasPreview = true;
+          }
+        }
+      }
+    }
+  }
+
   scene.add(g);
   pendingGroup = g;
   requestRender();
@@ -5089,6 +5261,38 @@ function buildEntryOverlay(entry, isActive) {
       addOverlayLine(g, [entry.projectedPoint, entry.p2], color, 0.45);
     }
     labelPos = new THREE.Vector3().addVectors(entry.p1, entry.projectedPoint).multiplyScalar(0.5);
+  } else if (entry.type === "radius") {
+    addCircleOverlay(
+      g,
+      { center: entry.center, radius: entry.radiusMm, normal: entry.normal },
+      entry.points || [],
+      fitR,
+      dotR,
+      color,
+      { opacity: 1, showRadiusLine: true },
+    );
+    labelPos = entry.center.clone();
+  } else if (entry.type === "hole_distance") {
+    addCircleOverlay(
+      g,
+      { center: entry.circle1.center, radius: entry.circle1.radiusMm, normal: entry.circle1.normal },
+      entry.circle1.points || [],
+      fitR,
+      dotR,
+      color,
+      { opacity: 0.9, showRadiusLine: false },
+    );
+    addCircleOverlay(
+      g,
+      { center: entry.circle2.center, radius: entry.circle2.radiusMm, normal: entry.circle2.normal },
+      entry.circle2.points || [],
+      fitR,
+      dotR,
+      color,
+      { opacity: 0.9, showRadiusLine: false },
+    );
+    addOverlayLine(g, [entry.circle1.center, entry.circle2.center], color);
+    labelPos = new THREE.Vector3().addVectors(entry.circle1.center, entry.circle2.center).multiplyScalar(0.5);
   }
 
   if (labelPos) {
@@ -5219,7 +5423,7 @@ function setMeasureUnit(nextUnit) {
   updateSizeReadout();
   syncBoundingBoxOverlay();
   renderMeasureList();
-  if (measuring && activeMeasureId !== null && !pendingPick) {
+  if (measuring && activeMeasureId !== null && pendingPicks.length === 0) {
     const active = measureEntries.find((e) => e.id === activeMeasureId);
     if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit), false);
   }
@@ -5255,16 +5459,120 @@ function measureAt(ev) {
     return;
   }
 
-  if (!pendingPick) {
-    pendingPick = { point, normal };
+  const isExploded = viewerState.mode === "assembly" && assemblyScene.explodedScale > 0;
+
+  if (measureMode === "radius") {
+    if (pendingPicks.length < 2) {
+      pendingPicks.push({ point, normal });
+      drawPendingPick();
+      setMeasureStatus(measurePrompt("radius", pendingPicks.length), false);
+      return;
+    }
+    const p1 = pendingPicks[0].point;
+    const p2 = pendingPicks[1].point;
+    const fit = computeCircleFrom3Points(p1, p2, point);
+    clearPendingPick();
+    if (!fit.valid) {
+      setMeasureStatus(fit.message, true);
+      return;
+    }
+    appendMeasurement({
+      type: "radius",
+      points: [p1, p2, point],
+      center: fit.center,
+      centerMm: { x: fit.center.x, y: fit.center.y, z: fit.center.z },
+      normal: fit.normal,
+      radiusMm: fit.radius,
+      diameterMm: fit.diameter,
+      arcSpanDeg: fit.arcSpanDeg,
+      exploded: isExploded,
+    });
+    return;
+  }
+
+  if (measureMode === "hole_distance") {
+    if (pendingPicks.length < 2) {
+      pendingPicks.push({ point, normal });
+      drawPendingPick();
+      setMeasureStatus(measurePrompt("hole_distance", pendingPicks.length), false);
+      return;
+    }
+    if (pendingPicks.length === 2) {
+      const fit1 = computeCircleFrom3Points(
+        pendingPicks[0].point,
+        pendingPicks[1].point,
+        point,
+      );
+      if (!fit1.valid) {
+        clearPendingPick();
+        setMeasureStatus(fit1.message, true);
+        return;
+      }
+      pendingPicks.push({ point, normal });
+      drawPendingPick();
+      setMeasureStatus(measurePrompt("hole_distance", 3), false);
+      return;
+    }
+    if (pendingPicks.length < 5) {
+      pendingPicks.push({ point, normal });
+      drawPendingPick();
+      setMeasureStatus(measurePrompt("hole_distance", pendingPicks.length), false);
+      return;
+    }
+    const fit2 = computeCircleFrom3Points(
+      pendingPicks[3].point,
+      pendingPicks[4].point,
+      point,
+    );
+    if (!fit2.valid) {
+      pendingPicks = pendingPicks.slice(0, 3);
+      drawPendingPick();
+      setMeasureStatus(fit2.message, true);
+      return;
+    }
+    const c1Pts = [pendingPicks[0].point, pendingPicks[1].point, pendingPicks[2].point];
+    const c2Pts = [pendingPicks[3].point, pendingPicks[4].point, point];
+    const fit1 = computeCircleFrom3Points(c1Pts[0], c1Pts[1], c1Pts[2]);
+    clearPendingPick();
+    if (!fit1.valid) {
+      setMeasureStatus(fit1.message, true);
+      return;
+    }
+    const { distance, dx, dy, dz } = computeDistance(fit1.center, fit2.center);
+    appendMeasurement({
+      type: "hole_distance",
+      circle1: {
+        points: c1Pts,
+        center: fit1.center,
+        normal: fit1.normal,
+        radiusMm: fit1.radius,
+        diameterMm: fit1.diameter,
+      },
+      circle2: {
+        points: c2Pts,
+        center: fit2.center,
+        normal: fit2.normal,
+        radiusMm: fit2.radius,
+        diameterMm: fit2.diameter,
+      },
+      distanceMm: distance,
+      dxMm: dx,
+      dyMm: dy,
+      dzMm: dz,
+      exploded: isExploded,
+    });
+    return;
+  }
+
+  if (pendingPicks.length === 0) {
+    pendingPicks.push({ point, normal });
     drawPendingPick();
     setMeasureStatus(measurePrompt(measureMode, 1), false);
     return;
   }
 
-  const first = pendingPick;
+  const first = pendingPicks[0];
   clearPendingPick();
-  const isExploded = viewerState.mode === "assembly" && assemblyScene.explodedScale > 0;
 
   if (measureMode === "distance") {
     const { distance, dx, dy, dz } = computeDistance(first.point, point);
@@ -5756,6 +6064,12 @@ document.addEventListener("keydown", (ev) => {
   }
   if (isAnyModalOpen()) return;
   if (exportDialog && exportDialog.isOpen()) return;
+  if (ev.key === "Escape" && measuring && pendingPicks.length > 0) {
+    clearPendingPick();
+    setMeasureStatus(measurePrompt(measureMode, 0), false);
+    ev.preventDefault();
+    return;
+  }
   const action = resolveShortcutAction(ev, shortcutMode, {
     canvas: els.canvas,
     stage: stageEl,

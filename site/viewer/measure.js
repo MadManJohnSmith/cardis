@@ -10,7 +10,16 @@
 
 import * as THREE from "./three.module.min.js";
 
-export const MEASURE_MODES = ["distance", "angle", "parallel"];
+export const MEASURE_MODES = [
+  "distance",
+  "angle",
+  "parallel",
+  "radius",
+  "hole_distance",
+];
+
+export const CIRCLE_MIN_SEPARATION_MM = 1e-4;
+export const CIRCLE_MIN_ANGLE_DEG = 1.0;
 
 export const UNITS = {
   mm: { id: "mm", label: "mm", factorFromMm: 1 },
@@ -144,6 +153,122 @@ export function computeParallelClearance(
   };
 }
 
+function toVec3(p) {
+  if (
+    !p ||
+    !Number.isFinite(p.x) ||
+    !Number.isFinite(p.y) ||
+    !Number.isFinite(p.z)
+  ) {
+    return null;
+  }
+  return new THREE.Vector3(p.x, p.y, p.z);
+}
+
+/**
+ * Fit a 3D circle through three points (in assumed mm) using the exact
+ * circumcircle in the plane spanned by (p1, p2, p3).
+ *
+ * Rejects duplicate/coincident points and collinear or nearly-collinear
+ * triples using configurable thresholds (`minSeparation`, `minAngleDeg`,
+ * `minArea`), returning `{ valid: false, reason, message }`.
+ */
+export function computeCircleFrom3Points(p1, p2, p3, options = {}) {
+  const v1 = toVec3(p1);
+  const v2 = toVec3(p2);
+  const v3 = toVec3(p3);
+  if (!v1 || !v2 || !v3) {
+    return {
+      valid: false,
+      reason: "invalid",
+      message: "Invalid pick coordinates. Pick three points along the arc or hole rim.",
+    };
+  }
+
+  const minSeparation =
+    Number.isFinite(options.minSeparation) && options.minSeparation > 0
+      ? options.minSeparation
+      : CIRCLE_MIN_SEPARATION_MM;
+  const minAngleDeg =
+    Number.isFinite(options.minAngleDeg) && options.minAngleDeg >= 0
+      ? options.minAngleDeg
+      : CIRCLE_MIN_ANGLE_DEG;
+  const minArea =
+    Number.isFinite(options.minArea) && options.minArea > 0
+      ? options.minArea
+      : 0;
+
+  const a = new THREE.Vector3().subVectors(v2, v1);
+  const b = new THREE.Vector3().subVectors(v3, v1);
+  const c = new THREE.Vector3().subVectors(v3, v2);
+  const lenA = a.length();
+  const lenB = b.length();
+  const lenC = c.length();
+
+  if (lenA < minSeparation || lenB < minSeparation || lenC < minSeparation) {
+    return {
+      valid: false,
+      reason: "duplicate",
+      message: "Points are too close or duplicate. Pick three distinct points along the arc.",
+    };
+  }
+
+  const cross = new THREE.Vector3().crossVectors(a, b);
+  const crossLen = cross.length();
+  const area = 0.5 * crossLen;
+  const minPair = Math.min(lenA * lenB, lenA * lenC, lenB * lenC);
+  const sinAngle = minPair > 0 ? crossLen / minPair : 0;
+  const minSin = Math.sin((minAngleDeg * Math.PI) / 180);
+
+  if (
+    !Number.isFinite(crossLen) ||
+    crossLen < 1e-12 ||
+    sinAngle < minSin ||
+    (minArea > 0 && area < minArea)
+  ) {
+    return {
+      valid: false,
+      reason: "collinear",
+      message: "Points are collinear or nearly straight. Pick three curved points along the arc.",
+    };
+  }
+
+  const crossSq = crossLen * crossLen;
+  const term1 = new THREE.Vector3().crossVectors(cross, a).multiplyScalar(lenB * lenB);
+  const term2 = new THREE.Vector3().crossVectors(b, cross).multiplyScalar(lenA * lenA);
+  const offset = term1.add(term2).divideScalar(2 * crossSq);
+
+  const radius = offset.length();
+  if (!Number.isFinite(radius) || radius <= 0) {
+    return {
+      valid: false,
+      reason: "collinear",
+      message: "Points are collinear or nearly straight. Pick three curved points along the arc.",
+    };
+  }
+
+  const center = v1.clone().add(offset);
+  const normal = cross.clone().divideScalar(crossLen);
+  const uAxis = v1.clone().sub(center).divideScalar(radius);
+  const vAxis = new THREE.Vector3().crossVectors(normal, uAxis).normalize();
+
+  const rel3 = v3.clone().sub(center);
+  let ang3 = Math.atan2(rel3.dot(vAxis), rel3.dot(uAxis));
+  if (ang3 < 0) ang3 += Math.PI * 2;
+  const arcSpanDeg = ang3 * (180 / Math.PI);
+
+  return {
+    valid: true,
+    center,
+    radius,
+    diameter: radius * 2,
+    normal,
+    arcSpanDeg,
+    uAxis,
+    vAxis,
+  };
+}
+
 /**
  * Compact on-canvas badge label for a stored measurement record.
  */
@@ -157,6 +282,12 @@ export function formatMeasurementBadge(entry, unit = "mm") {
     return formatAngle(entry.angleDeg);
   }
   if (entry.type === "parallel") {
+    return formatLength(entry.distanceMm, u);
+  }
+  if (entry.type === "radius") {
+    return `R ${formatLength(entry.radiusMm, u)}`;
+  }
+  if (entry.type === "hole_distance") {
     return formatLength(entry.distanceMm, u);
   }
   return "";
@@ -181,6 +312,28 @@ export function formatMeasurementRow(entry, unit = "mm") {
   if (entry.type === "parallel") {
     const dist = formatLength(entry.distanceMm, u);
     return `Parallel faces · ${dist} (clearance)${warn}`;
+  }
+  if (entry.type === "radius") {
+    const r = formatLength(entry.radiusMm, u);
+    const d = formatLength(
+      Number.isFinite(entry.diameterMm) ? entry.diameterMm : entry.radiusMm * 2,
+      u,
+    );
+    const c = entry.centerMm || entry.center;
+    if (c && Number.isFinite(c.x) && Number.isFinite(c.y) && Number.isFinite(c.z)) {
+      const cx = formatNumber(convertLength(c.x, u));
+      const cy = formatNumber(convertLength(c.y, u));
+      const cz = formatNumber(convertLength(c.z, u));
+      return `Radius / arc · R ${r} · Ø ${d} (center ${cx}, ${cy}, ${cz})${warn}`;
+    }
+    return `Radius / arc · R ${r} · Ø ${d}${warn}`;
+  }
+  if (entry.type === "hole_distance") {
+    const dist = formatLength(entry.distanceMm, u);
+    const dx = formatNumber(convertLength(entry.dxMm, u));
+    const dy = formatNumber(convertLength(entry.dyMm, u));
+    const dz = formatNumber(convertLength(entry.dzMm, u));
+    return `Hole centers · ${dist} (dx ${dx} × dy ${dy} × dz ${dz})${warn}`;
   }
   return "";
 }
@@ -244,6 +397,27 @@ export function formatMeasurementsCsv(entries, unit = "mm") {
       rows.push(
         [index, "angle", deg, "deg", "", "", "", exploded].map(csvEscape).join(","),
       );
+    } else if (entry.type === "radius") {
+      rows.push(
+        [index, "radius", formatCsvNumber(convertLength(entry.radiusMm, u)), u, "", "", "", exploded]
+          .map(csvEscape)
+          .join(","),
+      );
+    } else if (entry.type === "hole_distance") {
+      rows.push(
+        [
+          index,
+          "hole_distance",
+          formatCsvNumber(convertLength(entry.distanceMm, u)),
+          u,
+          formatCsvNumber(convertLength(entry.dxMm, u)),
+          formatCsvNumber(convertLength(entry.dyMm, u)),
+          formatCsvNumber(convertLength(entry.dzMm, u)),
+          exploded,
+        ]
+          .map(csvEscape)
+          .join(","),
+      );
     } else if (entry.type === "parallel") {
       rows.push(
         [
@@ -277,6 +451,19 @@ export function measurePrompt(mode, step) {
     return step === 0
       ? "Parallel faces: click a first face on the model"
       : "Parallel faces: now click a second parallel face";
+  }
+  if (mode === "radius") {
+    if (step === 0) return "Radius / arc: click point 1 of 3 on the arc or hole rim";
+    if (step === 1) return "Radius / arc: click point 2 of 3 on the arc or hole rim";
+    return "Radius / arc: click point 3 of 3 to fit the circle";
+  }
+  if (mode === "hole_distance") {
+    if (step === 0) return "Hole center distance: click point 1 of 3 on the first hole rim";
+    if (step === 1) return "Hole center distance: click point 2 of 3 on the first hole rim";
+    if (step === 2) return "Hole center distance: click point 3 of 3 on the first hole rim";
+    if (step === 3) return "Hole center distance: click point 1 of 3 on the second hole rim";
+    if (step === 4) return "Hole center distance: click point 2 of 3 on the second hole rim";
+    return "Hole center distance: click point 3 of 3 on the second hole rim";
   }
   return step === 0
     ? "Distance: click a first point on the model"
