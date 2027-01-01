@@ -1040,6 +1040,10 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/build_dyn970_cli_cost.py"
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn972_published_metrics.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -1050,6 +1054,9 @@ script = "scripts/triage/build_dyn973_srf05_l3_claims.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
 status = "green"
 
 [[check]]
