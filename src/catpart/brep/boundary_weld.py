@@ -334,12 +334,18 @@ def _validate_clusters(
     Returns ``(accepted, reverted_base_components)``.  Reverting is
     whole-cluster: a rejected merge never leaves half a seam welded.
     """
-    accepted = list(clusters)
+    accepted: list[tuple[int, frozenset[int]]] = [
+        (min(cluster), cluster) for cluster in clusters
+    ]
     reverted: set[int] = set()
     for _ in range(len(clusters) + 1):
         if not accepted:
             break
-        remap = _remap_from_clusters(accepted)
+        remap: dict[int, int] = {}
+        for representative, cluster in accepted:
+            for member in cluster:
+                if member != representative:
+                    remap[member] = representative
         # (group, remapped corners, base component, original corners)
         mapped: list[tuple[int, Triangle, int, Triangle]] = []
         for record in records:
@@ -377,19 +383,26 @@ def _validate_clusters(
         for position in range(len(mapped)):
             members[disjoint.find(position)].append(position)
 
-        clustered: dict[int, list[frozenset[int]]] = defaultdict(list)
+        rep_to_clusters: dict[int, list[frozenset[int]]] = defaultdict(list)
+        for representative, cluster in accepted:
+            rep_to_clusters[representative].append(cluster)
+
+        clustered: dict[int, list[frozenset[int]]] = {}
+        bad_roots: set[int] = set()
         for root, positions in members.items():
             used_vertices = {
                 corner for position in positions for corner in remapped_corners[position]
             }
-            for cluster in accepted:
-                if min(cluster) in used_vertices:
-                    clustered[root].append(cluster)
-
-        bad_roots: set[int] = set()
-        for root, positions in members.items():
-            if not clustered.get(root):
+            matched_reps = [
+                vertex for vertex in used_vertices if vertex in rep_to_clusters
+            ]
+            if not matched_reps:
                 continue
+            root_clusters: list[frozenset[int]] = []
+            for representative in matched_reps:
+                root_clusters.extend(rep_to_clusters[representative])
+            clustered[root] = root_clusters
+
             component_edges: set[tuple[int, int]] = set()
             for position in positions:
                 a, b, c = remapped_corners[position]
@@ -398,10 +411,7 @@ def _validate_clusters(
                 )
             manifold = all(uses[edge] <= 2 for edge in component_edges)
             if manifold:
-                merged_reps = {min(cluster) for cluster in accepted}
-                for vertex in {
-                    corner for position in positions for corner in remapped_corners[position]
-                } & merged_reps:
+                for vertex in matched_reps:
                     if _vertex_fan_count(
                         vertex, remapped_corners, incidence.get(vertex, ())
                     ) > 1:
@@ -433,10 +443,10 @@ def _validate_clusters(
             for cluster in clustered[root]:
                 rejected.add(cluster)
             reverted.update(mapped[position][2] for position in members[root])
-        accepted = [cluster for cluster in accepted if cluster not in rejected]
+        accepted = [item for item in accepted if item[1] not in rejected]
         if not accepted:
             break
-    return accepted, reverted
+    return [cluster for _, cluster in accepted], reverted
 
 
 # ---------------------------------------------------------------------------

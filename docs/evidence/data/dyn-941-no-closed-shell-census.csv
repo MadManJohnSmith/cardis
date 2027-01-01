@@ -1,0 +1,7 @@
+set,class,parts
+control-exact,stored-solid,76
+control-exact,unknown-no-store,4
+refused,no-mesh-no-solid,54
+refused,stored-solid,4
+refused,surfaces-only,47
+refused,unknown-no-store,1
