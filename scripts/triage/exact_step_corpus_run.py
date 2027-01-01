@@ -357,6 +357,19 @@ def _signed_mesh_volume_mm3(
     return total / 6.0
 
 
+def _rule3_mesh_volume_mm3(
+    vertices: list[list[float]], triangles: list[list[int]]
+) -> tuple[float | None, int]:
+    """Volume Rule 3 compares, and the loose open sheets left out of it (D2)."""
+    module = _load_validator_module()
+    split = getattr(module, "_split_loose_sheets", None)
+    omitted = 0
+    if split is not None:
+        _signed_mesh_volume_mm3(vertices, triangles)  # same index errors
+        triangles, omitted = split(vertices, triangles)
+    return _signed_mesh_volume_mm3(vertices, triangles), omitted
+
+
 # ---------------------------------------------------------------------------
 # Per-part validation metric (delegation to cp-00, or fallback)
 # ---------------------------------------------------------------------------
@@ -828,15 +841,16 @@ def _process_part(
         return row
 
     try:
-        mesh_volume = (
-            _signed_mesh_volume_mm3(vertices, triangles)
+        mesh_volume, open_sheets = (
+            _rule3_mesh_volume_mm3(vertices, triangles)
             if vertices is not None and triangles is not None
-            else None
+            else (None, 0)
         )
     except Exception as exc:  # noqa: BLE001
         row["refusal"] = f"mesh volume: {type(exc).__name__}: {exc}"
         return row
     row["mesh_volume_mm3"] = _json_num(mesh_volume)
+    row["open_sheets_omitted"] = open_sheets
 
     declared_tol = _json_num(getattr(export, "chord_vol_tol_rel", None))
     chord_tol = declared_tol if declared_tol and declared_tol > 0.0 else 1e-4
@@ -891,10 +905,10 @@ def _process_part(
                 fb_step_path.write_text(fb_step_text, encoding="utf-8")
                 fb_verts = fb_vertices if fb_vertices is not None else vertices
                 fb_tris = fb_triangles if fb_triangles is not None else triangles
-                fb_mesh_volume = (
-                    _signed_mesh_volume_mm3(fb_verts, fb_tris)
+                fb_mesh_volume, fb_open_sheets = (
+                    _rule3_mesh_volume_mm3(fb_verts, fb_tris)
                     if fb_verts is not None and fb_tris is not None
-                    else mesh_volume
+                    else (mesh_volume, open_sheets)
                 )
                 fb_declared_tol = _json_num(
                     getattr(fb_export, "chord_vol_tol_rel", None)
@@ -934,6 +948,7 @@ def _process_part(
                 row["n_faces"] = len(fb_faces)
                 row["by_surface"], row["by_provenance"] = _counts_from_faces(fb_faces)
                 row["mesh_volume_mm3"] = _json_num(fb_mesh_volume)
+                row["open_sheets_omitted"] = fb_open_sheets
                 row["emit_ms"] = round((row["emit_ms"] or 0.0) + fb_emit_ms, 3)
                 metric = fb_metric
 
