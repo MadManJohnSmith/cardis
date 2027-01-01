@@ -1,0 +1,99 @@
+sha12,cohort,status,refusal
+00198dd9de8c,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+01bd888df54c,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+05fe6c233d50,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+0689ff98ac25,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+0cc0a1d76bd7,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+15930c8204f1,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+17aee4b024b1,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+1cb43c32e512,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+1d97a49d80ed,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+208612794397,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+20eb19887c72,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+230b0591fc55,missing-geometry-store,emitter_refused,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)"
+258b2f1b47a8,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+2d2548d77191,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+2fb90153f6db,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+2ffd6590fa1d,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+3590d6f9f029,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+3673d0a45f64,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+390a16fc93a8,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+396483c4a9f7,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+3a6238219bc6,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+3ad183e920ca,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+3ae4e86ff118,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+3b9452edecb4,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+3c6ea0125d02,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+3e1d955acc86,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+40120449192b,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+40d452d9b868,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+4302e0c5b1bc,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+45bee87f37c0,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+471bd72ce5bf,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+498edddda534,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+4e8feabe34c9,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+51ea9ac1fe6b,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+521f08e35ad8,missing-geometry-store,emitter_refused,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)"
+53565372e0c5,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+540d2d33d9e9,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+54b043d4e188,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+550e4e2673be,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+57681043979c,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+599fff1393e6,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+61765d51d3d7,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+62285a3cb849,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+65564a9bbcaf,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+67b37d06c40d,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+6888b9868df8,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+68e0d8f65fba,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+6bede1b93aed,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+6cab134d4405,missing-geometry-store,emitter_refused,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)"
+6f71ac5eba3f,missing-geometry-store,exact_ok,
+731c6b5f3f20,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+740a5d6654eb,missing-geometry-store,exact_ok,
+7bd0eeed0006,missing-geometry-store,emitter_refused,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)"
+81ad336bb42d,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+81f730b6066f,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+839552c2e823,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+8497f19a04c4,empty-geometry-store,emitter_refused,unfitted-faces
+853788c3cb1f,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+8769068a0d45,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+8b4ff4016014,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+94c525cd7c08,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+96efc97f39dc,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+989d1329852d,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+98fd3ada584f,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+9fa8cb5a11b7,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+a15e5740918d,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+a60156f7d34e,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+ad63afb7217c,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+b1f88de57714,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+b859a61d1ab6,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+b9fb2b8b3cd2,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+bafb33e5c3b0,missing-geometry-store,emitter_refused,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)"
+be1be7cc8c68,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+be3ff6914600,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+bea9f4f6bfe7,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+bfe200216bef,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+c207374d6def,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+c5156549c72b,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+cab3b6f2e49a,missing-geometry-store,exact_ok,
+d1c7417b6ebd,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+d3f026591b43,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+d4115ad2bdeb,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+d6aa6e71a25e,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+d796a8d724e5,missing-geometry-store,emitter_refused,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)"
+e0bacb7ff69e,missing-geometry-store,exact_ok,
+e1cef8ab71c5,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+e23423d60dfc,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+e2e24efd2331,missing-geometry-store,exact_ok,
+e5768c518500,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+e7bc62593f30,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+e81566fd3cc6,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+e87d1693be70,empty-geometry-store,emitter_refused,export-failed:ExportError: empty-geometry-store
+ea83b6478b65,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+ed72c188c83a,missing-geometry-store,emitter_refused,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)"
+ef81624018bc,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+f3862d22fd90,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
+f3bf7fb88aa3,open-sheet-not-solid,emitter_refused,open-sheet-not-solid
+fab1f40d1070,empty-mesh-no-surface,emitter_refused,empty-mesh-no-surface
