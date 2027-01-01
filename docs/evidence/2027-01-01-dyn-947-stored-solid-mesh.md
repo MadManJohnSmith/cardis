@@ -111,3 +111,6 @@ A `0x3d` record whose edges do not meet the ones of the next face.
 
 L2 on all 1,381 Dev parts, `47a9c21f` against `24076c99`
 ([rows](data/ab-47a9c21-24076c9-all-dev.csv)): 1,380 same, 1 gained, 0 lost.
+
+Exact STEP on `dyn126-regression-200`, same commits
+([rows](data/ab-47a9c21-24076c9-dyn126-regression-200.csv)): 200 same, 0 lost.
