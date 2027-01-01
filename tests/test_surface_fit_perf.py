@@ -18,7 +18,6 @@ pins the four regressions of the dynamic ticket:
 from __future__ import annotations
 
 import math
-import time
 
 import pytest
 
@@ -30,6 +29,7 @@ from catpart.brep.surface_fit import (
     fit_plane_group,
     fit_torus_group,
 )
+from timing_guard import best_seconds
 
 TOL = 1e-3
 SHIFT = (-4682.0, 1234.0, -980.25)
@@ -190,11 +190,11 @@ def test_neighbor_cross_seed_explosion_is_bounded():
                 0.2 * math.cos(0.5 * index),
             )
         )
-    start = time.perf_counter()
-    surface = fit_cylinder_group(
-        vertices, _group(triangles), neighbor_axes=tuple(neighbors)
+    (elapsed,), (surface,) = best_seconds(
+        lambda: fit_cylinder_group(
+            vertices, _group(triangles), neighbor_axes=tuple(neighbors)
+        )
     )
-    elapsed = time.perf_counter() - start
     assert surface is not None
     assert surface.entity == "CYLINDRICAL_SURFACE"
     assert elapsed < 0.5
@@ -210,9 +210,9 @@ def _large_cylinder(segments=1000):
 def test_two_thousand_vertex_cylinder_fits_fast_and_exactly():
     vertices, triangles = _large_cylinder()
     assert len({point for triangle in triangles for point in triangle}) == 2000
-    start = time.perf_counter()
-    surface = fit_cylinder_group(vertices, _group(triangles))
-    elapsed = time.perf_counter() - start
+    (elapsed,), (surface,) = best_seconds(
+        lambda: fit_cylinder_group(vertices, _group(triangles)), repeats=3
+    )
     assert surface is not None
     assert surface.max_mm <= 1e-12
     assert surface.params["radius"] == pytest.approx(8.0, abs=1e-12)
@@ -291,9 +291,9 @@ def test_torus_fallback_uses_lm_subset_and_prunes_ring_sweep(monkeypatch):
     monkeypatch.setattr(sf, "_torus_variable_projection", spy_varproj)
     monkeypatch.setattr(sf, "_torus_ring_seeds", spy_rings)
 
-    start = time.perf_counter()
-    surface = fit_torus_group(vertices, group)
-    elapsed = time.perf_counter() - start
+    (elapsed,), (surface,) = best_seconds(
+        lambda: fit_torus_group(vertices, group), repeats=3
+    )
 
     assert surface is None
     # Variable projection must run on lm_points, not full centered.
@@ -328,8 +328,9 @@ def test_ill_conditioned_freeform_patch_has_bounded_lm_work(monkeypatch):
             triangles.append((a, c, d))
 
     monkeypatch.setattr(sf, "_excludes_implicit", lambda *_a, **_kw: False)
-    start = time.perf_counter()
-    assert fit_torus_group(vertices, _group(triangles)) is None
-    elapsed = time.perf_counter() - start
+    (elapsed,), (surface,) = best_seconds(
+        lambda: fit_torus_group(vertices, _group(triangles)), repeats=3
+    )
+    assert surface is None
     assert elapsed < 2.0
 

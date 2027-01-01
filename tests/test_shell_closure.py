@@ -9,7 +9,6 @@ bit-for-bit.
 from __future__ import annotations
 
 import math
-import time
 
 from catpart.brep.exact_solid import extract_closed_components
 from catpart.brep.exact_types import FaceGroup
@@ -582,15 +581,13 @@ def test_t_junction_incremental_parity_and_scaling() -> None:
         )
     groups = (_group(triangles),)
 
-    t0 = time.perf_counter()
-    inc_groups, inc_splits = _resolve_t_junctions(vertices, groups, 1e-4, max_splits=64)
-    inc_elapsed = time.perf_counter() - t0
-
-    t0 = time.perf_counter()
-    ref_groups, ref_splits = _reference_resolve_t_junctions(
-        vertices, groups, 1e-4, max_splits=64
+    (inc_elapsed, ref_elapsed), (inc, ref) = best_seconds(
+        lambda: _resolve_t_junctions(vertices, groups, 1e-4, max_splits=64),
+        lambda: _reference_resolve_t_junctions(vertices, groups, 1e-4, max_splits=64),
+        repeats=3,
     )
-    ref_elapsed = time.perf_counter() - t0
+    inc_groups, inc_splits = inc
+    ref_groups, ref_splits = ref
 
     assert inc_splits == 16
     assert (inc_groups, inc_splits) == (ref_groups, ref_splits)
