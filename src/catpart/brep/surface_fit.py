@@ -5002,6 +5002,27 @@ def _local_basis(
     ]
 
 
+#: Memo of :func:`_local_basis` for :func:`_dense_evaluate`.  The projection asks
+#: for the same parameter again and again: the two central differences in ``u``
+#: share the basis in ``v``, and the reverse.  Each entry keeps its knot tuple,
+#: so ``id(knots)`` cannot be reused while the entry lives.
+_BASIS_MEMO: dict[tuple[int, int, int, float], tuple] = {}
+_BASIS_MEMO_MAX = 4096
+
+
+def _memo_basis(t: float, knots, degree: int, count: int):
+    key = (id(knots), degree, count, t)
+    hit = _BASIS_MEMO.get(key)
+    if hit is not None and hit[0] is knots:
+        return hit[1]
+    values = _local_basis(t, knots, degree, count)
+    if type(knots) is tuple:  # a list could change under the memo
+        if len(_BASIS_MEMO) >= _BASIS_MEMO_MAX:
+            _BASIS_MEMO.clear()
+        _BASIS_MEMO[key] = (knots, values)
+    return values
+
+
 def _dense_evaluate(decoded, u: float, v: float) -> Point3:
     """Local-support evaluator used only to find dense-retry seed basins.
 
@@ -5011,28 +5032,27 @@ def _dense_evaluate(decoded, u: float, v: float) -> Point3:
     :func:`_decoded_evaluate`.
     """
 
-    nonzero_u = _local_basis(
+    nonzero_u = _memo_basis(
         u, decoded.u_knot_vector, decoded.u_degree, len(decoded.control_points)
     )
-    nonzero_v = _local_basis(
+    nonzero_v = _memo_basis(
         v, decoded.v_knot_vector, decoded.v_degree, len(decoded.control_points[0])
     )
     poles = decoded.control_points
     weights = decoded.weights
+    x = y = z = 0.0
     if weights is None:
-        out = [0.0, 0.0, 0.0]
         for i, wi in nonzero_u:
             row = poles[i]
             for j, wj in nonzero_v:
                 weight = wi * wj
                 if weight == 0.0:
                     continue
-                point = row[j]
-                out[0] += weight * point[0]
-                out[1] += weight * point[1]
-                out[2] += weight * point[2]
-        return (out[0], out[1], out[2])
-    out = [0.0, 0.0, 0.0]
+                px, py, pz = row[j]
+                x += weight * px
+                y += weight * py
+                z += weight * pz
+        return (x, y, z)
     total = 0.0
     for i, wi in nonzero_u:
         row = poles[i]
@@ -5042,14 +5062,14 @@ def _dense_evaluate(decoded, u: float, v: float) -> Point3:
             if weight == 0.0:
                 continue
             value = weight * weight_row[j]
-            point = row[j]
-            out[0] += value * point[0]
-            out[1] += value * point[1]
-            out[2] += value * point[2]
+            px, py, pz = row[j]
+            x += value * px
+            y += value * py
+            z += value * pz
             total += value
     if total == 0.0:
         raise ZeroDivisionError("rational surface weight sum vanished")
-    return (out[0] / total, out[1] / total, out[2] / total)
+    return (x / total, y / total, z / total)
 
 
 def _bspline_bbox_hit(points: list[Point3], bbox, tol_mm: float) -> bool:
