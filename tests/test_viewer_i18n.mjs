@@ -419,3 +419,58 @@ test("i18n.js translates dynamic CAD mouse navigation hints", () => {
     "Ratón (CATIA V5): arrastre central para desplazar, central+izquierdo o central+derecho para girar, rueda / Ctrl+arrastre central / central+clic y arrastre para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona.",
   );
 });
+
+test("i18n.js translates keyboard-inclusive measurement prompts and remove aria-label", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const prompts = [
+    createElement("span", {}, [
+      "Distance: click a first point on the model, or focus the 3D view and press Enter or Space",
+    ]),
+    createElement("span", {}, [
+      "Distance: now click a second point, or press Enter or Space (Esc to cancel)",
+    ]),
+    createElement("span", {}, [
+      "Face angle: click a first face on the model, or focus the 3D view and press Enter or Space",
+    ]),
+    createElement("span", {}, [
+      "Face angle: now click a second face, or press Enter or Space (Esc to cancel)",
+    ]),
+    createElement("span", {}, [
+      "Parallel faces: click a first face on the model, or focus the 3D view and press Enter or Space",
+    ]),
+    createElement("span", {}, [
+      "Parallel faces: now click a second parallel face, or press Enter or Space (Esc to cancel)",
+    ]),
+  ];
+  const removeBtn = createElement("button", { "aria-label": "Remove measurement" }, ["×"]);
+  for (const el of prompts) root.appendChild(el);
+  root.appendChild(removeBtn);
+
+  runI18n();
+
+  assert.equal(
+    prompts[0].firstChild.nodeValue,
+    "Distancia: haz clic en un primer punto del modelo, o enfoca la vista 3D y pulsa Intro o Espacio",
+  );
+  assert.equal(
+    prompts[1].firstChild.nodeValue,
+    "Distancia: ahora haz clic en un segundo punto, o pulsa Intro o Espacio (Esc para cancelar)",
+  );
+  assert.equal(
+    prompts[2].firstChild.nodeValue,
+    "Ángulo entre caras: haz clic en una primera cara del modelo, o enfoca la vista 3D y pulsa Intro o Espacio",
+  );
+  assert.equal(
+    prompts[3].firstChild.nodeValue,
+    "Ángulo entre caras: ahora haz clic en una segunda cara, o pulsa Intro o Espacio (Esc para cancelar)",
+  );
+  assert.equal(
+    prompts[4].firstChild.nodeValue,
+    "Caras paralelas: haz clic en una primera cara del modelo, o enfoca la vista 3D y pulsa Intro o Espacio",
+  );
+  assert.equal(
+    prompts[5].firstChild.nodeValue,
+    "Caras paralelas: ahora haz clic en una segunda cara paralela, o pulsa Intro o Espacio (Esc para cancelar)",
+  );
+  assert.equal(removeBtn.getAttribute("aria-label"), "Quitar medición");
+});

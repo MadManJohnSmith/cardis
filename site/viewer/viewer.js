@@ -75,7 +75,9 @@ import {
   getMaterialPreset,
 } from "./mass_properties.js";
 import {
+  CENTER_RETICLE_NDC,
   PARALLEL_TOLERANCE_DEG,
+  clientToNdc,
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
@@ -83,6 +85,7 @@ import {
   formatSizeReadout,
   measurePrompt,
   normalizeUnit,
+  raycastObjectAtNdc,
   unitAssumptionNote,
   worldFaceNormal,
 } from "./measure.js";
@@ -479,6 +482,9 @@ const orbit = createCadOrbit(camera, els.canvas, {
   upAxis: savedUpAxis,
   navigationStyle,
   onChange: () => {
+    if (measuring && document.activeElement === els.canvas) {
+      updateHoverReticleAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y);
+    }
     requestRender();
     publishState();
   },
@@ -5429,11 +5435,23 @@ function disposeObject3D(obj) {
   });
 }
 
+var measureStatusRafId = 0;
+
 function setMeasureStatus(text, isWarn = false) {
   if (!measureReadout) return;
-  measureReadout.textContent = text;
+  if (measureStatusRafId) {
+    cancelAnimationFrame(measureStatusRafId);
+    measureStatusRafId = 0;
+  }
+  const nextText = text == null ? "" : String(text);
+  measureReadout.textContent = "";
   measureReadout.classList.toggle("warn", Boolean(isWarn));
-  measureReadout.hidden = !text;
+  measureReadout.classList.toggle("sr-only", !nextText);
+  if (!nextText) return;
+  measureStatusRafId = requestAnimationFrame(() => {
+    measureStatusRafId = 0;
+    measureReadout.textContent = nextText;
+  });
 }
 
 function clearPendingPick() {
@@ -5492,24 +5510,22 @@ function hideHoverReticle() {
   }
 }
 
-function raycastMeasureTarget(ev) {
+function raycastMeasureAtNdc(ndcX, ndcY) {
   const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
   if (!target) return null;
-  const rect = els.canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  measureNdc.set(
-    ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-    -((ev.clientY - rect.top) / rect.height) * 2 + 1,
-  );
-  measureRaycaster.setFromCamera(measureNdc, camera);
-  if (camera.isOrthographicCamera) {
-    measureRaycaster.ray.origin.set(measureNdc.x, measureNdc.y, -1).unproject(camera);
-  }
-  return firstVisibleHit(measureRaycaster.intersectObject(target, true), renderer.clippingPlanes) || null;
+  const hits = raycastObjectAtNdc(measureRaycaster, ndcX, ndcY, camera, target, measureNdc);
+  return firstVisibleHit(hits, renderer.clippingPlanes) || null;
 }
 
-function updateHoverReticle(ev) {
-  const hit = raycastMeasureTarget(ev);
+function raycastMeasureTarget(ev) {
+  const rect = els.canvas.getBoundingClientRect();
+  const ndc = clientToNdc(ev.clientX, ev.clientY, rect);
+  if (!ndc) return null;
+  return raycastMeasureAtNdc(ndc.x, ndc.y);
+}
+
+function updateHoverReticleAtNdc(ndcX, ndcY) {
+  const hit = raycastMeasureAtNdc(ndcX, ndcY);
   if (!hit) {
     hideHoverReticle();
     return;
@@ -5531,6 +5547,16 @@ function updateHoverReticle(ev) {
   reticle.scale.setScalar(scale);
   reticle.visible = true;
   requestRender();
+}
+
+function updateHoverReticle(ev) {
+  const rect = els.canvas.getBoundingClientRect();
+  const ndc = clientToNdc(ev.clientX, ev.clientY, rect);
+  if (!ndc) {
+    hideHoverReticle();
+    return;
+  }
+  updateHoverReticleAtNdc(ndc.x, ndc.y);
 }
 
 function addMarkerDot(group, point, radius, color) {
@@ -5653,41 +5679,33 @@ function renderMeasureList() {
   measureList.innerHTML = "";
   measureListBox.hidden = measureEntries.length === 0;
   for (const entry of measureEntries) {
+    const isActive = entry.id === activeMeasureId;
     const li = document.createElement("li");
-    li.className = "measure-row" + (entry.id === activeMeasureId ? " active" : "");
+    li.className = "measure-row" + (isActive ? " active" : "");
     li.dataset.measureId = String(entry.id);
-    li.tabIndex = 0;
 
-    const text = document.createElement("span");
-    text.className = "measure-row-text";
-    text.textContent = formatMeasurementRow(entry, measureUnit);
+    const selectBtn = document.createElement("button");
+    selectBtn.type = "button";
+    selectBtn.className = "measure-select";
+    selectBtn.setAttribute("aria-pressed", String(isActive));
+    selectBtn.textContent = formatMeasurementRow(entry, measureUnit);
+    selectBtn.addEventListener("click", () => setActiveMeasurement(entry.id));
 
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
     removeBtn.className = "measure-remove";
     removeBtn.setAttribute("aria-label", "Remove measurement");
     removeBtn.textContent = "×";
-    removeBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      removeMeasurement(entry.id);
-    });
+    removeBtn.addEventListener("click", () => removeMeasurement(entry.id));
 
-    li.addEventListener("click", () => setActiveMeasurement(entry.id));
-    li.addEventListener("keydown", (ev) => {
-      if (ev.target !== li) return;
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        setActiveMeasurement(entry.id);
-      }
-    });
-
-    li.appendChild(text);
+    li.appendChild(selectBtn);
     li.appendChild(removeBtn);
     measureList.appendChild(li);
   }
   if (focused !== undefined) {
     const row = measureList.querySelector(`li[data-measure-id="${focused}"]`) || measureList.lastElementChild;
-    (row || measureBtn)?.focus();
+    const targetBtn = row?.querySelector(".measure-select");
+    (targetBtn || measureBtn)?.focus();
   }
 }
 
@@ -5740,8 +5758,8 @@ function appendMeasurement(entry) {
   setMeasureStatus(formatMeasurementRow(entry, measureUnit), false);
 }
 
-function measureAt(ev) {
-  const hit = raycastMeasureTarget(ev);
+function measureAtNdc(ndcX, ndcY) {
+  const hit = raycastMeasureAtNdc(ndcX, ndcY);
   if (!hit) {
     setMeasureStatus("Measure: that tap missed the model, try again", true);
     return;
@@ -5814,20 +5832,34 @@ function measureAt(ev) {
   }
 }
 
+function measureAt(ev) {
+  const rect = els.canvas.getBoundingClientRect();
+  const ndc = clientToNdc(ev.clientX, ev.clientY, rect);
+  if (!ndc) return;
+  measureAtNdc(ndc.x, ndc.y);
+}
+
+function setMeasuring(active) {
+  measuring = Boolean(active);
+  if (measureBtn) measureBtn.setAttribute("aria-pressed", String(measuring));
+  if (els.canvas) els.canvas.classList.toggle("measuring", measuring);
+  if (measureTools) measureTools.hidden = !measuring;
+  clearPendingPick();
+  if (measuring && viewportContextMenu) viewportContextMenu.close();
+  if (!measuring) {
+    hideHoverReticle();
+    setMeasureStatus("", false);
+  } else {
+    setMeasureStatus(measurePrompt(measureMode, 0), false);
+    if (document.activeElement === els.canvas) {
+      updateHoverReticleAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y);
+    }
+  }
+}
+
 if (measureBtn) {
   measureBtn.addEventListener("click", () => {
-    measuring = measureBtn.getAttribute("aria-pressed") !== "true";
-    measureBtn.setAttribute("aria-pressed", String(measuring));
-    els.canvas.classList.toggle("measuring", measuring);
-    if (measureTools) measureTools.hidden = !measuring;
-    clearPendingPick();
-    if (!measuring) {
-      hideHoverReticle();
-      setMeasureStatus("", false);
-    } else {
-      if (viewportContextMenu) viewportContextMenu.close();
-      setMeasureStatus(measurePrompt(measureMode, 0), false);
-    }
+    setMeasuring(measureBtn.getAttribute("aria-pressed") !== "true");
   });
 
   if (measureModeSelect) {
@@ -5899,6 +5931,30 @@ if (measureBtn) {
     if (!measuring || ev.button !== 0 || ev.shiftKey || (ev.buttons & 4) || !d || d.id !== ev.pointerId) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     measureAt(ev);
+  });
+
+  els.canvas.addEventListener("focus", () => {
+    if (measuring) updateHoverReticleAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y);
+  });
+
+  els.canvas.addEventListener("blur", () => {
+    hideHoverReticle();
+  });
+
+  els.canvas.addEventListener("keydown", (ev) => {
+    if (!measuring) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    if (
+      (snapshotDialog && snapshotDialog.open) ||
+      isAnyModalOpen() ||
+      (exportDialog && exportDialog.isOpen()) ||
+      (displayPopover && !displayPopover.hidden)
+    ) {
+      return;
+    }
+    ev.preventDefault();
+    measureAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y);
   });
 }
 
@@ -6300,6 +6356,17 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && overlayController.isPopoverOpen()) return;
   if (ev.key === "Escape" && viewportContextMenu && viewportContextMenu.isOpen()) {
     viewportContextMenu.close({ restoreFocus: true });
+    ev.preventDefault();
+    return;
+  }
+  if (ev.key === "Escape" && measuring) {
+    if (pendingPick) {
+      clearPendingPick();
+      setMeasureStatus(measurePrompt(measureMode, 0), false);
+    } else {
+      setMeasuring(false);
+      if (measureBtn && typeof measureBtn.focus === "function") measureBtn.focus();
+    }
     ev.preventDefault();
     return;
   }

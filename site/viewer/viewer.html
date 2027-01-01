@@ -94,7 +94,7 @@
         </div>
       </div>
       <div id="scene-wrap" class="scene-wrap">
-        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
+        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = - Enter Space Escape"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view">
           <button type="button" class="gizmo-face-btn" data-gizmo-face="front">Front view</button>
           <button type="button" class="gizmo-face-btn" data-gizmo-face="back">Back view</button>
@@ -215,7 +215,7 @@
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
-          <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
+          <span id="measure-readout" class="measure-readout sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
           <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)</span>
       </div>
@@ -310,6 +310,8 @@
           <div><dt>S</dt><dd>Section cut</dd></div>
           <div><dt>M</dt><dd>Measure (distance, face angle, parallel faces)</dd></div>
           <div><dt>[ / ]</dt><dd>Previous or next part (when multiple .CATPart files are loaded)</dd></div>
+          <div><dt>Enter / Space</dt><dd>Pick the center point or face while measuring (focus the 3D view)</dd></div>
+          <div><dt>Esc</dt><dd>Cancel pending pick or exit measurement mode</dd></div>
           <div><dt>↑ ↓ ← →</dt><dd>Move across rows and buttons in the assembly list (Home / End for row ends)</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
