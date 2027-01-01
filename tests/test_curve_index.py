@@ -26,6 +26,7 @@ import pytest
 
 from catpart.brep import curve_index, curves
 from catpart.geometry.errors import ExportError
+from timing_guard import best_seconds
 
 CB0001 = b"CATIA_V5 CB0001\x00"
 CB_END = b"CB__END\x00"
@@ -289,14 +290,11 @@ class TestWalkerParity:
             buf += filler
             buf += chunk
         raw = bytes(buf)
-        t0 = time.perf_counter()
-        fast = curves.iter_curve_records(raw, 0, len(raw))
-        t_fast = time.perf_counter() - t0
-        slow = _reference_walk(raw, 0, len(raw))
+        (t_fast, t_slow), (fast, slow) = best_seconds(
+            lambda: curves.iter_curve_records(raw, 0, len(raw)),
+            lambda: _reference_walk(raw, 0, len(raw)),
+        )
         assert [_proj(r) for r in fast] == [_proj(r) for r in slow]
-        t0 = time.perf_counter()
-        _reference_walk(raw, 0, len(raw))
-        t_slow = time.perf_counter() - t0
         assert t_fast < t_slow
         assert t_fast < 0.5, f"fast path regressed: {t_fast:.3f}s"
 
