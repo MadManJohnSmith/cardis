@@ -82,6 +82,8 @@ _ALIAS = "MMAlias"
 #: Owner chains longer than this give no owner.  The corpus maximum is 13; the
 #: limit ends cycles and keeps the scan linear on damaged input.
 _OWNER_DEPTH = 64
+#: The object form byte of an object with records and no value.
+_PLAIN_OBJECT = 0
 #: The object form byte of a literal: a typed value follows its attributes.
 _LITERAL_OBJECT = 2
 _SIGNATURE_PARAMETER = re.compile(r"#(\d+)_\s*:")
@@ -224,7 +226,10 @@ class _Cursor:
             raise _Malformed
         if not 0 <= index < len(self.pool):
             raise _Malformed
-        return self.pool[index]
+        item = self.pool[index]
+        if item is None:
+            raise _Malformed
+        return item
 
     def real(self) -> float:
         lead = self.byte()
@@ -282,6 +287,8 @@ def _attribute(cursor: _Cursor) -> tuple[str, int, object]:
     if not cursor.absent():
         if word & _LIST_FLAG:
             count = cursor.integer()
+            if count < 0:
+                raise _Malformed
             if count:
                 cursor.byte()  # 0x81 on every measured list
             if code == _BYTES:
@@ -330,14 +337,17 @@ def _length(data: bytes, pos: int, end: int, chunk: int) -> int:
     return length
 
 
-def _pool(data: bytes, pos: int, end: int) -> list[str]:
+def _pool(data: bytes, pos: int, end: int) -> list[str | None]:
     cursor = _Cursor(data, pos, end, [])
     count = cursor.integer()
-    items: list[str] = []
+    items: list[str | None] = []
     while cursor.pos < end:
         lead = cursor.byte()
         size = lead - 1 if lead else int.from_bytes(cursor.take(4), "little")
-        items.append(cursor.take(size).decode("utf-8", "replace"))
+        try:
+            items.append(cursor.take(size).decode("utf-8"))
+        except UnicodeDecodeError:
+            items.append(None)  # a reference to it fails its object
     if len(items) != count:
         raise _Malformed
     return items
@@ -347,6 +357,11 @@ def _stream(data: bytes, start: int) -> _Stream:
     """The objects and the string pool of the stream at ``start``."""
     size = len(data)
     window = min(size, start + _HEADER_WINDOW)
+    # The header is this stream's own: looking past a second magic would
+    # decode the next stream once for each stray magic before it.
+    following = data.find(_STREAM_MAGIC, start + 1, window)
+    if following >= 0:
+        window = following
     heads = [
         (pos, chunk)
         for chunk in (0x03, 0x0C)
@@ -535,6 +550,8 @@ def _chain(table: dict, identifier: int | None) -> tuple[ValueOwner, ...] | None
 def _object(stream: _Stream, data: bytes, start: int, end: int):
     """The values and the relation of one object, or ``_Malformed``."""
     if data[start + 7 : start + 9] != b"\x7c\x06":
+        if data[start + 6] in (_PLAIN_OBJECT, _LITERAL_OBJECT):
+            raise _Malformed
         return [], None  # a short object form that holds no records
     pool = stream.pool
     body = start + 7 + _length(data, start + 7, end, 0x06)
