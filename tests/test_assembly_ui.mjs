@@ -25,12 +25,12 @@ import {
   createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
-  createMinimalDocument,
   escapeCsvField,
   buildBomData,
   serializeBomCsv,
   serializeBomJson,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./helpers/mock_dom.mjs";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
 import { AssemblyScene, GeometryPool, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
@@ -2428,6 +2428,24 @@ test("A11y: Assembly mass rollup toggles excluded note in place and resets clean
   cmBtn.click();
   assert.equal(doc.activeElement, cmBtn, "remounted strip controls must remain interactive and preserve focus");
   assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
+});
+
+test("DOM factories and AssemblyUI throw a descriptive Error when no document is available", () => {
+  assert.throws(
+    () => createBadgeElement(STATUS_PLACED),
+    /Document/i,
+    "createBadgeElement must throw a descriptive Error when doc and global document are absent"
+  );
+  assert.throws(
+    () => createMissingPartsBannerElement(["PartA.CATPart"]),
+    /Document/i,
+    "createMissingPartsBannerElement must throw a descriptive Error when doc and global document are absent"
+  );
+  assert.throws(
+    () => new AssemblyUI({}),
+    /Document/i,
+    "AssemblyUI constructor must throw a descriptive Error when options.document and global document are absent"
+  );
 });
 
 /* -------------------------------------------------------------------------- */
