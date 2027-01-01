@@ -69,6 +69,7 @@ ARTIFACTS = (
     "docs/evidence/data/dyn-912-stored-profiles-claims.csv",
     "docs/evidence/data/dyn-913-conics-claims.csv",
     "docs/evidence/data/dyn-914-lumps-claims.csv",
+    "docs/evidence/data/dyn-973-srf05-l3-claims.csv",
 )
 REGISTRY_BY_ID = {row.construct_id: row for row in RESOLUTION_REGISTRY}
 
@@ -153,9 +154,9 @@ def test_real_repo_headline_is_the_frozen_denominator_coverage() -> None:
         "exact": "23/23",
     }
     assert document["by_outcome"] == {
-        "decoded": 20,
+        "decoded": 21,
         "documented-negative": 2,
-        "documented-open": 1,
+        "documented-open": 0,
         "candidate": 0,
         "pending-merge": 0,
     }
@@ -198,7 +199,7 @@ def test_real_repo_construct_verdicts_are_the_committed_ones() -> None:
     assert outcomes["SRF-02"] == DECODED
     assert outcomes["SRF-03"] == DECODED
     assert outcomes["SRF-04"] == DECODED
-    assert outcomes["SRF-05"] == DOCUMENTED_OPEN
+    assert outcomes["SRF-05"] == DECODED
     assert outcomes["SRF-06"] == DECODED
     assert outcomes["SRF-07"] == DECODED
     assert outcomes["SRF-08"] == DECODED
@@ -288,8 +289,8 @@ def test_scoring_is_deterministic() -> None:
 def test_summary_reports_headline_outcomes_and_corpus_rate() -> None:
     summary = render_summary(score_l3(REPO_ROOT))
     assert "23/23 resolved" in summary
-    assert "decoded 20" in summary
-    assert "documented-open 1" in summary
+    assert "decoded 21" in summary
+    assert "documented-open 0" in summary
     assert "candidate 0" in summary
     assert "documented-negative 2" in summary
     assert "pending-merge 0" in summary
