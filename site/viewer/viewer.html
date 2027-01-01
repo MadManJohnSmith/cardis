@@ -77,7 +77,14 @@
       </p>
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
-        <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view"></div>
+        <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view">
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="front">Front view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="back">Back view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="top">Top view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="bottom">Bottom view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="right">Right view</button>
+          <button type="button" class="gizmo-face-btn" data-gizmo-face="left">Left view</button>
+        </div>
         <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
           <div class="scene-loader-card">
             <div id="scene-loader-title" class="scene-loader-title">Loading S42 submarine mesh preview…</div>
@@ -166,7 +173,7 @@
         </div>
         <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Export…</button>
           <button id="save-png" type="button" disabled>Save image</button>
-          <button id="section-toggle" type="button" aria-pressed="false" aria-controls="section-panel" disabled>Section cut</button>
+          <button id="section-toggle" type="button" aria-pressed="false" aria-expanded="false" aria-controls="section-panel" disabled>Section cut</button>
           <button id="measure-toggle" type="button" aria-pressed="false" disabled>Measure</button>
           <span id="measure-tools" class="measure-tools" hidden>
             <select id="measure-mode" aria-label="Measurement mode">
@@ -191,10 +198,11 @@
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
           <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)</span>
       </div>
-      <div id="section-panel" class="section-panel" hidden>
+      <section id="section-panel" class="section-panel" aria-labelledby="section-panel-title" hidden>
         <div class="section-panel-head">
-          <h3 class="section-panel-title">Section planes</h3>
+          <h2 id="section-panel-title" class="section-panel-title">Section planes</h2>
           <div class="section-panel-actions">
+            <span id="section-unit-readout" class="section-unit-readout">Units: mm</span>
             <label class="section-show-planes">
               <input type="checkbox" id="section-show-planes" checked>
               <span>Show planes</span>
@@ -207,25 +215,38 @@
             <input type="checkbox" id="section-enable-x" class="section-enable" checked aria-label="Enable X section plane">
             <label for="section-enable-x" class="section-axis-label">X</label>
             <button type="button" id="section-flip-x" class="section-flip-btn" aria-pressed="false" aria-label="Flip X section plane">Flip</button>
-            <input type="range" id="section-slider-x" class="section-slider" min="0" max="1000" value="500" aria-label="X section plane offset">
-            <input type="number" id="section-offset-x" class="section-offset" step="any" value="0.0" aria-label="X section plane numeric offset">
+            <input type="range" id="section-slider-x" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="X section plane offset">
+            <div class="section-offset-wrap">
+              <input type="number" id="section-offset-x" class="section-offset" step="any" value="0.0" aria-label="X section plane numeric offset">
+              <span id="section-unit-x" class="section-offset-unit" aria-hidden="true">mm</span>
+            </div>
           </div>
           <div class="section-row is-disabled" data-axis="y">
             <input type="checkbox" id="section-enable-y" class="section-enable" aria-label="Enable Y section plane">
             <label for="section-enable-y" class="section-axis-label">Y</label>
             <button type="button" id="section-flip-y" class="section-flip-btn" aria-pressed="false" aria-label="Flip Y section plane" disabled>Flip</button>
-            <input type="range" id="section-slider-y" class="section-slider" min="0" max="1000" value="500" aria-label="Y section plane offset" disabled>
-            <input type="number" id="section-offset-y" class="section-offset" step="any" value="0.0" aria-label="Y section plane numeric offset" disabled>
+            <input type="range" id="section-slider-y" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="Y section plane offset" disabled>
+            <div class="section-offset-wrap">
+              <input type="number" id="section-offset-y" class="section-offset" step="any" value="0.0" aria-label="Y section plane numeric offset" disabled>
+              <span id="section-unit-y" class="section-offset-unit" aria-hidden="true">mm</span>
+            </div>
           </div>
           <div class="section-row is-disabled" data-axis="z">
             <input type="checkbox" id="section-enable-z" class="section-enable" aria-label="Enable Z section plane">
             <label for="section-enable-z" class="section-axis-label">Z</label>
             <button type="button" id="section-flip-z" class="section-flip-btn" aria-pressed="false" aria-label="Flip Z section plane" disabled>Flip</button>
-            <input type="range" id="section-slider-z" class="section-slider" min="0" max="1000" value="500" aria-label="Z section plane offset" disabled>
-            <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Z section plane numeric offset" disabled>
+            <input type="range" id="section-slider-z" class="section-slider" min="0" max="1000" value="500" aria-valuetext="0.0 mm" aria-label="Z section plane offset" disabled>
+            <div class="section-offset-wrap">
+              <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Z section plane numeric offset" disabled>
+              <span id="section-unit-z" class="section-offset-unit" aria-hidden="true">mm</span>
+            </div>
           </div>
         </div>
-      </div>
+        <div id="section-empty-notice" class="section-empty-notice" role="status" aria-live="polite" hidden>
+          <span class="section-empty-text">No section planes active — enable an axis to clip the model.</span>
+          <button id="section-enable-x-btn" type="button" class="section-reset-btn">Enable X</button>
+        </div>
+      </section>
       <div id="measure-list-box" class="measure-list-box" hidden>
         <ul id="measure-list" class="measure-list" aria-label="Saved measurements"></ul>
         <div class="measure-list-foot">
@@ -407,8 +428,9 @@
 
       <!-- Part Mode Panels (Phase 5 Preserved) -->
       <section id="mass-panel" class="panel" hidden>
-        <details class="fold" open><summary><h2>Mass properties</h2></summary>
-        <div class="mass-body">
+        <div class="fold">
+          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="mass-body">Mass properties</button></h2>
+          <div id="mass-body" class="fold-body mass-body">
           <div class="mass-unit-row">
             <span class="mass-unit-label">Units</span>
             <div id="mass-unit-toggle" class="unit-toggle" role="group" aria-label="Unit selection">
@@ -457,8 +479,8 @@
             <button id="cog-toggle" type="button" class="mass-action-btn" aria-pressed="false" disabled>Show CoG marker</button>
             <button id="mass-copy-json" type="button" class="mass-action-btn">Copy JSON</button>
           </div>
+          </div>
         </div>
-        </details>
       </section>
       <section id="geometry-panel" class="panel" hidden>
         <div class="fold">
@@ -620,14 +642,14 @@
           <label for="share-direct-link">Direct link</label>
           <div class="copy-row">
             <input id="share-direct-link" class="modal-input" type="text" readonly>
-            <button id="share-copy-link" class="modal-btn modal-btn-accent" type="button">Copy</button>
+            <button id="share-copy-link" class="modal-btn modal-btn-accent" type="button" aria-label="Copy direct link">Copy</button>
           </div>
         </div>
         <div class="modal-field">
           <label for="share-embed-code">Embed iframe snippet</label>
           <div class="copy-row copy-row-top">
             <textarea id="share-embed-code" class="modal-textarea modal-embed" rows="4" readonly></textarea>
-            <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button">Copy</button>
+            <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button" aria-label="Copy embed iframe snippet">Copy</button>
           </div>
         </div>
         <p id="share-modal-status" class="modal-status" role="status" aria-live="polite" hidden></p>

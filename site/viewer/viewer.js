@@ -26,6 +26,7 @@ import {
   reorderByComponents,
 } from "./cadviews.js";
 import {
+  bindGizmoFaceControls,
   createOrientationGizmo,
   createOriginAxesGroup,
   getGizmoViewportRect,
@@ -89,8 +90,11 @@ import {
   buildClippingPlanes,
   createSectionState,
   decodeSectionCut,
+  displayUnitToOffset,
   encodeSectionCut,
   formatOffset,
+  formatSectionValueText,
+  offsetToDisplayUnit,
   offsetToSlider,
   resetSectionState,
   resolveAxisOffset,
@@ -835,13 +839,20 @@ function clearScene() {
   if (typeof sectionState !== "undefined" && sectionState) {
     sectionState.open = false;
     resetSectionState(sectionState);
-    if (typeof syncSectionUI === "function") {
-      syncSectionUI(currentFit());
-    }
   }
-  if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
+  if (els.sectionBtn) {
+    els.sectionBtn.setAttribute("aria-pressed", "false");
+    els.sectionBtn.setAttribute("aria-expanded", "false");
+  }
   if (els.sectionPanel) els.sectionPanel.hidden = true;
   renderer.clippingPlanes = [];
+  if (typeof syncSectionUI === "function") {
+    try {
+      syncSectionUI(currentFit());
+    } catch {
+      // Ignore if called before section controls are bound.
+    }
+  }
   if (typeof clearShareMsg === "function") clearShareMsg();
   if (els.searchInput) els.searchInput.value = "";
   if (els.searchCount) els.searchCount.textContent = "";
@@ -1994,6 +2005,7 @@ function publishState() {
     viewerState.section = {
       open: sectionState.open,
       showPlanes: sectionState.showPlanes,
+      unit: typeof sectionUnit === "string" ? sectionUnit : "mm",
       clippingPlanes: renderer.clippingPlanes.length,
       axes: Object.fromEntries(
         SECTION_AXES.map((axis) => [
@@ -2002,6 +2014,7 @@ function publishState() {
             enabled: sectionState.axes[axis].enabled,
             flipped: sectionState.axes[axis].flipped,
             slider: sectionState.axes[axis].slider,
+            offset: sectionState.axes[axis].offset,
           },
         ]),
       ),
@@ -3270,6 +3283,9 @@ if (els.massUnitToggle) {
       renderMassProperties(currentMassSummary);
       publishState();
     }
+    if (typeof setSectionUnit === "function") {
+      setSectionUnit(massUnit);
+    }
   });
 }
 
@@ -3315,8 +3331,29 @@ if (els.cogToggle) {
 }
 
 if (els.massCopyJson) {
+  const defaultMassCopyLabel =
+    els.massCopyJson.textContent ||
+    (document.documentElement && document.documentElement.lang === "es" ? "Copiar JSON" : "Copy JSON");
+  let massCopyResetTimer = 0;
+
+  const setMassCopyFeedback = (buttonLabel, statusMessage) => {
+    els.massCopyJson.textContent = buttonLabel;
+    if (typeof window !== "undefined" && window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(statusMessage);
+    }
+    if (massCopyResetTimer) {
+      clearTimeout(massCopyResetTimer);
+      massCopyResetTimer = 0;
+    }
+    massCopyResetTimer = setTimeout(() => {
+      massCopyResetTimer = 0;
+      if (els.massCopyJson) els.massCopyJson.textContent = defaultMassCopyLabel;
+    }, 1500);
+  };
+
   els.massCopyJson.addEventListener("click", async () => {
     if (!currentMassSummary) return;
+    const isEs = Boolean(document.documentElement && document.documentElement.lang === "es");
     const snapshot = buildMassPropertiesSnapshot({
       fileName: viewerState.fileName,
       bbox: currentMassSummary.bounding_box || null,
@@ -3327,16 +3364,20 @@ if (els.massCopyJson) {
     });
     const text = JSON.stringify(snapshot, null, 2);
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        await navigator.clipboard.writeText(text);
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        throw new Error("Clipboard API unavailable");
       }
-      const prev = els.massCopyJson.textContent;
-      els.massCopyJson.textContent = "Copied";
-      setTimeout(() => {
-        if (els.massCopyJson) els.massCopyJson.textContent = prev;
-      }, 1500);
+      await navigator.clipboard.writeText(text);
+      setMassCopyFeedback(
+        isEs ? "Copiado" : "Copied",
+        isEs ? "JSON de propiedades de masa copiado al portapapeles." : "Mass properties JSON copied to clipboard.",
+      );
     } catch {
       // Fallback: no clipboard permission in headless/insecure context
+      setMassCopyFeedback(
+        isEs ? "No se pudo copiar" : "Copy failed",
+        isEs ? "No se pudo copiar el JSON de propiedades de masa." : "Failed to copy mass properties JSON.",
+      );
     }
   });
 }
@@ -3397,6 +3438,9 @@ if (els.gizmoOverlay) {
   });
   els.gizmoOverlay.addEventListener("click", (ev) => {
     ev.stopPropagation();
+    if (ev.target && typeof ev.target.closest === "function" && ev.target.closest("button[data-gizmo-face]")) {
+      return;
+    }
     const ndc = gizmoNdc(ev);
     if (!ndc) return;
     orientationGizmo.syncFromCamera(camera);
@@ -3404,6 +3448,14 @@ if (els.gizmoOverlay) {
     if (!face) return;
     orbit.setPreset(face, currentFit(), () => publishState());
     publishState();
+  });
+  bindGizmoFaceControls(els.gizmoOverlay, {
+    gizmo: orientationGizmo,
+    onRender: () => requestRender(),
+    onSelectFace: (face) => {
+      orbit.setPreset(face, currentFit(), () => publishState());
+      publishState();
+    },
   });
 }
 
@@ -3689,6 +3741,9 @@ const sectionBtn = document.getElementById("section-toggle");
 const sectionPanel = document.getElementById("section-panel");
 const sectionShowPlanes = document.getElementById("section-show-planes");
 const sectionResetBtn = document.getElementById("section-reset");
+const sectionUnitReadout = document.getElementById("section-unit-readout");
+const sectionEmptyNotice = document.getElementById("section-empty-notice");
+const sectionEnableXBtn = document.getElementById("section-enable-x-btn");
 const sectionControls = Object.fromEntries(
   SECTION_AXES.map((axis) => [
     axis,
@@ -3698,10 +3753,12 @@ const sectionControls = Object.fromEntries(
       flip: document.getElementById(`section-flip-${axis}`),
       slider: document.getElementById(`section-slider-${axis}`),
       offset: document.getElementById(`section-offset-${axis}`),
+      unit: document.getElementById(`section-unit-${axis}`),
     },
   ]),
 );
 var sectionState = createSectionState();
+var sectionUnit = "mm";
 const SECTION_PLANE_COLORS = { x: 0xe06c44, y: 0x4ea86d, z: 0x4ca3b8 };
 var sectionHelperGroup = new THREE.Group();
 sectionHelperGroup.name = "SectionPlaneHelpers";
@@ -3747,13 +3804,24 @@ const sectionHelpers = Object.fromEntries(
 );
 
 function syncSectionUI(fit, skipOffsetAxis = null) {
-  if (sectionBtn) sectionBtn.setAttribute("aria-pressed", String(sectionState.open));
+  const unit = normalizeUnit(sectionUnit);
+  const isEs = document.documentElement?.lang === "es";
+  if (sectionBtn) {
+    sectionBtn.setAttribute("aria-pressed", String(sectionState.open));
+    sectionBtn.setAttribute("aria-expanded", String(sectionState.open));
+  }
   if (sectionPanel) sectionPanel.hidden = !sectionState.open;
   if (sectionShowPlanes) sectionShowPlanes.checked = sectionState.showPlanes;
+  if (sectionUnitReadout) {
+    sectionUnitReadout.textContent = `${isEs ? "Unidades" : "Units"}: ${unit}`;
+  }
+  let anyEnabled = false;
   for (const axis of SECTION_AXES) {
     const ax = sectionState.axes[axis];
+    if (ax && ax.enabled) anyEnabled = true;
     const ctrl = sectionControls[axis];
     if (!ctrl) continue;
+    const val = resolveAxisOffset(ax, axis, fit);
     if (ctrl.row) ctrl.row.classList.toggle("is-disabled", !ax.enabled);
     if (ctrl.enable) ctrl.enable.checked = ax.enabled;
     if (ctrl.flip) {
@@ -3763,15 +3831,27 @@ function syncSectionUI(fit, skipOffsetAxis = null) {
     if (ctrl.slider) {
       ctrl.slider.disabled = !ax.enabled;
       ctrl.slider.value = String(ax.slider);
+      ctrl.slider.setAttribute("aria-valuetext", formatSectionValueText(offsetToDisplayUnit(val, unit), unit));
+    }
+    if (ctrl.unit) {
+      ctrl.unit.textContent = unit;
     }
     if (ctrl.offset) {
       ctrl.offset.disabled = !ax.enabled;
       if (skipOffsetAxis !== axis) {
-        const val = resolveAxisOffset(ax, axis, fit);
-        ctrl.offset.value = formatOffset(val);
+        ctrl.offset.value = formatOffset(offsetToDisplayUnit(val, unit));
       }
     }
   }
+  if (sectionEmptyNotice) {
+    sectionEmptyNotice.hidden = anyEnabled;
+  }
+}
+
+function setSectionUnit(nextUnit) {
+  sectionUnit = normalizeUnit(nextUnit);
+  syncSectionUI(currentFit());
+  publishState();
 }
 
 function updateSectionHelpers(fit) {
@@ -3821,6 +3901,12 @@ if (sectionResetBtn) {
     applySection();
   });
 }
+if (sectionEnableXBtn) {
+  sectionEnableXBtn.addEventListener("click", () => {
+    sectionState.axes.x.enabled = true;
+    applySection();
+  });
+}
 for (const axis of SECTION_AXES) {
   const ctrl = sectionControls[axis];
   if (!ctrl) continue;
@@ -3850,8 +3936,9 @@ for (const axis of SECTION_AXES) {
       const val = Number(raw);
       if (!Number.isFinite(val)) return;
       const fit = currentFit();
-      sectionState.axes[axis].offset = val;
-      sectionState.axes[axis].slider = offsetToSlider(val, fit.center[axis], fit.radius);
+      const offsetMm = displayUnitToOffset(val, sectionUnit);
+      sectionState.axes[axis].offset = offsetMm;
+      sectionState.axes[axis].slider = offsetToSlider(offsetMm, fit.center[axis], fit.radius);
       applySection(axis);
     });
     ctrl.offset.addEventListener("change", () => {
@@ -4900,6 +4987,9 @@ function setMeasureUnit(nextUnit) {
   if (measuring && activeMeasureId !== null && !pendingPick) {
     const active = measureEntries.find((e) => e.id === activeMeasureId);
     if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit), false);
+  }
+  if (typeof setSectionUnit === "function") {
+    setSectionUnit(measureUnit);
   }
 }
 
