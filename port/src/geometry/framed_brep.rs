@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::bytes::{f64_le, u32_le};
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
+use crate::geometry::e5_tokens::{self, TagMode};
 use crate::geometry::grid;
 
 const BODY: u16 = 0x1F4;
@@ -121,46 +122,6 @@ fn read_uint_le(bytes: &[u8]) -> u32 {
         val |= u32::from(b) << (8 * i);
     }
     val
-}
-
-fn compact(payload: &[u8], mut offset: usize) -> Option<(u32, usize)> {
-    if offset >= payload.len() {
-        return None;
-    }
-    let tag = payload[offset];
-    offset += 1;
-    if tag >= 0x80 {
-        return Some((u32::from(tag - 0x80), offset));
-    }
-    if tag & 0x07 != 0 || tag == 0 {
-        return None;
-    }
-    let mut value = 0u32;
-    for index in 0..4 {
-        if (tag >> (3 + index)) & 1 != 0 {
-            if offset >= payload.len() {
-                return None;
-            }
-            value |= u32::from(payload[offset]) << (8 * index);
-            offset += 1;
-        }
-    }
-    Some((value, offset))
-}
-
-fn e5_references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
-    let (count_u32, mut offset) = compact(payload, 0)?;
-    let count = count_u32 as usize;
-    if count > payload.len() - offset {
-        return None;
-    }
-    let mut ids = Vec::with_capacity(count);
-    for _ in 0..count {
-        let (value, next) = compact(payload, offset)?;
-        offset = next;
-        ids.push(value);
-    }
-    Some((ids, offset))
 }
 
 fn signed(data: &[u8], mut at: usize) -> Option<(i64, usize)> {
@@ -311,7 +272,7 @@ fn pos_references(record_class: u8, payload: &[u8], place: i64) -> Option<(Vec<i
     let count = match fixed_ref_count(record_class) {
         Some(c) => c,
         None => {
-            let (head, next) = compact(payload, 0)?;
+            let (head, next) = e5_tokens::compact(payload, 0, TagMode::All)?;
             let c = head as usize;
             if c > payload.len() {
                 return None;
@@ -348,7 +309,7 @@ fn bits_senses(rest: &[u8], count: usize, first: usize) -> Option<Vec<i16>> {
 
 fn tail_shell(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     let (number, senses): (i16, Vec<i16>) = if by_id {
-        let (head, next) = compact(tail, 0)?;
+        let (head, next) = e5_tokens::compact(tail, 0, TagMode::All)?;
         if head as usize != count {
             return None;
         }
@@ -399,7 +360,7 @@ fn loop_uses(edges: usize, uses: &[i16]) -> Vec<u8> {
 }
 
 fn tail_loop(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
-    let (head, next) = compact(tail, 0)?;
+    let (head, next) = e5_tokens::compact(tail, 0, TagMode::All)?;
     let edges = head as usize;
     if 2 * edges != count && 2 * edges + 1 != count {
         return None;
@@ -471,7 +432,7 @@ fn tail_lump(count: usize, tail: &[u8]) -> Vec<u8> {
 fn tail_parameter(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     let mut at = 0usize;
     if by_id {
-        let (head, next) = compact(tail, 0)?;
+        let (head, next) = e5_tokens::compact(tail, 0, TagMode::All)?;
         if head as usize != count {
             return None;
         }
@@ -1153,7 +1114,7 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
         if !matches!(rec.0, 0xD4 | 0xD6 | 0xF2 | 0xF4) {
             break;
         }
-        let (refs, _) = e5_references(rec.1)?;
+        let (refs, _) = e5_tokens::references(rec.1, TagMode::All)?;
         place = *refs.first()?;
         rec = records.get(place)?;
     }
@@ -1334,7 +1295,7 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
         for _ in 0..=MAX_CURVE_LIMIT_HOPS {
             let (cls, payload) = records.get(current)?;
             if cls == CURVE {
-                let (forms, end) = e5_references(payload)?;
+                let (forms, end) = e5_tokens::references(payload, TagMode::All)?;
                 if forms.len() == 1 {
                     if !seen.insert(current) {
                         return None;
@@ -1355,7 +1316,7 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
     if !matches!(cls, 0xA0 | 0x96 | 0x97 | 0x98) {
         return None;
     }
-    let (_, named_end) = e5_references(payload)?;
+    let (_, named_end) = e5_tokens::references(payload, TagMode::All)?;
     let begin = match cls {
         0xA0 | 0x96 => payload.len().checked_sub(16)?,
         0x97 => named_end.checked_add(32)?,
@@ -1471,7 +1432,7 @@ fn place_on_curve(records: &OrderedRecords, record_id: u32) -> Option<(u32, (i32
     if cls != PARAMETER {
         return None;
     }
-    let (refs, end) = e5_references(payload)?;
+    let (refs, end) = e5_tokens::references(payload, TagMode::All)?;
     if refs.is_empty() || end + 16 > payload.len() {
         return None;
     }
@@ -1489,7 +1450,7 @@ fn fix_edges(records: &mut OrderedRecords) {
         if cls != EDGE {
             continue;
         }
-        let Some((refs, _)) = e5_references(payload) else {
+        let Some((refs, _)) = e5_tokens::references(payload, TagMode::All) else {
             continue;
         };
         if refs.len() != 4 && refs.len() != 5 {
@@ -1530,7 +1491,7 @@ fn close_parameter(records: &mut OrderedRecords, place: u32, ids: &[u32]) {
     if cls != PARAMETER || ids.is_empty() {
         return;
     }
-    let Some((_, named_end)) = e5_references(payload) else {
+    let Some((_, named_end)) = e5_tokens::references(payload, TagMode::All) else {
         return;
     };
     let at = named_end + 4;
@@ -1579,7 +1540,7 @@ fn read_framed_records(data: &[u8]) -> OrderedRecords {
             };
             let payload = &data[start..end];
             let (raw_ids, tail_at): (Vec<i64>, usize) = if by_id {
-                let Some((ids, at)) = e5_references(payload) else {
+                let Some((ids, at)) = e5_tokens::references(payload, TagMode::All) else {
                     continue;
                 };
                 (ids.into_iter().map(i64::from).collect(), at)
@@ -1665,7 +1626,7 @@ fn resolve_surface(records: &OrderedRecords, surface_id: u32) -> Option<u32> {
         if !seen.insert(current) {
             return None;
         }
-        let (refs, _) = e5_references(payload)?;
+        let (refs, _) = e5_tokens::references(payload, TagMode::All)?;
         current = *refs.first()?;
     }
     if let Some((cls_u16, _)) = records.get(current)
@@ -1685,7 +1646,8 @@ fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
         let cls = (cls_u16 & 0xFF) as u8;
         let mut payload = payload_slice.to_vec();
         if cls == e5_planar::FACE || is_pcurve_class(cls) {
-            let Some((mut ids, tail_at)) = e5_references(payload_slice) else {
+            let Some((mut ids, tail_at)) = e5_tokens::references(payload_slice, TagMode::All)
+            else {
                 continue;
             };
             if ids.is_empty() {
@@ -1701,7 +1663,8 @@ fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
                 payload = rebuilt;
             }
         } else if cls == e5_planar::LOOP {
-            let Some((mut ids, tail_at)) = e5_references(payload_slice) else {
+            let Some((mut ids, tail_at)) = e5_tokens::references(payload_slice, TagMode::All)
+            else {
                 continue;
             };
             let mut tail = payload_slice[tail_at..].to_vec();
@@ -1726,7 +1689,7 @@ fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
             rebuilt.extend_from_slice(&tail);
             payload = rebuilt;
         } else if cls == e5_planar::EDGE_USE {
-            let Some((_, tail_at)) = e5_references(payload_slice) else {
+            let Some((_, tail_at)) = e5_tokens::references(payload_slice, TagMode::All) else {
                 continue;
             };
             if tail_at == payload_slice.len() {
