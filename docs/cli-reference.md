@@ -62,6 +62,8 @@ Key options:
 - `--output-dir DIR`, `--out-dir DIR` — Destination directory for batch exports (preserves relative paths for directory inputs).
 - `-r`, `--recursive` — Recursively scan directories for `.CATPart` files; `.CATProduct` assembly files are skipped with a note.
 - `-j JOBS`, `--jobs JOBS` — Number of parallel worker processes for batch export (default: `1`). `-j 1` on a single file stays in single-file mode.
+- `--unit {mm,cm,m,in}` — Unit of the exported coordinates, converted from the assumed millimetres (default: `mm`).
+- `--scale SCALE` — Positive factor applied to the exported vertices instead (cannot be combined with `--unit`).
 - `--summary` — Print a one-line text summary instead of JSON.
 - `--progress` — Print per-file progress to stderr in batch runs even when stderr is not a terminal.
 - `-q`, `--quiet` — Suppress progress lines (error JSON lines are still printed).
