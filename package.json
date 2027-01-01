@@ -1,0 +1,12 @@
+{
+  "name": "cardis",
+  "private": true,
+  "scripts": {
+    "check:js:syntax": "node scripts/check_js_syntax.mjs",
+    "lint:js": "eslint --max-warnings 0 site scripts tests",
+    "check:js": "npm run check:js:syntax && npm run lint:js"
+  },
+  "devDependencies": {
+    "eslint": "10.15.0"
+  }
+}

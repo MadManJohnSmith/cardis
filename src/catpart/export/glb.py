@@ -21,6 +21,7 @@ Zero-triangle fallbacks are handled cleanly:
 from __future__ import annotations
 
 import json
+import math
 import struct
 
 _GLB_MAGIC = b"glTF"
@@ -40,12 +41,17 @@ def _clean_zero(value: float) -> float:
     return 0.0 if value == 0.0 else value
 
 
-def write_binary_glb(fh, vertices, faces) -> None:
+def write_binary_glb(fh, vertices, faces, *, scale: float = 1.0) -> None:
     """Write a binary glTF 2.0 (GLB) to the open binary file handle ``fh``.
 
     ``vertices`` is a sequence of ``(x, y, z)`` float triples and ``faces``
-    is a sequence of ``(a, b, c)`` 0-based vertex-index triples.
+    is a sequence of ``(a, b, c)`` 0-based vertex-index triples. Optional
+    ``scale`` scales vertex positions before float32 packing and bounds
+    computation.
     """
+    scale_factor = float(scale)
+    if not math.isfinite(scale_factor) or scale_factor <= 0.0:
+        raise ValueError(f"scale must be a positive finite float, got {scale!r}")
     verts = vertices if isinstance(vertices, (list, tuple)) else list(vertices)
     tris = faces if isinstance(faces, (list, tuple)) else list(faces)
 
@@ -63,6 +69,10 @@ def write_binary_glb(fh, vertices, faces) -> None:
         min_x = min_y = min_z = float("inf")
         max_x = max_y = max_z = float("-inf")
         for idx, (x, y, z) in enumerate(verts):
+            if scale_factor != 1.0:
+                x *= scale_factor
+                y *= scale_factor
+                z *= scale_factor
             struct.pack_into("<fff", pos_bytes, idx * 12, x, y, z)
             px, py, pz = struct.unpack_from("<fff", pos_bytes, idx * 12)
             if px < min_x:

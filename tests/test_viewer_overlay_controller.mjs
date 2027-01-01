@@ -100,7 +100,7 @@ function createMockDom() {
         children.push(child);
         return child;
       },
-      querySelectorAll(selector) {
+      querySelectorAll() {
         // Simple recursive matcher for our focusable mock elements
         const results = [];
         const walk = (node) => {

@@ -148,6 +148,7 @@
         <button id="edges-toggle" type="button" aria-pressed="true" disabled>Edges</button>
         <button id="wire-toggle" type="button" aria-pressed="false" disabled>Wireframe</button>
         <button id="xray-toggle" type="button" aria-pressed="false" title="Toggle X-ray translucency (X)" disabled>X-ray</button>
+        <button id="hlr-toggle" type="button" aria-pressed="false" title="Hidden line removed (technical line view)" disabled>Hidden line</button>
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
         <button id="shading-toggle" type="button" aria-pressed="false" disabled>Even shading</button>
         <button id="material-toggle" type="button" aria-pressed="true" disabled>Native colors</button>
@@ -192,7 +193,10 @@
                 <span id="display-opacity-value" class="display-angle-value">100%</span>
               </div>
               <input type="range" id="display-opacity" class="display-angle-slider" min="10" max="100" step="5" value="100" aria-label="Model opacity percentage">
-              <span class="display-shortcut-hint">Shortcut: X · [ / ]</span>
+              <span class="display-shortcut-hint">Shortcut: X · , / .</span>
+            </div>
+            <div class="display-footer">
+              <button type="button" id="display-reset" class="display-reset-btn" disabled>Reset to defaults</button>
             </div>
           </div>
         </div>
@@ -349,6 +353,7 @@
           <div class="measure-list-actions">
             <button id="measure-copy" type="button" class="measure-foot-btn">Copy</button>
             <button id="measure-export-csv" type="button" class="measure-foot-btn">Export CSV</button>
+            <button id="measure-clear-all" type="button" class="measure-foot-btn">Clear all</button>
           </div>
         </div>
       </div>
@@ -679,11 +684,15 @@
           </div>
         </div>
         <div class="assembly-search">
-          <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
+          <div class="assembly-search-wrap">
+            <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
+            <button type="button" id="assembly-search-clear" class="assembly-search-clear" hidden aria-label="Clear search">Clear</button>
+          </div>
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
+        <div id="assembly-hidden-selection-banner" class="hidden-selection-banner" role="status" aria-live="polite" hidden></div>
         <div id="assembly-tree-container" class="tree-container">
-          <ul id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-panel-heading"></ul>
+          <div id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-panel-heading"></div>
         </div>
       </section>
 
@@ -754,7 +763,7 @@
               <option value="custom">Custom</option>
             </select>
             <div class="mass-density-wrap">
-              <input id="mass-density" class="mass-density-input" type="number" step="0.01" min="0.01" value="2.70" aria-label="Material density in g/cm3">
+              <input id="mass-density" class="mass-density-input" type="number" step="0.01" min="0.01" value="2.70" aria-label="Material density in g/cm3" aria-invalid="false">
               <span class="mass-density-unit">g/cm³</span>
             </div>
           </div>
@@ -793,7 +802,6 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="gate-body">Mesh check</button></h2>
           <div id="gate-body" class="fold-body">
             <p class="lede">Checks that the decoded mesh is valid and ready to inspect.</p>
-            <details class="tech-details"><summary>Technical details</summary><p class="dim">The in-browser gate mirrors <code>_score_export</code> exactly — same check order, same constants (spec §3.4).</p></details>
             <div id="gate" class="gate"><p class="dim">no file loaded</p></div>
           </div>
         </div>
@@ -803,7 +811,6 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="feature-body">Feature tree</button></h2>
           <div id="feature-body" class="fold-body">
             <p class="lede">Parametric feature names found in this part (a name list, not 3D geometry). Click a row to see its count and details.</p>
-            <details class="tech-details"><summary>Technical details</summary><p class="dim">Named from the writer's length-framed feature-type records. Clicking a row shows its first byte offset in the file.</p></details>
             <div id="feature-tree" class="feature-tree"></div>
             <div id="feature-detail" class="feature-detail" hidden></div>
           </div>
@@ -824,7 +831,6 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="meta-body">File details</button></h2>
           <div id="meta-body" class="fold-body">
             <p class="lede">Basic properties read from the opened CATIA file.</p>
-            <details class="tech-details"><summary>Technical details</summary><p class="dim">The schema-v1 inspect document (spec §2.3).</p></details>
             <div id="meta" class="meta"><p class="dim">no file loaded</p></div>
           </div>
         </div>
