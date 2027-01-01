@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Build the dyn-943 CSV and the Result table of its note (issue #806).
+"""Build the dyn-944 CSV and the Result table of its note (issue #806).
 
 The parts are the rows of the committed all-Dev A/B that fail L2 on its base.
 The documented negatives come from the CSVs that the fitness runner credits.
 The face counts of the other parts are measured with ``--scan``, which needs
 the corpus; the other modes keep them from the CSV.  Outputs:
 
-* docs/evidence/data/dyn-943-l2-dev-left.csv
+* docs/evidence/data/dyn-944-l2-dev-left.csv
 * the table between the markers under Result in
-  docs/evidence/2026-12-31-dyn-943-l2-dev-left.md
+  docs/evidence/2026-12-31-dyn-944-l2-dev-left.md
 
 Run::
 
-    python scripts/triage/build_dyn943_l2_dev_left.py          # write both
-    python scripts/triage/build_dyn943_l2_dev_left.py --check  # recompute, compare, write nothing
-    python scripts/triage/build_dyn943_l2_dev_left.py --scan --corpus-root DIR
+    python scripts/triage/build_dyn944_l2_dev_left.py          # write both
+    python scripts/triage/build_dyn944_l2_dev_left.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn944_l2_dev_left.py --scan --corpus-root DIR
 
 After changing build(), re-probe the registry entry::
 
-    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn943_l2_dev_left.py
+    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn944_l2_dev_left.py
 """
 
 from __future__ import annotations
@@ -36,14 +36,16 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/triage")]
 import build_dyn910_l2_parts_left as dyn910  # noqa: E402
 
 from catpart.fitness.runner import _documented_negative_shas  # noqa: E402
-from catpart.geometry import e5_planar, early_brep  # noqa: E402
+from catpart.brep import framed_solid  # noqa: E402
+from catpart.geometry import e5_planar, early_brep, framed_brep  # noqa: E402
+from catpart.stream_pieces import in_one_piece  # noqa: E402
 
-NOTE = ROOT / "docs/evidence/2026-12-31-dyn-943-l2-dev-left.md"
-CSV = ROOT / "docs/evidence/data/dyn-943-l2-dev-left.csv"
-AB = ROOT / "docs/evidence/data/ab-ba374f6-a8c4f1a-all-dev.csv"
+NOTE = ROOT / "docs/evidence/2026-12-31-dyn-944-l2-dev-left.md"
+CSV = ROOT / "docs/evidence/data/dyn-944-l2-dev-left.csv"
+AB = ROOT / "docs/evidence/data/ab-6496098-9af22c3-all-dev.csv"
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
-BEGIN = "<!-- dyn-943:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-943:result-table:end -->"
+BEGIN = "<!-- dyn-944:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-944:result-table:end -->"
 
 FACE_FIELDS = ("faces", "reference_planes", "other_faces", "body_faces", "failing_faces")
 FIELDS = ("sha12", "name", "base_detail", "after", "verdict", *FACE_FIELDS, "stops_at")
@@ -52,13 +54,13 @@ CREDITED = "negative, already credited"
 #: The parts that no earlier CSV credits: verdict and where the reader stops.
 LOOKED = {
     "ca047ae9ad9e": ("fixed", "a chain with back-references; read now"),
+    "6f71ac5eba3f": ("fixed", "a cosine form whose u range was rounded by 4e-16"),
+    "740a5d6654eb": ("fixed", "conic rims, sphere faces and notched torus and cone faces"),
+    "e0bacb7ff69e": ("fixed", "one plane record with the flag 0x81"),
+    "cab3b6f2e49a": ("fixed", "the E5 stream is big-endian; drill point on a cone"),
+    "e2e24efd2331": ("fixed", "the E5 stream is big-endian; drill point on a cone"),
     "d796a8d724e5": ("negative, new here", "every face is a reference plane"),
-    "6f71ac5eba3f": ("open", "the failing faces of the largest body share one edge with a cosine p-curve"),
-    "740a5d6654eb": ("open", "failing faces of the largest body on planes, cones, spheres and tori"),
-    "8497f19a04c4": ("open", "framed B-rep with surfaces that no route reads (dyn-902)"),
-    "e0bacb7ff69e": ("open", "the chain records do not frame"),
-    "cab3b6f2e49a": ("open", "no face record in the three known forms"),
-    "e2e24efd2331": ("open", "no face record in the three known forms"),
+    "8497f19a04c4": ("open", "framed B-rep; 206 faces of the largest body do not decode"),
 }
 
 
@@ -79,7 +81,7 @@ def build(faces: dict[str, dict[str, str]]) -> list[dict[str, str]]:
         verdict, stops_at = (CREDITED, "") if sha in credited else LOOKED[sha[:12]]
         gained = part["head_status"] == "pass"
         if gained != (verdict == "fixed"):
-            raise SystemExit(f"dyn-943: {sha[:12]} is {verdict} but the A/B says {part['head_status']}")
+            raise SystemExit(f"dyn-944: {sha[:12]} is {verdict} but the A/B says {part['head_status']}")
         row = dict.fromkeys(FIELDS, "") | faces.get(sha[:12], {})
         row |= {
             "sha12": sha[:12], "name": names[sha], "base_detail": part["base_detail"],
@@ -88,16 +90,23 @@ def build(faces: dict[str, dict[str, str]]) -> list[dict[str, str]]:
         if verdict == "negative, new here" and not (
             int(row["faces"] or 0) >= 3 and row["reference_planes"] == row["faces"]
         ):
-            raise SystemExit(f"dyn-943: {sha[:12]} has a face with an end")
+            raise SystemExit(f"dyn-944: {sha[:12]} has a face with an end")
         rows.append(row)
     if not set(LOOKED) <= {row["sha12"] for row in rows}:
-        raise SystemExit("dyn-943: a looked-at part is not among the failures")
+        raise SystemExit("dyn-944: a looked-at part is not among the failures")
     return sorted(rows, key=lambda row: (row["verdict"], row["sha12"]))
 
 
 def _largest_body(path: Path) -> dict[str, str]:
-    """The faces of the largest body of the early chain, and how many do not decode."""
-    records = early_brep.frame_records(path.read_bytes())
+    """The faces of the largest body, and how many do not decode.
+
+    The early chain is read, and the framed records when there is none.
+    """
+    data = path.read_bytes()
+    records = early_brep.frame_records(data)
+    if records is None:
+        framed = framed_solid.read_framed_records(in_one_piece(data))
+        records = framed_brep.adapt_records(framed) if framed else None
     bodies = [] if records is None else e5_planar._linked_bodies(records)
     if not bodies:
         return {"body_faces": "", "failing_faces": ""}
@@ -167,13 +176,13 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-943: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(f"dyn-944: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
             return 1
-        print(f"dyn-943: ok, {len(rows)} row(s)")
+        print(f"dyn-944: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-943: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(f"dyn-944: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
     return 0
 
 

@@ -1,5 +1,10 @@
 sha12,name,base_detail,after,verdict,faces,reference_planes,other_faces,body_faces,failing_faces,stops_at
+6f71ac5eba3f,CAA-Rod-Part.CATPart,missing-geometry-store,pass,fixed,124,3,121,41,0,a cosine form whose u range was rounded by 4e-16
+740a5d6654eb,fou.CATPart,missing-geometry-store,pass,fixed,88,3,85,36,0,"conic rims, sphere faces and notched torus and cone faces"
 ca047ae9ad9e,CAAPriPocket.CATPart,missing-geometry-store,pass,fixed,9,0,9,,,a chain with back-references; read now
+cab3b6f2e49a,CAAMaiUdfForMfgHoleInstance.CATPart,missing-geometry-store,pass,fixed,0,0,0,,,the E5 stream is big-endian; drill point on a cone
+e0bacb7ff69e,CAAMaiToolPathCustomization.CATPart,missing-geometry-store,pass,fixed,62,3,59,18,0,one plane record with the flag 0x81
+e2e24efd2331,CAAMaiUdfForMfgHoleTemplate.CATPart,missing-geometry-store,pass,fixed,0,0,0,,,the E5 stream is big-endian; drill point on a cone
 00198dd9de8c,attribut.CATPart,empty-mesh,fail,"negative, already credited",,,,,,
 01bd888df54c,CAASddCreatePlate.CATPart,empty-geometry-store,fail,"negative, already credited",,,,,,
 05fe6c233d50,CAAV5V6ExtCombinedCurve.CATPart,empty-geometry-store,fail,"negative, already credited",,,,,,
@@ -76,9 +81,4 @@ ed72c188c83a,CAAInfReadDocument.CATPart,missing-geometry-store,fail,"negative, a
 f3862d22fd90,Multi-branchable2.CATPart,empty-mesh,fail,"negative, already credited",,,,,,
 fab1f40d1070,CAAMmrImportWithClientId_Copies.CATPart,empty-mesh,fail,"negative, already credited",,,,,,
 d796a8d724e5,HEA120.CATPart,missing-geometry-store,fail,"negative, new here",3,3,0,,,every face is a reference plane
-6f71ac5eba3f,CAA-Rod-Part.CATPart,missing-geometry-store,fail,open,124,3,121,41,2,the failing faces of the largest body share one edge with a cosine p-curve
-740a5d6654eb,fou.CATPart,missing-geometry-store,fail,open,88,3,85,36,12,"failing faces of the largest body on planes, cones, spheres and tori"
-8497f19a04c4,cachete_soporte_mirror.CATPart,empty-geometry-store,fail,open,615,6,609,,,framed B-rep with surfaces that no route reads (dyn-902)
-cab3b6f2e49a,CAAMaiUdfForMfgHoleInstance.CATPart,missing-geometry-store,fail,open,0,0,0,,,no face record in the three known forms
-e0bacb7ff69e,CAAMaiToolPathCustomization.CATPart,missing-geometry-store,fail,open,62,3,59,,,the chain records do not frame
-e2e24efd2331,CAAMaiUdfForMfgHoleTemplate.CATPart,missing-geometry-store,fail,open,0,0,0,,,no face record in the three known forms
+8497f19a04c4,cachete_soporte_mirror.CATPart,empty-geometry-store,fail,open,615,6,609,609,206,framed B-rep; 206 faces of the largest body do not decode
