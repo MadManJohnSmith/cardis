@@ -34,6 +34,24 @@ pub(crate) fn u32_le(data: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
 }
 
+/// Panicking big-endian `u32` read at `at`.
+#[inline]
+pub(crate) fn u32_be(data: &[u8], at: usize) -> u32 {
+    u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+/// Panicking little-endian `i16` read at `at`.
+#[inline]
+pub(crate) fn i16_le(data: &[u8], at: usize) -> i16 {
+    i16::from_le_bytes([data[at], data[at + 1]])
+}
+
+/// Panicking little-endian `i32` read at `at`.
+#[inline]
+pub(crate) fn i32_le(data: &[u8], at: usize) -> i32 {
+    i32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
 /// Panicking little-endian `f64` read at `at`.
 #[inline]
 pub(crate) fn f64_le(data: &[u8], at: usize) -> f64 {
@@ -53,6 +71,18 @@ pub(crate) fn f64_le(data: &[u8], at: usize) -> f64 {
 #[inline]
 pub(crate) fn f32_le_widen(data: &[u8], at: usize) -> f64 {
     f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as f64
+}
+
+/// Panicking big-endian `f32` read at `at`.
+#[inline]
+pub(crate) fn f32_be(data: &[u8], at: usize) -> f32 {
+    f32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+/// Panicking big-endian `f32` read widened once to `f64` (spec §2.2).
+#[inline]
+pub(crate) fn f32_be_widen(data: &[u8], at: usize) -> f64 {
+    f32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as f64
 }
 
 /// Big-endian `u32` at header offset `8..12` cast to `usize`, or `0` when
@@ -253,6 +283,69 @@ mod tests {
     #[should_panic]
     fn f32_le_widen_panics_out_of_bounds() {
         let _ = f32_le_widen(&[0u8; 3], 0);
+    }
+
+    #[test]
+    fn signed_and_big_endian_readers_decode_expected_values() {
+        let buf = [
+            0xAA, 0x78, 0x56, 0x34, 0x12, 0xFE, 0xFF, 0x80, 0x00, 0x00, 0x80,
+        ];
+        assert_eq!(u32_be(&buf, 1), 0x7856_3412);
+        assert_eq!(i16_le(&buf, 5), -2);
+        assert_eq!(
+            i32_le(&buf, 7),
+            i32::from_le_bytes([0x80, 0x00, 0x00, 0x80])
+        );
+
+        let samples: [f32; 6] = [
+            0.1_f32,
+            -0.0_f32,
+            f32::MIN_POSITIVE,
+            f32::from_bits(1),
+            f32::INFINITY,
+            -42.75_f32,
+        ];
+        for sample in samples {
+            let mut be = vec![0x00, 0x01];
+            be.extend_from_slice(&sample.to_be_bytes());
+            let expected_f64 = sample as f64;
+            assert_eq!(f32_be(&be, 2).to_bits(), sample.to_bits());
+            assert_eq!(f32_be_widen(&be, 2).to_bits(), expected_f64.to_bits());
+        }
+        assert_ne!(
+            f32_be_widen(&0.1_f32.to_be_bytes(), 0).to_bits(),
+            0.1_f64.to_bits()
+        );
+    }
+
+    #[test]
+    #[should_panic]
+    fn u32_be_panics_out_of_bounds() {
+        let _ = u32_be(&[0x01, 0x02, 0x03, 0x04], 1);
+    }
+
+    #[test]
+    #[should_panic]
+    fn i16_le_panics_out_of_bounds() {
+        let _ = i16_le(&[0x01, 0x02], 1);
+    }
+
+    #[test]
+    #[should_panic]
+    fn i32_le_panics_out_of_bounds() {
+        let _ = i32_le(&[0x01, 0x02, 0x03], 0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn f32_be_panics_out_of_bounds() {
+        let _ = f32_be(&[0u8; 3], 0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn f32_be_widen_panics_out_of_bounds() {
+        let _ = f32_be_widen(&[0u8; 4], 1);
     }
 
     #[test]

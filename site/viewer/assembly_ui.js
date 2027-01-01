@@ -27,15 +27,12 @@
    Compatible with browser DOM and headless environments.
 */
 
-import {
-  formatArea,
-  formatDimensions,
-  formatVolume,
-} from "./geometry_metrics.js";
+import { escapeHtml } from "./html_escape.js";
 
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
 import { computeEulerDegrees } from "./assembly_scene.js";
+import { t } from "./i18n_helper.js";
 import {
   DEFAULT_DENSITY_GCM3,
   DEFAULT_MATERIAL_ID,
@@ -43,13 +40,14 @@ import {
   MATERIAL_PRESETS,
   computeAssemblyMassRollup,
   computeMassGrams,
-  formatArea as formatMassArea,
+  formatArea,
   formatExtents,
   formatInvalidVolumeNotice,
   formatMass,
   formatPoint,
-  formatVolume as formatMassVolume,
+  formatVolume,
   getMaterialPreset,
+  getUnitConfig,
   transformPointByCatiaTuple,
 } from "./mass_properties.js";
 
@@ -181,21 +179,7 @@ export const SVG_ICONS = {
 
 // --- 3. Formatting & HTML Helpers --------------------------------------------
 
-/**
- * Escapes unsafe characters for HTML embedding.
- *
- * @param {any} text
- * @returns {string}
- */
-export function escapeHtml(text) {
-  if (text === null || text === undefined) return "";
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+export { escapeHtml };
 
 /**
  * Formats a floating-point coordinate value with fixed precision.
@@ -267,19 +251,225 @@ function extractBomTranslation(record) {
 }
 
 /**
- * Builds a structured Bill of Materials (BOM) object from an instance map
- * and optional ProductStructureDocument metadata.
+ * Normalizes near-zero floating-point values (including -0) to canonical 0.
+ *
+ * @param {number} val
+ * @returns {number}
+ */
+function cleanZero(val) {
+  return Math.abs(val) < 1e-12 ? 0 : val;
+}
+
+/**
+ * Extracts cached geometric and mass properties for a single BOM instance row
+ * from a GeometryPool entry while strictly enforcing the anti-masking contract:
+ * - unresolved and undecodable instances ALWAYS emit null for every metric
+ * - open-shell / non-manifold instances emit extents and surface area when
+ *   available, withhold volume, world CoG, and mass as null, and record
+ *   volume_invalid_reason
+ *
+ * @param {Object} rec
+ * @param {string} status
+ * @param {{ get: (pn: string) => any }|null} geometryPool
+ * @param {Object} unitCfg
+ * @param {number} densityGcm3
+ * @returns {Object}
+ */
+function extractBomGeometryAndMass(rec, status, geometryPool, unitCfg, densityGcm3) {
+  const empty = {
+    bbox_extents: null,
+    surface_area: null,
+    volume_valid: null,
+    volume_invalid_reason: null,
+    volume: null,
+    world_center_of_gravity: null,
+    mass_g: null,
+  };
+
+  if (status !== STATUS_PLACED && status !== STATUS_IDENTITY) {
+    return empty;
+  }
+
+  const pn = String(rec.part_number || "");
+  const poolEntry =
+    pn && geometryPool && typeof geometryPool.get === "function"
+      ? geometryPool.get(pn)
+      : null;
+  if (!poolEntry) {
+    return empty;
+  }
+
+  const instSummary = poolEntry.summary || null;
+  const instMassProps =
+    poolEntry.massProperties ||
+    (instSummary && instSummary.mass_properties) ||
+    null;
+  const instMetrics = poolEntry.metrics || null;
+  const instBbox =
+    poolEntry.boundingBox ||
+    (instSummary && instSummary.bounding_box) ||
+    (instMetrics && instMetrics.boundingBox) ||
+    null;
+
+  let bboxExtents = null;
+  if (
+    instBbox &&
+    Array.isArray(instBbox.min) &&
+    Array.isArray(instBbox.max) &&
+    instBbox.min.length >= 3 &&
+    instBbox.max.length >= 3
+  ) {
+    const dx = Math.abs(Number(instBbox.max[0]) - Number(instBbox.min[0])) * unitCfg.lengthFactor;
+    const dy = Math.abs(Number(instBbox.max[1]) - Number(instBbox.min[1])) * unitCfg.lengthFactor;
+    const dz = Math.abs(Number(instBbox.max[2]) - Number(instBbox.min[2])) * unitCfg.lengthFactor;
+    if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
+      bboxExtents = [cleanZero(dx), cleanZero(dy), cleanZero(dz)];
+    }
+  } else if (
+    instMetrics &&
+    Array.isArray(instMetrics.dimensions) &&
+    instMetrics.dimensions.length >= 3 &&
+    (instMetrics.triangleCount === undefined || instMetrics.triangleCount > 0)
+  ) {
+    const dx = Math.abs(Number(instMetrics.dimensions[0])) * unitCfg.lengthFactor;
+    const dy = Math.abs(Number(instMetrics.dimensions[1])) * unitCfg.lengthFactor;
+    const dz = Math.abs(Number(instMetrics.dimensions[2])) * unitCfg.lengthFactor;
+    if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
+      bboxExtents = [cleanZero(dx), cleanZero(dy), cleanZero(dz)];
+    }
+  }
+
+  let surfaceAreaMm2 = null;
+  if (instMassProps && typeof instMassProps.surface_area === "number" && Number.isFinite(instMassProps.surface_area)) {
+    surfaceAreaMm2 = instMassProps.surface_area;
+  } else if (
+    instMetrics &&
+    typeof instMetrics.surfaceArea === "number" &&
+    Number.isFinite(instMetrics.surfaceArea) &&
+    (instMetrics.triangleCount === undefined || instMetrics.triangleCount > 0)
+  ) {
+    surfaceAreaMm2 = instMetrics.surfaceArea;
+  }
+  const surfaceArea =
+    surfaceAreaMm2 !== null ? cleanZero(surfaceAreaMm2 * unitCfg.areaFactor) : null;
+
+  let volumeValid = null;
+  let volumeInvalidReason = null;
+  let volume = null;
+  let worldCenterOfGravity = null;
+  let massG = null;
+
+  if (instMassProps) {
+    const hasValidVolume = Boolean(
+      instMassProps.volume_valid &&
+        typeof instMassProps.volume === "number" &&
+        Number.isFinite(instMassProps.volume) &&
+        instMassProps.volume > 0,
+    );
+    if (hasValidVolume) {
+      volumeValid = true;
+      volumeInvalidReason = null;
+      volume = cleanZero(instMassProps.volume * unitCfg.volumeFactor);
+      const rawMass = computeMassGrams(instMassProps.volume, densityGcm3);
+      massG = rawMass !== null ? cleanZero(rawMass) : null;
+      if (Array.isArray(instMassProps.centroid) && instMassProps.centroid.length >= 3) {
+        const resolvedTransform =
+          status === STATUS_IDENTITY
+            ? [0, 0, 0, 1, 0, 0, 0]
+            : Array.isArray(rec.transform) && rec.transform.length >= 7
+              ? rec.transform
+              : [0, 0, 0, 1, 0, 0, 0];
+        const worldMm = transformPointByCatiaTuple(instMassProps.centroid, resolvedTransform);
+        if (
+          Number.isFinite(worldMm[0]) &&
+          Number.isFinite(worldMm[1]) &&
+          Number.isFinite(worldMm[2])
+        ) {
+          worldCenterOfGravity = [
+            cleanZero(worldMm[0] * unitCfg.lengthFactor),
+            cleanZero(worldMm[1] * unitCfg.lengthFactor),
+            cleanZero(worldMm[2] * unitCfg.lengthFactor),
+          ];
+        }
+      }
+    } else {
+      volumeValid = false;
+      volumeInvalidReason = instMassProps.volume_invalid_reason
+        ? String(instMassProps.volume_invalid_reason)
+        : instMassProps.volume === 0
+          ? "zero-volume"
+          : "invalid";
+    }
+  } else if (instMetrics) {
+    if (
+      instMetrics.closureStatus === "closed-manifold" &&
+      typeof instMetrics.volume === "number" &&
+      Number.isFinite(instMetrics.volume) &&
+      instMetrics.volume > 0
+    ) {
+      volumeValid = true;
+      volumeInvalidReason = null;
+      volume = cleanZero(instMetrics.volume * unitCfg.volumeFactor);
+      const rawMass = computeMassGrams(instMetrics.volume, densityGcm3);
+      massG = rawMass !== null ? cleanZero(rawMass) : null;
+    } else if (instMetrics.closureStatus || instMetrics.volumeUnavailableReason) {
+      volumeValid = false;
+      volumeInvalidReason =
+        instMetrics.closureStatus && instMetrics.closureStatus !== "closed-manifold"
+          ? String(instMetrics.closureStatus)
+          : instMetrics.volumeUnavailableReason
+            ? String(instMetrics.volumeUnavailableReason)
+            : "invalid";
+    }
+  }
+
+  return {
+    bbox_extents: bboxExtents,
+    surface_area: surfaceArea,
+    volume_valid: volumeValid,
+    volume_invalid_reason: volumeInvalidReason,
+    volume,
+    world_center_of_gravity: worldCenterOfGravity,
+    mass_g: massG,
+  };
+}
+
+/**
+ * Builds a structured Bill of Materials (BOM) object from an instance map,
+ * optional ProductStructureDocument metadata, and optional mass/geometry context.
  *
  * @param {Map<string, Object>|Object[]} instanceSource
  * @param {Object|null} [currentDocument=null]
+ * @param {Object} [options={}]
+ * @param {{ get: (pn: string) => any }|null} [options.geometryPool=null]
+ * @param {string} [options.unit=DEFAULT_UNIT]
+ * @param {string} [options.materialId=DEFAULT_MATERIAL_ID]
+ * @param {number} [options.densityGcm3]
+ * @param {boolean} [options.flatPreview]
  * @returns {Object}
  */
-export function buildBomData(instanceSource, currentDocument = null) {
+export function buildBomData(instanceSource, currentDocument = null, options = {}) {
+  const opts = options || {};
   const records = instanceSource instanceof Map
     ? Array.from(instanceSource.values())
     : Array.isArray(instanceSource)
     ? instanceSource
     : [];
+
+  const geometryPool = opts.geometryPool || null;
+  const unitCfg = getUnitConfig(opts.unit || DEFAULT_UNIT);
+  const materialId = opts.materialId || DEFAULT_MATERIAL_ID;
+  const preset = getMaterialPreset(materialId);
+  const densityGcm3 =
+    typeof opts.densityGcm3 === "number" && Number.isFinite(opts.densityGcm3)
+      ? opts.densityGcm3
+      : preset && typeof preset.densityGcm3 === "number" && Number.isFinite(preset.densityGcm3)
+        ? preset.densityGcm3
+        : DEFAULT_DENSITY_GCM3;
+  const isFlatPreview =
+    opts.flatPreview !== undefined
+      ? Boolean(opts.flatPreview)
+      : Boolean(currentDocument && currentDocument.flat_preview);
 
   const partCounts = Object.create(null);
   const counts = {
@@ -304,6 +494,7 @@ export function buildBomData(instanceSource, currentDocument = null) {
     const pn = String(rec.part_number || "");
     const status = normalizeStatus(rec.placement_status);
     const translation = extractBomTranslation(rec);
+    const geomMass = extractBomGeometryAndMass(rec, status, geometryPool, unitCfg, densityGcm3);
     return {
       instance_name: String(rec.instance_name || ""),
       part_number: pn,
@@ -314,12 +505,45 @@ export function buildBomData(instanceSource, currentDocument = null) {
       tx_mm: translation ? translation[0] : null,
       ty_mm: translation ? translation[1] : null,
       tz_mm: translation ? translation[2] : null,
+      ...geomMass,
     };
   });
 
   const cleanPartCounts = {};
   for (const key of Object.keys(partCounts)) {
     cleanPartCounts[key] = partCounts[key];
+  }
+
+  let rollup = null;
+  if (!isFlatPreview) {
+    const rawRollup = computeAssemblyMassRollup(records, geometryPool, densityGcm3);
+    rollup = {
+      total_surface_area:
+        rawRollup.totalSurfaceArea !== null
+          ? cleanZero(rawRollup.totalSurfaceArea * unitCfg.areaFactor)
+          : null,
+      total_volume:
+        rawRollup.totalVolume !== null
+          ? cleanZero(rawRollup.totalVolume * unitCfg.volumeFactor)
+          : null,
+      total_mass_g:
+        rawRollup.totalMassGrams !== null ? cleanZero(rawRollup.totalMassGrams) : null,
+      world_center_of_gravity: Array.isArray(rawRollup.worldCentroid)
+        ? [
+            cleanZero(rawRollup.worldCentroid[0] * unitCfg.lengthFactor),
+            cleanZero(rawRollup.worldCentroid[1] * unitCfg.lengthFactor),
+            cleanZero(rawRollup.worldCentroid[2] * unitCfg.lengthFactor),
+          ]
+        : null,
+      included_surface_count: rawRollup.includedSurfaceCount,
+      included_solid_count: rawRollup.includedSolidCount,
+      excluded_unresolved: rawRollup.excludedUnresolved,
+      excluded_undecodable: rawRollup.excludedUndecodable,
+      excluded_open_shell: rawRollup.excludedOpenShell,
+      excluded_unavailable: rawRollup.excludedUnavailable,
+      excluded_total: rawRollup.excludedTotal,
+      total_instances: rawRollup.totalInstances,
+    };
   }
 
   return {
@@ -331,6 +555,15 @@ export function buildBomData(instanceSource, currentDocument = null) {
       total_instances: counts.total,
       counts,
     },
+    mass_properties: {
+      unit: unitCfg.id,
+      material: {
+        preset: preset ? preset.id : "custom",
+        label: preset ? preset.label : "Custom",
+        density_g_cm3: Number.isFinite(densityGcm3) ? densityGcm3 : null,
+      },
+      rollup,
+    },
     part_counts: cleanPartCounts,
     instances,
   };
@@ -339,14 +572,16 @@ export function buildBomData(instanceSource, currentDocument = null) {
 /**
  * Serializes the assembly BOM to an RFC 4180 compliant CSV string.
  * Undecodable placements (and unresolved placements without finite transforms)
- * emit empty coordinate fields rather than origin zeros.
+ * emit empty coordinate, geometry, and mass fields rather than fabricated zeros.
  *
  * @param {Map<string, Object>|Object[]} instanceSource
  * @param {Object|null} [currentDocument=null]
+ * @param {Object} [options={}]
  * @returns {string}
  */
-export function serializeBomCsv(instanceSource, currentDocument = null) {
-  const bom = buildBomData(instanceSource, currentDocument);
+export function serializeBomCsv(instanceSource, currentDocument = null, options = {}) {
+  const bom = buildBomData(instanceSource, currentDocument, options);
+  const unit = bom.mass_properties.unit;
   const headers = [
     "instance_name",
     "part_number",
@@ -356,6 +591,16 @@ export function serializeBomCsv(instanceSource, currentDocument = null) {
     "tx_mm",
     "ty_mm",
     "tz_mm",
+    `bbox_dx_${unit}`,
+    `bbox_dy_${unit}`,
+    `bbox_dz_${unit}`,
+    `surface_area_${unit}2`,
+    `volume_${unit}3`,
+    `cog_x_${unit}`,
+    `cog_y_${unit}`,
+    `cog_z_${unit}`,
+    "mass_g",
+    "volume_status",
   ];
   const lines = [headers.join(",")];
 
@@ -363,6 +608,21 @@ export function serializeBomCsv(instanceSource, currentDocument = null) {
     const tx = row.tx_mm !== null ? formatCoordinate(row.tx_mm) : "";
     const ty = row.ty_mm !== null ? formatCoordinate(row.ty_mm) : "";
     const tz = row.tz_mm !== null ? formatCoordinate(row.tz_mm) : "";
+    const dx = row.bbox_extents ? formatCoordinate(row.bbox_extents[0]) : "";
+    const dy = row.bbox_extents ? formatCoordinate(row.bbox_extents[1]) : "";
+    const dz = row.bbox_extents ? formatCoordinate(row.bbox_extents[2]) : "";
+    const area = row.surface_area !== null ? formatCoordinate(row.surface_area) : "";
+    const vol = row.volume !== null ? formatCoordinate(row.volume) : "";
+    const cogX = row.world_center_of_gravity ? formatCoordinate(row.world_center_of_gravity[0]) : "";
+    const cogY = row.world_center_of_gravity ? formatCoordinate(row.world_center_of_gravity[1]) : "";
+    const cogZ = row.world_center_of_gravity ? formatCoordinate(row.world_center_of_gravity[2]) : "";
+    const mass = row.mass_g !== null ? formatCoordinate(row.mass_g) : "";
+    const volumeStatus =
+      row.volume_valid === true
+        ? "valid"
+        : row.volume_valid === false
+          ? row.volume_invalid_reason || "invalid"
+          : "";
     lines.push(
       [
         escapeCsvField(row.instance_name),
@@ -373,6 +633,16 @@ export function serializeBomCsv(instanceSource, currentDocument = null) {
         escapeCsvField(tx),
         escapeCsvField(ty),
         escapeCsvField(tz),
+        escapeCsvField(dx),
+        escapeCsvField(dy),
+        escapeCsvField(dz),
+        escapeCsvField(area),
+        escapeCsvField(vol),
+        escapeCsvField(cogX),
+        escapeCsvField(cogY),
+        escapeCsvField(cogZ),
+        escapeCsvField(mass),
+        escapeCsvField(volumeStatus),
       ].join(",")
     );
   }
@@ -382,14 +652,15 @@ export function serializeBomCsv(instanceSource, currentDocument = null) {
 
 /**
  * Serializes the assembly BOM to a formatted JSON string containing assembly
- * metadata, part counts, and instance rows.
+ * metadata, mass properties rollup, part counts, and instance rows.
  *
  * @param {Map<string, Object>|Object[]} instanceSource
  * @param {Object|null} [currentDocument=null]
+ * @param {Object} [options={}]
  * @returns {string}
  */
-export function serializeBomJson(instanceSource, currentDocument = null) {
-  const bom = buildBomData(instanceSource, currentDocument);
+export function serializeBomJson(instanceSource, currentDocument = null, options = {}) {
+  const bom = buildBomData(instanceSource, currentDocument, options);
   return JSON.stringify(bom, null, 2) + "\n";
 }
 
@@ -454,386 +725,36 @@ export function getStatusDescriptionId(status) {
   return `assembly-status-desc-${normalizeStatus(status)}`;
 }
 
-// --- 4. Lightweight Headless DOM Fallback for Testing ------------------------
+function resolveFallbackVolumeReason(metrics) {
+  if (!metrics) return null;
+  if (metrics.closureStatus === "open-shell") return "open-shell";
+  if (metrics.closureStatus === "non-manifold") return "not-manifold";
+  return null;
+}
+
+function resolveFallbackBbox(metrics) {
+  if (!metrics) return null;
+  if (metrics.boundingBox && Array.isArray(metrics.boundingBox.min) && Array.isArray(metrics.boundingBox.max)) {
+    return metrics.boundingBox;
+  }
+  if (Array.isArray(metrics.dimensions) && metrics.dimensions.length >= 3) {
+    return { min: [0, 0, 0], max: metrics.dimensions };
+  }
+  return null;
+}
 
 /**
- * Creates a minimal DOM element mock when running outside the browser (e.g. Node tests).
+ * Resolves the target Document instance from an explicit argument or global `document`.
  *
- * @param {string} tag
- * @param {any} [ownerDoc=null]
+ * @param {any} [doc=null]
  * @returns {any}
  */
-export function createMockElement(tag, ownerDoc = null) {
-  const tagName = String(tag).toUpperCase();
-  const attributes = new Map();
-  const listeners = new Map();
-  const children = [];
-  const classSet = new Set();
-
-  const el = {
-    tagName,
-    nodeType: 1,
-    ownerDocument: ownerDoc,
-    parentNode: null,
-    parentElement: null,
-    style: {},
-    dataset: {},
-    value: "",
-    disabled: false,
-    checked: false,
-    title: "",
-    hidden: false,
-
-    get className() {
-      return Array.from(classSet).join(" ");
-    },
-    set className(val) {
-      classSet.clear();
-      if (val) {
-        for (const c of String(val).trim().split(/\s+/)) {
-          if (c) classSet.add(c);
-        }
-        attributes.set("class", Array.from(classSet).join(" "));
-      } else {
-        attributes.delete("class");
-      }
-    },
-
-    classList: {
-      add(...classes) {
-        for (const c of classes) if (c) classSet.add(c);
-        attributes.set("class", Array.from(classSet).join(" "));
-      },
-      remove(...classes) {
-        for (const c of classes) classSet.delete(c);
-        attributes.set("class", Array.from(classSet).join(" "));
-      },
-      toggle(c, force) {
-        let res = false;
-        if (force === true) {
-          classSet.add(c);
-          res = true;
-        } else if (force === false) {
-          classSet.delete(c);
-          res = false;
-        } else if (classSet.has(c)) {
-          classSet.delete(c);
-          res = false;
-        } else {
-          classSet.add(c);
-          res = true;
-        }
-        attributes.set("class", Array.from(classSet).join(" "));
-        return res;
-      },
-      contains(c) {
-        return classSet.has(c);
-      },
-    },
-
-    setAttribute(k, v) {
-      const key = String(k).toLowerCase();
-      const val = String(v);
-      attributes.set(key, val);
-      if (key === "class") el.className = val;
-      if (key === "id") el.id = val;
-      if (key === "value") el.value = val;
-      if (key === "disabled") el.disabled = true;
-      if (key === "hidden") el.hidden = true;
-      if (key.startsWith("data-")) {
-        const camel = key.slice(5).replace(/-([a-z])/g, (_, g) => g.toUpperCase());
-        el.dataset[camel] = val;
-      }
-    },
-
-    getAttribute(k) {
-      const key = String(k).toLowerCase();
-      if (key === "class") return el.className;
-      if (key === "id") return el.id || null;
-      if (key === "value") return el.value || null;
-      return attributes.has(key) ? attributes.get(key) : null;
-    },
-
-    hasAttribute(k) {
-      return attributes.has(String(k).toLowerCase());
-    },
-
-    removeAttribute(k) {
-      const key = String(k).toLowerCase();
-      attributes.delete(key);
-      if (key === "disabled") el.disabled = false;
-      if (key === "hidden") el.hidden = false;
-    },
-
-    get children() {
-      return children.filter((c) => c && c.nodeType === 1);
-    },
-
-    get childNodes() {
-      return [...children];
-    },
-
-    appendChild(child) {
-      if (!child) return child;
-      child.parentNode = el;
-      child.parentElement = el;
-      children.push(child);
-      return child;
-    },
-
-    removeChild(child) {
-      const idx = children.indexOf(child);
-      if (idx !== -1) {
-        children.splice(idx, 1);
-        child.parentNode = null;
-        child.parentElement = null;
-      }
-      return child;
-    },
-
-    replaceChildren(...newChildren) {
-      for (const c of children) {
-        c.parentNode = null;
-        c.parentElement = null;
-      }
-      children.length = 0;
-      for (const c of newChildren) {
-        if (c) el.appendChild(c);
-      }
-    },
-
-    addEventListener(event, fn) {
-      const e = String(event).toLowerCase();
-      if (!listeners.has(e)) listeners.set(e, []);
-      listeners.get(e).push(fn);
-    },
-
-    removeEventListener(event, fn) {
-      const e = String(event).toLowerCase();
-      if (listeners.has(e)) {
-        const list = listeners.get(e);
-        const idx = list.indexOf(fn);
-        if (idx !== -1) list.splice(idx, 1);
-      }
-    },
-
-    dispatchEvent(ev) {
-      const type = (ev && ev.type ? ev.type : String(ev)).toLowerCase();
-      if (ev && !ev.target) ev.target = el;
-      if (ev && !ev.currentTarget) ev.currentTarget = el;
-      if (listeners.has(type)) {
-        for (const fn of listeners.get(type)) {
-          fn.call(el, ev);
-        }
-      }
-      if (ev && ev.bubbles && el.parentNode && typeof el.parentNode.dispatchEvent === "function") {
-        el.parentNode.dispatchEvent(ev);
-      }
-      return true;
-    },
-
-    click() {
-      const ev = {
-        type: "click",
-        target: el,
-        currentTarget: el,
-        preventDefault() {},
-        stopPropagation() {},
-        bubbles: true,
-      };
-      el.dispatchEvent(ev);
-    },
-
-    focus() {
-      if (el.disabled) return;
-      if (ownerDoc) ownerDoc.activeElement = el;
-      el.dispatchEvent({
-        type: "focusin",
-        target: el,
-        currentTarget: el,
-        preventDefault() {},
-        stopPropagation() {},
-        bubbles: true,
-      });
-    },
-
-    closest(selector) {
-      let cur = el;
-      while (cur) {
-        if (elementMatches(cur, selector)) return cur;
-        cur = cur.parentElement;
-      }
-      return null;
-    },
-
-    _rawHtml: "",
-    get innerHTML() {
-      if (children.length > 0) {
-        return children
-          .map((c) => {
-            if (c.outerHTML) return c.outerHTML;
-            return c.textContent || "";
-          })
-          .join("");
-      }
-      return el._rawHtml;
-    },
-    set innerHTML(html) {
-      el._rawHtml = String(html);
-      // Clear children
-      children.length = 0;
-    },
-
-    get outerHTML() {
-      const tag = el.tagName.toLowerCase();
-      const attrStrs = [];
-      for (const [k, v] of attributes) {
-        attrStrs.push(`${k}="${escapeHtml(v)}"`);
-      }
-      const attrPart = attrStrs.length > 0 ? " " + attrStrs.join(" ") : "";
-      return `<${tag}${attrPart}>${el.innerHTML}</${tag}>`;
-    },
-
-    _text: "",
-    get textContent() {
-      if (children.length > 0) {
-        return children.map((c) => c.textContent).join("");
-      }
-      return el._text || el._rawHtml.replace(/<[^>]+>/g, "");
-    },
-    set textContent(txt) {
-      el._text = String(txt);
-      el._rawHtml = escapeHtml(txt);
-      children.length = 0;
-    },
-
-    querySelector(selector) {
-      return queryMock(el, selector)[0] || null;
-    },
-
-    querySelectorAll(selector) {
-      return queryMock(el, selector);
-    },
-
-    closest(selector) {
-      const selectors = String(selector)
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      let cur = el;
-      while (cur && cur.nodeType === 1) {
-        for (const s of selectors) {
-          if (elementMatches(cur, s)) return cur;
-        }
-        cur = cur.parentNode;
-      }
-      return null;
-    },
-  };
-
-  return el;
-}
-
-/**
- * Minimal selector matcher for mock elements.
- * Supports: tag, #id, .class, [attr], [attr="val"]
- */
-function elementMatches(el, sel) {
-  if (!el || el.nodeType !== 1) return false;
-  let s = sel.trim();
-  if (s === "*") return true;
-
-  // 1. Extract and test all [attr=val] or [attr] segments
-  const attrRegex = /\[([^\]]+)\]/g;
-  let match;
-  while ((match = attrRegex.exec(s)) !== null) {
-    const inner = match[1].trim();
-    const eqIdx = inner.indexOf("=");
-    if (eqIdx === -1) {
-      if (!el.hasAttribute(inner)) return false;
-    } else {
-      const attr = inner.slice(0, eqIdx).trim();
-      let val = inner.slice(eqIdx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      if (el.getAttribute(attr) !== val) return false;
-    }
+function resolveDocument(doc) {
+  const d = doc || (typeof document !== "undefined" ? document : null);
+  if (!d) {
+    throw new Error("A Document instance is required when global document is unavailable.");
   }
-  // Strip attribute selectors
-  s = s.replace(attrRegex, "").trim();
-  if (!s) return true;
-
-  // 2. Extract and test #id
-  const hashIdx = s.indexOf("#");
-  if (hashIdx !== -1) {
-    const afterHash = s.slice(hashIdx + 1).split(".")[0];
-    if (el.id !== afterHash) return false;
-    s = s.slice(0, hashIdx) + s.slice(hashIdx + 1 + afterHash.length);
-  }
-  if (!s) return true;
-
-  // 3. Extract and test .classes and tag
-  const dotParts = s.split(".");
-  const tagPart = dotParts[0].trim();
-  if (tagPart && el.tagName.toLowerCase() !== tagPart.toLowerCase()) {
-    return false;
-  }
-
-  for (let i = 1; i < dotParts.length; i++) {
-    const c = dotParts[i].trim();
-    if (c && !el.classList.contains(c)) return false;
-  }
-
-  return true;
-}
-
-function queryMock(root, selector) {
-  const results = [];
-  const parts = selector.trim().split(/\s+/);
-  if (parts.length === 0) return results;
-
-  function walk(node) {
-    for (const child of node.children) {
-      let matches = false;
-      if (parts.length === 1) {
-        matches = elementMatches(child, parts[0]);
-      } else {
-        if (elementMatches(child, parts[parts.length - 1])) {
-          matches = true;
-        }
-      }
-      if (matches) results.push(child);
-      walk(child);
-    }
-  }
-
-  walk(root);
-  return results;
-}
-
-/**
- * Creates a minimal headless Document mock.
- */
-export function createMinimalDocument() {
-  const doc = {
-    activeElement: null,
-    createElement(tag) {
-      return createMockElement(tag, doc);
-    },
-    getElementById(id) {
-      return queryMock(doc.body, `#${id}`)[0] || null;
-    },
-    querySelector(sel) {
-      return queryMock(doc.body, sel)[0] || null;
-    },
-    querySelectorAll(sel) {
-      return queryMock(doc.body, sel);
-    },
-  };
-  doc.body = createMockElement("BODY", doc);
-  doc.activeElement = doc.body;
-  return doc;
+  return d;
 }
 
 // --- 5. DOM Element Factory Functions ----------------------------------------
@@ -847,7 +768,7 @@ export function createMinimalDocument() {
  * @returns {any}
  */
 export function createBadgeElement(status, options = {}, doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const norm = normalizeStatus(status);
   const cfg = BADGE_CONFIG[norm] || BADGE_CONFIG[STATUS_PLACED];
   const tooltip = options.customTooltip || cfg.tooltip;
@@ -885,7 +806,7 @@ export function createBadgeElement(status, options = {}, doc = null) {
  * @returns {any}
  */
 export function createStatusDescriptionsElement(doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const container = d.createElement("div");
   container.className = "assembly-status-descriptions sr-only";
 
@@ -908,7 +829,7 @@ export function createStatusDescriptionsElement(doc = null) {
  * @returns {any}
  */
 export function createStatusLegendElement(doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const details = d.createElement("details");
   details.className = "status-legend";
 
@@ -952,7 +873,7 @@ export function createStatusLegendElement(doc = null) {
  * @returns {any}
  */
 export function createRootRowElement(rootInfo = {}, counts = {}, doc = null, options = {}) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const name = rootInfo.name || "Assembly Root";
   const ver = rootInfo.detectedVersion ? ` (${rootInfo.detectedVersion})` : "";
   const total = Number(counts.total || 0);
@@ -1026,7 +947,7 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null, opt
  * @returns {any}
  */
 function _createTreeNodeParts(instance, options = {}, doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const name = String(instance.instance_name);
   const pn = String(instance.part_number || "");
   const normStatus = normalizeStatus(instance.placement_status);
@@ -1143,15 +1064,22 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   // Inline Browse recovery button for unresolved instances (inside status gridcell)
   let browseBtn = null;
   if (isUnresolved) {
+    const browseLocaleOpts = {
+      lang: options.lang,
+      doc: doc || (typeof document !== "undefined" ? document : null),
+    };
     browseBtn = d.createElement("button");
     browseBtn.type = "button";
     browseBtn.className = "inst-browse-btn";
     browseBtn.setAttribute("tabindex", "-1");
     browseBtn.setAttribute("data-instance-id", name);
     browseBtn.setAttribute("data-part-number", pn);
-    browseBtn.setAttribute("aria-label", `Browse for missing part ${pn || name}`);
-    browseBtn.title = "Browse for missing .CATPart file";
-    browseBtn.textContent = "Browse";
+    browseBtn.setAttribute(
+      "aria-label",
+      t("assembly.browseMissingPartAria", { part: pn || name }, browseLocaleOpts),
+    );
+    browseBtn.title = t("assembly.browseMissingPartTitle", {}, browseLocaleOpts);
+    browseBtn.textContent = t("assembly.browse", {}, browseLocaleOpts);
     badgeCell.appendChild(browseBtn);
   }
   row.appendChild(badgeCell);
@@ -1169,7 +1097,7 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
  * @returns {any}
  */
 function createQuaternionTableElement(transform, doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const table = d.createElement("table");
   table.className = "transform-table";
   table.setAttribute("aria-label", "Quaternion orientation table");
@@ -1216,7 +1144,7 @@ function createQuaternionTableElement(transform, doc = null) {
 }
 
 export function createTransformTableElement(transform, doc = null, isIdentity = false) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const table = d.createElement("table");
   table.className = "transform-table";
   table.setAttribute("aria-label", isIdentity ? "Identity coordinates table" : "Spatial coordinates table");
@@ -1299,7 +1227,7 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
  * @returns {any}
  */
 export function createInspectorElement(instance, options = {}, doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const container = d.createElement("div");
   container.className = "inspector-card";
 
@@ -1374,6 +1302,96 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     parent.appendChild(row);
   }
 
+  const instSummary = options.summary || null;
+  const instMassProps =
+    options.massProperties ||
+    (instSummary && instSummary.mass_properties) ||
+    null;
+  const instBbox =
+    options.boundingBox ||
+    (instSummary && instSummary.bounding_box) ||
+    null;
+  const fallbackMetrics = !instMassProps ? options.metrics || instance.geometry_metrics || null : null;
+  const fallbackLoading = !instMassProps && Boolean(options.metricsLoading);
+  const unit = options.unit || DEFAULT_UNIT;
+  const densityGcm3 =
+    typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3)
+      ? options.densityGcm3
+      : DEFAULT_DENSITY_GCM3;
+
+  function appendMassPropertiesSection(parent, resolvedTransform) {
+    if (!instMassProps && !instBbox && !fallbackMetrics && !fallbackLoading) {
+      return;
+    }
+    const massSection = d.createElement("div");
+    massSection.className = "inspector-section inspector-mass-section";
+    const massTitle = d.createElement("div");
+    massTitle.className = "section-title";
+    massTitle.textContent = "Geometric & mass properties";
+    massSection.appendChild(massTitle);
+
+    if (fallbackLoading && !fallbackMetrics) {
+      const p = d.createElement("p");
+      p.className = "dim";
+      p.textContent = "Computing geometric properties…";
+      massSection.appendChild(p);
+      parent.appendChild(massSection);
+      return;
+    }
+
+    const massKv = d.createElement("div");
+    massKv.className = "inspector-kv";
+    let noticeText = null;
+
+    if (instMassProps) {
+      if (instBbox) {
+        appendKvRow(massKv, "Extents", formatExtents(instBbox, unit), true);
+      }
+      appendKvRow(massKv, "Surface area", formatArea(instMassProps.surface_area, unit), true);
+      if (instMassProps.volume_valid && typeof instMassProps.volume === "number") {
+        appendKvRow(massKv, "Volume", formatVolume(instMassProps.volume, unit), true);
+        if (Array.isArray(instMassProps.centroid)) {
+          appendKvRow(massKv, "Local CoG", formatPoint(instMassProps.centroid, unit), true);
+          const worldCog = transformPointByCatiaTuple(
+            instMassProps.centroid,
+            resolvedTransform || [0, 0, 0, 1, 0, 0, 0],
+          );
+          appendKvRow(massKv, "World CoG", formatPoint(worldCog, unit), true);
+        }
+        const massG = computeMassGrams(instMassProps.volume, densityGcm3);
+        appendKvRow(massKv, "Mass", formatMass(massG), true);
+      } else {
+        appendKvRow(massKv, "Volume", "—", true);
+        appendKvRow(massKv, "Mass", "—", true);
+        noticeText = formatInvalidVolumeNotice(instMassProps.volume_invalid_reason);
+      }
+    } else if (fallbackMetrics) {
+      const fallbackBbox = instBbox || resolveFallbackBbox(fallbackMetrics);
+      if (fallbackBbox) {
+        appendKvRow(massKv, "Extents", formatExtents(fallbackBbox, unit), true);
+      }
+      appendKvRow(massKv, "Surface area", formatArea(fallbackMetrics.surfaceArea, unit), true);
+      appendKvRow(massKv, "Volume", "—", true);
+      appendKvRow(massKv, "Mass", "—", true);
+      noticeText = formatInvalidVolumeNotice(resolveFallbackVolumeReason(fallbackMetrics));
+    } else if (instBbox) {
+      appendKvRow(massKv, "Extents", formatExtents(instBbox, unit), true);
+    }
+
+    massSection.appendChild(massKv);
+
+    if (noticeText) {
+      const notice = d.createElement("div");
+      notice.className = "inspector-notice warn";
+      const desc = d.createElement("p");
+      desc.textContent = noticeText;
+      notice.appendChild(desc);
+      massSection.appendChild(notice);
+    }
+
+    parent.appendChild(massSection);
+  }
+
   if (flatPreview) {
     appendKvRow(kv, "Part Number", pn, true);
     appendKvRow(kv, "Mode", "Flat mesh preview (world-space geometry)", false);
@@ -1383,6 +1401,8 @@ export function createInspectorElement(instance, options = {}, doc = null) {
       appendKvRow(kv, "Geometry", `${vStr} vertices · ${tStr} triangles`, true);
     }
     content.appendChild(kv);
+
+    appendMassPropertiesSection(content, [0, 0, 0, 1, 0, 0, 0]);
 
     const notice = d.createElement("div");
     notice.className = "inspector-notice flat-preview-notice";
@@ -1400,56 +1420,6 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   if (hasTriangles) appendKvRow(kv, "Mesh Triangles", instance.triangle_count.toLocaleString("en-US"), true);
   appendKvRow(kv, "Placement", statusLabel, false);
   content.appendChild(kv);
-
-  // Geometry metrics section (when cached or computing for resolved parts)
-  const metrics = options.metrics || instance.geometry_metrics || null;
-  if (options.metricsLoading || metrics) {
-    const geomSection = d.createElement("div");
-    geomSection.className = "inspector-section inspector-geometry";
-    const geomTitle = d.createElement("div");
-    geomTitle.className = "section-title";
-    geomTitle.textContent = "Geometry";
-    geomSection.appendChild(geomTitle);
-
-    if (options.metricsLoading && !metrics) {
-      const p = d.createElement("p");
-      p.className = "dim";
-      p.textContent = "Computing geometric properties…";
-      geomSection.appendChild(p);
-    } else if (metrics) {
-      const gkv = d.createElement("div");
-      gkv.className = "inspector-kv";
-
-      function addGeomRow(k, v, unavailable = false) {
-        const row = d.createElement("div");
-        row.className = "kv-row";
-        const keyEl = d.createElement("span");
-        keyEl.className = "kv-key";
-        keyEl.textContent = k;
-        const valEl = d.createElement("span");
-        valEl.className = unavailable ? "kv-val geom-unavailable" : "kv-val";
-        const code = d.createElement("code");
-        code.textContent = v;
-        valEl.appendChild(code);
-        row.appendChild(keyEl);
-        row.appendChild(valEl);
-        gkv.appendChild(row);
-      }
-
-      addGeomRow("Vertices", Number(metrics.vertexCount || 0).toLocaleString("en-US"));
-      addGeomRow("Triangles", Number(metrics.triangleCount || 0).toLocaleString("en-US"));
-      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true));
-      addGeomRow("Surface area", formatArea(metrics.surfaceArea));
-      addGeomRow("Enclosed volume", formatVolume(metrics), metrics.volume === null);
-      geomSection.appendChild(gkv);
-
-      const note = d.createElement("p");
-      note.className = "geom-unit-note dim";
-      note.textContent = "Computed in browser from decoded mesh (file units, most likely mm).";
-      geomSection.appendChild(note);
-    }
-    content.appendChild(geomSection);
-  }
 
   // Section
   const section = d.createElement("div");
@@ -1529,69 +1499,9 @@ export function createInspectorElement(instance, options = {}, doc = null) {
 
   content.appendChild(section);
 
-  // Geometric & mass properties section (when summary/massProperties are available)
-  const instSummary = options.summary || null;
-  const instMassProps =
-    options.massProperties ||
-    (instSummary && instSummary.mass_properties) ||
-    null;
-  const instBbox =
-    options.boundingBox ||
-    (instSummary && instSummary.bounding_box) ||
-    null;
-  const unit = options.unit || DEFAULT_UNIT;
-  const densityGcm3 =
-    typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3)
-      ? options.densityGcm3
-      : DEFAULT_DENSITY_GCM3;
-
-  if (
-    (normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY) &&
-    (instMassProps || instBbox)
-  ) {
-    const massSection = d.createElement("div");
-    massSection.className = "inspector-section inspector-mass-section";
-    const massTitle = d.createElement("div");
-    massTitle.className = "section-title";
-    massTitle.textContent = "Geometric & mass properties";
-    massSection.appendChild(massTitle);
-
-    const massKv = d.createElement("div");
-    massKv.className = "inspector-kv";
-    if (instBbox) {
-      appendKvRow(massKv, "Extents", formatExtents(instBbox, unit), true);
-    }
-    if (instMassProps) {
-      appendKvRow(massKv, "Surface area", formatMassArea(instMassProps.surface_area, unit), true);
-      if (instMassProps.volume_valid && typeof instMassProps.volume === "number") {
-        appendKvRow(massKv, "Volume", formatMassVolume(instMassProps.volume, unit), true);
-        if (Array.isArray(instMassProps.centroid)) {
-          appendKvRow(massKv, "Local CoG", formatPoint(instMassProps.centroid, unit), true);
-          const worldCog = transformPointByCatiaTuple(
-            instMassProps.centroid,
-            resolvedTransform || [0, 0, 0, 1, 0, 0, 0],
-          );
-          appendKvRow(massKv, "World CoG", formatPoint(worldCog, unit), true);
-        }
-        const massG = computeMassGrams(instMassProps.volume, densityGcm3);
-        appendKvRow(massKv, "Mass", formatMass(massG), true);
-      } else {
-        appendKvRow(massKv, "Volume", "—", true);
-        appendKvRow(massKv, "Mass", "—", true);
-      }
-    }
-    massSection.appendChild(massKv);
-
-    if (instMassProps && !instMassProps.volume_valid) {
-      const notice = d.createElement("div");
-      notice.className = "inspector-notice warn";
-      const desc = d.createElement("p");
-      desc.textContent = formatInvalidVolumeNotice(instMassProps.volume_invalid_reason);
-      notice.appendChild(desc);
-      massSection.appendChild(notice);
-    }
-
-    content.appendChild(massSection);
+  // Unified Geometric & mass properties section (summary.mass_properties or fallback metrics)
+  if (normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY) {
+    appendMassPropertiesSection(content, resolvedTransform);
   }
 
   // Collapsible Technical details (Pairing Rule, Classification, Object Tag, Quaternion, diagnostics)
@@ -1635,7 +1545,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
  * @returns {any}
  */
 export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const bar = d.createElement("div");
   bar.className = "assembly-summary-bar";
 
@@ -1695,6 +1605,30 @@ export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
   return bar;
 }
 
+function hasClassName(el, cls) {
+  if (!el) return false;
+  if (el.classList && typeof el.classList.contains === "function") {
+    return el.classList.contains(cls);
+  }
+  if (typeof el.className === "string") {
+    return el.className.split(/\s+/).includes(cls);
+  }
+  return false;
+}
+
+function isDescendantOf(node, ancestor) {
+  if (!node || !ancestor) return false;
+  if (typeof ancestor.contains === "function") {
+    return ancestor.contains(node);
+  }
+  let cur = node;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parentNode || cur.parentElement || null;
+  }
+  return false;
+}
+
 /**
  * Formats display values and optional exclusion notice for the assembly mass
  * rollup strip.
@@ -1715,8 +1649,8 @@ function formatMassRollupValues(rollup, unit, densityGcm3) {
   }
   return {
     surfaceArea:
-      rollup && rollup.totalSurfaceArea !== null ? formatMassArea(rollup.totalSurfaceArea, unit) : "—",
-    totalVolume: hasSolids ? formatMassVolume(rollup.totalVolume, unit) : "—",
+      rollup && rollup.totalSurfaceArea !== null ? formatArea(rollup.totalSurfaceArea, unit) : "—",
+    totalVolume: hasSolids ? formatVolume(rollup.totalVolume, unit) : "—",
     worldCog: hasSolids && rollup.worldCentroid ? formatPoint(rollup.worldCentroid, unit) : "—",
     totalMass: hasSolids ? formatMass(computeMassGrams(rollup.totalVolume, densityGcm3)) : "—",
     excludedText:
@@ -1739,6 +1673,15 @@ function patchAssemblyMassRollupDom(dom, rollup, options = {}) {
     typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3)
       ? options.densityGcm3
       : DEFAULT_DENSITY_GCM3;
+
+  if (dom.strip && dom.strip._massRollupHandlers) {
+    if (typeof options.onUnitChange === "function") {
+      dom.strip._massRollupHandlers.onUnitChange = options.onUnitChange;
+    }
+    if (typeof options.onMaterialChange === "function") {
+      dom.strip._massRollupHandlers.onMaterialChange = options.onMaterialChange;
+    }
+  }
 
   for (const entry of dom.unitButtons) {
     const isActive = entry.unit === unit;
@@ -1768,7 +1711,11 @@ function patchAssemblyMassRollupDom(dom, rollup, options = {}) {
       dom.strip.appendChild(dom.excludedNote);
     }
   } else if (dom.excludedNote && dom.excludedNote.parentNode === dom.strip) {
-    dom.strip.removeChild(dom.excludedNote);
+    if (typeof dom.strip.removeChild === "function") {
+      dom.strip.removeChild(dom.excludedNote);
+    } else if (typeof dom.excludedNote.remove === "function") {
+      dom.excludedNote.remove();
+    }
   }
 }
 
@@ -1782,10 +1729,14 @@ function patchAssemblyMassRollupDom(dom, rollup, options = {}) {
  * @returns {Object}
  */
 function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
 
   const strip = d.createElement("div");
   strip.className = "assembly-mass-rollup";
+  strip._massRollupHandlers = {
+    onUnitChange: typeof options.onUnitChange === "function" ? options.onUnitChange : null,
+    onMaterialChange: typeof options.onMaterialChange === "function" ? options.onMaterialChange : null,
+  };
 
   const head = d.createElement("div");
   head.className = "assembly-mass-head";
@@ -1808,9 +1759,11 @@ function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
     btn.type = "button";
     btn.setAttribute("data-unit", u);
     btn.textContent = u;
-    if (typeof options.onUnitChange === "function") {
-      btn.addEventListener("click", () => options.onUnitChange(u));
-    }
+    btn.addEventListener("click", () => {
+      if (typeof strip._massRollupHandlers?.onUnitChange === "function") {
+        strip._massRollupHandlers.onUnitChange(u);
+      }
+    });
     unitGroup.appendChild(btn);
     unitButtons.push({ unit: u, btn });
   }
@@ -1828,14 +1781,12 @@ function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
     matSelect.appendChild(opt);
     materialOptions.push({ id: preset.id, opt });
   }
-  if (typeof options.onMaterialChange === "function") {
-    matSelect.addEventListener("change", (ev) => {
-      const p = getMaterialPreset(ev.target.value);
-      if (p && typeof p.densityGcm3 === "number") {
-        options.onMaterialChange(p.id, p.densityGcm3);
-      }
-    });
-  }
+  matSelect.addEventListener("change", (ev) => {
+    const p = getMaterialPreset(ev.target.value);
+    if (p && typeof p.densityGcm3 === "number" && typeof strip._massRollupHandlers?.onMaterialChange === "function") {
+      strip._massRollupHandlers.onMaterialChange(p.id, p.densityGcm3);
+    }
+  });
   controls.appendChild(matSelect);
   head.appendChild(controls);
   strip.appendChild(head);
@@ -1898,7 +1849,7 @@ export function addedFilesChangedNothing(before, after) {
  * @returns {{ messageEl: any, actionsEl: any, addBtn: any, folderBtn: any, count: number }}
  */
 export function createMissingPartsBannerElement(missingPartNames = [], doc = null) {
-  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const d = resolveDocument(doc);
   const count = Array.isArray(missingPartNames)
     ? missingPartNames.length
     : Math.max(0, Number(missingPartNames) || 0);
@@ -1958,7 +1909,7 @@ export class AssemblyUI {
    */
   constructor(options = {}) {
     this.options = options;
-    this.doc = options.document || (typeof document !== "undefined" ? document : createMinimalDocument());
+    this.doc = resolveDocument(options.document);
 
     this.treeContainer = options.treeContainer || null;
     this.inspectorContainer = options.inspectorContainer || null;
@@ -2270,7 +2221,7 @@ export class AssemblyUI {
 
   /**
    * Returns true when the cached mass rollup strip is still mounted inside
-   * `this.massRollupContainer`. Works with real DOM hosts, `createMinimalDocument`,
+   * `this.massRollupContainer`. Works with real DOM hosts, headless mock documents,
    * and minimal mock hosts exposing `children` without `contains()`.
    *
    * @private
@@ -2318,6 +2269,17 @@ export class AssemblyUI {
     };
 
     if (!this._isMassRollupMounted()) {
+      let focusSelector = null;
+      const active = this.doc && this.doc.activeElement ? this.doc.activeElement : null;
+      if (active && isDescendantOf(active, this.massRollupContainer)) {
+        const unitAttr = typeof active.getAttribute === "function" ? active.getAttribute("data-unit") : null;
+        if (unitAttr && hasClassName(active, "unit-btn")) {
+          focusSelector = `.unit-btn[data-unit="${unitAttr}"]`;
+        } else if (hasClassName(active, "assembly-mass-select")) {
+          focusSelector = "select.assembly-mass-select";
+        }
+      }
+
       this._massRollupDom = createAssemblyMassRollupDom(
         rollup,
         {
@@ -2339,6 +2301,12 @@ export class AssemblyUI {
         this.doc,
       );
       this.massRollupContainer.replaceChildren(this._massRollupDom.strip);
+      if (focusSelector && typeof this._massRollupDom.strip.querySelector === "function") {
+        const restored = this._massRollupDom.strip.querySelector(focusSelector);
+        if (restored && typeof restored.focus === "function") {
+          restored.focus();
+        }
+      }
     } else {
       patchAssemblyMassRollupDom(this._massRollupDom, rollup, renderOptions);
     }
@@ -2483,11 +2451,7 @@ export class AssemblyUI {
    * @returns {boolean}
    */
   _isTreeNodeRow(el) {
-    if (!el) return false;
-    if (el.classList && typeof el.classList.contains === "function") {
-      return el.classList.contains("tree-node");
-    }
-    return elementMatches(el, ".tree-node");
+    return Boolean(el && el.classList && typeof el.classList.contains === "function" && el.classList.contains("tree-node"));
   }
 
   /**
@@ -2705,14 +2669,8 @@ export class AssemblyUI {
     const findClosestFromTarget = (rawTarget, sel) => {
       if (!rawTarget) return null;
       const target = rawTarget.nodeType === 1 ? rawTarget : rawTarget.parentElement || rawTarget.parentNode;
-      if (!target) return null;
-      if (typeof target.closest === "function") return target.closest(sel);
-      let cur = target;
-      while (cur && cur.nodeType === 1) {
-        if (elementMatches(cur, sel)) return cur;
-        cur = cur.parentNode;
-      }
-      return null;
+      if (!target || typeof target.closest !== "function") return null;
+      return target.closest(sel);
     };
 
     ul.addEventListener("click", (ev) => {
@@ -2790,7 +2748,7 @@ export class AssemblyUI {
    * @param {string} instanceId
    * @returns {Object|null} The selected instance record
    */
-  selectInstance(instanceId) {
+  selectInstance(instanceId, opts = {}) {
     const record = this.instanceMap.get(instanceId);
     if (!record) return null;
 
@@ -2817,6 +2775,11 @@ export class AssemblyUI {
       nextEntry.selBtn.setAttribute("aria-current", "true");
     }
 
+    // Apply non-mutating 3D selection highlight
+    if (this.scene && typeof this.scene.setSelectedInstance === "function") {
+      this.scene.setSelectedInstance(instanceId);
+    }
+
     // Update Inspector panel
     this.renderInspector(record);
 
@@ -2834,7 +2797,7 @@ export class AssemblyUI {
 
     // Callback notification
     if (typeof this.options.onSelectInstance === "function") {
-      this.options.onSelectInstance(record, this.getSelectedNodeElement());
+      this.options.onSelectInstance(record, this.getSelectedNodeElement(), opts);
     }
 
     // Dispatch DOM event
@@ -2847,6 +2810,53 @@ export class AssemblyUI {
     });
 
     return record;
+  }
+
+  /**
+   * Clears the active instance selection, tree row highlight, inspector,
+   * ghosting, and 3D selection material.
+   *
+   * @returns {null}
+   */
+  clearSelection() {
+    const prevSelectedId = this.selectedInstanceId;
+    this.selectedInstanceId = null;
+
+    if (prevSelectedId) {
+      const prevEntry = this.rowCache.get(prevSelectedId);
+      if (prevEntry && prevEntry.row) {
+        prevEntry.row.classList.remove("selected");
+        prevEntry.row.setAttribute("aria-selected", "false");
+      }
+      if (prevEntry && prevEntry.selBtn) {
+        prevEntry.selBtn.removeAttribute("aria-current");
+      }
+    }
+
+    if (this.scene && typeof this.scene.clearSelection === "function") {
+      this.scene.clearSelection();
+    }
+
+    if (this.ghostOthersActive) {
+      this.clearGhostOthers();
+    }
+
+    this.renderInspector(null);
+    this._updateActionBarState();
+
+    if (typeof this.options.onSelectInstance === "function") {
+      this.options.onSelectInstance(null, null, { frame: false });
+    }
+
+    this._dispatchEvent("instance-selected", {
+      instanceId: null,
+      instance: null,
+      transform: null,
+      placementStatus: null,
+      pairingRule: null,
+    });
+
+    return null;
   }
 
   /**
@@ -2881,29 +2891,32 @@ export class AssemblyUI {
       return;
     }
 
-    if (this.isFlatPreview) {
-      const opts = {
-        flatPreview: true,
-        previewNote:
-          (this.currentDocument && this.currentDocument.preview_note) || DEFAULT_FLAT_PREVIEW_NOTE,
-      };
-      this.inspectorContainer.replaceChildren(createInspectorElement(record, opts, this.doc));
-      return;
-    }
-
     const pn = record.part_number;
     const pool = this.scene && this.scene.geometryPool ? this.scene.geometryPool : null;
     const poolEntry =
       pn && pool && typeof pool.get === "function" ? pool.get(pn) : null;
+    const massProperties = poolEntry
+      ? poolEntry.massProperties || (poolEntry.summary && poolEntry.summary.mass_properties) || null
+      : null;
     const baseOpts = {
-      flatPreview: false,
+      flatPreview: Boolean(this.isFlatPreview),
+      previewNote: this.isFlatPreview
+        ? (this.currentDocument && this.currentDocument.preview_note) || DEFAULT_FLAT_PREVIEW_NOTE
+        : undefined,
       summary: poolEntry ? poolEntry.summary || null : null,
-      massProperties: poolEntry
-        ? poolEntry.massProperties || (poolEntry.summary && poolEntry.summary.mass_properties) || null
-        : null,
+      massProperties,
       unit: this.massUnit,
       densityGcm3: this.massDensityGcm3,
     };
+
+    const normStatus = normalizeStatus(record.placement_status);
+    const canShowProperties =
+      this.isFlatPreview || normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY;
+
+    if (massProperties || !canShowProperties) {
+      this.inspectorContainer.replaceChildren(createInspectorElement(record, baseOpts, this.doc));
+      return;
+    }
 
     const cachedMetrics =
       pn && this.scene && typeof this.scene.getPartMetrics === "function"
@@ -2920,10 +2933,9 @@ export class AssemblyUI {
     const hasGeometry =
       !!(
         pn &&
-        this.scene &&
-        this.scene.geometryPool &&
-        typeof this.scene.geometryPool.has === "function" &&
-        this.scene.geometryPool.has(pn) &&
+        pool &&
+        typeof pool.has === "function" &&
+        pool.has(pn) &&
         typeof this.scene.ensurePartMetrics === "function"
       );
 
@@ -3445,12 +3457,31 @@ export class AssemblyUI {
   }
 
   /**
+   * Builds the active mass and geometry export options from the current UI state.
+   *
+   * @returns {Object}
+   */
+  _bomExportOptions() {
+    return {
+      geometryPool: (this.scene && this.scene.geometryPool) || null,
+      unit: this.massUnit,
+      materialId: this.massMaterialId,
+      densityGcm3: this.massDensityGcm3,
+      flatPreview: this.isFlatPreview,
+    };
+  }
+
+  /**
    * Serializes `this.instanceMap` to RFC 4180 CSV and triggers a local download.
    *
    * @returns {{ filename: string, mimeType: string, content: string }}
    */
   exportBomCsv() {
-    const content = serializeBomCsv(this.instanceMap, this.currentDocument);
+    const content = serializeBomCsv(
+      this.instanceMap,
+      this.currentDocument,
+      this._bomExportOptions(),
+    );
     const base = bomFilenameBase(this.currentDocument && this.currentDocument.product_name);
     return this._triggerDownload(`${base}-bom.csv`, "text/csv;charset=utf-8", content);
   }
@@ -3461,7 +3492,11 @@ export class AssemblyUI {
    * @returns {{ filename: string, mimeType: string, content: string }}
    */
   exportBomJson() {
-    const content = serializeBomJson(this.instanceMap, this.currentDocument);
+    const content = serializeBomJson(
+      this.instanceMap,
+      this.currentDocument,
+      this._bomExportOptions(),
+    );
     const base = bomFilenameBase(this.currentDocument && this.currentDocument.product_name);
     return this._triggerDownload(`${base}-bom.json`, "application/json;charset=utf-8", content);
   }
@@ -3619,6 +3654,9 @@ export class AssemblyUI {
     this.ghostOthersActive = false;
     this.explodedScale = 0.0;
 
+    if (this.scene && typeof this.scene.clearSelection === "function") {
+      this.scene.clearSelection();
+    }
     if (this.scene && typeof this.scene.clearGhosting === "function") {
       this.scene.clearGhosting();
     }

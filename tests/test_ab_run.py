@@ -111,10 +111,33 @@ def _r(status: str, detail: str = "") -> dict[str, str]:
         ("exact", _r("exact_ok"), _r("emitter_refused", "no-closed-shell"), "lost"),
         ("exact", _r("emitter_refused", "no-closed-shell"), _r("exact_ok"), "gained"),
         ("exact", _r("exact_ok"), _r("missing", "corpus/x"), "missing"),
+        ("parity", _r("match"), _r("match"), "same"),
+        ("parity", _r("match"), _r("mismatch", "rust:summary-mismatch($)"), "lost"),
+        ("parity", _r("match"), _r("error", "wasm worker died"), "lost"),
+        ("parity", _r("match"), _r("timeout", "rust exceeded 10s"), "lost"),
+        ("parity", _r("mismatch", "wasm:mesh-mismatch"), _r("match"), "gained"),
+        ("parity", _r("mismatch", "rust:ply-mismatch"), _r("mismatch", "wasm:tri-colors-mismatch"), "changed"),
+        ("parity", _r("match"), _r("missing", "corpus/x"), "missing"),
     ],
 )
 def test_classify(level, base, head, change) -> None:
     assert ab_run.classify(level, base, head) == change
+
+
+def test_levels_and_cli_parsing_include_parity_and_all() -> None:
+    assert ab_run.LEVELS["parity"] == ("parity",)
+    assert ab_run.LEVELS["all"] == ("l2", "exact", "parity")
+    assert ab_run.PASS["parity"] == "match"
+
+    parser = ab_run._parser()
+    ns_parity = parser.parse_args(["--level", "parity"])
+    assert ns_parity.level == "parity"
+    ns_all = parser.parse_args(["--level", "all"])
+    assert ns_all.level == "all"
+
+    help_text = parser.format_help()
+    assert "parity" in help_text
+    assert "all" in help_text
 
 
 def test_exit_code_is_one_on_any_loss_and_two_on_a_missing_part() -> None:
@@ -267,9 +290,176 @@ def test_vm_command_runs_the_shipped_side_script_on_the_vm_corpus() -> None:
     assert '--corpus-root "$HOME/dev/catpart-corpus"' in cmd
     assert "PYTHONPATH=src:scripts/triage" in cmd
 
+    cfg_all = ab_run.SideConfig(levels=ab_run.LEVELS["all"], runner="vm", jobs=24)
+    cmd_all = ab_run.vm_command(cfg_all)
+    assert f"{ab_run.INPUT_DIR}/ab_side.py run --level l2 --level exact --level parity" in cmd_all
+
 
 def test_vm_runner_without_cloud_build_is_a_usage_error(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("PATH", str(tmp_path))
     cfg = ab_run.SideConfig(levels=("l2",), runner="vm")
     with pytest.raises(ab_run.ABError, match="cloud-build"):
         ab_run.run_side(tmp_path, [], cfg)
+
+
+# --- parity level -----------------------------------------------------------
+
+
+def _make_parity_fake_checkout(
+    tmp: Path,
+    *,
+    rust_summary_patch: str = "",
+    rust_ply_corrupt: bool = False,
+    rust_error_class: str | None = None,
+    rust_exit_code: int | None = None,
+    wasm_patch_js: str = "",
+    wasm_crash: bool = False,
+) -> Path:
+    """Create a checkout that uses the real catpart/fidelity-cli/wasm with optional divergence."""
+    import os
+    import shutil
+
+    (tmp / "src").mkdir(parents=True)
+    shutil.copytree(ROOT / "src" / "catpart", tmp / "src" / "catpart")
+
+    import ab_side
+
+    real_cli = ab_side._build_or_find_fidelity_cli(ROOT)
+
+    cli_dir = tmp / "port" / "target" / "release"
+    cli_dir.mkdir(parents=True)
+    wrapper_cli = cli_dir / "fidelity-cli"
+    wrapper_cli.write_text(
+        f"""#!{sys.executable}
+import json, subprocess, sys
+from pathlib import Path
+if {rust_exit_code!r} is not None:
+    sys.stderr.write("synthetic rust tool failure\\n")
+    raise SystemExit({rust_exit_code!r})
+proc = subprocess.run([{str(real_cli)!r}, *sys.argv[1:]], capture_output=True, text=True)
+if proc.returncode == 0:
+    doc = json.loads(proc.stdout)
+    {rust_summary_patch}
+    if {rust_ply_corrupt!r}:
+        ply = Path(sys.argv[3])
+        ply.write_bytes(ply.read_bytes() + b"X")
+    sys.stdout.write(json.dumps(doc))
+    raise SystemExit(0)
+if proc.returncode == 1 and {rust_error_class!r} is not None:
+    sys.stderr.write(json.dumps({{"error_class": {rust_error_class!r}}}) + "\\n")
+    raise SystemExit(1)
+sys.stdout.write(proc.stdout)
+sys.stderr.write(proc.stderr)
+raise SystemExit(proc.returncode)
+""",
+        encoding="utf-8",
+    )
+    os.chmod(wrapper_cli, 0o755)
+
+    shutil.copytree(ROOT / "site" / "viewer" / "pkg", tmp / "site" / "viewer" / "pkg")
+    (tmp / "scripts").mkdir(parents=True)
+    if wasm_crash:
+        worker_src = 'process.stderr.write("synthetic worker crash\\n"); process.exit(3);\n'
+    else:
+        worker_src = (ROOT / "scripts" / "wasm_parity_worker.mjs").read_text(encoding="utf-8")
+        if wasm_patch_js:
+            worker_src = worker_src.replace(
+                'process.stdout.write(JSON.stringify(row) + "\\n");',
+                f'{wasm_patch_js}\n  process.stdout.write(JSON.stringify(row) + "\\n");',
+            )
+    (tmp / "scripts" / "wasm_parity_worker.mjs").write_text(worker_src, encoding="utf-8")
+    return tmp
+
+
+def test_parity_head_vs_head_on_synthetic_fixtures_is_all_same(corpus, monkeypatch) -> None:
+    import shutil
+
+    if shutil.which("cargo") is None or shutil.which("node") is None:
+        return
+    monkeypatch.setenv("AB_PARITY_CARGO_PROFILE", "debug")
+    root, rows = corpus
+    cfg = ab_run.SideConfig(levels=("parity",), corpus_root=root, jobs=2)
+    results = ab_run.run_ab(ROOT, ROOT, rows, cfg)
+
+    assert len(results) == len(rows)
+    assert {r["base_status"] for r in results} == {"match"}
+    assert {r["head_status"] for r in results} == {"match"}
+    assert {r["change"] for r in results} == {"same"}
+    summary = ab_run.summarize(results)
+    assert summary["parity"]["same"] == len(rows)
+    assert ab_run.exit_code(summary) == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "kwargs", "expected_substr"),
+    [
+        (
+            "rust-summary",
+            {"rust_summary_patch": "doc['vertex_count'] = doc['vertex_count'] + 1"},
+            "rust:summary-mismatch",
+        ),
+        (
+            "rust-ply",
+            {"rust_ply_corrupt": True},
+            "rust:ply-mismatch",
+        ),
+        (
+            "rust-error-class",
+            {"rust_error_class": "synthetic-wrong-error"},
+            "rust:error-class-mismatch",
+        ),
+        (
+            "wasm-mesh",
+            {"wasm_patch_js": "if (row.ok) row.vertices_sha = '0'.repeat(64);"},
+            "wasm:mesh-mismatch",
+        ),
+        (
+            "wasm-tricolors",
+            {"wasm_patch_js": "if (row.ok) row.tri_colors_len = (row.tri_colors_len || 0) + 3;"},
+            "wasm:tri-colors-mismatch",
+        ),
+    ],
+)
+def test_parity_divergences_report_lost_and_exit_one(
+    corpus, tmp_path, monkeypatch, name, kwargs, expected_substr
+) -> None:
+    import shutil
+
+    if shutil.which("cargo") is None or shutil.which("node") is None:
+        return
+    monkeypatch.setenv("AB_PARITY_CARGO_PROFILE", "debug")
+    root, rows = corpus
+    base_cfg = ab_run.SideConfig(levels=("parity",), corpus_root=root, jobs=2)
+    head = _make_parity_fake_checkout(tmp_path / f"head-{name}", **kwargs)
+    results = ab_run.run_ab(ROOT, head, rows, base_cfg)
+
+    lost = [r for r in results if r["change"] == "lost"]
+    assert lost, f"{name}: expected at least one lost row, got {results}"
+    assert any(expected_substr in r["head_detail"] for r in lost), lost
+    assert ab_run.exit_code(ab_run.summarize(results)) == 1
+
+
+def test_parity_fails_closed_when_rust_or_node_tools_fail(corpus, tmp_path, monkeypatch) -> None:
+    import shutil
+
+    if shutil.which("cargo") is None or shutil.which("node") is None:
+        return
+    monkeypatch.setenv("AB_PARITY_CARGO_PROFILE", "debug")
+    root, rows = corpus
+    cfg = ab_run.SideConfig(levels=("parity",), corpus_root=root, jobs=2)
+
+    # 1. Non-zero fidelity-cli exit fails closed (every part in error -> ABError).
+    broken_rust = _make_parity_fake_checkout(tmp_path / "broken-rust", rust_exit_code=2)
+    with pytest.raises(ab_run.ABError, match="every parity part ended in error"):
+        ab_run.run_ab(broken_rust, broken_rust, rows, cfg)
+
+    # 2. Crashing Node WASM worker fails closed.
+    broken_wasm = _make_parity_fake_checkout(tmp_path / "broken-wasm", wasm_crash=True)
+    with pytest.raises(ab_run.ABError, match="every parity part ended in error"):
+        ab_run.run_ab(broken_wasm, broken_wasm, rows, cfg)
+
+    # 3. Missing node on PATH fails closed before running any part.
+    no_node_checkout = _make_parity_fake_checkout(tmp_path / "no-node")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
+    with pytest.raises(ab_run.ABError, match="every parity part ended in error"):
+        ab_run.run_ab(no_node_checkout, no_node_checkout, rows, cfg)

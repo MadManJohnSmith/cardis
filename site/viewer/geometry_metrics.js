@@ -53,6 +53,143 @@ export function classifyClosure(manifold, closed) {
   };
 }
 
+function isFiniteVec3(vec) {
+  return (
+    (Array.isArray(vec) || ArrayBuffer.isView(vec)) &&
+    vec.length >= 3 &&
+    typeof vec[0] === "number" &&
+    typeof vec[1] === "number" &&
+    typeof vec[2] === "number" &&
+    Number.isFinite(vec[0]) &&
+    Number.isFinite(vec[1]) &&
+    Number.isFinite(vec[2])
+  );
+}
+
+function formatVolumeInvalidReason(reason, closure) {
+  switch (reason) {
+    case "open-shell":
+      return "open shell";
+    case "not-manifold":
+      return "non-manifold mesh";
+    case "not-oriented":
+      return "inconsistent face winding";
+    case "empty-mesh":
+      return "empty mesh";
+    case "zero-volume":
+      return "zero enclosed volume";
+    case "ambiguous-shells":
+      return "ambiguous or overlapping shells";
+    case "nonfinite-geometry":
+      return "non-finite geometry";
+    default:
+      if (typeof reason === "string" && reason.trim().length > 0) {
+        return reason.trim().replace(/-/g, " ");
+      }
+      return (closure && closure.volumeUnavailableReason) || "volume unavailable";
+  }
+}
+
+/**
+ * Derives viewer geometric metrics in O(1) time from a decoded WASM export
+ * summary (`summary.mass_properties`, `summary.bounding_box`, and `summary.mesh`).
+ * Returns `null` when required WASM fields are absent or non-finite so callers
+ * can fall back to `computeGeometryMetrics`.
+ *
+ * @param {Object|null|undefined} summary
+ * @param {{ vertexCount?: number, triangleCount?: number }|null} [fallbackCounts=null]
+ * @returns {{
+ *   vertexCount: number,
+ *   triangleCount: number,
+ *   boundingBox: { min: [number, number, number], max: [number, number, number] },
+ *   dimensions: [number, number, number],
+ *   surfaceArea: number,
+ *   volume: number | null,
+ *   closureStatus: string,
+ *   volumeUnavailableReason: string | null,
+ * } | null}
+ */
+export function deriveGeometryMetricsFromSummary(summary, fallbackCounts = null) {
+  if (!summary || typeof summary !== "object") return null;
+
+  const mp = summary.mass_properties;
+  if (
+    !mp ||
+    typeof mp !== "object" ||
+    typeof mp.surface_area !== "number" ||
+    !Number.isFinite(mp.surface_area) ||
+    mp.surface_area < 0
+  ) {
+    return null;
+  }
+
+  const bbox = summary.bounding_box;
+  if (!bbox || typeof bbox !== "object" || !isFiniteVec3(bbox.min) || !isFiniteVec3(bbox.max)) {
+    return null;
+  }
+
+  const min = [bbox.min[0], bbox.min[1], bbox.min[2]];
+  const max = [bbox.max[0], bbox.max[1], bbox.max[2]];
+  const dimensions = [
+    Math.max(0, max[0] - min[0]),
+    Math.max(0, max[1] - min[1]),
+    Math.max(0, max[2] - min[2]),
+  ];
+
+  const vertexCount =
+    typeof summary.vertex_count === "number" &&
+    Number.isFinite(summary.vertex_count) &&
+    summary.vertex_count >= 0
+      ? Math.floor(summary.vertex_count)
+      : fallbackCounts &&
+          typeof fallbackCounts.vertexCount === "number" &&
+          Number.isFinite(fallbackCounts.vertexCount) &&
+          fallbackCounts.vertexCount >= 0
+        ? Math.floor(fallbackCounts.vertexCount)
+        : 0;
+
+  const triangleCount =
+    typeof summary.triangle_count === "number" &&
+    Number.isFinite(summary.triangle_count) &&
+    summary.triangle_count >= 0
+      ? Math.floor(summary.triangle_count)
+      : fallbackCounts &&
+          typeof fallbackCounts.triangleCount === "number" &&
+          Number.isFinite(fallbackCounts.triangleCount) &&
+          fallbackCounts.triangleCount >= 0
+        ? Math.floor(fallbackCounts.triangleCount)
+        : 0;
+
+  const meshMeta = summary.mesh && typeof summary.mesh === "object" ? summary.mesh : null;
+  const closure = classifyClosure(
+    meshMeta ? meshMeta.manifold : undefined,
+    meshMeta ? meshMeta.closed : undefined,
+  );
+
+  const hasValidVolume =
+    mp.volume_valid === true &&
+    typeof mp.volume === "number" &&
+    Number.isFinite(mp.volume) &&
+    closure.closureStatus !== "non-manifold" &&
+    closure.closureStatus !== "open-shell";
+
+  const volume = hasValidVolume ? mp.volume : null;
+  const volumeUnavailableReason = hasValidVolume
+    ? null
+    : formatVolumeInvalidReason(mp.volume_invalid_reason, closure);
+
+  return {
+    vertexCount,
+    triangleCount,
+    boundingBox: { min, max },
+    dimensions,
+    surfaceArea: mp.surface_area,
+    volume,
+    closureStatus: closure.closureStatus,
+    volumeUnavailableReason,
+  };
+}
+
 /**
  * Computes mesh geometric properties client-side in chunked, frame-yielding passes.
  *
@@ -387,32 +524,6 @@ export function formatDimensions(dims, includeUnit = true) {
 }
 
 /**
- * Formats surface area in file units squared (most likely mm²).
- *
- * @param {number} area
- * @returns {string}
- */
-export function formatArea(area) {
-  if (!Number.isFinite(area)) return "—";
-  return `${formatMetricNumber(area)} mm²`;
-}
-
-/**
- * Formats guarded enclosed volume or explicit unavailability notice.
- *
- * @param {{ volume: number|null, volumeUnavailableReason?: string|null }} metrics
- * @returns {string}
- */
-export function formatVolume(metrics) {
-  if (!metrics) return "—";
-  if (metrics.volume !== null && Number.isFinite(metrics.volume)) {
-    return `${formatMetricNumber(metrics.volume)} mm³`;
-  }
-  const reason = metrics.volumeUnavailableReason || "open shell";
-  return `Unavailable (${reason})`;
-}
-
-/**
  * Formats closure status into a short human-readable label.
  *
  * @param {string} status
@@ -429,20 +540,4 @@ export function formatClosureLabel(status) {
     default:
       return "Unverified";
   }
-}
-
-/**
- * Formats the compact toolbar #size-readout string matching Part Mode's convention.
- *
- * @param {number[]} dims - [dx, dy, dz]
- * @returns {string}
- */
-export function formatSizeReadout(dims) {
-  if (!Array.isArray(dims) || dims.length < 3) return "";
-  if (!dims.every((v) => Number.isFinite(v))) return "";
-  return (
-    "size " +
-    dims.slice(0, 3).map((v) => Number(v.toPrecision(4))).join(" × ") +
-    " (file units, most likely mm)"
-  );
 }
