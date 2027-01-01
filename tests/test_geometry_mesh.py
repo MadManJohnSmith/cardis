@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from catpart.geometry.mesh import DisjointSet, edge_key, edge_uses, signed_volume
+from catpart.geometry.mesh import (
+    DisjointSet,
+    MeshStats,
+    edge_key,
+    edge_uses,
+    mesh_stats,
+    signed_volume,
+)
 
 
 def _unit_cube() -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
@@ -161,3 +168,13 @@ def test_mesh_module_has_no_catpart_imports() -> None:
         elif isinstance(node, ast.ImportFrom):
             assert node.level == 0
             assert not (node.module or "").startswith("catpart")
+
+
+def test_mesh_stats_counts_uses_by_direction_and_self_edges():
+    closed = [(0, 1, 2), (0, 2, 3), (0, 3, 1), (1, 3, 2)]
+    assert mesh_stats(closed) == MeshStats(6, True, True, True, 0)
+    flipped = mesh_stats([(0, 1, 2), (0, 1, 3)])
+    assert (flipped.manifold, flipped.oriented, flipped.boundary_edges) == (True, False, 4)
+    assert not mesh_stats([(0, 1, 2)] * 3).manifold
+    # (0, 0) is its own reverse: it never makes a soup unoriented
+    assert mesh_stats([(0, 0, 0)]) == MeshStats(1, False, False, True, 0)
