@@ -293,7 +293,7 @@ In Git's DAG, 17 branches appear under `git branch --no-merged main`. The detail
 ## 7. Cleanup Automation Script Design & Test Results
 
 ### Script Specification
-- **Path:** [`scripts/triage/cleanup_stale_worktrees.sh`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/cleanup_stale_worktrees.sh)
+- **Path:** [`scripts/triage/cleanup_stale_worktrees.sh`](../../scripts/triage/cleanup_stale_worktrees.sh)
 - **Features:**
   - Strict POSIX / bash safety: `set -euo pipefail`.
   - Default execution mode: **DRY-RUN**. Modifying git state requires explicit `--execute`.
@@ -311,7 +311,7 @@ In Git's DAG, 17 branches appear under `git branch --no-merged main`. The detail
    *Result:* Identified 32 worktrees to remove, 34 merged branches to delete, 0 unintended removals, 0 errors.
 
 2. **Automated Test Suite:**
-   - **Path:** [`tests/test_cleanup_stale_worktrees.py`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_cleanup_stale_worktrees.py)
+   - **Path:** [`tests/test_cleanup_stale_worktrees.py`](../../tests/test_cleanup_stale_worktrees.py)
    - Covers: CLI `--help`, default dry-run mode, root-checkout immunity invariant, protected branch immunity invariant, and confirmation-gate enforcement.
    - Run: `pytest tests/test_cleanup_stale_worktrees.py` -> **4 passed in 0.47s**.
    - Ruff lint: `.venv/bin/ruff check tests/test_cleanup_stale_worktrees.py` -> **All checks passed**.

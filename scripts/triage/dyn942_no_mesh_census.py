@@ -67,39 +67,51 @@ def _manifest() -> dict[str, dict[str, str]]:
         return {row["sha256"][:12]: row for row in csv.DictReader(handle)}
 
 
-def _emit(path: Path) -> tuple[str, str]:
-    """``exact_ok`` or why not, and the Rule 3 volume error when it is named."""
+def _emit(entry: dict[str, str], root: Path) -> tuple[str, str]:
+    """The official runner's verdict, and the volume error of a Rule 3 failure.
+
+    Not ``exact_step_emitter.py --validate``: it checks a curved part against
+    the planar volume tolerance, so it fails parts that the runner passes.
+    """
     with tempfile.TemporaryDirectory() as out:
-        run = subprocess.run(
+        manifest, result = Path(out) / "one.csv", Path(out) / "one.jsonl"
+        with manifest.open("w", newline="") as handle:
+            writer = csv.DictWriter(handle, list(entry), lineterminator="\n")
+            writer.writeheader()
+            writer.writerow(entry)
+        subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts/triage/exact_step_emitter.py"),
-                "--part",
-                str(path),
-                "--out-stp",
-                f"{out}/p.stp",
-                "--validate",
-                "--json",
+                str(ROOT / "scripts/triage/exact_step_corpus_run.py"),
+                "--manifest",
+                str(manifest),
+                "--corpus-root",
+                str(root),
+                "--split",
+                "dev",
+                "--out-jsonl",
+                str(result),
+                "--emitter",
+                "exact_step_emitter:emit_exact_step",
+                "--part-timeout-s",
+                "300",
             ],
+            check=True,
             capture_output=True,
-            text=True,
             timeout=900,
         )
-    # The emitter exits 1 on a refusal and still prints its report.
-    if run.returncode not in (0, 1) or not run.stdout.strip():
-        raise SystemExit(f"{path.name}: emitter failed: {run.stderr[-2000:]}")
-    report = json.loads(run.stdout)
-    if report.get("refusal"):
-        return "emitter_refused", ""
-    validation = report["validation"]
-    if validation["ok"]:
-        return "exact_ok", ""
-    text = str(validation.get("error") or validation.get("refusal"))
-    error = re.search(r"rel_volume_err=([0-9.e+-]+)", text)
-    return "validation_failed", error.group(1) if error else ""
+        report = json.loads(result.read_text())
+    status = report["status"]
+    if status == "exact_ok":
+        return status, ""
+    if status not in OUTCOMES:
+        raise SystemExit(f"{entry['sha256'][:12]}: {status}: {report.get('refusal')}")
+    if status == "emitter_refused":
+        return status, ""
+    return status, str(report.get("rel_volume_err") or "")
 
 
-def _row(sha12: str, path: Path, listed: bool) -> dict[str, object]:
+def _row(entry: dict[str, str], root: Path, listed: bool) -> dict[str, object]:
     from catpart.brep.facet_repair import read_e5_surfaces
     from catpart.brep.framed_solid import read_framed_records
     from catpart.brep.framed_sweeps import stored_sweep_surfaces
@@ -123,7 +135,7 @@ def _row(sha12: str, path: Path, listed: bool) -> dict[str, object]:
     from catpart.geometry.export import ExportError, export_mesh_with_faces
     from catpart.stream_pieces import in_one_piece
 
-    data = path.read_bytes()
+    data = (root / entry["local_path"]).read_bytes()
     whole = in_one_piece(data)
     row: dict[str, object] = dict.fromkeys(FIELDS, "")
     row.update(
@@ -169,7 +181,7 @@ def _row(sha12: str, path: Path, listed: bool) -> dict[str, object]:
             + sum(len(read(whole)) for read in readers),
         )
     else:
-        row["outcome"], row["rel_volume_err"] = _emit(path)
+        row["outcome"], row["rel_volume_err"] = _emit(entry, root)
     return row
 
 
@@ -181,17 +193,10 @@ def build(roots: list[Path]) -> int:
         entry = manifest[sha12]
         if entry["split"] != "dev":
             raise SystemExit(f"{sha12}: not a Dev part")
-        path = next(
-            (
-                r / entry["local_path"]
-                for r in roots
-                if (r / entry["local_path"]).is_file()
-            ),
-            None,
-        )
-        if path is None:
+        root = next((r for r in roots if (r / entry["local_path"]).is_file()), None)
+        if root is None:
             raise SystemExit(f"{sha12}: not under any --root")
-        row = _row(sha12, path, sha12 in listed)
+        row = _row(entry, root, sha12 in listed)
         if row["sha256"] != entry["sha256"]:
             raise SystemExit(f"{sha12}: hash differs from the manifest")
         rows.append(row)
