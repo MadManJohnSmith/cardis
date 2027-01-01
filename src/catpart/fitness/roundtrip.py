@@ -52,6 +52,23 @@ def _record(
     }
 
 
+def measure_buffer(data) -> dict:
+    """The round-trip record of an already-mapped byte buffer; never raises."""
+    try:
+        rewrite.rewrite_buffer(data, None)
+    except rewrite.RewriteError as exc:
+        status = DIFFERS if exc.error_class == rewrite.ERROR_MISMATCH else REFUSED
+        return _record(status, exc.structure, exc.error_class, exc.detail)
+    except Exception as exc:  # per-file boundary, never aborts the run
+        return _record(REFUSED, None, ERROR_CRASH, f"{type(exc).__name__}: {exc}")
+    return _record(IDENTICAL)
+
+
+def io_error(detail: str) -> dict:
+    """The record of a file that could not be opened or mapped."""
+    return _record(REFUSED, None, rewrite.ERROR_IO, detail)
+
+
 def measure_file(path: Path) -> dict:
     """The round-trip record of one file; never raises on a bad file."""
     try:
