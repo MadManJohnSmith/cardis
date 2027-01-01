@@ -8,7 +8,7 @@ import struct
 import pytest
 
 from catpart.brep import framed_solid as fs
-from catpart.brep import spline_geometry
+from catpart.brep import spline_geometry, stored_profiles
 from catpart.brep import stored_solid as ss
 from catpart.brep.exact_types import FaceGroup
 from tests.test_framed_solid import Records, bits, shorts, solid_cube, torus
@@ -420,3 +420,40 @@ def test_stored_solid_offset_self_intersecting_torus() -> None:
         lh_off.patch, lh_off.point(u, v), span_seeds=True, descend=True
     )
     assert gap == pytest.approx(0.0, abs=1e-9)
+
+
+def test_offset_of_a_revolution_takes_the_arc_length_of_its_base() -> None:
+    """Revolution patches store radian knots while point() takes arc length."""
+    scale, angle = 5.0, 0.5
+    sweep = stored_profiles.StoredRevolution(
+        (0.0, 0.0, 0.0),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        0.0,
+        angle * scale,
+        scale,
+        None,
+    )
+    line = {
+        "degree": 1,
+        "control_points": [(4.0, 0.0, 0.0), (5.0, 0.0, 10.0)],
+        "knots": [0.0, 10.0],
+        "multiplicities": [2, 2],
+        "weights": [1.0, 1.0],
+    }
+    base = ss.Surface(
+        ss.REVOLUTION,
+        lambda u, v: sweep.point((4.0 + u / 10.0, 0.0, u), v),
+        ss._revolved(line, sweep.origin, sweep.u_axis, sweep.v_axis, sweep.axis, sweep.angles),
+        (None, scale),
+    )
+    offset = ss._offset_surface(base, 0.5)
+    assert offset is not None
+    slant = math.hypot(1.0, 0.1)
+    for u, turn in ((1.0, 0.05), (5.0, 0.25), (9.0, 0.45)):
+        # du x dv of this cone points toward the axis.
+        ring, height = 4.0 + u / 10.0 - 0.5 / slant, u + 0.05 / slant
+        wanted = (ring * math.cos(turn), ring * math.sin(turn), height)
+        assert offset.point(u, turn * scale) == pytest.approx(wanted, abs=1e-4)
+
