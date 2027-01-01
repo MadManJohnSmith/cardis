@@ -1,0 +1,7 @@
+measure,base,head
+slow parts run,12,12
+"slow parts under the emitter cap, CPU time",6,6
+CPU s of the parts that ended on both sides,3188.5,2899.1
+"largest peak memory, MB",3752,3752
+parts that ended on both sides,10,10
+"of them, same STEP, mesh and metadata",,10
