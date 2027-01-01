@@ -1,0 +1,9 @@
+kind,label,faces,decoded,fitted_le5,fitted_gt5,refusal,distance_mm,face,neighbour_face,vertex,surfaces_searched,detail
+attempt,emitter ladder,517,28,473,15,edge-spline-exceeded,,,,,,projected B-spline refinement stalled at 0.0102395 mm after 4 passes
+attempt,emitter stored,498,61,436,1,edge-spline-exceeded,,,,,,projected B-spline refinement stalled at 0.0419384 mm after 9 passes
+attempt,emitter patches-first stored,79,78,1,0,edge-spline-exceeded,,,,,,projected B-spline refinement stalled at 0.013576 mm after 5 passes
+attempt,emitter patches-first stored,79,78,1,0,edge-spline-exceeded,,,,,,projected B-spline refinement stalled at 0.013576 mm after 5 passes
+attempt,moved-face-77 patches-first stored,78,78,0,0,corner-refit-residual-exceeded,,77,35,424,,"vertex 424: refit refused (shift 9.2735e-06 mm, residual 8.03004e-06 mm; limits 0.002/3.50729e-06 mm)"
+validated,face 77 on its nearest decoded B-spline,79,,,,rule3,,77,,,,rule1_ok=True rule2_ok=True rule3_ok=False volume_mm3=30.8105 mesh_volume_mm3=30.6892 rel_volume_err=0.003953 volume_tol_rel=0.0001
+surface,nearest 1 to face 77 of 6023: B_SPLINE_SURFACE_WITH_KNOTS,,,,,,2.19316e-06,77,,,6023,
+surface,nearest 2 to face 77 of 6023: B_SPLINE_SURFACE_WITH_KNOTS,,,,,,2.19357e-06,77,,,6023,
