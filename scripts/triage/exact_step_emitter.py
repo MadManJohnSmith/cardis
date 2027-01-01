@@ -81,6 +81,7 @@ from catpart.brep.stored_spindles import read_stored_spindles
 from catpart.brep.stored_surfaces import (
     StoredSurface,
     TwoPatches,
+    join_same_cylinders,
     read_stored_surfaces,
     refine_with_stored_surfaces,
 )
@@ -428,6 +429,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    join_cylinders: bool = False,
     closure_cache: dict[
         tuple[bool, bool],
         tuple[list[Point], list[Triangle], tuple[FaceGroup, ...], dict[str, Any]],
@@ -647,6 +649,11 @@ def _emit_from_groups(
         base["refined_group_count"] = len(refined)
         if stored_surfaces is not None:
             base["stored_surface_groups"] = stored_count
+            joined_groups, joined_fits, joined = join_same_cylinders(refined, fitted)
+            if joined:
+                base["same_cylinder_faces"] = joined
+                if join_cylinders:
+                    refined, fitted = joined_groups, joined_fits
 
         if absorb_slivers_enabled:
             try:
@@ -799,6 +806,7 @@ def _emit_from_groups(
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
                     patches_first=patches_first,
+                    join_cylinders=join_cylinders,
                 )
                 if capped.refusal is None:
                     return (
@@ -1038,6 +1046,21 @@ def emit_exact_step(
                 second = {"second_refusal": again.refusal} if stored_surfaces else {}
                 again, again_triangles = emit(**options)
                 again = _with_metadata(again, {"patches_first": True, **second})
+            else:
+                budget_exhausted = True
+        if (
+            not budget_exhausted
+            and not arcs
+            and again.refusal is not None
+            and again.metadata.get("same_cylinder_faces")
+        ):
+            # Last, so that no part that an earlier try writes changes: one
+            # face for the faces that touch on one stored cylinder.
+            if _consume_retry_budget():
+                options["join_cylinders"] = True
+                joined_try, joined_triangles = emit(**options)
+                if joined_try.refusal is None:
+                    again, again_triangles = joined_try, joined_triangles
             else:
                 budget_exhausted = True
         if budget_exhausted:

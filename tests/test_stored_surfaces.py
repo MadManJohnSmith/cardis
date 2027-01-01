@@ -17,7 +17,7 @@ from catpart.brep import exact_solid
 from catpart.brep import stored_surfaces as stored
 from catpart.brep.curve_index import IndexedCircle
 from catpart.brep.curves import FAMILY_CIRCLE
-from catpart.brep.exact_types import FaceGroup
+from catpart.brep.exact_types import FaceGroup, FaceSurface
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry import e5_planar
 from catpart.geometry.surface import DecodedBSplineSurface
@@ -1048,3 +1048,131 @@ def test_refine_with_stored_surfaces_forwards_cached_fits_for_unchanged_groups(
     assert fitted[(1, 0)] is pass1_fitted[(1, 0)]
     assert fitted[(2, 0)] is not None
 
+
+
+def _two_bands():
+    """A closed cylinder of radius 2 with its wall cut by a wavy ring."""
+    heights = (
+        [0.0] * SEGMENTS,
+        [1.0 + 0.4 * math.sin(4.0 * math.pi * k / SEGMENTS) for k in range(SEGMENTS)],
+        [2.0] * SEGMENTS,
+    )
+    vertices = [
+        (
+            2.0 * math.cos(2.0 * math.pi * step / SEGMENTS),
+            2.0 * math.sin(2.0 * math.pi * step / SEGMENTS),
+            ring[step],
+        )
+        for ring in heights
+        for step in range(SEGMENTS)
+    ]
+    bands = []
+    for low in (0, SEGMENTS):
+        band = []
+        for a in range(SEGMENTS):
+            b = (a + 1) % SEGMENTS
+            band += [
+                (low + a, low + b, low + SEGMENTS + b),
+                (low + a, low + SEGMENTS + b, low + SEGMENTS + a),
+            ]
+        bands.append(band)
+    base = [(0, step + 1, step) for step in range(1, SEGMENTS - 1)]
+    lid = [tuple(2 * SEGMENTS + i for i in (a, c, b)) for a, b, c in base]
+    return vertices, [
+        FaceGroup(
+            face_id=number, component_id=0, triangles=tuple(face), provenance="record"
+        )
+        for number, face in enumerate((*bands, base, lid))
+    ]
+
+
+def test_the_two_faces_of_one_stored_cylinder_can_be_one(monkeypatch) -> None:
+    vertices, groups = _two_bands()
+    surfaces = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+    options = {
+        "vertices": vertices,
+        "triangles": [t for group in groups for t in group.triangles],
+        "groups": groups,
+        "stored_surfaces": surfaces,
+    }
+    apart = _emitter()._emit_from_groups(**options)[0]
+    assert apart.refusal is not None
+    assert apart.metadata["same_cylinder_faces"] == 1
+    one = _emitter()._emit_from_groups(**options, join_cylinders=True)[0]
+    assert one.refusal is None, one.metadata
+    assert one.step_text.count("=CYLINDRICAL_SURFACE(") == 1
+
+
+def _halves(radius: float = 2.0, **change):
+    """The two bands with a stored cylinder each, the second with ``change``."""
+    vertices, groups = _two_bands()
+    first = FaceSurface(
+        entity="CYLINDRICAL_SURFACE",
+        params={"origin": ORIGIN, "axis": UP, "radius": radius},
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+        curve_confirmed=True,
+    )
+    second = dataclasses.replace(
+        first, **{"params": {**first.params, "origin": (0.0, 0.0, 7.0)}, **change}
+    )
+    return groups[:2], {(0, 0): first, (1, 0): second}
+
+
+def test_one_cylinder_with_two_origins_is_one_face() -> None:
+    groups, fitted = _halves()
+    joined, fits, count = stored.join_same_cylinders(groups, fitted)
+    assert count == 1
+    assert [len(group.triangles) for group in joined] == [4 * SEGMENTS]
+    assert set(fits) == {(0, 0)}
+    assert set(fitted) == {(0, 0), (1, 0)}  # the caller's map stays
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"params": {"origin": (1e-4, 0.0, 0.0), "axis": UP, "radius": 2.0}},
+        {"params": {"origin": ORIGIN, "axis": UP, "radius": 2.0001}},
+        {"params": {"origin": ORIGIN, "axis": (0.0, 1e-4, 1.0), "radius": 2.0}},
+        {"same_sense": False},
+        {"curve_confirmed": False},
+    ],
+    ids=["axis moved", "radius", "axis turned", "sense", "fitted"],
+)
+def test_two_cylinders_that_differ_stay_two_faces(change: dict) -> None:
+    groups, fitted = _halves(**change)
+    assert stored.join_same_cylinders(groups, fitted) == (tuple(groups), fitted, 0)
+
+
+def test_a_part_refused_on_such_an_edge_gets_a_last_try(
+    tmp_path: Path, monkeypatch
+) -> None:
+    emitter = _emitter()
+    vertices, groups = _two_bands()
+    triangles = [t for group in groups for t in group.triangles]
+
+    def refine(vertices, groups, **options):
+        # The ladder leaves the bands; their surface comes from the file.
+        flat = [group for group in groups if group.face_id > 1]
+        refined, fitted = refine_face_groups(vertices, flat, **options)
+        left = [group for group in groups if group not in flat]
+        fitted.update({(group.face_id, group.component_id): None for group in left})
+        return (*refined, *left), fitted
+
+    monkeypatch.setattr(
+        emitter, "export_mesh_with_faces", lambda _data: ({}, vertices, triangles, groups)
+    )
+    monkeypatch.setattr(emitter, "refine_face_groups", refine)
+    monkeypatch.setattr(
+        e5_planar,
+        "_record_index",
+        lambda _data: {0: (e5_planar.CYLINDER, _cylinder(2.0))},
+    )
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export = emitter.emit_exact_step(part)[0]
+    assert export.refusal is None, export.metadata
+    assert export.metadata["first_refusal"] == "unfitted-faces"
+    assert export.metadata["same_cylinder_faces"] == 1
