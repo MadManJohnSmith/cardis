@@ -954,6 +954,75 @@ def _bvh_best_first_distance(
     return best
 
 
+def _bvh_items_within(
+    root: _BVHNode, point: tuple[float, float, float], radius: float
+) -> set[int]:
+    """Items with a box at most ``radius`` from ``point``."""
+    found: set[int] = set()
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if _point_to_aabb_lower_bound(point, node.box) > radius:
+            continue
+        for entry_box, index in node.items:
+            if (
+                index not in found
+                and _point_to_aabb_lower_bound(point, entry_box) <= radius
+            ):
+                found.add(index)
+        if node.left is not None:
+            stack.append(node.left)
+        if node.right is not None:
+            stack.append(node.right)
+    return found
+
+
+class _PointGrid:
+    """Points in cubic cells, to find the nearest one within a cell size."""
+
+    def __init__(self, points: Any, cell: float) -> None:
+        self.cell = cell
+        self.cells: dict[tuple[int, int, int], list[tuple[float, float, float]]] = {}
+        for point in points:
+            self.cells.setdefault(self._key(point), []).append(point)
+
+    def _key(self, point: tuple[float, float, float]) -> tuple[int, int, int]:
+        cell = self.cell
+        return (
+            math.floor(point[0] / cell),
+            math.floor(point[1] / cell),
+            math.floor(point[2] / cell),
+        )
+
+    def nearest(self, point: tuple[float, float, float]) -> float:
+        """Distance to the nearest point in the 27 cells around, or ``inf``."""
+        x, y, z = self._key(point)
+        best = math.inf
+        for i in (x, x - 1, x + 1):
+            for j in (y, y - 1, y + 1):
+                for k in (z, z - 1, z + 1):
+                    for other in self.cells.get((i, j, k), ()):
+                        best = min(best, math.dist(point, other))
+        return best
+
+
+def _face_corners(faces: list[Any]) -> set[tuple[float, float, float]]:
+    """Coordinates of every topological vertex of the faces."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_VERTEX
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    corners: set[tuple[float, float, float]] = set()
+    for face in faces:
+        explorer = TopExp_Explorer(face, TopAbs_VERTEX)
+        while explorer.More():
+            point = BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))
+            corners.add((point.X(), point.Y(), point.Z()))
+            explorer.Next()
+    return corners
+
+
 def _closest_point_on_shape(dist: Any) -> Any:
     """Point at the minimum solution of a completed ``DistShapeShape``."""
     best_index = 1
@@ -984,9 +1053,9 @@ class _FaceProbe:
     """Per-face bounds plus optional exact untrimmed-face accelerator."""
 
     __slots__ = (
-        "face", "box", "kind", "params", "cost", "edges", "edge_boxes",
+        "face", "box", "kind", "params", "cost", "edges", "_edge_boxes",
         "accel", "surface_analysis", "uv_bounds", "tolerance", "sub_boxes",
-        "last_uv",
+        "last_uv", "edge_projectors", "local", "seeds",
     )
 
     def __init__(
@@ -996,7 +1065,7 @@ class _FaceProbe:
         kind: int,
         params: tuple[float, ...],
         edges: list[Any],
-        edge_boxes: list[tuple[float, float, float, float, float, float]],
+        edge_boxes: list[tuple[float, float, float, float, float, float]] | None,
         accel: Any | None,
         surface_analysis: Any | None,
         uv_bounds: tuple[float, float, float, float],
@@ -1009,20 +1078,106 @@ class _FaceProbe:
         self.params = params
         self.cost = len(edges) + (1000 if kind == 6 else 0)
         self.edges = edges
-        self.edge_boxes = edge_boxes
+        self._edge_boxes = edge_boxes
         self.accel = accel
         self.surface_analysis = surface_analysis
         self.uv_bounds = uv_bounds
         self.tolerance = tolerance
         self.sub_boxes = sub_boxes
         self.last_uv: Any = None
+        self.edge_projectors: dict[int, Any] = {}
+        self.local: tuple[Any, Any, Any, Any] | None = None
+        self.seeds: list[tuple[float, float, float, float, float]] = []
 
-    def upper_bound(self, point: tuple[float, float, float]) -> float:
+    @property
+    def edge_boxes(self) -> list[tuple[float, float, float, float, float, float]]:
+        """Boxes of the trim edges; most plane faces never need theirs."""
+        if self._edge_boxes is None:
+            self._edge_boxes = [_edge_box(edge) for edge in self.edges]
+        return self._edge_boxes
+
+    def _nearest_seed(self, point: tuple[float, float, float]) -> tuple[float, float]:
+        """Parameters of the nearest of a grid of points of the B-spline face."""
+        if not self.seeds:
+            spline = self.surface_analysis.Surface()
+            u0, u1, v0, v1 = self.uv_bounds
+            nu = min(3 * (spline.NbUKnots() - 1) + 1, 200)
+            nv = min(3 * (spline.NbVKnots() - 1) + 1, 200, max(600 // nu, 4))
+            for i in range(nu):
+                u = u0 + (u1 - u0) * (i + 0.5) / nu
+                for j in range(nv):
+                    v = v0 + (v1 - v0) * (j + 0.5) / nv
+                    at = spline.Value(u, v)
+                    self.seeds.append((at.X(), at.Y(), at.Z(), u, v))
+        x, y, z = point
+        nearest = min(
+            self.seeds,
+            key=lambda s: (s[0] - x) ** 2 + (s[1] - y) ** 2 + (s[2] - z) ** 2,
+        )
+        return nearest[3], nearest[4]
+
+    def _local_foot(
+        self,
+        point: tuple[float, float, float],
+        start: tuple[float, float],
+        enough: float,
+    ) -> tuple[float, float, float]:
+        """``(u, v, distance)`` of a surface point near ``point``.
+
+        Gauss-Newton steps from ``start``, inside the parameter box of the face.
+        Stops at ``enough``, or when a step no longer halves the distance.
+        """
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from OCP.gp import gp_Pnt, gp_Vec
+
+        if self.local is None:
+            self.local = (
+                BRepAdaptor_Surface(self.face, False), gp_Pnt(), gp_Vec(), gp_Vec()
+            )
+        adaptor, foot, du, dv = self.local
+        u0, u1, v0, v1 = self.uv_bounds
+        x, y, z = point
+        u, v = start
+        best = (u, v, math.inf)
+        for _ in range(12):
+            adaptor.D1(u, v, foot, du, dv)
+            rx, ry, rz = x - foot.X(), y - foot.Y(), z - foot.Z()
+            distance = math.sqrt(rx * rx + ry * ry + rz * rz)
+            if distance < best[2]:
+                improved = distance <= 0.5 * best[2]
+                best = (u, v, distance)
+            else:
+                improved = False
+            if distance <= enough or not improved:
+                break
+            ax, ay, az = du.X(), du.Y(), du.Z()
+            bx, by, bz = dv.X(), dv.Y(), dv.Z()
+            aa = ax * ax + ay * ay + az * az
+            ab = ax * bx + ay * by + az * bz
+            bb = bx * bx + by * by + bz * bz
+            det = aa * bb - ab * ab
+            if det <= 1e-12 * aa * bb:
+                break
+            ar = ax * rx + ay * ry + az * rz
+            br = bx * rx + by * ry + bz * rz
+            u = min(max(u + (bb * ar - ab * br) / det, u0), u1)
+            v = min(max(v + (aa * br - ab * ar) / det, v0), v1)
+        return best
+
+    def upper_bound(
+        self,
+        point: tuple[float, float, float],
+        enough: float = 0.0,
+        search: str = "last",
+    ) -> float:
         """Distance to one point of this face, or ``inf`` when none is known.
 
-        A warm-started local projection gives a point of the surface; it counts
-        only if it is inside the trim, so its distance bounds the face distance
-        from above.
+        A point of the surface counts only if it is inside the trim, so its
+        distance bounds the face distance from above.  A B-spline has three ways
+        to look for it, from fast to slow: ``search`` is ``last`` (local steps
+        from the last foot), ``seed`` (the same from the nearest point of a grid)
+        or ``all`` (the kernel's search over the surface).  The local ones stop at
+        the first distance that is at most ``enough``.
         """
         from OCP.BRep import BRep_Tool
         from OCP.BRepClass import BRepClass_FaceClassifier
@@ -1040,24 +1195,21 @@ class _FaceProbe:
                 self.tolerance = BRep_Tool.Tolerance_s(self.face)
             except Exception:  # noqa: BLE001 - the shortcut is optional
                 return math.inf
-        target = gp_Pnt(*point)
-        if self.last_uv is None:
-            uv = self.surface_analysis.ValueOfUV(target, self.tolerance)
-        else:
-            uv = self.surface_analysis.NextValueOfUV(
-                self.last_uv, target, self.tolerance
-            )
-        self.last_uv = uv
-        u, v = uv.X(), uv.Y()
         surface = self.surface_analysis.Surface()
-        distance = surface.Value(u, v).Distance(target)
-        if distance > MAX_VERTEX_DIST_MM:
+        start = None
+        if self.kind == 6 and search == "last":
+            start = self.last_uv
+        if self.kind == 6 and search != "all":
+            start = start or self._nearest_seed(point)
+            u, v, distance = self._local_foot(point, start, enough)
+        else:
+            target = gp_Pnt(*point)
             uv = self.surface_analysis.ValueOfUV(target, self.tolerance)
-            self.last_uv = uv
             u, v = uv.X(), uv.Y()
             distance = surface.Value(u, v).Distance(target)
         if distance > MAX_VERTEX_DIST_MM:
             return math.inf
+        self.last_uv = (u, v)
         u0, u1, v0, v1 = self.uv_bounds
         if surface.IsUPeriodic() and surface.UPeriod() > 0.0:
             u = _into_range(u, u0, u1, surface.UPeriod())
@@ -1067,6 +1219,46 @@ class _FaceProbe:
             self.face, gp_Pnt2d(u, v), self.tolerance, True
         )
         return distance if classifier.State() == TopAbs_IN else math.inf
+
+    def edge_upper_bound(
+        self, point: tuple[float, float, float], enough: float
+    ) -> float:
+        """Distance to one point of the trim edges near ``point``, or ``inf``.
+
+        An edge is part of its face, so the distance to any point of it bounds
+        the face distance from above.  Stops at the first bound that is at most
+        ``enough``.
+        """
+        from OCP.BRep import BRep_Tool
+        from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
+        from OCP.gp import gp_Pnt
+
+        target = None
+        best = math.inf
+        for index, box in enumerate(self.edge_boxes):
+            if _point_to_aabb_lower_bound(point, box) > MAX_VERTEX_DIST_MM:
+                continue
+            if index not in self.edge_projectors:
+                edge = self.edges[index]
+                projector = None
+                if not BRep_Tool.Degenerated_s(edge):
+                    first, last = BRep_Tool.Range_s(edge)
+                    curve = BRep_Tool.Curve_s(edge, 0.0, 0.0)
+                    if curve is not None:
+                        projector = GeomAPI_ProjectPointOnCurve()
+                        projector.Init(curve, first, last)
+                self.edge_projectors[index] = projector
+            projector = self.edge_projectors[index]
+            if projector is None:
+                continue
+            if target is None:
+                target = gp_Pnt(*point)
+            projector.Perform(target)
+            if projector.NbPoints() > 0:
+                best = min(best, projector.LowerDistance())
+                if best <= enough:
+                    break
+        return best
 
     def lower_bound(self, point: tuple[float, float, float]) -> float:
         lower = _point_to_aabb_lower_bound(point, self.box) - _BND_BOX_SAFETY_MM
@@ -1282,6 +1474,19 @@ def _validate_accel(probe: _FaceProbe) -> bool:
         return False
 
 
+def _edge_box(edge: Any) -> tuple[float, float, float, float, float, float]:
+    """Axis-aligned box of one edge, with its tolerance."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    BRepBndLib.Add_s(edge, box, False)
+    return (
+        box.GetXMin(), box.GetYMin(), box.GetZMin(),
+        box.GetXMax(), box.GetYMax(), box.GetZMax(),
+    )
+
+
 def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
     """Build exact-distance probes; ``None`` means use the safe fallback."""
     from OCP.Bnd import Bnd_Box
@@ -1311,17 +1516,18 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
             while explorer.More():
                 edges.append(TopoDS.Edge(explorer.Current()))
                 explorer.Next()
+            if kind == 1:
+                probes.append(
+                    _FaceProbe(
+                        face, bounds, kind, params, edges, None, None, None,
+                        (0.0, 0.0, 0.0, 0.0), 0.0,
+                    )
+                )
+                continue
             edge_boxes = []
             max_edge_tol = 0.0
             for edge in edges:
-                edge_box = Bnd_Box()
-                BRepBndLib.Add_s(edge, edge_box, False)
-                edge_boxes.append(
-                    (
-                        edge_box.GetXMin(), edge_box.GetYMin(), edge_box.GetZMin(),
-                        edge_box.GetXMax(), edge_box.GetYMax(), edge_box.GetZMax(),
-                    )
-                )
+                edge_boxes.append(_edge_box(edge))
                 edge_tol = BRep_Tool.Tolerance_s(edge)
                 if math.isfinite(edge_tol) and edge_tol > max_edge_tol:
                     max_edge_tol = edge_tol
@@ -1451,25 +1657,42 @@ def _max_vertex_face_distance(
         return probes[index].cost
 
     # A vertex known to be within the running maximum cannot raise it, so its
-    # exact distance is not needed.  B-spline queries are the slow ones: bound
-    # each vertex near one from above, and take the largest bounds first.
-    splines = [probe for probe in probes if probe.kind == 6]
-    upper: dict[tuple[float, float, float], float] = {}
-    if splines:
-        for coord, _ in ordered:
-            bound = math.inf
-            for probe in splines:
-                if probe.lower_bound(coord) <= MAX_VERTEX_DIST_MM:
-                    try:
-                        bound = min(bound, probe.upper_bound(coord))
-                    except Exception:  # noqa: BLE001 - the shortcut is optional
-                        pass
-            upper[coord] = bound
-        ordered = sorted(ordered, key=lambda item: -upper[item[0]])
+    # exact distance is not needed.  Any point of a face bounds the distance
+    # from above: a corner, a point of an edge, or the foot on the surface when
+    # it is inside the trim.  The cheap ones go first, and the search over a
+    # whole B-spline surface goes last.
+    corners = _PointGrid(_face_corners(faces), MAX_VERTEX_DIST_MM)
+    reach = MAX_VERTEX_DIST_MM + _BND_BOX_SAFETY_MM
+
+    def _is_within(coord: tuple[float, float, float], limit: float) -> bool:
+        if corners.nearest(coord) <= limit:
+            return True
+        if bvh is None:
+            near = range(len(probes))
+        else:
+            near = _bvh_items_within(bvh, coord, reach)
+        close = [
+            probes[index]
+            for index in sorted(near)
+            if probes[index].lower_bound(coord) <= MAX_VERTEX_DIST_MM
+        ]
+        plain = [p for p in close if p.kind != 6]
+        splines = [p for p in close if p.kind == 6]
+        try:
+            return (
+                any(p.upper_bound(coord, limit) <= limit for p in plain)
+                or any(p.edge_upper_bound(coord, limit) <= limit for p in plain)
+                or any(p.upper_bound(coord, limit) <= limit for p in splines)
+                or any(p.upper_bound(coord, limit, "seed") <= limit for p in splines)
+                or any(p.edge_upper_bound(coord, limit) <= limit for p in splines)
+                or any(p.upper_bound(coord, limit, "all") <= limit for p in splines)
+            )
+        except Exception:  # noqa: BLE001 - the shortcut is optional
+            return False
 
     for coord, first_index in ordered:
         try:
-            if upper.get(coord, math.inf) <= worst:
+            if _is_within(coord, worst):
                 continue
             vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*coord)).Vertex()
             if bvh is None:
@@ -1914,6 +2137,9 @@ def _occt_facts(
     volume_mm3 = props.Mass()
     per_solid_volumes: list[float] = []
     for solid in solid_ids:
+        if solid.IsEqual(shape):  # one solid: the same integral
+            per_solid_volumes.append(volume_mm3)
+            continue
         sprops = GProp_GProps()
         BRepGProp.VolumeProperties_s(solid, sprops)
         per_solid_volumes.append(sprops.Mass())
