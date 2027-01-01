@@ -158,6 +158,8 @@ KERNEL_CONFUSION_MM = 1.0e-7
 #: are excluded: their two-point projected splines are underdetermined
 #: and the analytic/chain-line branches are the faithful edge.
 RELAXED_SPLINE_TOLERANCE_MM = 1.0e-3  # metric-constant: ADR-0006
+#: Points of a spline edge that :func:`_leaves_patch` measures.
+_PATCH_SAMPLES = 8
 
 #: A cone vertex this close to the analytic apex (plus the surface fit
 #: envelope) is a singular apex.  With ``CONE_APEX_REFUSE_INTERIOR`` set,
@@ -3223,6 +3225,37 @@ def _with_closed_conic_sense(
     return dataclasses.replace(curve, same_sense=turn > 0.0)
 
 
+def _leaves_patch(
+    curve: EdgeCurveGeometry, surfaces: Sequence[FaceSurface]
+) -> bool:
+    """Whether a spline edge goes past the border of a stored patch.
+
+    :func:`_surface_distance` reads a patch along its normal.  Past the border
+    the nearest point stays on the border, and a point that slid sideways
+    there reads as on the patch.  This measures the whole distance.
+    """
+    if not curve.control_points:
+        return False
+    patches = [
+        surface.params
+        for surface in surfaces
+        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+        and not surface.params.get("frame")
+    ]
+    if not patches:
+        return False
+    knots = expand_knots(curve.knots, curve.multiplicities)
+    low, high = knots[curve.degree], knots[-curve.degree - 1]
+    for step in range(1, _PATCH_SAMPLES):
+        parameter = low + (high - low) * step / _PATCH_SAMPLES
+        point = _evaluate_spline(curve.control_points, curve.degree, knots, parameter)
+        for params in patches:
+            found = _spline_surface_nearest(params, point, span_seeds=True)
+            if found[3] > RELAXED_SPLINE_TOLERANCE_MM:
+                return True
+    return False
+
+
 def _build_edge_curve(
     surface_a: FaceSurface,
     surface_b: FaceSurface,
@@ -3242,12 +3275,15 @@ def _build_edge_curve(
     ladder already builds therefore keeps its exact geometry.
     """
     try:
-        return _with_closed_conic_sense(
-            _build_edge_curve_ladder(
-                surface_a, surface_b, chain_points, v_start, v_end
-            ),
-            chain_points,
+        built = _build_edge_curve_ladder(
+            surface_a, surface_b, chain_points, v_start, v_end
         )
+        if _leaves_patch(built, (surface_a, surface_b)):
+            line = _parameter_line_edge(
+                surface_a, surface_b, chain_points, v_start, v_end
+            )
+            built = line or built
+        return _with_closed_conic_sense(built, chain_points)
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
             raise
