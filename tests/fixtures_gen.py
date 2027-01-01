@@ -218,7 +218,10 @@ VALID_VARIANTS = (
     # Exact B-spline surface fallback (2026-11-19): a CATPrtCont block
     # with one a5 03 34 degree-5 C2 surface record and no facet store —
     # the export path tessellates it (surface-head/tessellation notes).
+    # The bulged twin adds a smooth interior z-dome peaking away from the
+    # corners so interior (u, v) contraction parity is exercised.
     "geometry-surface-bspline",
+    "geometry-surface-bspline-bulged",
     # Subtype-4 patch grammar (2026-11-19): a CATPrtCont block with one
     # a5 03 34 patch record — u degree 5, a stored v degree, optional
     # rational weights — and no facet store; the export path tessellates
@@ -468,6 +471,7 @@ GEOMETRY_VARIANTS = (
     "geometry-relisted-facet-two-boxes",
     "geometry-relisted-facet-extended",
     "geometry-surface-bspline",
+    "geometry-surface-bspline-bulged",
     "geometry-surface-patch",
     "geometry-surface-patch-rational",
     "geometry-point-grid",
@@ -2908,17 +2912,23 @@ def _nested_store_block(name: bytes, store_bytes: bytes | None) -> bytes:
     return block + b"\x00" * preamble + store_bytes
 
 
-def _surface_bspline_payload(degenerate: bool = False) -> bytes:
+def _surface_bspline_payload(
+    degenerate: bool = False,
+    bulged: bool = False,
+) -> bytes:
     """A CATPrtCont block carrying one exact ``a5 03 34`` B-spline record.
 
     Degree-5 C2, non-rational: ``n_u = 4``, ``n_v = 3`` distinct knots,
     hence a ``12 x 9`` pole net (the ``9*n_u*n_v`` grid law) and a
     ``30 + 8*(n_u+n_v) = 86``-byte head.  The poles sweep x by 10 mm
     per row, y by 8 mm per column and curve gently in z, so the surface
-    is planar-ish but not flat and the tessellator refines it.  The
-    payload closes on the measured 152-byte tail.  Corpus-free bytes:
-    the twin of ``scripts/triage/probe_surface_head.py``'s hand-built
-    fixture, in a block the exporter's surface scanner can find.
+    is planar-ish but not flat and the tessellator refines it.  When
+    ``bulged`` is true, z forms a smooth interior dome peaking away from
+    all four corners so interior ``(u, v)`` tensor-product contraction
+    sets ``bounding_box`` max z.  The payload closes on the measured
+    152-byte tail.  Corpus-free bytes: the twin of
+    ``scripts/triage/probe_surface_head.py``'s hand-built fixture, in a
+    block the exporter's surface scanner can find.
     """
     knots_u = (0.0, 30.0, 60.0, 110.0)
     knots_v = (0.0, 24.0, 64.0)
@@ -2928,11 +2938,23 @@ def _surface_bspline_payload(degenerate: bool = False) -> bytes:
     head += struct.pack("<IIBI", 5, len(knots_v), 0, 2)
     head += b"".join(struct.pack("<d", value) for value in knots_v)
     head += b"\x01\x00\x00"
-    poles = b"".join(
-        struct.pack("<3d", 10.0 * i, 8.0 * j, 0.02 * i * i)
-        for i in range(12)
-        for j in range(9)
-    )
+    if bulged:
+        poles = b"".join(
+            struct.pack(
+                "<3d",
+                10.0 * i,
+                8.0 * j,
+                0.02 * i * (11 - i) * j * (8 - j),
+            )
+            for i in range(12)
+            for j in range(9)
+        )
+    else:
+        poles = b"".join(
+            struct.pack("<3d", 10.0 * i, 8.0 * j, 0.02 * i * i)
+            for i in range(12)
+            for j in range(9)
+        )
     if degenerate:
         # Every pole is the origin: the head still parses and the net is
         # plausible, but the surface has no arc (knot span = 0) and is
@@ -3293,6 +3315,8 @@ def _geometry_payload(variant: str) -> bytes:
     (the next_block_store family)."""
     if variant == "geometry-surface-bspline":
         return _surface_bspline_payload()
+    if variant == "geometry-surface-bspline-bulged":
+        return _surface_bspline_payload(bulged=True)
     if variant == "geometry-surface-patch":
         return _surface_patch_payload()
     if variant == "geometry-surface-patch-rational":
