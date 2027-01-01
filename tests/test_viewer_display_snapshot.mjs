@@ -4,7 +4,6 @@ import * as THREE from "../site/viewer/three.module.min.js";
 import { AssemblyScene } from "../site/viewer/assembly_scene.js";
 import {
   HLR_DARK_BG_EDGE_FALLBACK,
-  RENDER_MODES,
   isDarkHexColor,
   resolveEffectiveEdgeColor,
   DEFAULT_DISPLAY_SETTINGS,

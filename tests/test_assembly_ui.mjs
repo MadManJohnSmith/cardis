@@ -23,7 +23,6 @@ import {
   createBadgeElement,
   createMissingPartsBannerElement,
   createTreeNodeElement,
-  formatCoordinate,
   normalizeStatus,
   escapeCsvField,
   buildBomData,
@@ -390,7 +389,7 @@ test("Camera isolate button calls scene.isolateInstance and updates UI button st
 
   const isolateCalls = [];
   const mockScene = {
-    setInstanceVisibility(id, bool) {},
+    setInstanceVisibility() {},
     isolateInstance(id) {
       isolateCalls.push(id);
       return id;

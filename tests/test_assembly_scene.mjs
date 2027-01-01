@@ -28,15 +28,9 @@ import {
   transformPointBasis,
   composeCatiaMatrix,
   catiaToThreeMatrix,
-  composeThreeMatrix,
   decomposeTransform,
-  normalizePartNumber,
   buildBufferGeometry,
   buildCurvesGroup,
-  computeAssemblyCentroid,
-  computeExplodedPosition,
-  computeEulerDegrees,
-  computeAxisAngle,
   firstVisibleHit,
 } from "../site/viewer/assembly_scene.js";
 
@@ -802,7 +796,7 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
     assembly.setEdges(false);
     const partCount = 6;
     const catalog = {
-      resolvePart: (partNumber) => ({
+      resolvePart: () => ({
         getGeometry: async () => ({ geometry: makeBoxGeom(1) }),
       }),
     };
@@ -1029,7 +1023,7 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
     placement_status: STATUS_PLACED,
     transform: [0, 0, 0, 1, 0, 0, 0],
   });
-  const instB = assembly.addInstance({
+  assembly.addInstance({
     instance_name: "PartB.1",
     part_number: "PartB",
     placement_status: STATUS_PLACED,

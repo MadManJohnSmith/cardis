@@ -117,6 +117,16 @@ diff -q -r port/pkg site/viewer/pkg || {
   echo "        Rebuild with scripts/rebuild_wasm.sh to refresh BOTH copies together." >&2
   exit 1
 }
+# JavaScript syntax, bug-only ESLint, and Node.js frontend tests (mirroring ci.yml's port job).
+if [ ! -x node_modules/.bin/eslint ]; then
+  echo "check: FAIL — node_modules/.bin/eslint not found." >&2
+  echo "        Install the pinned JS linter first: npm ci" >&2
+  exit 1
+fi
+echo "check: JavaScript syntax (node --check)"
+node scripts/check_js_syntax.mjs
+echo "check: JavaScript lint (eslint)"
+./node_modules/.bin/eslint --max-warnings 0 site scripts tests
 echo "check: node --test tests/*.mjs"
 node --test tests/*.mjs
 echo "check: WASM freshness (source digest, pkg sync, JS/TS bindings)"
