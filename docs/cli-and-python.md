@@ -153,6 +153,12 @@ Saved-view camera values (`viewAngle`, `focus`, `zoom`) are counted apart from t
 parameters and marked `"saved_view": true` in the JSON. Parameter values that differ
 only in their last bits (relative difference up to 1e-9) count as equal.
 
+When both documents carry framed object streams, the `typed_values` section lists
+changed, added and removed integer, string, truth, enumeration, magnitude and
+formula-text values, each named by the objects that own it
+(`Pad.1 > Limit.1 > Length`). Files of the older inline layout have no such
+streams; the section then has `"status": "negative"`.
+
 | Flag | Description |
 |---|---|
 | `--json` | Emit the full `version-diff-v1` JSON document instead of a text summary |
