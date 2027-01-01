@@ -137,6 +137,8 @@ def decode(data) -> PlanarBodyMesh | None:
 def _decode_records(records: dict[int, tuple[int, bytes]]) -> PlanarBodyMesh | None:
     candidates = list(dict.fromkeys(_linked_bodies(records)))
     if not candidates:
+        candidates = list(dict.fromkeys(_unlinked_bodies(records)))
+    if not candidates:
         return None
     max_faces = max(len(face_ids) for _, face_ids in candidates)
     winners = [candidate for candidate in candidates if len(candidate[1]) == max_faces]
@@ -249,6 +251,20 @@ def _decode_body(
                     return None
                 per_face_triangles.append(triangles)
                 continue
+        elif surface_class == SPHERE:
+            sphere = records[surface_id]
+            if _sphere_basis(sphere[1]) is None or not _edges_on_fillet(
+                sphere, loops[0], coordinates, tolerance
+            ):
+                return None
+            patch = _triangulate_fillet_patch(face_id, sphere, loops[0], coordinates)
+            if patch is not None:
+                triangles, inner_points = patch
+                mid_points.update(inner_points)
+                if len(mid_points) > MAX_MID_POINTS:
+                    return None
+                per_face_triangles.append(triangles)
+                continue
         elif surface_class == TORUS:
             cap = _triangulate_torus_cap(
                 face_id, records[surface_id][1], loops[0], coordinates
@@ -265,7 +281,15 @@ def _decode_body(
             plane_basis = _plane_basis(records[surface_id][1])
             if plane_basis is None:
                 return None
-        if surface_class in (CYLINDER, CONE, EXTRUSION, FILLET):
+        if surface_class == CYLINDER and len(loops) > 1:
+            triangles = _triangulate_cylinder_multiloop(
+                records[surface_id][1], loops, coordinates, tolerance
+            )
+            if triangles is None:
+                return None
+            per_face_triangles.append(triangles)
+            continue
+        if surface_class in (CYLINDER, CONE, EXTRUSION, FILLET, SPHERE):
             triangles = _triangulate_cylinder_face(loops[0], coordinates)
             wall = fillet if surface_class == FILLET else records[surface_id]
             if wall[0] == CYLINDER and (
@@ -311,7 +335,7 @@ def _decode_body(
         per_face_triangles.append(triangles)
 
     all_vertex_ids = sorted(coordinates)
-    if len(all_vertex_ids) < 4:
+    if len(all_vertex_ids) + len(mid_points) < 4:
         return None
     vertices = tuple(coordinates[vertex_id] for vertex_id in all_vertex_ids) + tuple(
         mid_points[key] for key in sorted(mid_points)
@@ -370,6 +394,37 @@ def _decode_body(
     )
 
 
+def _valid_body_faces(
+    body_record: tuple[int, bytes],
+    records: dict[int, tuple[int, bytes]],
+) -> tuple[int, ...] | None:
+    """Validate a class-8 body record's face list and tail."""
+    if body_record[0] != BODY:
+        return None
+    body_refs = _references(body_record[1])
+    if body_refs is None:
+        return None
+    face_ids = body_refs[0]
+    tail = body_record[1][body_refs[1] :]
+    # Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
+    # n-face list.
+    tail_count = _reference_token(tail, 0)
+    if (
+        len(face_ids) < 1
+        or len(face_ids) > MAX_FACES
+        or len(set(face_ids)) != len(face_ids)
+        or tail_count is None
+        or tail_count[0] != len(face_ids)
+        or len(tail) - tail_count[1] != 2 * len(face_ids) + 4
+        or tail[tail_count[1] : tail_count[1] + 2] != b"\x01\x00"
+        or any(
+            records.get(face_id, (None, None))[0] != FACE for face_id in face_ids
+        )
+    ):
+        return None
+    return tuple(face_ids)
+
+
 def _linked_bodies(
     records: dict[int, tuple[int, bytes]],
 ) -> list[tuple[int, tuple[int, ...]]]:
@@ -383,30 +438,24 @@ def _linked_bodies(
             continue
         body_id = link_refs[0][0]
         body_record = records.get(body_id)
-        if body_record is None or body_record[0] != BODY:
+        if body_record is None:
             continue
-        body_refs = _references(body_record[1])
-        if body_refs is None:
+        face_ids = _valid_body_faces(body_record, records)
+        if face_ids is None:
             continue
-        face_ids = body_refs[0]
-        tail = body_record[1][body_refs[1] :]
-        # Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
-        # n-face list.
-        tail_count = _reference_token(tail, 0)
-        if (
-            len(face_ids) < 4
-            or len(face_ids) > MAX_FACES
-            or len(set(face_ids)) != len(face_ids)
-            or tail_count is None
-            or tail_count[0] != len(face_ids)
-            or len(tail) - tail_count[1] != 2 * len(face_ids) + 4
-            or tail[tail_count[1] : tail_count[1] + 2] != b"\x01\x00"
-            or any(
-                records.get(face_id, (None, None))[0] != FACE for face_id in face_ids
-            )
-        ):
-            continue
-        candidates.append((body_id, tuple(face_ids)))
+        candidates.append((body_id, face_ids))
+    return candidates
+
+
+def _unlinked_bodies(
+    records: dict[int, tuple[int, bytes]],
+) -> list[tuple[int, tuple[int, ...]]]:
+    """Every class-8 body whose face list fully resolves when no LINK exists."""
+    candidates: list[tuple[int, tuple[int, ...]]] = []
+    for body_id, body_record in records.items():
+        face_ids = _valid_body_faces(body_record, records)
+        if face_ids is not None:
+            candidates.append((body_id, face_ids))
     return candidates
 
 
@@ -1869,9 +1918,10 @@ def _decode_face(
         CONE,
         EXTRUSION,
         TORUS,
+        SPHERE,
     ):
         return None
-    if surface_record[0] != PLANE and len(loop_ids) != 1:
+    if surface_record[0] not in (PLANE, CYLINDER) and len(loop_ids) != 1:
         return None
 
     loops: list[_Face] = []
@@ -2691,6 +2741,7 @@ def _decode_edge(
             CYLINDER,
             CONE,
             EXTRUSION,
+            SPHERE,
         ):
             continue
         if candidate[0] == PCURVE:
@@ -3524,6 +3575,119 @@ def _triangulate_cylinder_polygon(
     return [(keys[a], keys[b], keys[c]) for a, b, c in triangles]
 
 
+def _triangulate_cylinder_multiloop(
+    payload: bytes,
+    loops: tuple[_Face, ...],
+    coordinates: dict[int, Vec3],
+    tolerance: float,
+) -> list[tuple[tuple[str, int, int], ...]] | None:
+    """Triangulate a multi-loop cylinder face (outer boundary + holes) in (u, v)."""
+    basis = _cylinder_basis(payload)
+    if basis is None or len(loops) < 2:
+        return None
+    origin, u_axis, v_axis, radius = basis[:4]
+    w_axis = (
+        u_axis[1] * v_axis[2] - u_axis[2] * v_axis[1],
+        u_axis[2] * v_axis[0] - u_axis[0] * v_axis[2],
+        u_axis[0] * v_axis[1] - u_axis[1] * v_axis[0],
+    )
+    period = 2.0 * math.pi * radius
+    projected: list[tuple[list[tuple[str, int, int]], list[Vec2], float]] = []
+    for loop in loops:
+        sequence = _loop_sequence(loop, coordinates)
+        if sequence is None:
+            return None
+        keys, points3 = sequence
+        points: list[Vec2] = []
+        for point in (*points3, points3[0]):
+            relative = tuple(point[i] - origin[i] for i in range(3))
+            x = sum(relative[i] * u_axis[i] for i in range(3))
+            y = sum(relative[i] * v_axis[i] for i in range(3))
+            if abs(math.hypot(x, y) - radius) > tolerance:
+                return None
+            u = radius * math.atan2(y, x)
+            if points:
+                u = _unwrap(u, points[-1][0], period)
+            points.append((u, sum(relative[i] * w_axis[i] for i in range(3))))
+        closing = points.pop()
+        if abs(closing[0] - points[0][0]) > radius or not _is_simple_polygon2d(points):
+            return None
+        projected.append((keys, points, abs(_signed_area(points))))
+
+    ordered = sorted(projected, key=lambda polygon: -polygon[2])
+    outer_points = ordered[0][1]
+    outer_u_mid = 0.5 * (
+        min(point[0] for point in outer_points) + max(point[0] for point in outer_points)
+    )
+    first_u, first_v = outer_points[0]
+
+    polygons: list[tuple[list[tuple[str, int, int]], list[Vec2], float]] = []
+    all_keys: list[tuple[str, int, int]] = []
+    all_points: list[Vec2] = []
+    key_index: dict[tuple[str, int, int], int] = {}
+    for index, (keys, points, area) in enumerate(ordered):
+        if index == 0:
+            shift = 0.0
+        else:
+            hole_u_mid = 0.5 * (
+                min(point[0] for point in points) + max(point[0] for point in points)
+            )
+            shift = round((outer_u_mid - hole_u_mid) / period) * period
+        shifted = [(u + shift - first_u, v - first_v) for u, v in points]
+        polygons.append((keys, shifted, area))
+        for key, uv in zip(keys, shifted, strict=True):
+            if key in key_index:
+                return None
+            key_index[key] = len(all_keys)
+            all_keys.append(key)
+            all_points.append(uv)
+
+    triangulated = _triangulate_loops(polygons)  # type: ignore[arg-type]
+    if triangulated is None:
+        return None
+    triangles = [[key_index[a], key_index[b], key_index[c]] for a, b, c in triangulated]
+    owner: dict[tuple[int, int], int] = {}
+    for index, triangle in enumerate(triangles):
+        for k in range(3):
+            edge = (triangle[k], triangle[(k + 1) % 3])
+            if edge in owner:
+                return None
+            owner[edge] = index
+    scale = max(1.0, *(abs(value) for point in all_points for value in point))
+    epsilon = 1e-9 * scale * scale
+    for _ in range(len(all_points) * len(all_points)):
+        turned = False
+        for index in range(len(triangles)):
+            for k in range(3):
+                a, b, c = (triangles[index][(k + step) % 3] for step in range(3))
+                other = owner.get((b, a))
+                if other is None:
+                    continue
+                d = next(v for v in triangles[other] if v not in (a, b))
+                if (
+                    abs(all_points[c][0] - all_points[d][0])
+                    >= abs(all_points[a][0] - all_points[b][0]) - 1e-9 * scale
+                    or _orientation(all_points[c], all_points[a], all_points[d]) <= epsilon
+                    or _orientation(all_points[d], all_points[b], all_points[c]) <= epsilon
+                ):
+                    continue
+                triangles[index] = [c, a, d]
+                triangles[other] = [d, b, c]
+                del owner[(a, b)], owner[(b, a)]
+                for owned, triangle in ((index, (c, a, d)), (other, (d, b, c))):
+                    for step in range(3):
+                        owner[(triangle[step], triangle[(step + 1) % 3])] = owned
+                turned = True
+                break
+        if not turned:
+            break
+    for triangle in triangles:
+        along = [all_points[vertex][0] for vertex in triangle]
+        if max(along) - min(along) > 2.0 * _ARC_STEP_RAD * radius * (1.0 + 1e-9):
+            return None
+    return [(all_keys[a], all_keys[b], all_keys[c]) for a, b, c in triangles]
+
+
 def _ball_centre(
     surface: tuple[int, bytes], point: Vec3
 ) -> tuple[Vec3, float] | None:
@@ -4208,8 +4372,6 @@ def _ear_clip(
     when no rotation cleans up.
     """
     result = _ear_clip_once(points, vertex_ids)
-    if result is None:
-        return None
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
     point_by_id = dict(zip(vertex_ids, points, strict=True))
@@ -4220,14 +4382,15 @@ def _ear_clip(
             for a, b, c in triangles
         )
 
-    if clean(result):
+    if result is not None and clean(result):
         return result
     n = len(points)
     min_x = min(p[0] for p in points)
     max_x = max(p[0] for p in points)
     min_y = min(p[1] for p in points)
     max_y = max(p[1] for p in points)
-    for i in range(n):
+    # Only a first scan that succeeded can be returned without rotating.
+    for i in range(n) if result is not None else ():
         a = points[i]
         b = points[(i + 1) % n]
         dx = b[0] - a[0]
@@ -4238,8 +4401,11 @@ def _ear_clip(
             return result
     for rotation in range(1, n):
         rotated = _ear_clip_once(points, vertex_ids, rotation)
-        if rotated is not None and clean(rotated):
-            return rotated
+        if rotated is not None:
+            if clean(rotated):
+                return rotated
+            if result is None:
+                result = rotated
     return result
 
 

@@ -472,6 +472,13 @@ pub(crate) fn decode_records(records: &Records<'_>) -> Option<PlanarBodyMesh> {
             candidates.push(candidate);
         }
     }
+    if candidates.is_empty() {
+        for candidate in unlinked_bodies(records) {
+            if !candidates.contains(&candidate) {
+                candidates.push(candidate);
+            }
+        }
+    }
     let max_faces = candidates.iter().map(|(_, faces)| faces.len()).max()?;
     let winners: Vec<&(u32, Vec<u32>)> = candidates
         .iter()
@@ -631,6 +638,22 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
                     continue;
                 }
             }
+            SPHERE => {
+                sphere_basis(surface_payload)?;
+                if !edges_on_fillet(wall, &face.loops[0], &coordinates, tolerance)? {
+                    return None;
+                }
+                let patch =
+                    triangulate_fillet_patch(face.face_id, wall, &face.loops[0], &coordinates);
+                if let Some((triangles, inner_points)) = patch {
+                    mid_points.extend(inner_points);
+                    if mid_points.len() > MAX_MID_POINTS {
+                        return None;
+                    }
+                    per_face_triangles.push(triangles);
+                    continue;
+                }
+            }
             TORUS => {
                 let (triangles, inner_points) = triangulate_torus_cap(
                     face.face_id,
@@ -649,7 +672,20 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
                 plane = Some(plane_basis(surface_payload)?);
             }
         }
-        if matches!(face.surface_class, CYLINDER | CONE | EXTRUSION | FILLET) {
+        if face.surface_class == CYLINDER && face.loops.len() > 1 {
+            let triangles = triangulate_cylinder_multiloop(
+                surface_payload,
+                &face.loops,
+                &coordinates,
+                tolerance,
+            )?;
+            per_face_triangles.push(triangles);
+            continue;
+        }
+        if matches!(
+            face.surface_class,
+            CYLINDER | CONE | EXTRUSION | FILLET | SPHERE
+        ) {
             let mut triangles = triangulate_cylinder_face(&face.loops[0], &coordinates);
             if wall.0 == CYLINDER
                 && triangles
@@ -693,7 +729,7 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
     }
 
     let all_vertex_ids: Vec<u32> = coordinates.keys().copied().collect();
-    if all_vertex_ids.len() < 4 {
+    if all_vertex_ids.len() + mid_points.len() < 4 {
         return None;
     }
     let mut vertices: Vec<(f64, f64, f64)> = Vec::new();
@@ -768,6 +804,36 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
     })
 }
 
+/// Validate a class-8 body record's face list and tail.
+fn valid_body_faces(
+    body_class: u8,
+    body_payload: &[u8],
+    records: &Records<'_>,
+) -> Option<Vec<u32>> {
+    if body_class != BODY {
+        return None;
+    }
+    let (face_ids, body_end) = references(body_payload)?;
+    let tail = &body_payload[body_end..];
+    // Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
+    // n-face list.
+    let unique: HashSet<u32> = face_ids.iter().copied().collect();
+    let (tail_count, tail_pos) = reference_token(tail, 0)?;
+    if face_ids.is_empty()
+        || face_ids.len() > MAX_FACES
+        || unique.len() != face_ids.len()
+        || tail_count as usize != face_ids.len()
+        || tail.len() - tail_pos != 2 * face_ids.len() + 4
+        || tail[tail_pos..tail_pos + 2] != [0x01, 0x00]
+        || face_ids
+            .iter()
+            .any(|face_id| records.class_of(*face_id) != Some(FACE))
+    {
+        return None;
+    }
+    Some(face_ids)
+}
+
 /// Every class-1-linked class-8 body whose face list fully resolves.
 fn linked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
     let mut candidates = Vec::new();
@@ -786,32 +852,22 @@ fn linked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
         let Some((body_class, body_payload)) = records.get(body_id) else {
             continue;
         };
-        if body_class != BODY {
-            continue;
-        }
-        let Some((face_ids, body_end)) = references(body_payload) else {
+        let Some(face_ids) = valid_body_faces(body_class, body_payload, records) else {
             continue;
         };
-        let tail = &body_payload[body_end..];
-        // Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
-        // n-face list.
-        let unique: HashSet<u32> = face_ids.iter().copied().collect();
-        let Some((tail_count, tail_pos)) = reference_token(tail, 0) else {
-            continue;
-        };
-        if face_ids.len() < 4
-            || face_ids.len() > MAX_FACES
-            || unique.len() != face_ids.len()
-            || tail_count as usize != face_ids.len()
-            || tail.len() - tail_pos != 2 * face_ids.len() + 4
-            || tail[tail_pos..tail_pos + 2] != [0x01, 0x00]
-            || face_ids
-                .iter()
-                .any(|face_id| records.class_of(*face_id) != Some(FACE))
-        {
-            continue;
-        }
         candidates.push((body_id, face_ids));
+    }
+    candidates
+}
+
+/// Every class-8 body whose face list fully resolves when no LINK exists.
+fn unlinked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
+    let mut candidates = Vec::new();
+    for &body_id in &records.order {
+        let (body_class, body_payload) = records.map[&body_id];
+        if let Some(face_ids) = valid_body_faces(body_class, body_payload, records) {
+            candidates.push((body_id, face_ids));
+        }
     }
     candidates
 }
@@ -2152,10 +2208,13 @@ fn decode_face(face_id: u32, records: &Records<'_>) -> Option<(u32, u8, Vec<Loop
     if surface_class == FILLET {
         // Kinds 1 to 3 have a measured surface; any other kind fails closed.
         fillet_surface(records, surface_id)?;
-    } else if !matches!(surface_class, PLANE | CYLINDER | CONE | EXTRUSION | TORUS) {
+    } else if !matches!(
+        surface_class,
+        PLANE | CYLINDER | CONE | EXTRUSION | TORUS | SPHERE
+    ) {
         return None;
     }
-    if surface_class != PLANE && loop_ids.len() != 1 {
+    if !matches!(surface_class, PLANE | CYLINDER) && loop_ids.len() != 1 {
         return None;
     }
     let mut loops = Vec::new();
@@ -2989,7 +3048,10 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
                 continue;
             };
             surface_record = base;
-        } else if !matches!(surface_record.0, PLANE | CYLINDER | CONE | EXTRUSION) {
+        } else if !matches!(
+            surface_record.0,
+            PLANE | CYLINDER | CONE | EXTRUSION | SPHERE
+        ) {
             continue;
         }
         points_and_uv = match candidate.0 {
@@ -4000,6 +4062,161 @@ fn triangulate_cylinder_polygon(
     )
 }
 
+/// Triangulate a multi-loop cylinder face (outer boundary + holes) in (u, v) —
+/// the twin's ``_triangulate_cylinder_multiloop``.
+fn triangulate_cylinder_multiloop(
+    payload: &[u8],
+    loops: &[Loop],
+    coordinates: &Coordinates,
+    tolerance: f64,
+) -> Option<Vec<[Key; 3]>> {
+    let basis = cylinder_basis(payload)?;
+    if loops.len() < 2 {
+        return None;
+    }
+    let radius = basis.radius;
+    let w_axis = cross(&basis.u_axis, &basis.v_axis);
+    let period = 2.0 * PI * radius;
+    let mut projected: Vec<Polygon> = Vec::with_capacity(loops.len());
+    for lp in loops {
+        let (keys, points3) = loop_sequence(lp, coordinates)?;
+        let mut points: Vec<V2> = Vec::new();
+        for point in points3.iter().chain(points3.first()) {
+            let relative: V3 = std::array::from_fn(|i| point[i] - basis.origin[i]);
+            let x = dot3(&relative, &basis.u_axis);
+            let y = dot3(&relative, &basis.v_axis);
+            if (py_hypot(x, y) - radius).abs() > tolerance {
+                return None;
+            }
+            let mut u = radius * y.atan2(x);
+            if let Some(last) = points.last() {
+                u = unwrap(u, last[0], period);
+            }
+            points.push([u, dot3(&relative, &w_axis)]);
+        }
+        let closing = points.pop()?;
+        if (closing[0] - points[0][0]).abs() > radius || !is_simple_polygon2d(&points) {
+            return None;
+        }
+        let area = signed_area(&points).abs();
+        projected.push((keys, points, area));
+    }
+
+    projected.sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
+    let outer_points = &projected[0].1;
+    let outer_min_u = outer_points
+        .iter()
+        .map(|p| p[0])
+        .fold(f64::INFINITY, f64::min);
+    let outer_max_u = outer_points
+        .iter()
+        .map(|p| p[0])
+        .fold(f64::NEG_INFINITY, f64::max);
+    let outer_u_mid = 0.5 * (outer_min_u + outer_max_u);
+    let first = outer_points[0];
+
+    let mut polygons: Vec<Polygon> = Vec::with_capacity(projected.len());
+    let mut all_keys: Vec<Key> = Vec::new();
+    let mut all_points: Vec<V2> = Vec::new();
+    let mut key_index: HashMap<Key, usize> = HashMap::new();
+    for (index, (keys, points, area)) in projected.into_iter().enumerate() {
+        let shift = if index == 0 {
+            0.0
+        } else {
+            let hole_min_u = points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+            let hole_max_u = points
+                .iter()
+                .map(|p| p[0])
+                .fold(f64::NEG_INFINITY, f64::max);
+            let hole_u_mid = 0.5 * (hole_min_u + hole_max_u);
+            py_round((outer_u_mid - hole_u_mid) / period, 0) * period
+        };
+        let shifted: Vec<V2> = points
+            .into_iter()
+            .map(|p| [p[0] + shift - first[0], p[1] - first[1]])
+            .collect();
+        for (&key, &uv) in keys.iter().zip(shifted.iter()) {
+            if key_index.contains_key(&key) {
+                return None;
+            }
+            key_index.insert(key, all_keys.len());
+            all_keys.push(key);
+            all_points.push(uv);
+        }
+        polygons.push((keys, shifted, area));
+    }
+
+    let triangulated = triangulate_loops(polygons)?;
+    let mut triangles: Vec<[usize; 3]> = Vec::with_capacity(triangulated.len());
+    for [a, b, c] in triangulated {
+        triangles.push([
+            *key_index.get(&a)?,
+            *key_index.get(&b)?,
+            *key_index.get(&c)?,
+        ]);
+    }
+    let mut owner: HashMap<(usize, usize), usize> = HashMap::new();
+    for (index, triangle) in triangles.iter().enumerate() {
+        for k in 0..3 {
+            let edge = (triangle[k], triangle[(k + 1) % 3]);
+            if owner.insert(edge, index).is_some() {
+                return None;
+            }
+        }
+    }
+    let scale = max_with_one(all_points.iter().flatten().map(|value| value.abs()));
+    let epsilon = 1e-9 * scale * scale;
+    let along = |a: usize, b: usize| (all_points[a][0] - all_points[b][0]).abs();
+    for _ in 0..all_points.len() * all_points.len() {
+        let mut turned = false;
+        for index in 0..triangles.len() {
+            for k in 0..3 {
+                let [a, b, c] = std::array::from_fn(|step| triangles[index][(k + step) % 3]);
+                let Some(&other) = owner.get(&(b, a)) else {
+                    continue;
+                };
+                let d = triangles[other]
+                    .into_iter()
+                    .find(|vertex| *vertex != a && *vertex != b)?;
+                if along(c, d) >= along(a, b) - 1e-9 * scale
+                    || orientation(&all_points[c], &all_points[a], &all_points[d]) <= epsilon
+                    || orientation(&all_points[d], &all_points[b], &all_points[c]) <= epsilon
+                {
+                    continue;
+                }
+                triangles[index] = [c, a, d];
+                triangles[other] = [d, b, c];
+                owner.remove(&(a, b));
+                owner.remove(&(b, a));
+                for owned in [index, other] {
+                    let triangle = triangles[owned];
+                    for step in 0..3 {
+                        owner.insert((triangle[step], triangle[(step + 1) % 3]), owned);
+                    }
+                }
+                turned = true;
+                break;
+            }
+        }
+        if !turned {
+            break;
+        }
+    }
+    let widest = 2.0 * ARC_STEP_RAD * radius * (1.0 + 1e-9);
+    if triangles
+        .iter()
+        .any(|&[a, b, c]| along(a, b).max(along(b, c)).max(along(c, a)) > widest)
+    {
+        return None;
+    }
+    Some(
+        triangles
+            .into_iter()
+            .map(|triangle| triangle.map(|vertex| all_keys[vertex]))
+            .collect(),
+    )
+}
+
 /// The two doubly curved surfaces of a fillet under one shape.
 enum Ball {
     Torus(TorusBasis),
@@ -4806,9 +5023,9 @@ fn segment_blocked(start: &V2, end: &V2, polygon: &[V2], endpoint_index: usize) 
     })
 }
 
-/// Ear-clip, retrying rotations when the result has a sliver.
+/// Ear-clip, retrying rotations when the result is missing or has a sliver.
 fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
-    let result = ear_clip_once(points, vertex_ids)?;
+    let mut result = ear_clip_once(points, vertex_ids);
     let scale = max_with_one(
         points
             .iter()
@@ -4828,8 +5045,10 @@ fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
             ) > epsilon
         })
     };
-    if clean(&result) {
-        return Some(result);
+    if let Some(ref triangles) = result
+        && clean(triangles)
+    {
+        return result;
     }
     let n = points.len();
     let mut min_x = f64::INFINITY;
@@ -4850,7 +5069,8 @@ fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
             max_y = p[1];
         }
     }
-    for i in 0..n {
+    // Only a first scan that succeeded can be returned without rotating.
+    for i in (0..n).filter(|_| result.is_some()) {
         let a = points[i];
         let b = points[(i + 1) % n];
         let dx = b[0] - a[0];
@@ -4858,17 +5078,20 @@ fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
         let best_x = if dy >= 0.0 { min_x } else { max_x };
         let best_y = if dx >= 0.0 { max_y } else { min_y };
         if dx * (best_y - a[1]) - dy * (best_x - a[0]) <= epsilon {
-            return Some(result);
+            return result;
         }
     }
     for rotation in 1..n {
-        if let Some(rotated) = ear_clip_once_from(points, vertex_ids, rotation)
-            && clean(&rotated)
-        {
-            return Some(rotated);
+        if let Some(rotated) = ear_clip_once_from(points, vertex_ids, rotation) {
+            if clean(&rotated) {
+                return Some(rotated);
+            }
+            if result.is_none() {
+                result = Some(rotated);
+            }
         }
     }
-    Some(result)
+    result
 }
 
 fn ear_clip_once(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
@@ -5909,5 +6132,314 @@ mod tests {
             &coords,
             &BTreeMap::new()
         ));
+    }
+
+    #[test]
+    fn unlinked_body_omitting_link_record_decodes_closed_solid() {
+        // Strip the LINK (0x01) record from cube_records; unlinked BODY still decodes.
+        let records: Vec<(u32, u8, Vec<u8>)> = cube_records(1.0, false, false)
+            .into_iter()
+            .filter(|(_, cls, _)| *cls != LINK)
+            .collect();
+        let body = decode_records(&index(&records)).expect("unlinked cube decodes");
+        assert_eq!(body.face_ids.len(), 6);
+        assert_eq!(body.vertices.len(), 8);
+        assert_eq!(body.triangles.len(), 12);
+        let stats = mesh::mesh_stats(&body.triangles);
+        assert!(stats.closed && stats.manifold && stats.oriented);
+        assert_eq!(signed_volume(&body.vertices, &body.triangles), 8.0);
+    }
+
+    #[test]
+    fn multiloop_cylinder_face_triangulates_hole_and_fails_closed_outside() {
+        let radius = 5.0_f64;
+        let mut cylinder_payload = vec![0x80];
+        cylinder_payload.extend(doubles(&[
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            radius,
+            0.0,
+            2.0 * PI * radius,
+            0.0,
+            10.0,
+            1.0,
+            1.0,
+            0.0,
+        ]));
+
+        let cyl_pt = |theta: f64, z: f64| -> V3 { [radius * theta.cos(), radius * theta.sin(), z] };
+        let uv_rect_loop = |base_v: u32,
+                            base_e: u32,
+                            t0: f64,
+                            t1: f64,
+                            z0: f64,
+                            z1: f64,
+                            n_arc: usize,
+                            coords: &mut Coordinates|
+         -> Loop {
+            let (v0, v1, v2, v3) = (base_v, base_v + 1, base_v + 2, base_v + 3);
+            let p0 = cyl_pt(t0, z0);
+            let p1 = cyl_pt(t1, z0);
+            let p2 = cyl_pt(t1, z1);
+            let p3 = cyl_pt(t0, z1);
+            coords.insert(v0, p0);
+            coords.insert(v1, p1);
+            coords.insert(v2, p2);
+            coords.insert(v3, p3);
+            let bot_mids: Vec<V3> = (1..n_arc)
+                .map(|i| cyl_pt(t0 + (t1 - t0) * i as f64 / n_arc as f64, z0))
+                .collect();
+            let top_mids: Vec<V3> = (1..n_arc)
+                .map(|i| cyl_pt(t1 + (t0 - t1) * i as f64 / n_arc as f64, z1))
+                .collect();
+            Loop {
+                edges: vec![
+                    Edge {
+                        v0,
+                        v1,
+                        p0,
+                        p1,
+                        mid_points: bot_mids,
+                        edge_id: base_e,
+                        uv_points: Vec::new(),
+                    },
+                    Edge {
+                        v0: v1,
+                        v1: v2,
+                        p0: p1,
+                        p1: p2,
+                        mid_points: Vec::new(),
+                        edge_id: base_e + 1,
+                        uv_points: Vec::new(),
+                    },
+                    Edge {
+                        v0: v2,
+                        v1: v3,
+                        p0: p2,
+                        p1: p3,
+                        mid_points: top_mids,
+                        edge_id: base_e + 2,
+                        uv_points: Vec::new(),
+                    },
+                    Edge {
+                        v0: v3,
+                        v1: v0,
+                        p0: p3,
+                        p1: p0,
+                        mid_points: Vec::new(),
+                        edge_id: base_e + 3,
+                        uv_points: Vec::new(),
+                    },
+                ],
+            }
+        };
+
+        let mut coords = Coordinates::new();
+        let outer = uv_rect_loop(10, 100, 0.0, PI / 3.0, 0.0, 10.0, 8, &mut coords);
+        let hole = uv_rect_loop(20, 200, PI / 9.0, 2.0 * PI / 9.0, 3.0, 7.0, 4, &mut coords);
+        let triangles =
+            triangulate_cylinder_multiloop(&cylinder_payload, &[outer, hole], &coords, 1e-6)
+                .expect("multiloop cylinder triangulates");
+        assert_eq!(triangles.len(), 28);
+
+        let mut bad_coords = Coordinates::new();
+        let outer_ok = uv_rect_loop(10, 100, 0.0, PI / 3.0, 0.0, 10.0, 8, &mut bad_coords);
+        let outside_hole = uv_rect_loop(
+            20,
+            200,
+            PI / 9.0,
+            2.0 * PI / 9.0,
+            12.0,
+            15.0,
+            4,
+            &mut bad_coords,
+        );
+        assert!(
+            triangulate_cylinder_multiloop(
+                &cylinder_payload,
+                &[outer_ok, outside_hole],
+                &bad_coords,
+                1e-6
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn top_level_sphere_three_face_hemisphere_decodes_linked_and_unlinked() {
+        let build = |r_surf: f64, omit_link: bool| -> Vec<(u32, u8, Vec<u8>)> {
+            let r_geom = 2.0_f64;
+            let mut records: Vec<(u32, u8, Vec<u8>)> = Vec::new();
+            let mut next_id = 300_u32;
+            let mut alloc = || {
+                let id = next_id;
+                next_id += 1;
+                id
+            };
+
+            let sphere_id = alloc();
+            let mut sphere_payload = vec![0x80];
+            sphere_payload.extend(doubles(&[
+                0.0,
+                0.0,
+                0.0,
+                r_surf,
+                0.0,
+                0.0,
+                0.0,
+                r_surf,
+                0.0,
+                0.0,
+                0.0,
+                r_surf,
+                r_surf,
+                0.0,
+                2.0 * PI,
+                -0.5 * PI,
+                0.5 * PI,
+                r_surf,
+                0.0,
+            ]));
+            records.push((sphere_id, SPHERE, sphere_payload));
+
+            let plane_id = alloc();
+            let mut plane_payload = vec![0x80];
+            plane_payload.extend(doubles(&[
+                0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, -1e6, 1e6, -1e6, 1e6,
+            ]));
+            records.push((plane_id, PLANE, plane_payload));
+
+            let (va, vb, vpole) = (alloc(), alloc(), alloc());
+
+            let param = |records: &mut Vec<(u32, u8, Vec<u8>)>, pid: u32, ids: &[u32], val: f64| {
+                let mut body = reference_list(ids);
+                body.extend_from_slice(&(ids.len() as u32).to_le_bytes());
+                for _ in ids {
+                    body.extend_from_slice(&val.to_le_bytes());
+                    body.extend_from_slice(&1_u32.to_le_bytes());
+                }
+                records.push((pid, PARAMETER, body));
+            };
+
+            let (eq_pos_p, eq_pos_s, eq_pos_e);
+            let (eq_neg_p, eq_neg_s, eq_neg_e);
+            {
+                let mut eq_edge = |start_v: u32, end_v: u32, t0: f64, t1: f64| -> (u32, u32, u32) {
+                    let plane_arc = alloc();
+                    let sphere_line = alloc();
+                    let curve = alloc();
+                    let edge = alloc();
+                    let (p0, p1) = (alloc(), alloc());
+                    let (u0, u1) = (t0 * r_geom, t1 * r_geom);
+                    let mut arc_body = reference_list(&[plane_id]);
+                    arc_body.extend(doubles(&[0.0, 0.0, 0.0, r_geom, u0, u1, 1.0]));
+                    records.push((plane_arc, ARC_PCURVE, arc_body));
+                    let mut line_body = reference_list(&[sphere_id]);
+                    line_body.extend(doubles(&[0.0, 0.0, 1.0, 0.0, u0, u1]));
+                    records.push((sphere_line, PCURVE, line_body));
+                    let mut c_body = reference_list(&[plane_arc, sphere_line]);
+                    c_body.extend_from_slice(&[0; 8]);
+                    records.push((curve, CIRCLE_CURVE, c_body));
+                    param(&mut records, p0, &[curve, plane_arc, sphere_line], u0);
+                    param(&mut records, p1, &[curve, plane_arc, sphere_line], u1);
+                    let mut e_body = reference_list(&[curve, start_v, end_v, p0, p1]);
+                    e_body.push(0x21);
+                    records.push((edge, EDGE_USE, e_body));
+                    (plane_arc, sphere_line, edge)
+                };
+                (eq_pos_p, eq_pos_s, eq_pos_e) = eq_edge(va, vb, 0.0, PI);
+                (eq_neg_p, eq_neg_s, eq_neg_e) = eq_edge(vb, va, PI, 2.0 * PI);
+            }
+
+            let (mer0_s, mer0_e);
+            let (merpi_s, merpi_e);
+            {
+                let mut mer_edge = |start_v: u32, end_v: u32, theta: f64| -> (u32, u32) {
+                    let line = alloc();
+                    let curve = alloc();
+                    let edge = alloc();
+                    let (p0, p1) = (alloc(), alloc());
+                    let v1 = 0.5 * PI * r_geom;
+                    let mut line_body = reference_list(&[sphere_id]);
+                    line_body.extend(doubles(&[theta * r_geom, 0.0, 0.0, 1.0, 0.0, v1]));
+                    records.push((line, PCURVE, line_body));
+                    let mut c_body = reference_list(&[line]);
+                    c_body.extend_from_slice(&[0; 8]);
+                    records.push((curve, CURVE, c_body));
+                    param(&mut records, p0, &[curve, line], 0.0);
+                    param(&mut records, p1, &[curve, line], v1);
+                    let mut e_body = reference_list(&[curve, start_v, end_v, p0, p1]);
+                    e_body.push(0x21);
+                    records.push((edge, EDGE_USE, e_body));
+                    (line, edge)
+                };
+                (mer0_s, mer0_e) = mer_edge(va, vpole, 0.0);
+                (merpi_s, merpi_e) = mer_edge(vb, vpole, PI);
+            }
+
+            let (f0, f1, f2) = (alloc(), alloc(), alloc());
+            let (l0, l1, l2);
+            {
+                let mut add_loop = |pairs: &[(u32, u32)], surf: u32| -> u32 {
+                    let lid = alloc();
+                    let mut ids = Vec::new();
+                    for &(pc, e) in pairs {
+                        ids.push(pc);
+                        ids.push(e);
+                    }
+                    ids.push(surf);
+                    let mut body = reference_list(&ids);
+                    body.resize(body.len() + 9 + 6 * pairs.len(), 0);
+                    records.push((lid, LOOP, body));
+                    lid
+                };
+                l0 = add_loop(&[(eq_pos_p, eq_pos_e), (eq_neg_p, eq_neg_e)], plane_id);
+                l1 = add_loop(
+                    &[(eq_pos_s, eq_pos_e), (merpi_s, merpi_e), (mer0_s, mer0_e)],
+                    sphere_id,
+                );
+                l2 = add_loop(
+                    &[(eq_neg_s, eq_neg_e), (mer0_s, mer0_e), (merpi_s, merpi_e)],
+                    sphere_id,
+                );
+            }
+            for (fid, sid, lid) in [(f0, plane_id, l0), (f1, sphere_id, l1), (f2, sphere_id, l2)] {
+                let mut body = reference_list(&[sid, lid]);
+                body.extend_from_slice(&[0x01, 0x00]);
+                records.push((fid, FACE, body));
+            }
+            let body_id = alloc();
+            let mut b_body = reference_list(&[f0, f1, f2]);
+            b_body.extend_from_slice(&[
+                0x83, 0x01, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            ]);
+            records.push((body_id, BODY, b_body));
+            if !omit_link {
+                records.push((alloc(), LINK, reference_list(&[body_id])));
+            }
+            records
+        };
+
+        for omit_link in [false, true] {
+            let records = build(2.0, omit_link);
+            let body = decode_records(&index(&records)).expect("3-face hemisphere decodes");
+            assert_eq!(body.face_ids.len(), 3);
+            let stats = mesh::mesh_stats(&body.triangles);
+            assert!(stats.closed && stats.manifold && stats.oriented);
+            let vol = signed_volume(&body.vertices, &body.triangles);
+            let expected = (2.0 / 3.0) * PI * 8.0;
+            assert!((vol - expected).abs() / expected < 0.03);
+        }
+
+        // Fail closed when edges do not lie on the sphere.
+        let bad = build(2.5, false);
+        assert!(decode_records(&index(&bad)).is_none());
     }
 }
