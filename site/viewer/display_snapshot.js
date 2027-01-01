@@ -24,6 +24,20 @@ export const LIGHTING_PRESETS = Object.freeze({
   soft: Object.freeze({ hemiIntensity: 1.9, keyIntensity: 1.0 }),
 });
 
+export const ENV_PRESETS = Object.freeze({
+  off: "off",
+  studio: "studio",
+  softbox: "softbox",
+  outdoor: "outdoor",
+});
+
+export const MATCAP_PRESETS = Object.freeze({
+  none: "none",
+  clay: "clay",
+  chrome: "chrome",
+  zebra: "zebra",
+});
+
 export const SNAPSHOT_PRESETS = Object.freeze({
   current: null,
   "1280x720": Object.freeze({ width: 1280, height: 720 }),
@@ -36,6 +50,9 @@ export const DEFAULT_DISPLAY_SETTINGS = Object.freeze({
   backgroundPreset: "theme",
   customBackground: "#111214",
   lightingPreset: "default",
+  envPreset: "studio",
+  envIntensity: 1.0,
+  matcapPreset: "none",
   edgeColor: "#1c1d20",
   creaseAngleDeg: 28,
 });
@@ -116,6 +133,20 @@ export function clampCreaseAngle(value, fallback = DEFAULT_DISPLAY_SETTINGS.crea
 }
 
 /**
+ * Clamps an environment intensity multiplier to [0.0, 2.0] with 0.1 precision.
+ *
+ * @param {unknown} value
+ * @param {number} [fallback=1.0]
+ * @returns {number}
+ */
+export function clampEnvIntensity(value, fallback = DEFAULT_DISPLAY_SETTINGS.envIntensity) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  const clamped = Math.max(0, Math.min(2, n));
+  return Math.round(clamped * 10) / 10;
+}
+
+/**
  * Validates and fills missing fields in a persisted display settings object.
  *
  * @param {unknown} raw
@@ -123,6 +154,9 @@ export function clampCreaseAngle(value, fallback = DEFAULT_DISPLAY_SETTINGS.crea
  *   backgroundPreset: string,
  *   customBackground: string,
  *   lightingPreset: string,
+ *   envPreset: string,
+ *   envIntensity: number,
+ *   matcapPreset: string,
  *   edgeColor: string,
  *   creaseAngleDeg: number,
  * }}
@@ -135,10 +169,19 @@ export function normalizeDisplaySettings(raw) {
   const lightingPreset = Object.prototype.hasOwnProperty.call(LIGHTING_PRESETS, src.lightingPreset)
     ? src.lightingPreset
     : DEFAULT_DISPLAY_SETTINGS.lightingPreset;
+  const envPreset = Object.prototype.hasOwnProperty.call(ENV_PRESETS, src.envPreset)
+    ? src.envPreset
+    : DEFAULT_DISPLAY_SETTINGS.envPreset;
+  const matcapPreset = Object.prototype.hasOwnProperty.call(MATCAP_PRESETS, src.matcapPreset)
+    ? src.matcapPreset
+    : DEFAULT_DISPLAY_SETTINGS.matcapPreset;
   return {
     backgroundPreset,
     customBackground: sanitizeHexColor(src.customBackground, DEFAULT_DISPLAY_SETTINGS.customBackground),
     lightingPreset,
+    envPreset,
+    envIntensity: clampEnvIntensity(src.envIntensity, DEFAULT_DISPLAY_SETTINGS.envIntensity),
+    matcapPreset,
     edgeColor: sanitizeHexColor(src.edgeColor, DEFAULT_DISPLAY_SETTINGS.edgeColor),
     creaseAngleDeg: clampCreaseAngle(src.creaseAngleDeg, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg),
   };

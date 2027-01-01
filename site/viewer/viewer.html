@@ -131,6 +131,29 @@
                 <button type="button" class="display-light-btn" data-light-preset="soft" aria-pressed="false">Soft</button>
               </div>
             </div>
+            <div class="display-group">
+              <span class="display-label-head">Environment</span>
+              <div class="display-pills" role="group" aria-label="Environment preset">
+                <button type="button" class="display-env-btn" data-env-preset="off" aria-pressed="false">Off</button>
+                <button type="button" class="display-env-btn" data-env-preset="studio" aria-pressed="true">Studio</button>
+                <button type="button" class="display-env-btn" data-env-preset="softbox" aria-pressed="false">Softbox</button>
+                <button type="button" class="display-env-btn" data-env-preset="outdoor" aria-pressed="false">Outdoor</button>
+              </div>
+              <div id="display-env-intensity-row" class="display-slider-row">
+                <label class="display-slider-label" for="display-env-intensity">Intensity</label>
+                <input type="range" id="display-env-intensity" class="display-intensity-slider" min="0" max="2" step="0.1" value="1.0" aria-label="Environment intensity">
+                <span id="display-env-intensity-value" class="display-angle-value">1.0×</span>
+              </div>
+            </div>
+            <div class="display-group">
+              <span class="display-label-head">Surface shading</span>
+              <div class="display-pills" role="group" aria-label="Surface shading preset">
+                <button type="button" class="display-swatch-btn" data-matcap-preset="none" aria-pressed="true"><span class="swatch-dot swatch-pbr" aria-hidden="true"></span>PBR</button>
+                <button type="button" class="display-swatch-btn" data-matcap-preset="clay" aria-pressed="false"><span class="swatch-dot swatch-clay" aria-hidden="true"></span>Clay</button>
+                <button type="button" class="display-swatch-btn" data-matcap-preset="chrome" aria-pressed="false"><span class="swatch-dot swatch-chrome" aria-hidden="true"></span>Chrome</button>
+                <button type="button" class="display-swatch-btn" data-matcap-preset="zebra" aria-pressed="false"><span class="swatch-dot swatch-zebra" aria-hidden="true"></span>Zebra</button>
+              </div>
+            </div>
             <div class="display-group display-row">
               <label class="display-label-head" for="display-edge-color">Edge color</label>
               <input type="color" id="display-edge-color" value="#1c1d20" aria-label="Edge color">

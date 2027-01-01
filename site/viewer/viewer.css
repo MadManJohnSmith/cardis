@@ -2352,11 +2352,46 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .swatch-dark { background: #111214; }
 .swatch-light { background: #f2efe8; }
 .swatch-white { background: #ffffff; }
+.swatch-pbr { background: linear-gradient(135deg, #ffffff 0%, #94a3b8 55%, #334155 100%); }
+.swatch-clay { background: linear-gradient(135deg, #efece6 0%, #b5ada0 100%); }
+.swatch-chrome { background: linear-gradient(45deg, #1e293b 0%, #f8fafc 50%, #475569 100%); }
+.swatch-zebra {
+  background: repeating-linear-gradient(
+    45deg,
+    #1f1e1b 0px,
+    #1f1e1b 2px,
+    #ffffff 2px,
+    #ffffff 4px
+  );
+}
+.display-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+.display-slider-row.is-muted {
+  opacity: 0.55;
+}
+.display-slider-label {
+  font-size: 12px;
+  color: var(--ink-dim);
+  flex: none;
+}
+.display-intensity-slider {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
 .display-angle-value {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--accent-ink);
   font-variant-numeric: tabular-nums;
+  min-width: 2.5em;
+  text-align: right;
 }
 .display-angle-slider {
   width: 100%;

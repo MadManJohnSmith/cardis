@@ -104,6 +104,7 @@ import {
   SNAPSHOT_PRESETS,
   applyAspectLock,
   clampCreaseAngle,
+  clampEnvIntensity,
   clampSnapshotDimensions,
   computePreviewDimensions,
   formatSnapshotCaption,
@@ -114,6 +115,7 @@ import {
   sanitizeHexColor,
   saveDisplaySettings,
 } from "./display_snapshot.js";
+import { createShadingEnvironmentManager } from "./shading_env.js";
 import {
   computeComponentMetrics,
   computeGeometryMetrics,
@@ -283,6 +285,8 @@ const key = new THREE.DirectionalLight(0xffffff, initialLighting.keyIntensity);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
+const shadingEnv = createShadingEnvironmentManager(renderer);
+shadingEnv.applyEnvironment(displaySettings.envPreset, scene);
 const orientationGizmo = createOrientationGizmo({ mode: "part" });
 let showOriginAxes = false;
 let originAxesGroup = null;
@@ -406,6 +410,8 @@ let meshObject = null;
 let curveGroup = null;
 let displayGroup = null;
 let solidMaterial = null;
+let solidPbrMaterial = null;
+let solidMatcapMaterial = null;
 let showCurves = false;
 let showWireframe = false;
 let showEdges = true; // CATIA-style crease edges: on by default
@@ -450,6 +456,13 @@ const assemblyScene = new AssemblyScene(scene, {
   onEdgesUpdated: requestRender,
 });
 assemblyScene.setEdgeColor(displaySettings.edgeColor);
+assemblyScene.setEnvMapIntensity(displaySettings.envIntensity);
+{
+  const initialMatcapTex = shadingEnv.getMatcapTexture(displaySettings.matcapPreset);
+  if (initialMatcapTex) {
+    assemblyScene.setMatcapTexture(initialMatcapTex);
+  }
+}
 
 let activeCatalog = null;
 
@@ -554,6 +567,13 @@ els.canvas.addEventListener("webglcontextlost", (ev) => {
 els.canvas.addEventListener("webglcontextrestored", () => {
   contextLost = false;
   clearError();
+  shadingEnv.regenerate(scene);
+  if (typeof applySurfaceShading === "function") {
+    applySurfaceShading({ force: true });
+  }
+  if (typeof applyEnvIntensity === "function") {
+    applyEnvIntensity();
+  }
   resize();
   setStatus(
     viewerState.fileName
@@ -798,14 +818,32 @@ function clearScene() {
   setExport(null);
   clearMassProperties();
   setModelControlsEnabled(false);
+  const disposedMaterials = new Set();
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
     if (!obj) continue;
     scene.remove(obj);
     obj.traverse((child) => {
       if (child.geometry) child.geometry.dispose();
-      if (child.material) child.material.dispose();
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of mats) {
+          if (m && !disposedMaterials.has(m)) {
+            disposedMaterials.add(m);
+            m.dispose();
+          }
+        }
+      }
     });
   }
+  for (const extraMat of [solidPbrMaterial, solidMatcapMaterial]) {
+    if (extraMat && !disposedMaterials.has(extraMat)) {
+      disposedMaterials.add(extraMat);
+      extraMat.dispose();
+    }
+  }
+  solidPbrMaterial = null;
+  solidMatcapMaterial = null;
+  solidMaterial = null;
   meshObject = null;
   edgesObject = null;
   curveGroup = null;
@@ -1023,15 +1061,30 @@ function buildMesh(vertices, triangles, triColors = null) {
   hasNativeTriColors = !!geometry.getAttribute("color");
   const preset = MATERIAL_PRESETS[materialPreset] || MATERIAL_PRESETS.native;
   const useVertColors = hasNativeTriColors && materialPreset === "native";
-  solidMaterial = new THREE.MeshStandardMaterial({
+  solidPbrMaterial = new THREE.MeshStandardMaterial({
     color: useVertColors ? 0xffffff : preset.color,
     vertexColors: useVertColors,
     metalness: preset.metalness,
     roughness: preset.roughness,
+    envMapIntensity: displaySettings.envIntensity,
     wireframe: showWireframe,
     flatShading: showEvenShading,
     side: THREE.DoubleSide, // open shells are legitimate (G3 F6)
   });
+  const activeMatcapTex = shadingEnv.getMatcapTexture(displaySettings.matcapPreset);
+  if (activeMatcapTex) {
+    solidMatcapMaterial = new THREE.MeshMatcapMaterial({
+      matcap: activeMatcapTex,
+      flatShading: showEvenShading,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    solidMatcapMaterial.wireframe = showWireframe;
+    solidMaterial = solidMatcapMaterial;
+  } else {
+    solidMatcapMaterial = null;
+    solidMaterial = solidPbrMaterial;
+  }
   // A Group holding the surface mesh(es): one mesh when the Bodies
   // labeling is pending or finds a single visual component, one mesh
   // per component once a multi-component labeling lands (each with its
@@ -2279,21 +2332,18 @@ function applyMaterialPreset(name) {
   materialPreset = name in MATERIAL_PRESETS ? name : "native";
   const p = MATERIAL_PRESETS[materialPreset];
   const useVertColors = hasNativeTriColors && materialPreset === "native";
-  if (solidMaterial) {
-    solidMaterial.color.setHex(useVertColors ? 0xffffff : p.color);
-    solidMaterial.vertexColors = useVertColors;
-    solidMaterial.metalness = p.metalness;
-    solidMaterial.roughness = p.roughness;
-    solidMaterial.needsUpdate = true;
+  if (solidPbrMaterial) {
+    solidPbrMaterial.color.setHex(useVertColors ? 0xffffff : p.color);
+    solidPbrMaterial.vertexColors = useVertColors;
+    solidPbrMaterial.metalness = p.metalness;
+    solidPbrMaterial.roughness = p.roughness;
+    solidPbrMaterial.needsUpdate = true;
   }
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
-        if (!targetMat) return;
+        const targetMat = assemblyScene.getPbrMaterial(child);
+        if (!targetMat || !targetMat.color || !("metalness" in targetMat)) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
         const targetColor = useInstCols ? 0xffffff : p.color;
@@ -2318,24 +2368,15 @@ function applyMaterialPreset(name) {
 
 function applyEvenShading(on) {
   showEvenShading = !!on;
-  if (solidMaterial) {
-    solidMaterial.flatShading = showEvenShading;
-    solidMaterial.needsUpdate = true;
+  if (solidPbrMaterial) {
+    solidPbrMaterial.flatShading = showEvenShading;
+    solidPbrMaterial.needsUpdate = true;
   }
-  for (const inst of assemblyScene.instances.values()) {
-    inst.traverse((child) => {
-      if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
-        if (targetMat && targetMat.flatShading !== showEvenShading) {
-          targetMat.flatShading = showEvenShading;
-          targetMat.needsUpdate = true;
-        }
-      }
-    });
+  if (solidMatcapMaterial) {
+    solidMatcapMaterial.flatShading = showEvenShading;
+    solidMatcapMaterial.needsUpdate = true;
   }
+  assemblyScene.setFlatShading(showEvenShading);
   requestRender();
 }
 
@@ -3229,7 +3270,8 @@ els.curvesBtn.addEventListener("click", () => {
 
 els.wireBtn.addEventListener("click", () => {
   showWireframe = !showWireframe;
-  if (solidMaterial) solidMaterial.wireframe = showWireframe;
+  if (solidPbrMaterial) solidPbrMaterial.wireframe = showWireframe;
+  if (solidMatcapMaterial) solidMatcapMaterial.wireframe = showWireframe;
   assemblyScene.setWireframe(showWireframe);
   refreshToggles(viewerState.curveCount);
   requestRender();
@@ -3859,10 +3901,14 @@ for (const axis of SECTION_AXES) {
 }
 
 // Display popover: background presets & theme sync, lighting presets,
+// procedural IBL environment & intensity, MatCap surface shading,
 // edge color, and 0-90 degree crease angle threshold.
 const displayToggle = document.getElementById("display-toggle");
 const displayPopover = document.getElementById("display-popover");
 const displayBgColorInput = document.getElementById("display-bg-color");
+const displayEnvIntensityRow = document.getElementById("display-env-intensity-row");
+const displayEnvIntensityInput = document.getElementById("display-env-intensity");
+const displayEnvIntensityValue = document.getElementById("display-env-intensity-value");
 const displayEdgeColorInput = document.getElementById("display-edge-color");
 const displayEdgeAngleInput = document.getElementById("display-edge-angle");
 const displayEdgeAngleValue = document.getElementById("display-edge-angle-value");
@@ -3886,6 +3932,67 @@ function applyLighting() {
   const light = resolveLightingPreset(displaySettings.lightingPreset);
   hemiLight.intensity = light.hemiIntensity;
   key.intensity = light.keyIntensity;
+  publishState();
+  requestRender();
+}
+
+function applyEnvironmentPreset(options = {}) {
+  shadingEnv.applyEnvironment(displaySettings.envPreset, scene, options);
+  publishState();
+  requestRender();
+}
+
+function applyEnvIntensity() {
+  const intensity = clampEnvIntensity(displaySettings.envIntensity, 1.0);
+  if (solidPbrMaterial) {
+    solidPbrMaterial.envMapIntensity = intensity;
+  }
+  assemblyScene.setEnvMapIntensity(intensity);
+  publishState();
+  requestRender();
+}
+
+function applySurfaceShading(options = {}) {
+  const tex = shadingEnv.getMatcapTexture(displaySettings.matcapPreset, options);
+  if (!tex) {
+    if (solidPbrMaterial) {
+      solidPbrMaterial.wireframe = showWireframe;
+      solidPbrMaterial.flatShading = showEvenShading;
+      solidPbrMaterial.envMapIntensity = displaySettings.envIntensity;
+      if (meshObject) {
+        meshObject.traverse((child) => {
+          if (child.isMesh) child.material = solidPbrMaterial;
+        });
+      }
+      solidMaterial = solidPbrMaterial;
+    }
+    if (solidMatcapMaterial) {
+      solidMatcapMaterial.dispose();
+      solidMatcapMaterial = null;
+    }
+  } else {
+    if (!solidMatcapMaterial) {
+      solidMatcapMaterial = new THREE.MeshMatcapMaterial({
+        matcap: tex,
+        flatShading: showEvenShading,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      });
+      solidMatcapMaterial.wireframe = showWireframe;
+    } else {
+      solidMatcapMaterial.matcap = tex;
+      solidMatcapMaterial.wireframe = showWireframe;
+      solidMatcapMaterial.flatShading = showEvenShading;
+      solidMatcapMaterial.needsUpdate = true;
+    }
+    if (meshObject) {
+      meshObject.traverse((child) => {
+        if (child.isMesh) child.material = solidMatcapMaterial;
+      });
+    }
+    solidMaterial = solidMatcapMaterial;
+  }
+  assemblyScene.setMatcapTexture(tex);
   publishState();
   requestRender();
 }
@@ -3971,6 +4078,21 @@ function syncDisplayControls() {
     document.querySelectorAll("[data-light-preset]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.lightPreset === displaySettings.lightingPreset));
     });
+    document.querySelectorAll("[data-env-preset]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.envPreset === displaySettings.envPreset));
+    });
+    document.querySelectorAll("[data-matcap-preset]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.matcapPreset === displaySettings.matcapPreset));
+    });
+  }
+  if (displayEnvIntensityInput) {
+    displayEnvIntensityInput.value = displaySettings.envIntensity.toFixed(1);
+  }
+  if (displayEnvIntensityValue) {
+    displayEnvIntensityValue.textContent = `${displaySettings.envIntensity.toFixed(1)}×`;
+  }
+  if (displayEnvIntensityRow) {
+    displayEnvIntensityRow.classList.toggle("is-muted", displaySettings.envPreset === "off");
   }
   if (displayBgColorInput) {
     displayBgColorInput.value = displaySettings.customBackground;
@@ -4041,6 +4163,40 @@ if (displayToggle && displayPopover) {
           updateSnapshotPreview();
         }
       });
+    });
+    displayPopover.querySelectorAll("[data-env-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        displaySettings = { ...displaySettings, envPreset: btn.dataset.envPreset };
+        saveDisplaySettings(safeLocalStorage(), displaySettings);
+        syncDisplayControls();
+        applyEnvironmentPreset();
+        if (snapshotDialog && snapshotDialog.open) {
+          updateSnapshotPreview();
+        }
+      });
+    });
+    displayPopover.querySelectorAll("[data-matcap-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        displaySettings = { ...displaySettings, matcapPreset: btn.dataset.matcapPreset };
+        saveDisplaySettings(safeLocalStorage(), displaySettings);
+        syncDisplayControls();
+        applySurfaceShading();
+        if (snapshotDialog && snapshotDialog.open) {
+          updateSnapshotPreview();
+        }
+      });
+    });
+  }
+  if (displayEnvIntensityInput) {
+    displayEnvIntensityInput.addEventListener("input", () => {
+      const intensity = clampEnvIntensity(displayEnvIntensityInput.value, displaySettings.envIntensity);
+      displaySettings = { ...displaySettings, envIntensity: intensity };
+      saveDisplaySettings(safeLocalStorage(), displaySettings);
+      syncDisplayControls();
+      applyEnvIntensity();
+      if (snapshotDialog && snapshotDialog.open) {
+        updateSnapshotPreview();
+      }
     });
   }
   if (displayBgColorInput) {

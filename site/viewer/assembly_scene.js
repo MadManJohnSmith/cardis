@@ -795,6 +795,14 @@ export class AssemblyScene {
 
     /** @type {boolean} Global wireframe state */
     this.wireframe = false;
+    /** @type {boolean} Global flat-shading (even shading) state */
+    this.flatShading = false;
+    /** @type {number} Global PBR environment map intensity */
+    this.envMapIntensity = 1.0;
+    /** @type {THREE.MeshMatcapMaterial|null} Shared MatCap material when MatCap mode is active */
+    this.matcapMaterial = null;
+    /** @type {Map<THREE.Object3D, THREE.Material>} Original PBR materials saved while MatCap is active */
+    this._pbrMaterials = new Map();
     /** @type {boolean} Global crease-edge overlay state (CATIA-style; on by default) */
     this.edgesEnabled = true;
     /** @type {number} Crease-edge threshold angle in degrees (0..90) */
@@ -962,11 +970,22 @@ export class AssemblyScene {
 
     // Attach mesh referencing shared BufferGeometry if resolved
     if (geomEntry && geomEntry.geometry) {
-      const mat = options.material || geomEntry.material || this.defaultMaterial;
-      if (mat && "wireframe" in mat) {
-        mat.wireframe = this.wireframe;
+      const baseMat = options.material || geomEntry.material || this.defaultMaterial;
+      if (baseMat && "wireframe" in baseMat) {
+        baseMat.wireframe = this.wireframe;
       }
-      const mesh = new THREE.Mesh(geomEntry.geometry, mat);
+      if (baseMat && "flatShading" in baseMat && baseMat.flatShading !== this.flatShading) {
+        baseMat.flatShading = this.flatShading;
+        baseMat.needsUpdate = true;
+      }
+      if (baseMat && "envMapIntensity" in baseMat) {
+        baseMat.envMapIntensity = this.envMapIntensity;
+      }
+      const activeMat = this.matcapMaterial || baseMat;
+      const mesh = new THREE.Mesh(geomEntry.geometry, activeMat);
+      if (this.matcapMaterial && baseMat && baseMat !== this.matcapMaterial) {
+        this._pbrMaterials.set(mesh, baseMat);
+      }
       mesh.name = `${instanceName}__mesh`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -2102,9 +2121,17 @@ export class AssemblyScene {
     if (this.ghostMaterial) {
       this.ghostMaterial.wireframe = this.wireframe;
     }
+    if (this.matcapMaterial) {
+      this.matcapMaterial.wireframe = this.wireframe;
+    }
     for (const origMat of this._savedMaterials.values()) {
       if (origMat && "wireframe" in origMat) {
         origMat.wireframe = this.wireframe;
+      }
+    }
+    for (const pbrMat of this._pbrMaterials.values()) {
+      if (pbrMat && "wireframe" in pbrMat) {
+        pbrMat.wireframe = this.wireframe;
       }
     }
     for (const inst of this.instances.values()) {
@@ -2112,6 +2139,154 @@ export class AssemblyScene {
         if (child.isMesh && child.material) {
           child.material.wireframe = this.wireframe;
         }
+      });
+    }
+  }
+
+  /**
+   * Returns the underlying PBR material for a mesh, even when ghosted or in MatCap mode.
+   *
+   * @param {THREE.Object3D} mesh
+   * @returns {THREE.Material|null}
+   */
+  getPbrMaterial(mesh) {
+    if (!mesh || !mesh.isMesh) return null;
+    if (this._pbrMaterials.has(mesh)) {
+      return this._pbrMaterials.get(mesh);
+    }
+    if (mesh.material === this.ghostMaterial) {
+      return this._savedMaterials.get(mesh) || null;
+    }
+    return mesh.material || null;
+  }
+
+  /**
+   * Sets flatShading (even shading) across all PBR and active MatCap materials
+   * while leaving the translucent ghost material untouched.
+   *
+   * @param {boolean} flatShading
+   */
+  setFlatShading(flatShading) {
+    this.flatShading = !!flatShading;
+    if (this.matcapMaterial && this.matcapMaterial.flatShading !== this.flatShading) {
+      this.matcapMaterial.flatShading = this.flatShading;
+      this.matcapMaterial.needsUpdate = true;
+    }
+    if (this.defaultMaterial && "flatShading" in this.defaultMaterial && this.defaultMaterial.flatShading !== this.flatShading) {
+      this.defaultMaterial.flatShading = this.flatShading;
+      this.defaultMaterial.needsUpdate = true;
+    }
+    for (const pbrMat of this._pbrMaterials.values()) {
+      if (pbrMat && "flatShading" in pbrMat && pbrMat.flatShading !== this.flatShading) {
+        pbrMat.flatShading = this.flatShading;
+        pbrMat.needsUpdate = true;
+      }
+    }
+    for (const inst of this.instances.values()) {
+      inst.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        const targetMat =
+          child.material === this.ghostMaterial
+            ? this._savedMaterials.get(child)
+            : child.material;
+        if (targetMat && "flatShading" in targetMat && targetMat.flatShading !== this.flatShading) {
+          targetMat.flatShading = this.flatShading;
+          targetMat.needsUpdate = true;
+        }
+      });
+    }
+  }
+
+  /**
+   * Updates `envMapIntensity` on all standard PBR materials in real time
+   * without recreating geometry or disturbing ghosted instances.
+   *
+   * @param {number} intensity
+   */
+  setEnvMapIntensity(intensity) {
+    const val = Number.isFinite(Number(intensity)) ? Math.max(0, Math.min(2, Number(intensity))) : 1.0;
+    this.envMapIntensity = val;
+    if (this.defaultMaterial && "envMapIntensity" in this.defaultMaterial) {
+      this.defaultMaterial.envMapIntensity = val;
+    }
+    for (const pbrMat of this._pbrMaterials.values()) {
+      if (pbrMat && "envMapIntensity" in pbrMat) {
+        pbrMat.envMapIntensity = val;
+      }
+    }
+    for (const inst of this.instances.values()) {
+      inst.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        const targetMat = this.getPbrMaterial(child);
+        if (targetMat && targetMat !== this.ghostMaterial && "envMapIntensity" in targetMat) {
+          targetMat.envMapIntensity = val;
+        }
+      });
+    }
+  }
+
+  /**
+   * Switches active solid assembly meshes to a shared MeshMatcapMaterial
+   * using `texture`, or restores their original PBR materials when `texture`
+   * is null. Ghosted instances retain `this.ghostMaterial` while their saved
+   * restore target stays in sync with the active shading mode.
+   *
+   * @param {THREE.Texture|null} texture
+   */
+  setMatcapTexture(texture) {
+    if (!texture) {
+      for (const [child, pbrMat] of this._pbrMaterials.entries()) {
+        if (!child || !pbrMat) continue;
+        if ("wireframe" in pbrMat) pbrMat.wireframe = this.wireframe;
+        if ("flatShading" in pbrMat && pbrMat.flatShading !== this.flatShading) {
+          pbrMat.flatShading = this.flatShading;
+          pbrMat.needsUpdate = true;
+        }
+        if ("envMapIntensity" in pbrMat) pbrMat.envMapIntensity = this.envMapIntensity;
+        if (child.material === this.ghostMaterial) {
+          this._savedMaterials.set(child, pbrMat);
+        } else {
+          child.material = pbrMat;
+        }
+      }
+      this._pbrMaterials.clear();
+      if (this.matcapMaterial) {
+        this.matcapMaterial.dispose();
+        this.matcapMaterial = null;
+      }
+      return;
+    }
+
+    if (!this.matcapMaterial) {
+      this.matcapMaterial = new THREE.MeshMatcapMaterial({
+        matcap: texture,
+        flatShading: this.flatShading,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      });
+      this.matcapMaterial.wireframe = this.wireframe;
+    } else {
+      this.matcapMaterial.matcap = texture;
+      this.matcapMaterial.wireframe = this.wireframe;
+      this.matcapMaterial.flatShading = this.flatShading;
+      this.matcapMaterial.needsUpdate = true;
+    }
+
+    for (const inst of this.instances.values()) {
+      inst.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        if (child.material === this.ghostMaterial) {
+          const saved = this._savedMaterials.get(child);
+          if (saved && saved !== this.matcapMaterial && !this._pbrMaterials.has(child)) {
+            this._pbrMaterials.set(child, saved);
+          }
+          this._savedMaterials.set(child, this.matcapMaterial);
+          return;
+        }
+        if (child.material !== this.matcapMaterial && !this._pbrMaterials.has(child)) {
+          this._pbrMaterials.set(child, child.material);
+        }
+        child.material = this.matcapMaterial;
       });
     }
   }
@@ -2300,6 +2475,7 @@ export class AssemblyScene {
     this._sceneGeneration += 1;
     this._cancelEdgeBuild();
     this.clearGhosting();
+    this._pbrMaterials.clear();
     for (const inst of this.instances.values()) {
       this.root.remove(inst);
     }
@@ -2320,6 +2496,10 @@ export class AssemblyScene {
     this.clear();
     this._sceneGeneration += 1;
     this._cancelEdgeBuild();
+    if (this.matcapMaterial && typeof this.matcapMaterial.dispose === "function") {
+      this.matcapMaterial.dispose();
+      this.matcapMaterial = null;
+    }
     if (this.edgesMaterial && typeof this.edgesMaterial.dispose === "function") {
       this.edgesMaterial.dispose();
     }

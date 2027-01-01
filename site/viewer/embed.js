@@ -22,6 +22,7 @@ import {
   encodeSectionCut,
 } from "./section.js";
 import { fetchRemoteModels, parseViewerHash } from "./url_loader.js";
+import { createShadingEnvironmentManager } from "./shading_env.js";
 
 const els = {
   canvas: document.getElementById("scene"),
@@ -110,6 +111,9 @@ key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
 
+const shadingEnv = createShadingEnvironmentManager(renderer);
+shadingEnv.applyEnvironment("studio", scene);
+
 let renderRafId = 0;
 function requestRender() {
   if (renderRafId) return;
@@ -119,7 +123,10 @@ function requestRender() {
     renderer.render(scene, camera);
   });
 }
-els.canvas.addEventListener("webglcontextrestored", requestRender);
+els.canvas.addEventListener("webglcontextrestored", () => {
+  shadingEnv.regenerate(scene);
+  requestRender();
+});
 
 const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
 const assemblyScene = new AssemblyScene(scene, { defaultMaterial: null, applyRootBasis: true });
