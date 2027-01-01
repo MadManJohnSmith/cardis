@@ -31,11 +31,17 @@ def _repo_relative_links(text: str) -> list[tuple[str, str]]:
     return links
 
 
+def _resolves_in_repo(doc: Path, path: str) -> bool:
+    """A target outside the checkout is broken even if this machine has it."""
+    target = (doc.parent / path).resolve()
+    return target.is_relative_to(ROOT) and target.exists()
+
+
 def test_glossary_and_adr_links_exist() -> None:
     broken = []
     for doc in _domain_docs():
         for target, path in _repo_relative_links(doc.read_text(encoding="utf-8")):
-            if not (doc.parent / path).resolve().exists():
+            if not _resolves_in_repo(doc, path):
                 broken.append(f"{doc.relative_to(ROOT)} -> {target}")
     assert not broken, "broken repo-relative links:\n" + "\n".join(broken)
 
@@ -59,6 +65,6 @@ def test_agent_design_and_spec_doc_links_exist() -> None:
             text = doc.read_text(encoding="utf-8")
             text = re.sub(r"(?s)```.*?```|`[^`\n]*`", "x", text)
             for target, path in _repo_relative_links(text):
-                if not (doc.parent / path).resolve().exists():
+                if not _resolves_in_repo(doc, path):
                     broken.append(f"{doc.relative_to(ROOT)} -> {target}")
     assert not broken, "broken repo-relative links:\n" + "\n".join(broken)
