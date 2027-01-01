@@ -32,9 +32,8 @@ become `exact_ok`; the other 7 keep their refusal.
 
 The 7 CSV rows with `after = validation_failed`:
 
-- the two gripper parts and the crank: a written B-spline curve does not end at
-    its vertex (seen on the crank), and Rule 3 of the
-  grippers and the crank fails too;
+- the two gripper parts and the crank: they fail Rule 3 too. On the crank a
+  written B-spline curve does not end at its vertex;
 - the connector `d594d37ad093`: 1 µm steps between edges;
 - the nut (`d39149ebbfcc`): a wire of a periodic cylinder face reads as not closed;
 - the other two were not diagnosed.
