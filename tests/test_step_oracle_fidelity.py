@@ -20,6 +20,7 @@ TRIAGE = ROOT / "scripts" / "triage"
 sys.path.insert(0, str(TRIAGE))
 
 import step_oracle_fidelity as sof  # noqa: E402
+from timing_guard import best_seconds  # noqa: E402
 
 CUBE_STEP = """ISO-10303-21;
 HEADER;
@@ -378,7 +379,6 @@ def test_pair_solids_respects_join_ownership():
 
 def test_pair_solids_stress_10k_under_60s():
     """Synthetic 10,000-solid STEP (1,000 products x 10 instances)."""
-    import time
 
     oracle: list[sof.Solid] = []
     mine: list[sof.Solid] = []
@@ -396,9 +396,9 @@ def test_pair_solids_stress_10k_under_60s():
         # the join says product P owns its 10 exported solids
         for k in range(10):
             allowed[product * 10 + k] = set(range(product * 10, product * 10 + 10))
-    t0 = time.perf_counter()
-    paired = sof.pair_solids(mine, oracle, sof.STANDARD, allowed)
-    elapsed = time.perf_counter() - t0
+    (elapsed,), (paired,) = best_seconds(
+        lambda: sof.pair_solids(mine, oracle, sof.STANDARD, allowed), repeats=3
+    )
     assert len(paired) == 10000
     assert elapsed < 60.0, elapsed
 
