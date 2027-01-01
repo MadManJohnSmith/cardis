@@ -186,3 +186,72 @@ def test_jet_cache_stays_bounded(monkeypatch):
         assert len(patch._jets[True]) <= 4
         assert len(patch._u_ders[True]) <= 4 and len(patch._v_ders[True]) <= 4
     assert patch.jet(0.1, 0.2, second=True) == first
+
+
+@pytest.mark.parametrize("degree", [1, 2, 4, 5])
+@pytest.mark.parametrize("order", [1, 2])
+def test_basis_kernel_matches_the_loops_where_denominators_vanish(degree, order):
+    # A valid span is never empty, so only a degenerate lane reaches the
+    # zero-denominator branches.
+    kernel = basis_derivatives_kernel(degree, order)
+    size = 2 * degree + 2
+    for knots in (
+        [0.5] * size,
+        [0.0] * degree + [0.5, 0.5] + [1.0] * degree,
+        [0.0] * (degree + 1) + [0.0] + [1.0] * degree,
+    ):
+        assert _bits(kernel(degree, 0.7, knots)) == _bits(
+            _loop_basis(degree, 0.7, degree, knots, order)
+        )
+
+
+def _bilinear(points, weight=None):
+    """A degree-1 patch in v over the polyline ``points`` in u, swept along y."""
+    knots, mult = sg.open_uniform_knots(len(points), 1)
+    v_knots, v_mult = sg.open_uniform_knots(2, 1)
+    return {
+        "u_degree": 1,
+        "v_degree": 1,
+        "u_knots": knots,
+        "v_knots": v_knots,
+        "u_multiplicities": mult,
+        "v_multiplicities": v_mult,
+        "control_points": tuple(((x, 0.0, z), (x, 1.0, z)) for x, z in points),
+        "weights": None if weight is None else ((weight, weight),) * len(points),
+    }
+
+
+@pytest.mark.parametrize("weight", [0.0, -2.0])
+def test_jet_of_a_net_without_positive_weight_is_the_plain_sum(weight):
+    patch = sg._Patch(_bilinear([(1.0, 2.0), (3.0, 4.0)], weight))
+    point = (weight * 2.0, weight * 0.5, weight * 3.0)
+    zero = (0.0, 0.0, 0.0)
+    assert patch.jet(0.5, 0.5) == (point, zero, zero)
+    assert patch.jet(0.5, 0.5, second=True) == (point, zero, zero, zero, zero, zero)
+
+
+def test_newton_terms_keep_the_order_of_the_dot_products():
+    rng = random.Random(944)
+
+    def vector():
+        return tuple(rng.uniform(-9.0, 9.0) for _ in range(3))
+
+    for _ in range(200):
+        jet, point = tuple(vector() for _ in range(6)), vector()
+        sample, su, sv, suu, suv, svv = jet
+        delta = sg._sub(sample, point)
+        assert _bits(sg._newton_terms(jet, point)) == _bits((
+            sg._dot(delta, su),
+            sg._dot(delta, sv),
+            sg._dot(su, su) + sg._dot(delta, suu),
+            sg._dot(su, sv) + sg._dot(delta, suv),
+            sg._dot(sv, sv) + sg._dot(delta, svv),
+        ))
+
+
+def test_coarse_scan_measures_all_three_axes():
+    # A hairpin: two sheets that differ only in z.  A scan that ignores z
+    # starts on the lower one and the refinement stays there.
+    hairpin = _bilinear([(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)])
+    *_, distance = sg.surface_nearest(hairpin, (2.0, 0.5, 10.2))
+    assert distance == pytest.approx(0.2)
