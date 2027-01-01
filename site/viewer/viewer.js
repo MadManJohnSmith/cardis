@@ -297,7 +297,9 @@ const els = {
   shareBtn: document.getElementById("share-view"),
   saveViewBtn: document.getElementById("save-view-btn"),
   searchInput: document.getElementById("assembly-search"),
+  searchClearBtn: document.getElementById("assembly-search-clear"),
   searchCount: document.getElementById("assembly-search-count"),
+  assemblyHiddenSelectionBanner: document.getElementById("assembly-hidden-selection-banner"),
   sizeReadout: document.getElementById("size-readout"),
   bboxReadout: document.getElementById("bbox-readout"),
   viewButtons: {
@@ -922,6 +924,10 @@ const assemblyUI = new AssemblyUI({
   summaryContainer: els.assemblySummaryBar,
   massRollupContainer: els.assemblyMassRollup,
   missingBannerContainer: els.assemblyMissingBanner,
+  hiddenSelectionBanner: els.assemblyHiddenSelectionBanner,
+  searchInput: els.searchInput,
+  searchClearBtn: els.searchClearBtn,
+  searchCountEl: els.searchCount,
   actionsContainer: els.assemblyActions,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
@@ -4770,36 +4776,6 @@ document.querySelectorAll(".fold-toggle").forEach((btn) => {
    save image, full screen, keyboard. Each is camera, clipping or DOM work
    only: none changes what was decoded. ---- */
 
-// Find a part by name in the assembly tree (the submarine has 756).
-const searchInput = document.getElementById("assembly-search");
-const searchCount = document.getElementById("assembly-search-count");
-function filterTree() {
-  const q = (searchInput.value || "").trim().toLowerCase();
-  const items = document.querySelectorAll("#assembly-tree-container .assembly-tree > .tree-node");
-  let shown = 0;
-  items.forEach((node) => {
-    const hit = !q || node.textContent.toLowerCase().includes(q);
-    node.hidden = !hit;
-    if (hit) shown += 1;
-  });
-  if (searchCount) {
-    searchCount.textContent = q
-      ? `${shown} of ${items.length}`
-      : items.length > 0
-      ? `${items.length} part${items.length === 1 ? "" : "s"}`
-      : "";
-  }
-  if (assemblyUI && typeof assemblyUI.syncRovingTabindex === "function") {
-    assemblyUI.syncRovingTabindex();
-  }
-}
-if (searchInput) {
-  searchInput.addEventListener("input", filterTree);
-  // A new tree (another product or file) re-applies the current filter and part count.
-  new MutationObserver(() => { filterTree(); })
-    .observe(els.assemblyTreeContainer, { childList: true });
-}
-
 // 3D left-click picking (Part Mode & Assembly Mode) + short right-click viewport context menu.
 {
   const raycaster = new THREE.Raycaster();
@@ -4824,7 +4800,6 @@ if (searchInput) {
     if (camera.isOrthographicCamera) {
       raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
     }
-
     if (viewerState.mode === "assembly" && assemblyScene.root) {
       const hit = firstVisibleHit(
         raycaster
@@ -4963,7 +4938,7 @@ if (searchInput) {
       if (picked.kind === "assembly-instance") {
         assemblyUI.selectInstance(picked.instanceId);
         const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
-        if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+        if (row && !row.hidden && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
       } else if (picked.kind === "part-body" || picked.kind === "part-surface") {
         selectBody(picked.bodyIndex, { frame: false, scroll: true });
       }
@@ -4984,7 +4959,7 @@ if (searchInput) {
         if (picked.kind === "assembly-instance") {
           assemblyUI.selectInstance(picked.instanceId, { frame: false });
           const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
-          if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+          if (row && !row.hidden && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
           isIsolated = assemblyUI.getIsolatedInstance() === picked.instanceId;
         } else if (picked.kind === "part-body" || picked.kind === "part-surface") {
           selectBody(picked.bodyIndex, { frame: false, scroll: true });

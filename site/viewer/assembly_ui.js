@@ -1588,15 +1588,36 @@ export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
     return bar;
   }
 
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "Filter parts by placement status");
+
+  const activeStatuses =
+    options.activeStatuses instanceof Set
+      ? options.activeStatuses
+      : new Set(Array.isArray(options.activeStatuses) ? options.activeStatuses : []);
+
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
   const undecodable = Number(counts.undecodable || 0);
 
-  function makeChip(label, val, classes, tooltip) {
-    const chip = d.createElement("div");
+  function makeChip(label, val, classes, tooltip, filterStatus) {
+    const chip = d.createElement("button");
+    chip.type = "button";
     chip.className = `summary-chip ${classes}`;
     chip.title = tooltip;
+    chip.setAttribute("data-status-filter", filterStatus);
+    if (filterStatus === "all") {
+      if (activeStatuses.size > 0) {
+        chip.classList.add("has-active-filters");
+      }
+    } else {
+      const pressed = activeStatuses.has(filterStatus);
+      chip.setAttribute("aria-pressed", String(pressed));
+      if (pressed) {
+        chip.classList.add("is-active");
+      }
+    }
     const l = d.createElement("span");
     l.className = "chip-label";
     l.textContent = label;
@@ -1618,11 +1639,11 @@ export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
     return chip;
   }
 
-  bar.appendChild(makeChip("Total", total, "summary-total", "Total declared instances"));
-  bar.appendChild(makeChip("Placed", placed, "summary-placed pill good badge-placed", "Parts placed with a 3D position"));
-  bar.appendChild(makeChip("Identity", identity, "summary-identity pill neutral badge-identity", "Parts placed at the assembly origin"));
-  bar.appendChild(makeChip("Unresolved", unresolved, "summary-unresolved pill warn badge-unresolved", "Part files missing from the loaded files"));
-  bar.appendChild(makeChip("Undecodable", undecodable, "summary-undecodable pill bad badge-undecodable", "Parts whose position could not be read (hidden instead of placed at origin)"));
+  bar.appendChild(makeChip("Total", total, "summary-total", "Total declared instances", "all"));
+  bar.appendChild(makeChip("Placed", placed, "summary-placed pill good badge-placed", "Parts placed with a 3D position", STATUS_PLACED));
+  bar.appendChild(makeChip("Identity", identity, "summary-identity pill neutral badge-identity", "Parts placed at the assembly origin", STATUS_IDENTITY));
+  bar.appendChild(makeChip("Unresolved", unresolved, "summary-unresolved pill warn badge-unresolved", "Part files missing from the loaded files", STATUS_UNRESOLVED));
+  bar.appendChild(makeChip("Undecodable", undecodable, "summary-undecodable pill bad badge-undecodable", "Parts whose position could not be read (hidden instead of placed at origin)", STATUS_UNDECODABLE));
 
   return bar;
 }
@@ -1956,6 +1977,10 @@ export class AssemblyUI {
     this.summaryContainer = options.summaryContainer || null;
     this.massRollupContainer = options.massRollupContainer || null;
     this.missingBannerContainer = options.missingBannerContainer || null;
+    this.hiddenSelectionBanner = options.hiddenSelectionBanner || null;
+    this.searchInput = options.searchInput || null;
+    this.searchClearBtn = options.searchClearBtn || null;
+    this.searchCountEl = options.searchCountEl || null;
     this.actionsContainer = options.actionsContainer || null;
     this.toolbarContainer = options.toolbarContainer || null;
     // The page's own wording ("Separar" on the Spanish page), read before
@@ -2013,9 +2038,20 @@ export class AssemblyUI {
     /** @type {Object|null} Latest computed assembly mass rollup */
     this.lastMassRollup = null;
 
+    /** @type {string} Active text search query */
+    this.searchQuery = this.searchInput ? String(this.searchInput.value || "") : "";
+
+    /** @type {Set<string>} Active placement status filter values */
+    this.activeStatusFilters = new Set();
+
     // Internal DOM references created during render
     this.treeListEl = null;
     this._activeGridButton = null;
+    this._summaryChipButtons = new Map();
+    this._emptyStateEl = null;
+    this._emptySummaryEl = null;
+    this._emptyClearBtnEl = null;
+    this._hiddenBannerDom = null;
     this.sliderInputEl = null;
     this.sliderValEl = null;
     this.switcherSelectEl = null;
@@ -2030,6 +2066,7 @@ export class AssemblyUI {
     if (this.actionsContainer) {
       this.setupActionBar();
     }
+    this._bindSearchControls();
   }
 
   /**
@@ -2079,6 +2116,8 @@ export class AssemblyUI {
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
+    this.activeStatusFilters.clear();
+    this._hideHiddenSelectionBanner();
     if (this.scene && typeof this.scene.clearGhosting === "function") {
       this.scene.clearGhosting();
     }
@@ -2179,7 +2218,391 @@ export class AssemblyUI {
    */
   renderSummary(counts, options = {}) {
     if (!this.summaryContainer) return;
-    this.summaryContainer.replaceChildren(createSummaryBarElement(counts, this.doc, options));
+    const isFlat = Boolean((counts && counts.flatPreview) || options.flatPreview || this.isFlatPreview);
+    const bar = createSummaryBarElement(counts, this.doc, {
+      ...options,
+      flatPreview: isFlat,
+      activeStatuses: this.activeStatusFilters,
+    });
+    this._summaryChipButtons.clear();
+    if (!isFlat && bar && bar.children) {
+      for (const child of bar.children) {
+        const filterStatus =
+          typeof child.getAttribute === "function" ? child.getAttribute("data-status-filter") : null;
+        if (!filterStatus) continue;
+        this._summaryChipButtons.set(filterStatus, child);
+        child.addEventListener("click", () => {
+          if (filterStatus === "all") {
+            this.clearStatusFilters();
+          } else {
+            this.toggleStatusFilter(filterStatus);
+          }
+        });
+      }
+    }
+    this.summaryContainer.replaceChildren(bar);
+  }
+
+  /**
+   * Synchronizes the hidden property and attribute on an element so both real
+   * browsers and createMinimalDocument() stay consistent.
+   *
+   * @private
+   * @param {any} el
+   * @param {boolean} hidden
+   */
+  _setElHidden(el, hidden) {
+    if (!el) return;
+    const h = Boolean(hidden);
+    el.hidden = h;
+    if (h) {
+      if (typeof el.setAttribute === "function") el.setAttribute("hidden", "");
+    } else if (typeof el.removeAttribute === "function") {
+      el.removeAttribute("hidden");
+    }
+  }
+
+  /**
+   * Binds listeners on the optional search input and inline clear button.
+   *
+   * @private
+   */
+  _bindSearchControls() {
+    if (this.searchInput && typeof this.searchInput.addEventListener === "function") {
+      this.searchInput.addEventListener("input", () => {
+        this.setSearchQuery(this.searchInput.value || "");
+      });
+    }
+    if (this.searchClearBtn && typeof this.searchClearBtn.addEventListener === "function") {
+      this.searchClearBtn.addEventListener("click", () => {
+        this.setSearchQuery("");
+        if (this.searchInput && typeof this.searchInput.focus === "function") {
+          this.searchInput.focus();
+        }
+      });
+    }
+    this._syncSearchClearVisibility();
+  }
+
+  /**
+   * Updates the inline clear button visibility based on current search query text.
+   *
+   * @private
+   */
+  _syncSearchClearVisibility() {
+    if (!this.searchClearBtn) return;
+    const hasText = Boolean(this.searchQuery && this.searchQuery.length > 0);
+    this._setElHidden(this.searchClearBtn, !hasText);
+  }
+
+  /**
+   * Synchronizes aria-pressed and active classes on summary filter chips.
+   *
+   * @private
+   */
+  _syncSummaryChipStates() {
+    const hasActive = this.activeStatusFilters.size > 0;
+    for (const [key, btn] of this._summaryChipButtons.entries()) {
+      if (!btn) continue;
+      if (key === "all") {
+        btn.classList.toggle("has-active-filters", hasActive);
+      } else {
+        const pressed = this.activeStatusFilters.has(key);
+        btn.setAttribute("aria-pressed", String(pressed));
+        btn.classList.toggle("is-active", pressed);
+      }
+    }
+  }
+
+  /**
+   * Returns true if either text search or any status filter is currently active.
+   *
+   * @returns {boolean}
+   */
+  hasActiveFilters() {
+    return Boolean((this.searchQuery || "").trim() || this.activeStatusFilters.size > 0);
+  }
+
+  /**
+   * Sets the active text search query and reapplies tree filters.
+   *
+   * @param {string} query
+   * @returns {{ shown: number, total: number }}
+   */
+  setSearchQuery(query) {
+    const next = query == null ? "" : String(query);
+    this.searchQuery = next;
+    if (this.searchInput && this.searchInput.value !== next) {
+      this.searchInput.value = next;
+    }
+    return this.applyFilters();
+  }
+
+  /**
+   * Toggles a placement status filter chip on or off.
+   * Flat preview mode is non-filterable.
+   *
+   * @param {string} status
+   * @returns {boolean} Whether the status filter is now active
+   */
+  toggleStatusFilter(status) {
+    if (this.isFlatPreview) return false;
+    const valid =
+      status === STATUS_PLACED ||
+      status === STATUS_IDENTITY ||
+      status === STATUS_UNRESOLVED ||
+      status === STATUS_UNDECODABLE;
+    if (!valid) return false;
+
+    if (this.activeStatusFilters.has(status)) {
+      this.activeStatusFilters.delete(status);
+    } else {
+      this.activeStatusFilters.add(status);
+    }
+    this._syncSummaryChipStates();
+    this.applyFilters();
+    return this.activeStatusFilters.has(status);
+  }
+
+  /**
+   * Clears all active placement status filters while preserving text search.
+   *
+   * @returns {{ shown: number, total: number }}
+   */
+  clearStatusFilters() {
+    if (this.activeStatusFilters.size > 0) {
+      this.activeStatusFilters.clear();
+      this._syncSummaryChipStates();
+    }
+    return this.applyFilters();
+  }
+
+  /**
+   * Clears both text search and status filters.
+   *
+   * @param {{ focusSearch?: boolean }} [options={}]
+   * @returns {{ shown: number, total: number }}
+   */
+  clearAllFilters(options = {}) {
+    this.searchQuery = "";
+    if (this.searchInput && this.searchInput.value !== "") {
+      this.searchInput.value = "";
+    }
+    this.activeStatusFilters.clear();
+    this._syncSummaryChipStates();
+    const result = this.applyFilters();
+    if (options.focusSearch && this.searchInput && typeof this.searchInput.focus === "function") {
+      this.searchInput.focus();
+    }
+    return result;
+  }
+
+  /**
+   * Applies unified text + status filtering (logical AND) to all rows in #assembly-tree,
+   * updates #assembly-search-count, toggles the inline empty state, syncs roving tabindex,
+   * and hides the hidden-selection banner if the selected row is now visible.
+   *
+   * @returns {{ shown: number, total: number }}
+   */
+  applyFilters() {
+    const rawTrimmed = (this.searchQuery || "").trim();
+    const q = rawTrimmed.toLowerCase();
+    const hasStatus = this.activeStatusFilters.size > 0;
+    const active = Boolean(q || hasStatus);
+
+    let shown = 0;
+    let total = 0;
+
+    if (this._orderedRows.length > 0) {
+      for (let i = 0; i < this._orderedRows.length; i++) {
+        const row = this._orderedRows[i] && this._orderedRows[i].row;
+        if (!row) continue;
+        total += 1;
+        const text = String(row.textContent || "").toLowerCase();
+        const status = typeof row.getAttribute === "function" ? row.getAttribute("data-status") : "";
+        const hit = (!q || text.includes(q)) && (!hasStatus || this.activeStatusFilters.has(status));
+        this._setElHidden(row, !hit);
+        if (hit) shown += 1;
+      }
+    } else if (this.treeListEl && this.treeListEl.children) {
+      const children = this.treeListEl.children;
+      for (let i = 0; i < children.length; i++) {
+        const row = children[i];
+        if (!this._isTreeNodeRow(row)) continue;
+        total += 1;
+        const text = String(row.textContent || "").toLowerCase();
+        const status = typeof row.getAttribute === "function" ? row.getAttribute("data-status") : "";
+        const hit = (!q || text.includes(q)) && (!hasStatus || this.activeStatusFilters.has(status));
+        this._setElHidden(row, !hit);
+        if (hit) shown += 1;
+      }
+    }
+
+    if (this.searchCountEl) {
+      this.searchCountEl.textContent = active
+        ? `${shown} of ${total}`
+        : total > 0
+        ? `${total} part${total === 1 ? "" : "s"}`
+        : "";
+    }
+
+    this._syncSearchClearVisibility();
+
+    if (this._emptyStateEl) {
+      const showEmpty = total > 0 && shown === 0 && active;
+      this._setElHidden(this._emptyStateEl, !showEmpty);
+      if (showEmpty) {
+        if (this._emptySummaryEl) {
+          if (q && hasStatus) {
+            this._emptySummaryEl.textContent = `No parts match "${rawTrimmed}" with the selected status filters.`;
+          } else if (q) {
+            this._emptySummaryEl.textContent = `No parts match "${rawTrimmed}".`;
+          } else {
+            this._emptySummaryEl.textContent = "No parts match the selected status filters.";
+          }
+        }
+        if (this._emptyClearBtnEl) {
+          this._emptyClearBtnEl.textContent = q && !hasStatus ? "Clear search" : "Clear filters";
+        }
+      }
+    }
+
+    if (this.selectedInstanceId) {
+      const selEntry = this.rowCache.get(this.selectedInstanceId);
+      if (selEntry && selEntry.row && this._isRowVisible(selEntry.row)) {
+        this._hideHiddenSelectionBanner();
+      }
+    }
+
+    this.syncRovingTabindex();
+    this._dispatchEvent("filter-changed", {
+      query: this.searchQuery,
+      statuses: Array.from(this.activeStatusFilters),
+      shown,
+      total,
+    });
+    return { shown, total };
+  }
+
+  /**
+   * Lazily constructs the inline non-destructive hidden-selection banner DOM.
+   * Zero innerHTML and zero querySelector calls.
+   *
+   * @private
+   * @returns {{ msgEl: any, partNameEl: any, revealBtn: any, dismissBtn: any } | null}
+   */
+  _ensureHiddenSelectionBannerDom() {
+    if (!this.hiddenSelectionBanner) return null;
+    if (this._hiddenBannerDom) return this._hiddenBannerDom;
+
+    const msgEl = this.doc.createElement("p");
+    msgEl.className = "hidden-selection-msg";
+    const prefixEl = this.doc.createElement("span");
+    prefixEl.textContent = "Selected part ";
+    const partNameEl = this.doc.createElement("strong");
+    const suffixEl = this.doc.createElement("span");
+    suffixEl.textContent = " is hidden by active filters.";
+    msgEl.appendChild(prefixEl);
+    msgEl.appendChild(partNameEl);
+    msgEl.appendChild(suffixEl);
+
+    const actionsEl = this.doc.createElement("div");
+    actionsEl.className = "hidden-selection-actions";
+
+    const revealBtn = this.doc.createElement("button");
+    revealBtn.type = "button";
+    revealBtn.className = "hidden-selection-reveal-btn";
+    revealBtn.textContent = "Reveal in tree";
+    revealBtn.addEventListener("click", () => {
+      this.revealSelectedInTree();
+    });
+
+    const dismissBtn = this.doc.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "hidden-selection-dismiss-btn";
+    dismissBtn.textContent = "Dismiss";
+    dismissBtn.addEventListener("click", () => {
+      this._hideHiddenSelectionBanner();
+    });
+
+    actionsEl.appendChild(revealBtn);
+    actionsEl.appendChild(dismissBtn);
+    this.hiddenSelectionBanner.replaceChildren(msgEl, actionsEl);
+
+    this._hiddenBannerDom = { msgEl, partNameEl, revealBtn, dismissBtn };
+    return this._hiddenBannerDom;
+  }
+
+  /**
+   * Displays the inline banner informing the user that the selected part is hidden
+   * by active filters, without clearing their active filters.
+   *
+   * @private
+   * @param {Object} record
+   */
+  _showHiddenSelectionBanner(record) {
+    const dom = this._ensureHiddenSelectionBannerDom();
+    if (!dom || !this.hiddenSelectionBanner) return;
+    dom.partNameEl.textContent = String((record && (record.instance_name || record.part_number)) || "");
+    this._setElHidden(this.hiddenSelectionBanner, false);
+  }
+
+  /**
+   * Hides the inline hidden-selection banner.
+   *
+   * @private
+   */
+  _hideHiddenSelectionBanner() {
+    if (!this.hiddenSelectionBanner) return;
+    this._setElHidden(this.hiddenSelectionBanner, true);
+  }
+
+  /**
+   * Clears only the filters that hide the currently selected part, reapplies
+   * filtering, hides the banner, and scrolls the selected row into view.
+   *
+   * @returns {boolean} True if a selected row was revealed
+   */
+  revealSelectedInTree() {
+    if (!this.selectedInstanceId) {
+      this._hideHiddenSelectionBanner();
+      return false;
+    }
+    const entry = this.rowCache.get(this.selectedInstanceId);
+    const row = entry && entry.row;
+    if (!row) {
+      this._hideHiddenSelectionBanner();
+      return false;
+    }
+
+    const q = (this.searchQuery || "").trim().toLowerCase();
+    if (q) {
+      const text = String(row.textContent || "").toLowerCase();
+      if (!text.includes(q)) {
+        this.searchQuery = "";
+        if (this.searchInput && this.searchInput.value !== "") {
+          this.searchInput.value = "";
+        }
+      }
+    }
+
+    if (this.activeStatusFilters.size > 0) {
+      const status = typeof row.getAttribute === "function" ? row.getAttribute("data-status") : "";
+      if (!this.activeStatusFilters.has(status)) {
+        this.activeStatusFilters.clear();
+        this._syncSummaryChipStates();
+      }
+    }
+
+    this.applyFilters();
+    this._hideHiddenSelectionBanner();
+    if (entry.selBtn) {
+      this.syncRovingTabindex(entry.selBtn);
+    }
+    if (typeof row.scrollIntoView === "function") {
+      row.scrollIntoView({ block: "nearest" });
+    }
+    return true;
   }
 
   /**
@@ -2445,6 +2868,38 @@ export class AssemblyUI {
 
     this._bindTreeListEvents(grid);
     this.treeContainer.appendChild(grid);
+
+    // 3. Create inline empty-state panel for zero-match filter results
+    const emptyEl = this.doc.createElement("div");
+    emptyEl.className = "assembly-empty-state";
+    emptyEl.setAttribute("role", "status");
+    emptyEl.setAttribute("aria-live", "polite");
+    this._setElHidden(emptyEl, true);
+
+    const emptyTitle = this.doc.createElement("p");
+    emptyTitle.className = "assembly-empty-title";
+    emptyTitle.textContent = "No matching parts";
+
+    const emptySummary = this.doc.createElement("p");
+    emptySummary.className = "assembly-empty-summary";
+
+    const emptyClearBtn = this.doc.createElement("button");
+    emptyClearBtn.type = "button";
+    emptyClearBtn.className = "assembly-empty-clear-btn";
+    emptyClearBtn.textContent = "Clear filters";
+    emptyClearBtn.addEventListener("click", () => {
+      this.clearAllFilters({ focusSearch: true });
+    });
+
+    emptyEl.appendChild(emptyTitle);
+    emptyEl.appendChild(emptySummary);
+    emptyEl.appendChild(emptyClearBtn);
+    this._emptyStateEl = emptyEl;
+    this._emptySummaryEl = emptySummary;
+    this._emptyClearBtnEl = emptyClearBtn;
+    this.treeContainer.appendChild(emptyEl);
+
+    this.applyFilters();
     this.syncRovingTabindex();
   }
 
@@ -2843,6 +3298,13 @@ export class AssemblyUI {
 
     // Update Inspector panel
     this.renderInspector(record);
+
+    // Signal active filters non-destructively when the selected row is hidden
+    if (nextEntry && nextEntry.row && !this._isRowVisible(nextEntry.row)) {
+      this._showHiddenSelectionBanner(record);
+    } else {
+      this._hideHiddenSelectionBanner();
+    }
 
     // Keep Ghost Others synchronized with the active selection
     if (this.ghostOthersActive) {
@@ -3714,6 +4176,20 @@ export class AssemblyUI {
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
     this.explodedScale = 0.0;
+    this.searchQuery = "";
+    this.activeStatusFilters.clear();
+    this._summaryChipButtons.clear();
+    this._emptyStateEl = null;
+    this._emptySummaryEl = null;
+    this._emptyClearBtnEl = null;
+    if (this.searchInput && this.searchInput.value !== "") {
+      this.searchInput.value = "";
+    }
+    if (this.searchCountEl) {
+      this.searchCountEl.textContent = "";
+    }
+    this._syncSearchClearVisibility();
+    this._hideHiddenSelectionBanner();
 
     if (this.scene && typeof this.scene.clearSelection === "function") {
       this.scene.clearSelection();

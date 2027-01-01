@@ -682,9 +682,13 @@
           </div>
         </div>
         <div class="assembly-search">
-          <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
+          <div class="assembly-search-wrap">
+            <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
+            <button type="button" id="assembly-search-clear" class="assembly-search-clear" hidden aria-label="Clear search">Clear</button>
+          </div>
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
+        <div id="assembly-hidden-selection-banner" class="hidden-selection-banner" role="status" aria-live="polite" hidden></div>
         <div id="assembly-tree-container" class="tree-container">
           <div id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-panel-heading"></div>
         </div>
