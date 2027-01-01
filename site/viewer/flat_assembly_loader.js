@@ -348,5 +348,6 @@ export function createFlatAssemblyCatalog({
     catalog: { resolvePart: (name) => entries.get(name) || null },
     dispose: meshPackReader.dispose,
     meshPackReader,
+    meshPackConsumers,
   };
 }

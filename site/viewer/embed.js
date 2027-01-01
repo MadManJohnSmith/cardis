@@ -20,7 +20,6 @@ import {
   applyDecodedCut,
   buildClippingPlanes,
   createSectionState,
-  decodeSectionCut,
   encodeSectionCut,
 } from "./section.js";
 import {
@@ -28,6 +27,13 @@ import {
   parseDisplayParams,
   parseViewerHash,
 } from "./url_loader.js";
+import {
+  SHARED_NEXT_STEPS,
+  computeCurrentFit,
+  createWasmInitializer,
+  parseSharedViewParams,
+  resolveNextStep,
+} from "./viewer_core.js";
 
 const els = {
   canvas: document.getElementById("scene"),
@@ -39,20 +45,13 @@ const els = {
   openLink: document.getElementById("open-in-cardis"),
 };
 
-const NEXT_STEPS = [
-  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
-  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
-  [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total)."],
-  [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure Access-Control-Allow-Origin on the host."],
-  [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 .CATPart or .CATProduct file."],
-  [/^truncated/, "The file seems to be cut short."],
-  [/^missing-(product-)?file/, "A file the assembly needs is missing."],
+const EMBED_NEXT_STEPS = [
+  ...SHARED_NEXT_STEPS,
   [/^webgl-unavailable/, "Turn on hardware acceleration or open this page in another browser."],
 ];
 
 function nextStep(cls) {
-  const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
-  return hit ? hit[1] : "Open the full viewer for diagnostic details.";
+  return resolveNextStep(cls, EMBED_NEXT_STEPS, "Open the full viewer for diagnostic details.");
 }
 
 function setStatus(text, hidden = false) {
@@ -174,7 +173,7 @@ let edgesObject = null;
 let hasNativeTriColors = false;
 let partEdgeAngleDeg = activeDisplay.creaseAngleDeg;
 let sceneBounds = null;
-let wasmReadyPromise = null;
+const ensureWasmReady = createWasmInitializer(init);
 
 function setProjection(mode) {
   const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
@@ -290,17 +289,6 @@ function applyDisplaySettings(display) {
   requestRender();
 }
 
-async function ensureWasmReady() {
-  if (!wasmReadyPromise) {
-    wasmReadyPromise = Promise.resolve()
-      .then(() => init())
-      .catch((err) => {
-        wasmReadyPromise = null;
-        throw err;
-      });
-  }
-  return wasmReadyPromise;
-}
 
 function publishState() {
   viewerState.view = orbit.readout();
@@ -341,32 +329,19 @@ function clearScene() {
 }
 
 function currentFit() {
-  if (viewerState.mode === "assembly") {
-    return assemblyScene.computeBoundingSphere("world");
-  }
-  return sceneBounds || { center: new THREE.Vector3(), radius: 10 };
+  return computeCurrentFit(viewerState.mode, assemblyScene, sceneBounds, new THREE.Vector3());
 }
 
 function applyViewAndCut() {
-  const hashState = parseViewerHash(window.location.hash || "");
-  const query = new URLSearchParams(window.location.search || "");
-  const viewRaw = hashState.view || query.get("view") || "";
-  const v = viewRaw.split(",").map(Number);
-  if (v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
-    orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+  const { pose, projection, cut } = parseSharedViewParams(window.location.hash || "", window.location.search || "");
+  if (pose) {
+    orbit.setPose(pose);
   }
-  const projRaw = (hashState.proj || query.get("proj") || "").trim().toLowerCase();
-  if (projRaw === "ortho" || projRaw === "orthographic") {
-    setProjection("orthographic");
-  } else {
-    setProjection("perspective");
-  }
-  const cutRaw = hashState.cut || query.get("cut") || "";
-  const decodedCut = decodeSectionCut(cutRaw);
-  if (decodedCut) {
+  setProjection(projection === "orthographic" ? "orthographic" : "perspective");
+  if (cut) {
     const fit = currentFit();
     const cutState = createSectionState();
-    applyDecodedCut(cutState, decodedCut);
+    applyDecodedCut(cutState, cut);
     renderer.clippingPlanes = buildClippingPlanes(cutState, fit, THREE);
     viewerState.cut = encodeSectionCut(cutState) || null;
   } else {

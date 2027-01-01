@@ -43,6 +43,13 @@ import {
   loadFlatAssemblyManifest,
 } from "./flat_assembly_loader.js";
 import {
+  SHARED_NEXT_STEPS,
+  computeCurrentFit,
+  createWasmInitializer,
+  parseSharedViewParams,
+  resolveNextStep,
+} from "./viewer_core.js";
+import {
   AssemblyScene,
   firstVisibleHit,
   STATUS_PLACED,
@@ -98,7 +105,6 @@ import {
   applyDecodedCut,
   buildClippingPlanes,
   createSectionState,
-  decodeSectionCut,
   displayUnitToOffset,
   encodeSectionCut,
   formatOffset,
@@ -2017,7 +2023,7 @@ function renderMeta(doc) {
 /* What a visitor can try next, by error class (the decoder's own classes;
    prefixes cover their variants). The class itself stays on screen as the
    decoder reports it. */
-const NEXT_STEPS = [
+const VIEWER_NEXT_STEPS = [
   [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 file. Check that it is a .CATPart or .CATProduct saved by CATIA V5, not V4 or 3DEXPERIENCE."],
   [/^truncated/, "The file seems to be cut short. Download or copy it again, then drop it here once more."],
   [/^missing-(product-)?file/, "A file the assembly needs is missing. Drop the .CATProduct together with all its .CATPart files, or a .zip of the whole folder."],
@@ -2029,14 +2035,12 @@ const NEXT_STEPS = [
   [/^flat-assembly-error/, "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead."],
   [/^webgl-context-lost/, "Wait a moment for the browser to restore the 3D context, or reload the page if it does not recover."],
   [/^sample-fetch-error/, "Check your network connection and try again, or drop a local .CATPart file instead."],
-  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
-  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
   [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total). Download the files locally and open them directly instead."],
   [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure the server to send Access-Control-Allow-Origin, or download the file locally and drop it here."],
+  ...SHARED_NEXT_STEPS,
 ];
 function nextStep(cls) {
-  const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
-  return hit ? hit[1] : "You can report it on GitHub with the error name above; the file itself is not needed.";
+  return resolveNextStep(cls, VIEWER_NEXT_STEPS, "You can report it on GitHub with the error name above; the file itself is not needed.");
 }
 
 const ISSUE_REPORT_BASE = "https://github.com/MadManJohnSmith/cardis/issues/new";
@@ -2335,18 +2339,7 @@ function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "is
   return snapshot;
 }
 
-let wasmReadyPromise = null;
-async function ensureWasmReady() {
-  if (!wasmReadyPromise) {
-    wasmReadyPromise = Promise.resolve()
-      .then(() => init())
-      .catch((err) => {
-        wasmReadyPromise = null;
-        throw err;
-      });
-  }
-  return wasmReadyPromise;
-}
+const ensureWasmReady = createWasmInitializer(init);
 
 /* Optional flat-assembly capture input. The ordinary CATProduct path remains
    unchanged; this accepts a generated manifest whose CATPart meshes already
@@ -2489,10 +2482,7 @@ async function loadFlatAssemblyFromQuery() {
    bounding sphere in part mode (already computed at build time), the
    scene's world bounding sphere in assembly mode. Camera-only work. */
 function currentFit() {
-  if (viewerState.mode === "assembly") {
-    return assemblyScene.computeBoundingSphere("world");
-  }
-  return sceneBounds || { center: new THREE.Vector3(), radius: 10 };
+  return computeCurrentFit(viewerState.mode, assemblyScene, sceneBounds, new THREE.Vector3());
 }
 
 /* The even-shading option (w22): flat shading on the material only —
@@ -6304,26 +6294,23 @@ async function copyFieldText(inputEl, statusText) {
 }
 
 function applySharedView() {
-  const hashState = parseViewerHash(window.location?.hash || "");
-  const q = new URLSearchParams(window.location?.search || "");
-  const viewRaw = hashState.view || q.get("view") || "";
-  const v = viewRaw.split(",").map(Number);
-  if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
-    orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+  const { pose, projection, cut } = parseSharedViewParams(
+    window.location?.hash || "",
+    window.location?.search || "",
+  );
+  if (shareSource && pose) {
+    orbit.setPose(pose);
   }
-  const projRaw = hashState.proj || q.get("proj") || "";
-  if (shareSource && (projRaw === "ortho" || projRaw === "orthographic")) {
-    setProjection("orthographic");
-  } else if (shareSource && (projRaw === "persp" || projRaw === "perspective")) {
-    setProjection("perspective");
+  if (shareSource && projection) {
+    setProjection(projection);
   }
-  const cutRaw = hashState.cut || q.get("cut") || "";
-  const decodedCut = decodeSectionCut(cutRaw);
-  if (shareSource && decodedCut && sectionBtn) {
-    applyDecodedCut(sectionState, decodedCut);
+  if (shareSource && cut && sectionBtn) {
+    applyDecodedCut(sectionState, cut);
     applySection();
   }
   if (shareSource) {
+    const hashState = parseViewerHash(window.location?.hash || "");
+    const q = new URLSearchParams(window.location?.search || "");
     const parsedDisplay = parseDisplayParams({
       bg: hashState.bg || q.get("bg"),
       edges: hashState.edges || q.get("edges"),
