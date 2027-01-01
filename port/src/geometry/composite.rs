@@ -4012,7 +4012,7 @@ fn container_decode(payload: &[u8], element_count: u32) -> Option<(Vec<Element>,
 /// (the not-manifold warning already carries the store's failure).
 fn decode_multiregion(data: &[u8], lo: usize, hi: usize) -> MrOutcome {
     let scanned = scan_token_nodes(data, lo, hi);
-    let mut nodes: Vec<(usize, u32, Vec<Element>, RegionInfo)> = Vec::new();
+    let mut nodes: Vec<(usize, u32, Vec<Element>, RegionInfo, usize)> = Vec::new();
     let mut extent_reps = 0usize;
     for tn in &scanned {
         let payload = &data[tn.plo..tn.phi];
@@ -4021,7 +4021,7 @@ fn decode_multiregion(data: &[u8], lo: usize, hi: usize) -> MrOutcome {
             if extent_recovered {
                 extent_reps += 1;
             }
-            nodes.push((tn.pos, tn.elem, elements, rinfo));
+            nodes.push((tn.pos, tn.elem, elements, rinfo, payload.len()));
             continue;
         }
         // The W17 container second chance: a walk-FAILING node may be
@@ -4029,7 +4029,7 @@ fn decode_multiregion(data: &[u8], lo: usize, hi: usize) -> MrOutcome {
         // region plus the head records (W10's negative).  A node no
         // law decodes stays skipped, as before.
         if let Some((elements, rinfo)) = container_decode(payload, tn.elem) {
-            nodes.push((tn.pos, tn.elem, elements, rinfo));
+            nodes.push((tn.pos, tn.elem, elements, rinfo, payload.len()));
         }
     }
     if nodes.len() < 2 {
@@ -4091,7 +4091,7 @@ fn decode_multiregion(data: &[u8], lo: usize, hi: usize) -> MrOutcome {
 fn mr_emit_reps(
     data: &[u8],
     hi: usize,
-    nodes: &[(usize, u32, Vec<Element>, RegionInfo)],
+    nodes: &[(usize, u32, Vec<Element>, RegionInfo, usize)],
     extent_reps: usize,
     seam_area: Option<f64>,
 ) -> Result<Box<CompositeDecode>, String> {
@@ -4123,7 +4123,7 @@ fn mr_emit_reps(
     let mut ext_filtered = 0usize;
     let mut reps = 0usize;
     let mut container_reps = 0usize;
-    for (k, (npos, c1, elements, rinfo)) in nodes.iter().enumerate() {
+    for (k, (npos, c1, elements, rinfo, payload_len)) in nodes.iter().enumerate() {
         let region_end = npos + 4 + rinfo.walk_end;
         let t1 = match nodes.get(k + 1) {
             Some((next_pos, ..)) => *next_pos,
@@ -4207,7 +4207,9 @@ fn mr_emit_reps(
         table_bytes += rinfo.table_bytes;
         element_decl += *c1 as usize;
         curve_entries += elements.len() - pts.len();
-        node_bytes += t1 - (npos + 4);
+        // The node's own payload, as the twin counts it: the territory
+        // ``[npos + 4, t1)`` also holds any node no law decodes.
+        node_bytes += payload_len;
         for rec in &records {
             if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
                 && !RELAXED_SHORT_MARKERS.contains(&rec.marker)
@@ -8407,6 +8409,38 @@ mod tests {
             container: CONTAINER_STDCONT,
             tail_law: TAIL_LAW_SHIPPED,
         }
+    }
+
+    #[test]
+    fn multiregion_node_bytes_skips_an_undecoded_node() {
+        let rep0: Vec<OptQuadFaceSpec> = vec![
+            (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
+            (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
+            (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
+            (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
+            (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
+        ];
+        let rep1: Vec<OptFaceSpec> = vec![
+            (0x4A, Some((0.0, 0.0, -1.0)), vec![0, 6, 3, 9]),
+            (0x4A, Some((0.0, 1.0, 0.0)), vec![9, 11, 3, 5]),
+            (0x4A, Some((0.0, -1.0, 0.0)), vec![8, 6, 2, 0]),
+            (0x4C, Some((-1.0, 0.0, 0.0)), vec![2, 5, 3, 0]),
+            (0x4C, Some((1.0, 0.0, 0.0)), vec![9, 11, 8, 6]),
+        ];
+        let mut body = mr_body(&rep0, &rep1);
+        // a node whose region is cut short, between the two periods
+        let payload = mr_node_payload(&mr_elements(&MR_POINTS));
+        let bad = &payload[..payload.len() - 40];
+        let second = body.windows(4).rposition(|w| w == NODE_MAGIC).unwrap();
+        let mut extra = NODE_MAGIC.to_vec();
+        extra.extend_from_slice(bad);
+        body.splice(second..second, extra);
+        let span = mr_span(body.len());
+        let decode = decode_composite_store(&body, &span, &[], &[], true).unwrap();
+        assert_eq!(decode.info.stage, "identity-multiregion");
+        assert_eq!(decode.info.multiregion_reps, Some(2));
+        // the twin counts each decoded node's own payload, not the gap
+        assert_eq!(decode.info.node_bytes, body.len() - bad.len() - 12);
     }
 
     #[test]
