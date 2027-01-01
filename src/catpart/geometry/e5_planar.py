@@ -4403,6 +4403,12 @@ def _segment_blocked(
     )
 
 
+#: Rotations of a polygon times its squared size that ``_ear_clip`` may try.
+#: One try is quadratic, so without a bound a large polygon that never comes
+#: out clean costs cubic time.  Every rotation runs up to 251 vertices.
+_EAR_CLIP_RETRY_BUDGET = 16_000_000
+
+
 def _ear_clip(
     points: list[Vec2], vertex_ids: list[int]
 ) -> list[tuple[int, int, int]] | None:
@@ -4443,7 +4449,8 @@ def _ear_clip(
         best_y = max_y if dx >= 0.0 else min_y
         if dx * (best_y - a[1]) - dy * (best_x - a[0]) <= epsilon:
             return result
-    for rotation in range(1, n):
+    rotations = min(n - 1, max(1, _EAR_CLIP_RETRY_BUDGET // (n * n)))
+    for rotation in range(1, rotations + 1):
         rotated = _ear_clip_once(points, vertex_ids, rotation)
         if rotated is not None:
             if clean(rotated):
