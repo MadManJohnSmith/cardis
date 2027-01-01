@@ -32,9 +32,7 @@ byte-identity check through the export seam — lives in
 
 from __future__ import annotations
 
-import statistics
 import struct
-import time
 
 import pytest
 
@@ -48,6 +46,7 @@ from fixtures_gen import (
     NESTED_POOL_SUBKIND,
     NESTED_VREC,
 )
+from timing_guard import best_seconds
 
 
 def u32le(value: int) -> bytes:
@@ -555,17 +554,12 @@ def test_scan_facets_scales_linearly_with_header_count() -> None:
     small = unit * 1000
     large = unit * 4000
 
-    def median_seconds(buf: bytes, expected: int) -> float:
-        samples = []
-        for _ in range(3):
-            t0 = time.perf_counter()
-            scan = scan_facets(buf, 0, len(buf), clean_store=False)
-            samples.append(time.perf_counter() - t0)
-            assert len(scan.records) == expected
-        return statistics.median(samples)
-
-    t_small = median_seconds(small, 1000)
-    t_large = median_seconds(large, 4000)
+    (t_small, t_large), (small_scan, large_scan) = best_seconds(
+        lambda: scan_facets(small, 0, len(small), clean_store=False),
+        lambda: scan_facets(large, 0, len(large), clean_store=False),
+    )
+    assert len(small_scan.records) == 1000
+    assert len(large_scan.records) == 4000
     ratio = t_large / max(t_small, 1e-9)
     assert ratio < 9.0, (
         f"expected near-linear scaling for 4x header count (1000 -> 4000), "
