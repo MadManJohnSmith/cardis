@@ -831,9 +831,7 @@ mod tests {
                 .is_none()
         );
         // Overflowing cb + d12n must return None.
-        assert!(
-            relaxed_tail_span(&data, 0, 64, 48, usize::MAX, 96, CONTAINER_STDCONT).is_none()
-        );
+        assert!(relaxed_tail_span(&data, 0, 64, 48, usize::MAX, 96, CONTAINER_STDCONT).is_none());
     }
 
     #[test]
