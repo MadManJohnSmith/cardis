@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 58237951274900d9">
+<meta name="cardis:translation-of" content="viewer/viewer.html 1b053d05816fdb7b">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -80,6 +80,10 @@
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="Vista 3D del archivo abierto" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = - Enter Space Escape Home"></canvas>
         <div id="measure-reticle" class="measure-reticle" aria-hidden="true" hidden></div>
+        <div id="callout-overlay" class="callout-overlay" aria-label="Anotaciones 3D" hidden>
+          <svg id="callout-lines" class="callout-lines" aria-hidden="true"></svg>
+          <div id="callout-pins" class="callout-pins"></div>
+        </div>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="Cubo de orientación 3D" title="Haz clic en una cara para alinear la vista">
           <button type="button" class="gizmo-face-btn" data-gizmo-face="front">Vista frontal</button>
           <button type="button" class="gizmo-face-btn" data-gizmo-face="back">Vista trasera</button>
@@ -196,6 +200,7 @@
         </div>
         <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Exportar…</button>
           <button id="save-png" type="button" disabled>Guardar imagen</button>
+          <button id="review-toggle" type="button" aria-pressed="false" aria-controls="review-panel" disabled>Vistas y notas</button>
           <button id="section-toggle" type="button" aria-pressed="false" aria-expanded="false" aria-controls="section-panel" disabled>Corte de sección</button>
           <button id="measure-toggle" type="button" aria-pressed="false" disabled>Medir</button>
           <span id="measure-tools" class="measure-tools" hidden>
@@ -276,6 +281,44 @@
           <button id="section-enable-x-btn" type="button" class="section-reset-btn">Activar X</button>
         </div>
       </section>
+      <div id="review-panel" class="review-panel" role="region" aria-label="Vistas y anotaciones" hidden>
+        <div class="review-panel-head">
+          <h3 class="review-panel-title">Vistas y anotaciones</h3>
+          <div class="review-panel-actions">
+            <button id="review-export-json" type="button" class="review-btn">Exportar JSON</button>
+            <button id="review-import-json" type="button" class="review-btn">Importar JSON</button>
+            <input type="file" id="review-import-input" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <p id="review-status" class="review-status" role="status" aria-live="polite" hidden></p>
+        <div class="review-grid">
+          <div class="review-section">
+            <div class="review-section-head">
+              <h4 class="review-section-title">Vistas guardadas</h4>
+            </div>
+            <div class="review-save-row">
+              <input type="text" id="review-view-name" class="review-input" maxlength="80" placeholder="Nombre de la vista (opcional)" aria-label="Nombre de la vista guardada">
+              <button id="review-save-view" type="button" class="review-btn review-btn-accent">Guardar vista</button>
+            </div>
+            <p id="review-views-empty" class="review-empty dim">Aún no hay vistas guardadas. Guarda la cámara, proyección y corte actuales.</p>
+            <ul id="review-views-list" class="review-list" aria-label="Vistas guardadas"></ul>
+          </div>
+          <div class="review-section">
+            <div class="review-section-head">
+              <h4 class="review-section-title">Anotaciones 3D</h4>
+              <div class="review-callout-controls">
+                <button id="callout-place-toggle" type="button" class="review-btn" aria-pressed="false">Colocar nota</button>
+                <label class="review-check" for="callout-show-all">
+                  <input type="checkbox" id="callout-show-all" checked>
+                  <span>Mostrar notas</span>
+                </label>
+              </div>
+            </div>
+            <p id="review-callouts-empty" class="review-empty dim">Aún no hay anotaciones 3D. Activa Colocar nota y haz clic en cualquier superficie visible.</p>
+            <ul id="review-callouts-list" class="review-list" aria-label="Lista de anotaciones 3D"></ul>
+          </div>
+        </div>
+      </div>
       <div id="measure-list-box" class="measure-list-box" hidden>
         <ul id="measure-list" class="measure-list" aria-label="Mediciones guardadas"></ul>
         <div class="measure-list-foot">
@@ -378,10 +421,14 @@
                 <span>Bloquear proporción</span>
               </label>
             </div>
-            <div class="snapshot-field">
+            <div class="snapshot-field snapshot-checks-row">
               <label class="snapshot-check" for="snapshot-transparent">
                 <input type="checkbox" id="snapshot-transparent">
                 <span>Fondo transparente</span>
+              </label>
+              <label class="snapshot-check" for="snapshot-include-markups">
+                <input type="checkbox" id="snapshot-include-markups" checked>
+                <span>Incluir anotaciones</span>
               </label>
             </div>
             <div class="snapshot-display-bar">
@@ -696,9 +743,10 @@
       </div>
       <div id="share-modal-local" class="share-local-notice" hidden>
         <p class="modal-desc">Los archivos locales se quedan en tu equipo y nunca se suben, así que no pueden generar un enlace ni un código para insertar.</p>
-        <p class="modal-desc">Para compartir o insertar un modelo, alójalo en una URL pública HTTPS y ábrelo con <strong>Abrir desde URL</strong>.</p>
+        <p class="modal-desc">Puedes exportar tus vistas guardadas y anotaciones 3D como un archivo local <code>.cardis-review.json</code> para compartir junto a tu archivo CAD, o alojar el archivo en una URL pública HTTPS y abrirlo con <strong>Abrir desde URL</strong>.</p>
         <div class="modal-actions">
-          <button id="share-open-url-btn" class="modal-btn modal-btn-accent" type="button">Abrir desde URL</button>
+          <button id="share-export-review-btn" class="modal-btn modal-btn-accent" type="button">Exportar revisión JSON</button>
+          <button id="share-open-url-btn" class="modal-btn" type="button">Abrir desde URL</button>
           <button id="share-local-close" class="modal-btn" type="button">Cerrar</button>
         </div>
       </div>

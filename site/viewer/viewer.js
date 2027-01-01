@@ -115,6 +115,27 @@ import {
   resolveAxisOffset,
 } from "./section.js";
 import {
+  applyImportedReview,
+  applySectionSnapshot,
+  captureSectionSnapshot,
+  computeCalloutLayout,
+  createCallout,
+  createReviewState,
+  createSavedView,
+  deleteCallout,
+  deleteSavedView,
+  drawCalloutsToCanvas2D,
+  moveSavedView,
+  parseReviewJson,
+  projectWorldPoint,
+  renameSavedView,
+  resetReviewState,
+  serializeReviewJson,
+  toggleCalloutVisibility,
+  updateCalloutText,
+  updateSavedView,
+} from "./review_views.js";
+import {
   loadShortcutMode,
   resolveShortcutAction,
   saveShortcutMode,
@@ -256,6 +277,11 @@ const els = {
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
   sectionBtn: document.getElementById("section-toggle"),
   sectionPanel: document.getElementById("section-panel"),
+  reviewBtn: document.getElementById("review-toggle"),
+  reviewPanel: document.getElementById("review-panel"),
+  calloutOverlay: document.getElementById("callout-overlay"),
+  calloutLines: document.getElementById("callout-lines"),
+  calloutPins: document.getElementById("callout-pins"),
   shareMsg: document.getElementById("share-msg"),
 };
 
@@ -477,7 +503,10 @@ function renderBoundingBoxOverlay(w, h) {
 function renderFrame() {
   if (contextLost) return;
   if (els.gizmoOverlay) els.gizmoOverlay.hidden = els.canvas.hidden;
-  if (els.canvas.hidden) return;
+  if (els.canvas.hidden) {
+    if (els.calloutOverlay) els.calloutOverlay.hidden = true;
+    return;
+  }
 
   renderer.getSize(renderSize);
   const w = renderSize.x;
@@ -506,6 +535,9 @@ function renderFrame() {
       renderer.autoClear = savedAutoClear;
       renderer.clippingPlanes = savedClipping;
     }
+  }
+  if (typeof syncCalloutOverlay === "function") {
+    syncCalloutOverlay();
   }
 }
 
@@ -1054,6 +1086,7 @@ function setModelControlsEnabled(enabled) {
     els.projectionBtn,
     els.bboxBtn,
     els.savePngBtn,
+    els.reviewBtn,
     els.sectionBtn,
     els.measureBtn,
     els.shareBtn,
@@ -1150,6 +1183,7 @@ function clearScene() {
   if (els.canvas) els.canvas.classList.remove("measuring");
   if (typeof setReticleAimMode === "function") setReticleAimMode(false);
   if (typeof clearMeasure === "function") clearMeasure();
+  if (typeof clearReviewSession === "function") clearReviewSession();
   if (typeof sectionHelperGroup !== "undefined" && sectionHelperGroup) {
     sectionHelperGroup.visible = false;
   }
@@ -2235,6 +2269,17 @@ function publishState() {
           },
         ]),
       ),
+    };
+  }
+  if (typeof reviewState !== "undefined" && reviewState) {
+    viewerState.review = {
+      open: reviewState.open,
+      placingCallout: reviewState.placingCallout,
+      showCallouts: reviewState.showCallouts,
+      viewsCount: reviewState.views.length,
+      calloutsCount: reviewState.callouts.length,
+      activeViewId: reviewState.activeViewId,
+      activeCalloutId: reviewState.activeCalloutId,
     };
   }
   window.viewer = viewerState;
@@ -4601,6 +4646,7 @@ const snapshotWidthInput = document.getElementById("snapshot-width");
 const snapshotHeightInput = document.getElementById("snapshot-height");
 const snapshotLockAspect = document.getElementById("snapshot-lock-aspect");
 const snapshotTransparent = document.getElementById("snapshot-transparent");
+const snapshotIncludeMarkups = document.getElementById("snapshot-include-markups");
 
 let snapshotPreset = "current";
 let snapshotAspectRatio = 16 / 9;
@@ -4677,13 +4723,40 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
   }
 }
 
-function captureSnapshotDataUrl(width, height, transparent) {
-  return renderOffscreenFrame(width, height, transparent, () => {
-    return typeof els.canvas.toDataURL === "function" ? els.canvas.toDataURL("image/png") : "";
+function compositeSnapshotWithCallouts(w, h, includeMarkups) {
+  if (!includeMarkups || typeof reviewState === "undefined" || !reviewState) return null;
+  if (!reviewState.showCallouts || reviewState.callouts.length === 0) return null;
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const ctx = typeof out.getContext === "function" ? out.getContext("2d") : null;
+  if (!ctx) return null;
+  ctx.drawImage(els.canvas, 0, 0, w, h);
+  camera.updateMatrixWorld();
+  const vpMatrix = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const scale = Math.max(0.75, Math.min(w, h) / 720);
+  const layout = computeCalloutLayout(
+    reviewState.callouts,
+    (pt, vw, vh) => projectWorldPoint(pt, vpMatrix.elements, vw, vh),
+    renderer.clippingPlanes,
+    w,
+    h,
+    { showAll: reviewState.showCallouts, scale },
+  );
+  drawCalloutsToCanvas2D(ctx, layout, w, h, { scale });
+  return out;
+}
+
+function captureSnapshotDataUrl(width, height, transparent, includeMarkups = true) {
+  return renderOffscreenFrame(width, height, transparent, (w, h) => {
+    const composited = compositeSnapshotWithCallouts(w, h, includeMarkups);
+    const source = composited || els.canvas;
+    return typeof source.toDataURL === "function" ? source.toDataURL("image/png") : "";
   });
 }
 
-function captureSnapshotBlob(width, height, transparent) {
+function captureSnapshotBlob(width, height, transparent, includeMarkups = true) {
   const limits = getWebGLLimits();
   const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
   isCapturingSnapshot = true;
@@ -4726,12 +4799,17 @@ function captureSnapshotBlob(width, height, transparent) {
       updateMeasureLabelScales(camera, h);
       renderer.render(scene, camera);
       renderBoundingBoxOverlay(w, h);
-      if (typeof els.canvas.toBlob !== "function") {
+      const composited = compositeSnapshotWithCallouts(w, h, includeMarkups);
+      const source = composited || els.canvas;
+      if (composited) {
+        restore();
+      }
+      if (typeof source.toBlob !== "function") {
         restore();
         resolve(null);
         return;
       }
-      els.canvas.toBlob((blob) => {
+      source.toBlob((blob) => {
         restore();
         resolve(blob);
       }, "image/png");
@@ -4753,12 +4831,13 @@ function updateSnapshotPreview() {
   if (!snapshotDialog) return;
   const dims = getSelectedSnapshotDimensions();
   const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+  const includeMarkups = snapshotIncludeMarkups ? Boolean(snapshotIncludeMarkups.checked) : true;
   if (snapshotCaption) {
     snapshotCaption.textContent = formatSnapshotCaption(dims.width, dims.height, transparent);
   }
   if (snapshotPreviewImg) {
     const previewDims = computePreviewDimensions(dims.width, dims.height, 640);
-    const dataUrl = captureSnapshotDataUrl(previewDims.width, previewDims.height, transparent);
+    const dataUrl = captureSnapshotDataUrl(previewDims.width, previewDims.height, transparent, includeMarkups);
     if (dataUrl) {
       snapshotPreviewImg.src = dataUrl;
     }
@@ -4882,13 +4961,20 @@ if (snapshotDialog) {
       updateSnapshotPreview();
     });
   }
+  if (snapshotIncludeMarkups) {
+    snapshotIncludeMarkups.addEventListener("change", () => {
+      setSnapshotStatus("");
+      updateSnapshotPreview();
+    });
+  }
   if (snapshotDownloadBtn) {
     snapshotDownloadBtn.addEventListener("click", async () => {
       const dims = getSelectedSnapshotDimensions();
       const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+      const includeMarkups = snapshotIncludeMarkups ? Boolean(snapshotIncludeMarkups.checked) : true;
       snapshotDownloadBtn.disabled = true;
       try {
-        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent, includeMarkups);
         if (!blob) {
           setSnapshotStatus("Could not render snapshot.");
           return;
@@ -4911,6 +4997,7 @@ if (snapshotDialog) {
     snapshotCopyBtn.addEventListener("click", async () => {
       const dims = getSelectedSnapshotDimensions();
       const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+      const includeMarkups = snapshotIncludeMarkups ? Boolean(snapshotIncludeMarkups.checked) : true;
       snapshotCopyBtn.disabled = true;
       try {
         if (
@@ -4922,7 +5009,7 @@ if (snapshotDialog) {
           setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
           return;
         }
-        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent, includeMarkups);
         if (!blob) {
           setSnapshotStatus("Could not render snapshot.");
           return;
@@ -5965,6 +6052,9 @@ function measureAt(ev) {
 if (measureBtn) {
   measureBtn.addEventListener("click", () => {
     measuring = measureBtn.getAttribute("aria-pressed") !== "true";
+    if (measuring && typeof setCalloutPlacementMode === "function") {
+      setCalloutPlacementMode(false);
+    }
     measureBtn.setAttribute("aria-pressed", String(measuring));
     els.canvas.classList.toggle("measuring", measuring);
     if (measureTools) measureTools.hidden = !measuring;
@@ -6119,7 +6209,8 @@ if (measureBtn) {
   });
 
   els.canvas.addEventListener("pointermove", (ev) => {
-    if (!measuring) return;
+    const pickingSurface = measuring || Boolean(typeof reviewState !== "undefined" && reviewState.placingCallout);
+    if (!pickingSurface) return;
     // Skip hover raycasting while orbiting/dragging the camera.
     if (down || ev.buttons !== 0) {
       hideHoverReticle();
@@ -6130,7 +6221,8 @@ if (measureBtn) {
     hoverQueued = true;
     requestAnimationFrame(() => {
       hoverQueued = false;
-      if (!measuring || down || !lastHoverEvent) return;
+      const activePick = measuring || Boolean(typeof reviewState !== "undefined" && reviewState.placingCallout);
+      if (!activePick || down || !lastHoverEvent) return;
       const now = performance.now();
       if (now - lastHoverTime < 32) return;
       lastHoverTime = now;
@@ -6150,9 +6242,722 @@ if (measureBtn) {
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
-    if (!measuring || ev.button !== 0 || ev.shiftKey || !d || d.id !== ev.pointerId) return;
+    const placing = Boolean(typeof reviewState !== "undefined" && reviewState.placingCallout);
+    if ((!measuring && !placing) || ev.button !== 0 || ev.shiftKey || !d || d.id !== ev.pointerId) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
-    measureAt(ev);
+    if (placing && typeof placeCalloutAt === "function") {
+      placeCalloutAt(ev);
+    } else if (measuring) {
+      measureAt(ev);
+    }
+  });
+}
+
+// ---- Saved Views & 3D Text Callouts (Views & Markups) ----
+var reviewState = createReviewState();
+const reviewBtn = document.getElementById("review-toggle");
+const reviewPanel = document.getElementById("review-panel");
+const reviewStatus = document.getElementById("review-status");
+const reviewExportBtn = document.getElementById("review-export-json");
+const reviewImportBtn = document.getElementById("review-import-json");
+const reviewImportInput = document.getElementById("review-import-input");
+const reviewViewNameInput = document.getElementById("review-view-name");
+const reviewSaveViewBtn = document.getElementById("review-save-view");
+const reviewViewsList = document.getElementById("review-views-list");
+const reviewViewsEmpty = document.getElementById("review-views-empty");
+const calloutPlaceBtn = document.getElementById("callout-place-toggle");
+const calloutShowAll = document.getElementById("callout-show-all");
+const reviewCalloutsList = document.getElementById("review-callouts-list");
+const reviewCalloutsEmpty = document.getElementById("review-callouts-empty");
+const shareExportReviewBtn = document.getElementById("share-export-review-btn");
+
+let editingViewId = null;
+let editingCalloutId = null;
+const calloutVpMatrix = new THREE.Matrix4();
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function setReviewStatus(text, isError = false) {
+  if (!reviewStatus) return;
+  if (!text) {
+    reviewStatus.textContent = "";
+    reviewStatus.hidden = true;
+    reviewStatus.classList.remove("is-error");
+    return;
+  }
+  reviewStatus.textContent = text;
+  reviewStatus.classList.toggle("is-error", Boolean(isError));
+  reviewStatus.hidden = false;
+}
+
+function exitMeasureModeCleanly() {
+  if (!measuring) return;
+  measuring = false;
+  if (measureBtn) measureBtn.setAttribute("aria-pressed", "false");
+  if (els.canvas) els.canvas.classList.remove("measuring");
+  if (measureTools) measureTools.hidden = true;
+  clearPendingPick();
+  hideHoverReticle();
+  setMeasureStatus("", false);
+}
+
+function setCalloutPlacementMode(active) {
+  const next = Boolean(active);
+  if (next) {
+    exitMeasureModeCleanly();
+  }
+  reviewState.placingCallout = next;
+  if (calloutPlaceBtn) {
+    calloutPlaceBtn.setAttribute("aria-pressed", String(next));
+    calloutPlaceBtn.textContent = next ? "Done placing" : "Place callout";
+  }
+  if (els.canvas) {
+    els.canvas.classList.toggle("placing-callout", next);
+  }
+  if (next) {
+    setReviewStatus("Click any visible model surface to place a 3D callout.", false);
+  } else {
+    hideHoverReticle();
+  }
+  publishState();
+}
+
+function clearElementChildren(el) {
+  if (!el) return;
+  if (typeof el.replaceChildren === "function") {
+    el.replaceChildren();
+  } else if ("innerHTML" in el) {
+    el.innerHTML = "";
+  }
+}
+
+function clearReviewSession() {
+  editingViewId = null;
+  editingCalloutId = null;
+  reviewState.open = false;
+  resetReviewState(reviewState);
+  setCalloutPlacementMode(false);
+  if (reviewBtn) reviewBtn.setAttribute("aria-pressed", "false");
+  if (reviewPanel) reviewPanel.hidden = true;
+  if (calloutShowAll) calloutShowAll.checked = true;
+  if (reviewViewNameInput) reviewViewNameInput.value = "";
+  setReviewStatus("", false);
+  if (els.calloutOverlay) els.calloutOverlay.hidden = true;
+  clearElementChildren(els.calloutLines);
+  clearElementChildren(els.calloutPins);
+  renderReviewViewsList();
+  renderReviewCalloutsList();
+}
+
+function applyExplodedScaleForReview(scale) {
+  if (viewerState.mode !== "assembly" || !assemblyScene) return;
+  const clamped = Math.max(0, Math.min(3, Number(scale) || 0));
+  assemblyScene.setExplodedScale(clamped);
+  if (assemblyUI) {
+    assemblyUI.explodedScale = clamped;
+    if (assemblyUI.sliderInputEl) assemblyUI.sliderInputEl.value = clamped.toFixed(2);
+    if (assemblyUI.sliderValEl) assemblyUI.sliderValEl.textContent = clamped.toFixed(2);
+  }
+  const sliderEl = document.getElementById("explode-slider");
+  const valueEl = document.getElementById("explode-value");
+  if (sliderEl) sliderEl.value = clamped.toFixed(2);
+  if (valueEl) valueEl.textContent = clamped.toFixed(2);
+}
+
+function currentReviewSnapshotPayload() {
+  return {
+    pose: orbit.pose(),
+    projection: projectionMode,
+    section: captureSectionSnapshot(currentSectionState()),
+    explodedScale: viewerState.mode === "assembly" ? Number(assemblyScene.explodedScale) || 0 : 0,
+  };
+}
+
+function restoreSavedView(id) {
+  const view = reviewState.views.find((v) => v.id === id);
+  if (!view) return;
+  reviewState.activeViewId = view.id;
+  setProjection(view.projection);
+  applySectionSnapshot(sectionState, view.section);
+  applySection();
+  applyExplodedScaleForReview(view.explodedScale);
+  orbit.setPose(view.pose);
+  renderReviewViewsList();
+  requestRender();
+  publishState();
+  setReviewStatus(`Restored view "${view.name}".`, false);
+}
+
+function focusCallout(id) {
+  const c = reviewState.callouts.find((item) => item.id === id);
+  if (!c) return;
+  reviewState.activeCalloutId = c.id;
+  const cur = orbit.pose();
+  const fitR = Math.max(currentFit().radius, 1e-3);
+  const nextRadius = Math.min(cur.radius, fitR * 2.2);
+  orbit.setPose({
+    az: cur.az,
+    pol: cur.pol,
+    radius: Math.max(nextRadius, fitR * 0.25),
+    target: [c.position[0], c.position[1], c.position[2]],
+    up: cur.up,
+  });
+  renderReviewCalloutsList();
+  requestRender();
+  publishState();
+}
+
+function placeCalloutAt(ev) {
+  const hit = raycastMeasureTarget(ev);
+  if (!hit) {
+    setReviewStatus("Callout placement missed the model; click directly on a visible surface.", true);
+    return;
+  }
+  const normalVec = worldFaceNormal(hit);
+  const created = createCallout(reviewState, {
+    position: [hit.point.x, hit.point.y, hit.point.z],
+    normal: normalVec ? [normalVec.x, normalVec.y, normalVec.z] : null,
+    text: "",
+    visible: true,
+  });
+  if (!created) return;
+  const num = reviewState.callouts.length;
+  editingCalloutId = created.id;
+  renderReviewCalloutsList();
+  syncCalloutOverlay();
+  publishState();
+  setReviewStatus(`Placed callout #${num}.`, false);
+  const editInput = reviewCalloutsList && reviewCalloutsList.querySelector(`input[data-callout-edit="${created.id}"]`);
+  if (editInput && typeof editInput.focus === "function") {
+    editInput.focus();
+    if (typeof editInput.select === "function") editInput.select();
+  }
+}
+
+function hiddenReasonLabel(reason) {
+  if (reason === "clipped") return "Clipped";
+  if (reason === "behind") return "Off-screen";
+  if (reason === "hidden") return "Hidden";
+  return "";
+}
+
+function syncCalloutOverlay() {
+  if (!els.calloutOverlay || !els.calloutLines || !els.calloutPins) return;
+  if (els.canvas.hidden || reviewState.callouts.length === 0) {
+    els.calloutOverlay.hidden = true;
+    clearElementChildren(els.calloutLines);
+    clearElementChildren(els.calloutPins);
+    return;
+  }
+  const rect = els.canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(rect.width || els.canvas.clientWidth || 0));
+  const h = Math.max(1, Math.round(rect.height || els.canvas.clientHeight || 0));
+  if (w <= 0 || h <= 0) return;
+
+  camera.updateMatrixWorld();
+  calloutVpMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const layout = computeCalloutLayout(
+    reviewState.callouts,
+    (pt, vw, vh) => projectWorldPoint(pt, calloutVpMatrix.elements, vw, vh),
+    renderer.clippingPlanes,
+    w,
+    h,
+    { showAll: reviewState.showCallouts, scale: 1 },
+  );
+
+  // Update hidden/clipped status badges on panel list rows in place (preserves focus)
+  if (reviewCalloutsList && typeof reviewCalloutsList.querySelector === "function") {
+    for (const item of layout) {
+      const badge = reviewCalloutsList.querySelector(`[data-callout-status="${item.id}"]`);
+      if (!badge) continue;
+      const lbl = hiddenReasonLabel(item.hiddenReason);
+      badge.textContent = lbl;
+      badge.hidden = !lbl;
+    }
+  }
+
+  const visibleItems = layout.filter((item) => item.visible);
+  if (visibleItems.length === 0) {
+    els.calloutOverlay.hidden = true;
+    clearElementChildren(els.calloutLines);
+    clearElementChildren(els.calloutPins);
+    return;
+  }
+
+  els.calloutOverlay.hidden = false;
+  if (typeof els.calloutLines.setAttribute === "function") {
+    els.calloutLines.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  }
+  clearElementChildren(els.calloutLines);
+  clearElementChildren(els.calloutPins);
+  const lineTarget = typeof document.createDocumentFragment === "function"
+    ? document.createDocumentFragment()
+    : els.calloutLines;
+  const pinTarget = typeof document.createDocumentFragment === "function"
+    ? document.createDocumentFragment()
+    : els.calloutPins;
+
+  for (const item of visibleItems) {
+    const isActive = item.id === reviewState.activeCalloutId;
+    if (typeof document.createElementNS === "function") {
+      const halo = document.createElementNS(SVG_NS, "line");
+      halo.setAttribute("class", "callout-leader-halo");
+      halo.setAttribute("x1", String(item.anchorX));
+      halo.setAttribute("y1", String(item.anchorY));
+      halo.setAttribute("x2", String(item.attachX));
+      halo.setAttribute("y2", String(item.attachY));
+      lineTarget.appendChild(halo);
+
+      const line = document.createElementNS(SVG_NS, "line");
+      line.setAttribute("class", "callout-leader-line");
+      line.setAttribute("x1", String(item.anchorX));
+      line.setAttribute("y1", String(item.anchorY));
+      line.setAttribute("x2", String(item.attachX));
+      line.setAttribute("y2", String(item.attachY));
+      lineTarget.appendChild(line);
+    }
+
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.className = isActive ? "callout-pin-dot is-active" : "callout-pin-dot";
+    dot.style.left = `${item.anchorX}px`;
+    dot.style.top = `${item.anchorY}px`;
+    dot.textContent = String(item.index);
+    dot.setAttribute("aria-label", `Focus callout #${item.index}`);
+    dot.dataset.calloutPin = item.id;
+    dot.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    dot.addEventListener("click", () => {
+      reviewState.activeCalloutId = item.id;
+      if (!reviewState.open && reviewPanel && reviewBtn) {
+        reviewState.open = true;
+        reviewPanel.hidden = false;
+        reviewBtn.setAttribute("aria-pressed", "true");
+      }
+      renderReviewCalloutsList();
+      syncCalloutOverlay();
+      publishState();
+    });
+    pinTarget.appendChild(dot);
+
+    const labelBtn = document.createElement("button");
+    labelBtn.type = "button";
+    labelBtn.className = isActive ? "callout-label-btn is-active" : "callout-label-btn";
+    labelBtn.style.left = `${item.boxX}px`;
+    labelBtn.style.top = `${item.boxY}px`;
+    labelBtn.textContent = `${item.index}. ${item.text}`;
+    labelBtn.title = item.text;
+    labelBtn.dataset.calloutLabel = item.id;
+    labelBtn.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    labelBtn.addEventListener("click", () => {
+      reviewState.activeCalloutId = item.id;
+      if (!reviewState.open && reviewPanel && reviewBtn) {
+        reviewState.open = true;
+        reviewPanel.hidden = false;
+        reviewBtn.setAttribute("aria-pressed", "true");
+      }
+      renderReviewCalloutsList();
+      syncCalloutOverlay();
+      publishState();
+    });
+    pinTarget.appendChild(labelBtn);
+  }
+
+  if (lineTarget !== els.calloutLines) els.calloutLines.appendChild(lineTarget);
+  if (pinTarget !== els.calloutPins) els.calloutPins.appendChild(pinTarget);
+}
+
+function renderReviewViewsList() {
+  if (!reviewViewsList) return;
+  if (reviewViewsEmpty) reviewViewsEmpty.hidden = reviewState.views.length > 0;
+  clearElementChildren(reviewViewsList);
+  if (reviewState.views.length === 0) return;
+  const frag = typeof document.createDocumentFragment === "function"
+    ? document.createDocumentFragment()
+    : reviewViewsList;
+  for (let i = 0; i < reviewState.views.length; i++) {
+    const view = reviewState.views[i];
+    const li = document.createElement("li");
+    li.className = view.id === reviewState.activeViewId ? "review-row is-active" : "review-row";
+    li.dataset.viewId = view.id;
+
+    const main = document.createElement("div");
+    main.className = "review-row-main";
+
+    if (editingViewId === view.id) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "review-inline-edit";
+      input.maxLength = 80;
+      input.value = view.name;
+      input.setAttribute("aria-label", "Saved view name");
+      const commitRename = () => {
+        const res = renameSavedView(reviewState, view.id, input.value);
+        editingViewId = null;
+        renderReviewViewsList();
+        if (res) setReviewStatus(`Renamed view to "${res.name}".`, false);
+      };
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          commitRename();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          editingViewId = null;
+          renderReviewViewsList();
+        }
+      });
+      main.appendChild(input);
+
+      const actions = document.createElement("div");
+      actions.className = "review-row-actions";
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "review-btn review-btn-sm review-btn-accent";
+      saveBtn.textContent = "Save";
+      saveBtn.addEventListener("click", commitRename);
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "review-btn review-btn-sm";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.addEventListener("click", () => {
+        editingViewId = null;
+        renderReviewViewsList();
+      });
+      actions.append(saveBtn, cancelBtn);
+      li.append(main, actions);
+    } else {
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.className = "review-row-trigger";
+      restoreBtn.textContent = view.name;
+      restoreBtn.title = view.name;
+      restoreBtn.addEventListener("click", () => restoreSavedView(view.id));
+      main.appendChild(restoreBtn);
+
+      const actions = document.createElement("div");
+      actions.className = "review-row-actions";
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "review-btn review-btn-sm";
+      upBtn.textContent = "↑";
+      upBtn.setAttribute("aria-label", "Move view up");
+      upBtn.disabled = i === 0;
+      upBtn.addEventListener("click", () => {
+        if (moveSavedView(reviewState, view.id, -1)) renderReviewViewsList();
+      });
+
+      const downBtn = document.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = "review-btn review-btn-sm";
+      downBtn.textContent = "↓";
+      downBtn.setAttribute("aria-label", "Move view down");
+      downBtn.disabled = i === reviewState.views.length - 1;
+      downBtn.addEventListener("click", () => {
+        if (moveSavedView(reviewState, view.id, 1)) renderReviewViewsList();
+      });
+
+      const updateBtn = document.createElement("button");
+      updateBtn.type = "button";
+      updateBtn.className = "review-btn review-btn-sm";
+      updateBtn.textContent = "Update";
+      updateBtn.addEventListener("click", () => {
+        const res = updateSavedView(reviewState, view.id, currentReviewSnapshotPayload());
+        renderReviewViewsList();
+        if (res) setReviewStatus(`Updated view "${res.name}".`, false);
+      });
+
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "review-btn review-btn-sm";
+      renameBtn.textContent = "Rename";
+      renameBtn.addEventListener("click", () => {
+        editingViewId = view.id;
+        renderReviewViewsList();
+        const inp = reviewViewsList.querySelector(`li[data-view-id="${view.id}"] input`);
+        if (inp && typeof inp.focus === "function") {
+          inp.focus();
+          if (typeof inp.select === "function") inp.select();
+        }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "review-btn review-btn-sm review-btn-danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => {
+        if (deleteSavedView(reviewState, view.id)) {
+          renderReviewViewsList();
+          publishState();
+          setReviewStatus("Deleted saved view.", false);
+        }
+      });
+
+      actions.append(upBtn, downBtn, updateBtn, renameBtn, delBtn);
+      li.append(main, actions);
+    }
+    frag.appendChild(li);
+  }
+  if (frag !== reviewViewsList) reviewViewsList.appendChild(frag);
+}
+
+function renderReviewCalloutsList() {
+  if (!reviewCalloutsList) return;
+  if (reviewCalloutsEmpty) reviewCalloutsEmpty.hidden = reviewState.callouts.length > 0;
+  clearElementChildren(reviewCalloutsList);
+  if (reviewState.callouts.length === 0) return;
+  const frag = typeof document.createDocumentFragment === "function"
+    ? document.createDocumentFragment()
+    : reviewCalloutsList;
+  for (let i = 0; i < reviewState.callouts.length; i++) {
+    const c = reviewState.callouts[i];
+    const num = i + 1;
+    const li = document.createElement("li");
+    li.className = c.id === reviewState.activeCalloutId ? "review-row is-active" : "review-row";
+    li.dataset.calloutId = c.id;
+
+    const main = document.createElement("div");
+    main.className = "review-row-main";
+
+    const badge = document.createElement("span");
+    badge.className = "review-row-badge";
+    badge.textContent = String(num);
+    main.appendChild(badge);
+
+    if (editingCalloutId === c.id) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "review-inline-edit";
+      input.maxLength = 240;
+      input.value = c.text;
+      input.dataset.calloutEdit = c.id;
+      input.setAttribute("aria-label", `Edit callout #${num}`);
+      const commitEdit = () => {
+        const res = updateCalloutText(reviewState, c.id, input.value);
+        editingCalloutId = null;
+        renderReviewCalloutsList();
+        syncCalloutOverlay();
+        if (res) setReviewStatus(`Updated callout #${num}.`, false);
+      };
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          commitEdit();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          editingCalloutId = null;
+          renderReviewCalloutsList();
+        }
+      });
+      main.appendChild(input);
+
+      const actions = document.createElement("div");
+      actions.className = "review-row-actions";
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "review-btn review-btn-sm review-btn-accent";
+      saveBtn.textContent = "Save";
+      saveBtn.addEventListener("click", commitEdit);
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "review-btn review-btn-sm";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.addEventListener("click", () => {
+        editingCalloutId = null;
+        renderReviewCalloutsList();
+      });
+      actions.append(saveBtn, cancelBtn);
+      li.append(main, actions);
+    } else {
+      const focusBtn = document.createElement("button");
+      focusBtn.type = "button";
+      focusBtn.className = "review-row-trigger";
+      focusBtn.textContent = c.text;
+      focusBtn.title = c.text;
+      focusBtn.addEventListener("click", () => focusCallout(c.id));
+      main.appendChild(focusBtn);
+
+      const meta = document.createElement("span");
+      meta.className = "review-row-meta";
+      meta.dataset.calloutStatus = c.id;
+      if (!c.visible || !reviewState.showCallouts) {
+        meta.textContent = "Hidden";
+        meta.hidden = false;
+      } else {
+        meta.hidden = true;
+      }
+      main.appendChild(meta);
+
+      const actions = document.createElement("div");
+      actions.className = "review-row-actions";
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "review-btn review-btn-sm";
+      editBtn.textContent = "Edit";
+      editBtn.addEventListener("click", () => {
+        editingCalloutId = c.id;
+        renderReviewCalloutsList();
+        const inp = reviewCalloutsList.querySelector(`input[data-callout-edit="${c.id}"]`);
+        if (inp && typeof inp.focus === "function") {
+          inp.focus();
+          if (typeof inp.select === "function") inp.select();
+        }
+      });
+
+      const visBtn = document.createElement("button");
+      visBtn.type = "button";
+      visBtn.className = "review-btn review-btn-sm";
+      visBtn.textContent = c.visible ? "Hide" : "Show";
+      visBtn.setAttribute("aria-pressed", String(!c.visible));
+      visBtn.addEventListener("click", () => {
+        toggleCalloutVisibility(reviewState, c.id);
+        renderReviewCalloutsList();
+        syncCalloutOverlay();
+        publishState();
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "review-btn review-btn-sm review-btn-danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => {
+        if (deleteCallout(reviewState, c.id)) {
+          renderReviewCalloutsList();
+          syncCalloutOverlay();
+          publishState();
+          setReviewStatus("Deleted callout.", false);
+        }
+      });
+
+      actions.append(editBtn, visBtn, delBtn);
+      li.append(main, actions);
+    }
+    frag.appendChild(li);
+  }
+  if (frag !== reviewCalloutsList) reviewCalloutsList.appendChild(frag);
+}
+
+function exportReviewJsonFile() {
+  const jsonText = serializeReviewJson(reviewState, {
+    modelName: viewerState.fileName || "",
+  });
+  const blob = new Blob([jsonText], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const base = (viewerState.fileName || "cardis-review").replace(/\.[^.]+$/, "");
+  a.download = `${base}.cardis-review.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setReviewStatus(
+    `Exported review JSON (${reviewState.views.length} views, ${reviewState.callouts.length} callouts).`,
+    false,
+  );
+}
+
+async function importReviewJsonFile(file) {
+  if (!file) return;
+  let text = "";
+  try {
+    text = await file.text();
+  } catch {
+    setReviewStatus("Could not read the selected review file.", true);
+    return;
+  }
+  const parsed = parseReviewJson(text);
+  if (!parsed.ok) {
+    setReviewStatus(parsed.error, true);
+    return;
+  }
+  applyImportedReview(reviewState, parsed);
+  editingViewId = null;
+  editingCalloutId = null;
+  renderReviewViewsList();
+  renderReviewCalloutsList();
+  syncCalloutOverlay();
+  publishState();
+  setReviewStatus(
+    `Imported ${reviewState.views.length} views and ${reviewState.callouts.length} callouts.`,
+    false,
+  );
+}
+
+if (reviewBtn && reviewPanel) {
+  reviewBtn.addEventListener("click", () => {
+    reviewState.open = !reviewState.open;
+    reviewPanel.hidden = !reviewState.open;
+    reviewBtn.setAttribute("aria-pressed", String(reviewState.open));
+    if (!reviewState.open && reviewState.placingCallout) {
+      setCalloutPlacementMode(false);
+    }
+    if (reviewState.open) {
+      renderReviewViewsList();
+      renderReviewCalloutsList();
+      syncCalloutOverlay();
+    }
+    publishState();
+  });
+}
+
+if (reviewSaveViewBtn) {
+  const handleSaveView = () => {
+    const rawName = reviewViewNameInput ? reviewViewNameInput.value : "";
+    const created = createSavedView(reviewState, {
+      name: rawName,
+      ...currentReviewSnapshotPayload(),
+    });
+    if (!created) return;
+    if (reviewViewNameInput) reviewViewNameInput.value = "";
+    renderReviewViewsList();
+    publishState();
+    setReviewStatus(`Saved view "${created.name}".`, false);
+  };
+  reviewSaveViewBtn.addEventListener("click", handleSaveView);
+  if (reviewViewNameInput) {
+    reviewViewNameInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        handleSaveView();
+      }
+    });
+  }
+}
+
+if (calloutPlaceBtn) {
+  calloutPlaceBtn.addEventListener("click", () => {
+    setCalloutPlacementMode(!reviewState.placingCallout);
+  });
+}
+
+if (calloutShowAll) {
+  calloutShowAll.addEventListener("change", () => {
+    reviewState.showCallouts = Boolean(calloutShowAll.checked);
+    renderReviewCalloutsList();
+    syncCalloutOverlay();
+    publishState();
+  });
+}
+
+if (reviewExportBtn) {
+  reviewExportBtn.addEventListener("click", exportReviewJsonFile);
+}
+
+if (reviewImportBtn && reviewImportInput) {
+  reviewImportBtn.addEventListener("click", () => {
+    reviewImportInput.value = "";
+    reviewImportInput.click();
+  });
+  reviewImportInput.addEventListener("change", () => {
+    const file = reviewImportInput.files && reviewImportInput.files[0];
+    if (file) importReviewJsonFile(file);
+  });
+}
+
+if (shareExportReviewBtn) {
+  shareExportReviewBtn.addEventListener("click", () => {
+    exportReviewJsonFile();
+    closeModals();
   });
 }
 
@@ -6599,6 +7404,11 @@ function toggleKeys() {
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && typeof reviewState !== "undefined" && reviewState.placingCallout) {
+    setCalloutPlacementMode(false);
+    ev.preventDefault();
+    return;
+  }
   if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
     closeDisplayPopover();
     if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
