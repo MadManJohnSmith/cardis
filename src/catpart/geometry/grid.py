@@ -53,6 +53,7 @@ PLY stays byte-identical.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 import struct
 
@@ -433,13 +434,13 @@ def _stations(points, shape: GridShape):
 def _advance(points, shape: GridShape, eps: float) -> str | None:
     """The stall gate: every station and column step must advance."""
     stations = _stations(points, shape)
-    for a, b in zip(stations, stations[1:]):
+    for a, b in itertools.pairwise(stations):
         if _distance(a, b) <= eps:
             return REFUSE_STALLED_STATIONS
     cols = shape.cols
     for row in range(shape.rows):
         window = points[row * cols : (row + 1) * cols]
-        for a, b in zip(window, window[1:]):
+        for a, b in itertools.pairwise(window):
             if _distance(a, b) <= eps:
                 return REFUSE_STALLED_COLUMNS
     return None
@@ -450,11 +451,11 @@ def _station_measure(points, shape: GridShape) -> tuple[bool, float]:
     stations = _stations(points, shape)
     axis = shape.station_axis
     values = [station[axis] for station in stations]
-    monotone = all(b >= a for a, b in zip(values, values[1:])) or all(
-        b <= a for a, b in zip(values, values[1:])
+    monotone = all(b >= a for a, b in itertools.pairwise(values)) or all(
+        b <= a for a, b in itertools.pairwise(values)
     )
     steps = [
-        _distance(a, b) for a, b in zip(stations, stations[1:])
+        _distance(a, b) for a, b in itertools.pairwise(stations)
     ]
     positive = [step for step in steps if step > 0.0]
     ratio = float("inf")

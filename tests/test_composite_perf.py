@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import math
 import random
+import statistics
 import struct
+import sys
 import time
 
 import pytest
@@ -428,24 +430,64 @@ def _best_time(fn, repeats):
     return best
 
 
+def _median_ratio(old_fn, new_fn, repeats):
+    """Median of new/old wall time over back-to-back pairs.
+
+    Load on the machine falls on both calls of a pair, and the median drops
+    the pairs it split. The best time of each side taken separately can come
+    from different moments and has crossed the limits under load (#1644).
+    """
+    old_fn(), new_fn()  # warm up
+    ratios = []
+    for _ in range(repeats):
+        start = time.perf_counter()
+        old_fn()
+        middle = time.perf_counter()
+        new_fn()
+        ratios.append((time.perf_counter() - middle) / (middle - start))
+    return statistics.median(ratios)
+
+
 def test_benchmark_table_slots_speedup():
     rng = random.Random(59_100)
     payload = bytes(rng.randrange(256) for _ in range(120_000))
     element_count = 90_000
-    old = _best_time(
-        lambda: ref_table_slots(payload, 0, len(payload), element_count), 5
+    ratio = _median_ratio(
+        lambda: ref_table_slots(payload, 0, len(payload), element_count),
+        lambda: table_slots(payload, 0, len(payload), element_count),
+        9,
     )
-    new = _best_time(lambda: table_slots(payload, 0, len(payload), element_count), 5)
-    assert new < old * 0.6, f"table_slots not faster: old={old:.4f}s new={new:.4f}s"
+    assert ratio < 0.6, f"table_slots not faster: new/old={ratio:.3f}"
 
 
 def test_benchmark_loop_triangles_speedup():
+    """The margin is thin (about 0.8 against 0.9), so compare best CPU times.
+
+    The median of wall-time pairs still reached 0.935 on a loaded machine.
+    Alternating the calls shares the load, ``thread_time`` leaves out the
+    wait for a core and the minimum drops the slowed samples.
+    """
     rng = random.Random(59_200)
     points = [(rng.uniform(-10, 10), rng.uniform(-10, 10), rng.uniform(-10, 10)) for _ in range(400)]
     idxs = list(range(400))
-    old = _best_time(lambda: ref_loop_triangles(0x42, idxs, points), 40)
-    new = _best_time(lambda: _loop_triangles(0x42, idxs, points), 40)
-    assert new < old * 0.9, f"_loop_triangles not faster: old={old:.6f}s new={new:.6f}s"
+    clock = time.perf_counter if sys.platform == "win32" else time.thread_time
+    best_old = best_new = math.inf
+    # One window of 201 pairs lasts some 50 ms, all of which a busy host can
+    # slow. Later windows only lower the two minima; the limit stays the same.
+    for attempt in range(10):
+        if attempt:
+            time.sleep(0.2)
+        for _ in range(201):
+            start = clock()
+            ref_loop_triangles(0x42, idxs, points)
+            best_old = min(best_old, clock() - start)
+            start = clock()
+            _loop_triangles(0x42, idxs, points)
+            best_new = min(best_new, clock() - start)
+        if best_new / best_old < 0.9:
+            break
+    ratio = best_new / best_old
+    assert ratio < 0.9, f"_loop_triangles not faster: new/old={ratio:.3f}"
 
 
 # ---------------------------------------------------------------------------

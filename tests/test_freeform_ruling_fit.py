@@ -237,7 +237,10 @@ def test_analyze_freeform_group_accepts_a_blend_band():
     """End-to-end: the strip chart participates in the public entry point."""
 
     vertices, triangles = _grid_mesh(_canal, 12, 190)
-    attempt = analyze_freeform_group(vertices, _group(triangles))
+    # Not a speed check: the default wall-clock budget can run out under load.
+    attempt = analyze_freeform_group(
+        vertices, _group(triangles), time_budget_s=600.0
+    )
     assert attempt.surface is not None, attempt.refusal
     assert attempt.max_mm <= TOL_MM * TARGET_RATIO
 
@@ -325,7 +328,11 @@ def test_noisy_out_of_tolerance_patch_is_refused_fail_closed():
         return (base[0], base[1], base[2] + bump)
 
     vertices, triangles = _grid_mesh(noisy, 45, 45)
-    attempt = analyze_freeform_group(vertices, _group(triangles))
+    # This checks why the patch is refused, not how fast: under load the
+    # default wall-clock budget ran out first ("over-budget", #1660).
+    attempt = analyze_freeform_group(
+        vertices, _group(triangles), time_budget_s=600.0
+    )
     assert attempt.surface is None
     assert attempt.refusal in {"residual", "fold", "sharp-crease"}
 

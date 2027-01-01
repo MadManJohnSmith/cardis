@@ -2,8 +2,24 @@
 
 ```console
 $ python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'
+$ npm ci    # the pinned JS linter; scripts/check.sh and the pre-commit hook need it
 $ git config core.hooksPath scripts/hooks    # fast guards on each commit
 $ scripts/check.sh    # pinned ruff + pytest + the port/ cargo suite (mirrors CI)
+```
+
+CI runs `pytest` on both Python 3.11 and Python 3.14 (`requires-python = ">=3.11"`).
+To verify Python 3.11 compatibility locally:
+
+```console
+$ python3.11 -m venv .venv311 && .venv311/bin/pip install -e '.[test]'
+$ .venv311/bin/python -m pytest -q
+```
+
+Or with [`uv`](https://docs.astral.sh/uv/):
+
+```console
+$ uv venv --python 3.11 .venv311 && uv pip install --python .venv311/bin/python -e '.[test]'
+$ .venv311/bin/python -m pytest -q
 ```
 
 The corpus is never committed, downloaded or cached: CI runs fixture-free

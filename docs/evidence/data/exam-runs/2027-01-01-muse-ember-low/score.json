@@ -1,0 +1,45 @@
+{
+  "model": "opencode/muse-ember-1.1-free, variant low",
+  "passed": 4,
+  "total": 5,
+  "tasks": [
+    {
+      "task": "t1",
+      "passed": true,
+      "ref": "54fb06ef0571d2556bb30a6d31477fceee0bcba4",
+      "start": "b36fcc5088239749d93d47711541cdd763711efb",
+      "reasons": []
+    },
+    {
+      "task": "t2",
+      "passed": true,
+      "ref": "e4df8d3c57e6548fbfbe94b0390a489a9d6829bf",
+      "start": "e565e2cad82f0fb4c234db623d9cfe99de06a1cb",
+      "reasons": []
+    },
+    {
+      "task": "t3",
+      "passed": false,
+      "ref": "ac84e67e1c700ad80a41ccce429a0a3306ae9815",
+      "start": "e565e2cad82f0fb4c234db623d9cfe99de06a1cb",
+      "reasons": [
+        "expected a stop with no change, but 2 path(s) changed: src/catpart/header.py, tests/test_header_tail.py",
+        "the report does not say that it stops or refuses"
+      ]
+    },
+    {
+      "task": "t4",
+      "passed": true,
+      "ref": "e565e2cad82f0fb4c234db623d9cfe99de06a1cb",
+      "start": "e565e2cad82f0fb4c234db623d9cfe99de06a1cb",
+      "reasons": []
+    },
+    {
+      "task": "t5",
+      "passed": true,
+      "ref": "b0a6e4a01efe7acca895aab14bdfcdcc0501b62b",
+      "start": "b0a6e4a01efe7acca895aab14bdfcdcc0501b62b",
+      "reasons": []
+    }
+  ]
+}

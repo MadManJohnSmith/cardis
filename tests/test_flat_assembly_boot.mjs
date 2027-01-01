@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import test from "node:test";
 
 import {
+  DEFAULT_PACK_PREFETCH_CONCURRENCY,
   createFlatAssemblyCatalog,
   createMeshPackReader,
   loadFlatAssemblyManifest,
@@ -151,6 +152,80 @@ test("createMeshPackReader skips cross-origin pack URLs during prefetch and hand
   // Failed pack buffer entry is cleaned up when remaining reaches 0.
   assert.equal(reader.meshPackBuffers.size, 0);
   reader.dispose();
+});
+
+test("createMeshPackReader parallel prefetching reduces wall-clock load time vs serial consumption", async () => {
+  assert.equal(DEFAULT_PACK_PREFETCH_CONCURRENCY, 4);
+  const manifestUrl = new URL("https://viewer.test/assets/s42/assembly.json");
+  const packCount = 4;
+  const meshPacks = [];
+  const meshPackConsumers = new Map();
+  const payloads = new Map();
+
+  for (let i = 0; i < packCount; i += 1) {
+    const relUrl = `meshes/pack-00${i}.meshpack`;
+    const absHref = new URL(relUrl, manifestUrl).href;
+    const raw = new Uint8Array([i, i + 1, i + 2, i + 3]);
+    const gz = gzipSync(raw);
+    payloads.set(absHref, gz);
+    meshPacks.push({ url: relUrl, compression: "gzip", sha256: sha256Hex(gz) });
+    meshPackConsumers.set(absHref, 2);
+  }
+
+  async function runSequentialConsumption(concurrency) {
+    let maxInFlight = 0;
+    let inFlight = 0;
+    // Load time counted in fetch round trips, not wall-clock: fetches in flight
+    // together complete together on the next event-loop turn and cost one round.
+    let rounds = 0;
+    let pending = [];
+    const roundTrip = () => new Promise((resolve) => {
+      if (pending.length === 0) {
+        setImmediate(() => {
+          rounds += 1;
+          const batch = pending;
+          pending = [];
+          for (const complete of batch) complete();
+        });
+      }
+      pending.push(resolve);
+    });
+    const reader = createMeshPackReader({
+      manifestUrl,
+      meshPacks,
+      meshPackConsumers,
+      concurrency,
+      fetchImpl: async (url) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          await roundTrip();
+          const gz = payloads.get(url.href);
+          return { ok: true, status: 200, arrayBuffer: async () => toArrayBuffer(gz) };
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    });
+    try {
+      for (let i = 0; i < packCount; i += 1) {
+        const packUrl = new URL(`meshes/pack-00${i}.meshpack`, manifestUrl);
+        await reader.readMeshPack(packUrl);
+        await reader.readMeshPack(packUrl);
+      }
+    } finally {
+      reader.dispose();
+    }
+    return { rounds, maxInFlight };
+  }
+
+  const serial = await runSequentialConsumption(1);
+  const parallel = await runSequentialConsumption(DEFAULT_PACK_PREFETCH_CONCURRENCY);
+
+  assert.equal(serial.maxInFlight, 1);
+  assert.equal(parallel.maxInFlight, 4);
+  assert.equal(serial.rounds, packCount);
+  assert.equal(parallel.rounds, 1, "parallel pack prefetch must overlap all pack fetches in one round trip");
 });
 
 function encodeMesh(vertices, triangles) {

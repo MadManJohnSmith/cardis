@@ -9,7 +9,7 @@ summary is printed.
 
 from __future__ import annotations
 
-import json
+import argparse
 import sys
 from pathlib import Path
 
@@ -18,6 +18,7 @@ from catpart._cli_contract import (
     InputValidationError,
     build_parser,
     emit_error,
+    quiet_broken_pipe,
 )
 from catpart.assembly.graph import (
     DEFAULT_MAX_DEPTH,
@@ -27,6 +28,22 @@ from catpart.assembly.graph import (
 )
 
 
+def _non_negative_int(value: str) -> int:
+    """Argparse type validator for non-negative integers (>= 0)."""
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"invalid non-negative integer value: {value!r}"
+        ) from exc
+    if parsed < 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a non-negative integer (>= 0), got {parsed}"
+        )
+    return parsed
+
+
+@quiet_broken_pipe
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     parser = build_parser(
         "python -m catpart.assembly",
@@ -48,13 +65,25 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         help="do not decode part meshes (structure only: no part bbox)",
     )
     parser.add_argument(
-        "--max-depth", type=int, default=DEFAULT_MAX_DEPTH,
-        help=f"product-tree depth bound (default: {DEFAULT_MAX_DEPTH})",
+        "--max-depth", type=_non_negative_int, default=DEFAULT_MAX_DEPTH,
+        help=f"product-tree depth bound, >= 0 (default: {DEFAULT_MAX_DEPTH})",
+    )
+    parser.add_argument(
+        "--resolution",
+        choices=("normalised", "exact", "identity"),
+        default="normalised",
+        help=(
+            "child file resolution mode: normalised (default), exact, or "
+            "identity (matches internal CATIA document names/part numbers)"
+        ),
     )
     args = parser.parse_args(argv)
     try:
         graph = build_assembly_graph(
-            args.file, resolve_parts=not args.no_parts, max_depth=args.max_depth
+            args.file,
+            resolve_parts=not args.no_parts,
+            max_depth=args.max_depth,
+            resolution=args.resolution,
         )
     except InputValidationError as exc:
         emit_error(
@@ -101,8 +130,19 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         f"instances {summary['instance_total']}"
     )
     print(f"  constraints {summary['constraints']} cycles {summary['cycles']}")
-    if summary["unresolved"]:
-        print("  unresolved " + json.dumps(summary["unresolved"], sort_keys=True))
+    unresolved = summary["unresolved"]
+    if unresolved:
+        counts = ", ".join(
+            f"{count} {kind}" for kind, count in sorted(unresolved.items())
+        )
+        print(f"  unresolved {counts}")
+        if "missing-file" in unresolved and args.resolution != "identity":
+            print(
+                "  hint: rerun with --resolution identity to match renamed files, "
+                "or pass --json to inspect unresolved records"
+            )
+        else:
+            print("  hint: pass --json to inspect unresolved records")
     else:
         print("  unresolved none")
     return 0

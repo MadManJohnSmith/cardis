@@ -30,6 +30,7 @@ from catpart.brep.surface_fit import (
     fit_sphere_group,
     fit_torus_group,
 )
+from catpart.geometry.surface import DecodedBSplineSurface
 
 Point = tuple[float, float, float]
 Triangle = tuple[int, int, int]
@@ -46,7 +47,7 @@ def _group(triangles: list[Triangle], face_id: int = 0) -> FaceGroup:
 
 @pytest.fixture(autouse=True)
 def _empty_caches():
-    """Every test starts and ends with the one-entry caches empty."""
+    """Every test starts and ends with the surface-fit caches empty."""
 
     for name in (
         "_GROUP_TRIANGLES_CACHE",
@@ -54,6 +55,7 @@ def _empty_caches():
         "_PLANE_GEOMETRY_CACHE",
     ):
         setattr(surface_fit, name, None)
+    surface_fit._bspline_grid_cache.clear()
     yield
     for name in (
         "_GROUP_TRIANGLES_CACHE",
@@ -61,6 +63,7 @@ def _empty_caches():
         "_PLANE_GEOMETRY_CACHE",
     ):
         setattr(surface_fit, name, None)
+    surface_fit._bspline_grid_cache.clear()
 
 
 # ---------------------------------------------------------------- meshes
@@ -468,3 +471,258 @@ def test_warm_cache_is_bit_exact(build) -> None:
     assert surface_fit._GROUP_TRIANGLES_CACHE is cached[0]
     assert surface_fit._UNIQUE_POINTS_CACHE is cached[1]
     assert surface_fit._PLANE_GEOMETRY_CACHE is cached[2]
+
+
+# ------------------------------------------- decoded B-spline grid cache
+
+
+def _decoded_bspline_surface(
+    *,
+    rational: bool = False,
+    z_shift: float = 0.0,
+    zero_weights: bool = False,
+) -> DecodedBSplineSurface:
+    nu, nv = 6, 6
+    poles = tuple(
+        tuple(
+            (
+                10.0 * i / (nu - 1),
+                8.0 * j / (nv - 1),
+                z_shift
+                + 1.5
+                * math.sin(math.pi * i / (nu - 1))
+                * math.sin(math.pi * j / (nv - 1))
+                + 0.25 * math.cos(2.0 * math.pi * i / (nu - 1)),
+            )
+            for j in range(nv)
+        )
+        for i in range(nu)
+    )
+    weights: tuple[tuple[float, ...], ...] | None = None
+    if zero_weights:
+        weights = tuple(tuple(0.0 for _ in range(nv)) for _ in range(nu))
+    elif rational:
+        weights = tuple(
+            tuple(1.0 + 0.1 * ((i + j) % 3) for j in range(nv))
+            for i in range(nu)
+        )
+    xs = [p[0] for row in poles for p in row]
+    ys = [p[1] for row in poles for p in row]
+    zs = [p[2] for row in poles for p in row]
+    return DecodedBSplineSurface(
+        u_degree=3,
+        v_degree=3,
+        control_points=poles,
+        u_knots=(0.0, 0.35, 0.7, 1.0),
+        v_knots=(0.0, 0.4, 0.75, 1.0),
+        u_multiplicities=(4, 1, 1, 4),
+        v_multiplicities=(4, 1, 1, 4),
+        weights=weights,
+        bbox=(min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)),
+        source_family="test",
+        source_offset=0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("rational", "coarse_grid"),
+    [(False, 8), (False, 24), (True, 8), (True, 24)],
+    ids=["nonrational-8", "nonrational-24", "rational-8", "rational-24"],
+)
+def test_grid_samples_separable_parity(rational: bool, coarse_grid: int) -> None:
+    surface = _decoded_bspline_surface(rational=rational)
+    view = surface_fit._DecodedView(surface)
+
+    u0, u1 = view.u_domain
+    v0, v1 = view.v_domain
+    span_u = max(u1 - u0, 1e-30)
+    span_v = max(v1 - v0, 1e-30)
+    expected = tuple(
+        (
+            u0 + span_u * i / (coarse_grid - 1),
+            v0 + span_v * j / (coarse_grid - 1),
+            surface_fit._dense_evaluate(
+                view,
+                u0 + span_u * i / (coarse_grid - 1),
+                v0 + span_v * j / (coarse_grid - 1),
+            ),
+        )
+        for i in range(coarse_grid)
+        for j in range(coarse_grid)
+    )
+
+    actual = surface_fit._grid_samples(view, coarse_grid, surface_fit._dense_evaluate)
+    assert isinstance(actual, tuple)
+    assert actual == expected
+
+
+def test_grid_samples_zero_weight_sum_raises_without_caching() -> None:
+    surface = _decoded_bspline_surface(zero_weights=True)
+    view = surface_fit._DecodedView(surface)
+
+    with pytest.raises(ZeroDivisionError):
+        surface_fit._grid_samples(view, 8, surface_fit._dense_evaluate)
+    assert len(surface_fit._bspline_grid_cache) == 0
+
+
+def test_grid_samples_cache_hits_across_fresh_decoded_views(monkeypatch) -> None:
+    surface = _decoded_bspline_surface(rational=True)
+    view_a = surface_fit._DecodedView(surface)
+    view_b = surface_fit._DecodedView(surface)
+
+    first = surface_fit._grid_samples(view_a, 8, surface_fit._dense_evaluate)
+    assert len(surface_fit._bspline_grid_cache) == 1
+
+    def fail_basis(*_args, **_kwargs):
+        raise AssertionError("cache hit must not recompute basis values")
+
+    monkeypatch.setattr(surface_fit, "_local_basis", fail_basis)
+    second = surface_fit._grid_samples(view_b, 8, surface_fit._dense_evaluate)
+    third = surface_fit._grid_samples(surface, 8, surface_fit._dense_evaluate)
+    assert second is first
+    assert third is first
+
+    # Built-in _decoded_evaluate is cached under its own evaluator key.
+    shipped_a = surface_fit._grid_samples(view_a, 8, surface_fit._decoded_evaluate)
+    shipped_b = surface_fit._grid_samples(view_b, 8, surface_fit._decoded_evaluate)
+    assert shipped_b is shipped_a
+    assert len(surface_fit._bspline_grid_cache) == 2
+
+
+def test_grid_samples_bypasses_cache_for_mutable_and_custom_evaluators() -> None:
+    surface = _decoded_bspline_surface()
+
+    class _MutableSurface:
+        def __init__(self, base: DecodedBSplineSurface) -> None:
+            self.u_degree = base.u_degree
+            self.v_degree = base.v_degree
+            self.control_points = [list(row) for row in base.control_points]
+            self.weights = base.weights
+            self.u_multiplicities = base.u_multiplicities
+            self.v_multiplicities = base.v_multiplicities
+            self.u_knots = base.u_knots
+            self.v_knots = base.v_knots
+            self.u_knot_vector = base.u_knot_vector
+            self.v_knot_vector = base.v_knot_vector
+            self.u_domain = base.u_domain
+            self.v_domain = base.v_domain
+
+    mutable = _MutableSurface(surface)
+    before = surface_fit._grid_samples(mutable, 4, surface_fit._dense_evaluate)
+    assert len(surface_fit._bspline_grid_cache) == 0
+
+    px, py, pz = mutable.control_points[0][0]
+    mutable.control_points[0][0] = (px, py, pz + 5.0)
+    after = surface_fit._grid_samples(mutable, 4, surface_fit._dense_evaluate)
+    assert len(surface_fit._bspline_grid_cache) == 0
+    assert after[0][2][2] != before[0][2][2]
+
+    # Mutable domain also bypasses cache without raising TypeError.
+    mutable_domain = _MutableSurface(surface)
+    mutable_domain.control_points = surface.control_points
+    mutable_domain.u_domain = list(surface.u_domain)
+    surface_fit._grid_samples(mutable_domain, 4, surface_fit._dense_evaluate)
+    assert len(surface_fit._bspline_grid_cache) == 0
+
+    # Custom evaluator bypasses cache and runs on every call.
+    view = surface_fit._DecodedView(surface)
+    calls = 0
+
+    def custom_eval(decoded, u: float, v: float) -> Point:
+        nonlocal calls
+        calls += 1
+        return surface_fit._dense_evaluate(decoded, u, v)
+
+    first = surface_fit._grid_samples(view, 4, custom_eval)
+    second = surface_fit._grid_samples(view, 4, custom_eval)
+    assert first == second
+    assert calls == 32
+    assert len(surface_fit._bspline_grid_cache) == 0
+
+
+def test_grid_samples_cache_bounded_eviction() -> None:
+    limit = surface_fit._BSPLINE_GRID_CACHE_SIZE
+    for index in range(limit):
+        surface = _decoded_bspline_surface(z_shift=0.01 * index)
+        surface_fit._grid_samples(
+            surface_fit._DecodedView(surface), 4, surface_fit._dense_evaluate
+        )
+    assert len(surface_fit._bspline_grid_cache) == limit
+
+    extra = _decoded_bspline_surface(z_shift=0.01 * limit)
+    surface_fit._grid_samples(
+        surface_fit._DecodedView(extra), 4, surface_fit._dense_evaluate
+    )
+    assert len(surface_fit._bspline_grid_cache) == 1
+
+
+def test_dense_decoded_match_reuses_grid_and_probe_projections(monkeypatch) -> None:
+    surface = _decoded_bspline_surface(rational=True)
+    view = surface_fit._DecodedView(surface)
+    u0, u1 = view.u_domain
+    v0, v1 = view.v_domain
+    points = [
+        surface_fit._decoded_evaluate(
+            view,
+            u0 + (u1 - u0) * (i + 0.5) / 10,
+            v0 + (v1 - v0) * (j + 0.5) / 10,
+        )
+        for i in range(10)
+        for j in range(10)
+    ]
+    assert len(points) == 100
+    assert len(points) > surface_fit.BSPLINE_DENSE_SUBSET_POINTS
+
+    # Reference: uncached full projection of all points in original order.
+    ref_projected = surface_fit._project_decoded_points(
+        view,
+        points,
+        coarse_grid=surface_fit.BSPLINE_DENSE_GRID,
+        max_iterations=surface_fit.BSPLINE_DENSE_MAX_ITERATIONS,
+        evaluate=surface_fit._dense_evaluate,
+    )
+    assert ref_projected is not None
+    _, ref_positions = ref_projected
+    ref_verified = surface_fit._verify_decoded_positions(
+        view, ref_positions, surface_fit.TOL_MM
+    )
+    assert ref_verified is not None
+    expected = (ref_verified[0], ref_verified[1], ref_positions)
+
+    surface_fit._bspline_grid_cache.clear()
+    grid_calls = 0
+    project_calls = 0
+    real_grid_samples = surface_fit._grid_samples
+    real_bspline_project = surface_fit._bspline_project
+
+    def counting_grid_samples(*args, **kwargs):
+        nonlocal grid_calls
+        grid_calls += 1
+        return real_grid_samples(*args, **kwargs)
+
+    def counting_bspline_project(*args, **kwargs):
+        nonlocal project_calls
+        project_calls += 1
+        return real_bspline_project(*args, **kwargs)
+
+    monkeypatch.setattr(surface_fit, "_grid_samples", counting_grid_samples)
+    monkeypatch.setattr(surface_fit, "_bspline_project", counting_bspline_project)
+
+    result = surface_fit._dense_decoded_match(view, points, surface_fit.TOL_MM)
+    assert result == expected
+    assert list(result[2].keys()) == points
+    assert grid_calls == 1
+    assert project_calls == len(points)
+
+    # Perturbing one non-probe vertex off the surface must still reject with 1 grid call.
+    subset = set(
+        surface_fit._representative_subset(points, surface_fit.BSPLINE_DENSE_SUBSET_POINTS)
+    )
+    non_probe_idx = next(i for i, pt in enumerate(points) if pt not in subset)
+    perturbed = list(points)
+    px, py, pz = perturbed[non_probe_idx]
+    perturbed[non_probe_idx] = (px, py, pz + 0.05)
+
+    grid_calls = 0
+    assert surface_fit._dense_decoded_match(view, perturbed, surface_fit.TOL_MM) is None
+    assert grid_calls == 1

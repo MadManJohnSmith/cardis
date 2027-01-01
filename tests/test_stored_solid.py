@@ -590,3 +590,75 @@ def test_any_error_in_the_store_is_a_refusal_but_not_the_time_limit(monkeypatch)
     monkeypatch.setattr(ss, "_shown_bodies", fails(TimeoutError()))
     with pytest.raises(TimeoutError):
         write(HalfBar())
+
+
+def flat_edge(record_id: int, centre, radius: float, from_angle: float, to_angle: float) -> ss.Edge:
+    """An arc of the plane z=0 that starts at vertex 1 and ends at its own vertex."""
+    surface = ss.Surface(
+        ss.PLANE,
+        lambda u, v: (u, v, 0.0),
+        ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    )
+    form = ss.Form(
+        ss.ARC_FORM,
+        0,
+        lambda t: (centre[0] + radius * math.cos(t), centre[1] + radius * math.sin(t)),
+        (),
+        (*centre, radius),
+    )
+    return ss.Edge(record_id, 1, 1 + record_id, form, surface, from_angle, to_angle)
+
+
+def placed(*edges: ss.Edge):
+    class Store:
+        def edge(self, edge_id: int) -> ss.Edge:
+            return edges[edge_id - 1]
+
+    writer = ss._Writer(Store(), "corner")
+    writer.place_vertices({edge.record_id for edge in edges}, [])
+    return writer.points[1, 0]
+
+
+def test_the_vertex_of_two_arcs_that_cross_at_a_slant_is_on_both() -> None:
+    # Both arcs start at the origin, 30 degrees apart; the stored start
+    # parameters are rounded, so each start is a little along its own arc.
+    slant = math.radians(30.0)
+    other = (9.0 * math.cos(math.pi + slant), 9.0 * math.sin(math.pi + slant))
+    first = flat_edge(1, (-40.0, 0.0), 40.0, 4e-7 / 40.0, 0.5)
+    second = flat_edge(2, other, 9.0, slant + 3e-6 / 9.0, slant + 0.5)
+    vertex = placed(first, second)
+    assert math.dist(vertex, (0.0, 0.0, 0.0)) < 1e-9
+
+
+def test_the_vertex_of_two_arcs_that_touch_stays_in_the_middle_of_their_ends() -> None:
+    first = flat_edge(1, (-40.0, 0.0), 40.0, 4e-7 / 40.0, 0.5)
+    second = flat_edge(2, (-9.0, 0.0), 9.0, 3e-6 / 9.0, 0.5)
+    middle = tuple((a + b) / 2.0 for a, b in zip(first.ends[0], second.ends[0]))
+    assert placed(first, second) == pytest.approx(middle, abs=1e-12)
+
+
+def straight_side(record_id: int, end_x: float, curved: bool = False) -> ss.Edge:
+    """A side of the plane z=0 from (0, 0) to (end_x, 1), between vertices 1 and 2."""
+    surface = ss.Surface(
+        ss.PLANE,
+        lambda u, v: (u, v, 0.0),
+        ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    )
+    kind = ss.SPLINE_FORM if curved else ss.LINE_FORM
+    bow = 0.1 if curved else 0.0
+    form = ss.Form(kind, 0, lambda t: (end_x * t + bow * t * (1.0 - t), t), ())
+    return ss.Edge(record_id, 1, 2, form, surface, 0.0, 1.0)
+
+
+def test_a_sliver_that_comes_to_a_point_keeps_two_sides() -> None:
+    # Both sides leave (0, 0); their other ends are 1.05 micrometres apart.
+    first, second = straight_side(1, 0.0), straight_side(2, 1.05e-3)
+
+    ((vertex, one, other),) = ss._thin(first, second)
+
+    assert vertex == 2
+    assert math.dist(one, other) == pytest.approx(1.05e-3)
+
+
+def test_two_curves_with_one_end_shared_keep_their_two_vertices() -> None:
+    assert ss._thin(straight_side(1, 0.0, True), straight_side(2, 1.05e-3, True)) == []

@@ -78,7 +78,7 @@ import math
 import re
 import struct
 from array import array
-from itertools import accumulate
+from itertools import accumulate, pairwise
 
 from catpart.geometry import facets, grid, pool, store
 from catpart.geometry.errors import ExportError
@@ -568,7 +568,7 @@ def _bagrep_color_like(data, start: int, count: int) -> bool:
     if largest - smallest < 1e-3 or equal:
         return True
     if smallest >= 0.0 and largest < 1.0:
-        steps = [right - left for left, right in zip(values, values[1:])]
+        steps = [right - left for left, right in pairwise(values)]
         if all(step >= 0.0 for step in steps) or all(
             step <= 0.0 for step in steps
         ):
@@ -671,6 +671,19 @@ def _exponent_table_like(data, start: int, triples: int) -> bool:
     return max(mantissas) / min(mantissas) <= 1.0 + 1e-3
 
 
+def _f32_run_triple_ok(data, offset: int) -> bool:
+    """Whether the 12-byte f32le triple at ``offset`` sits in the run envelope."""
+    x, y, z = struct.unpack_from("<3f", data, offset)
+    return (
+        math.isfinite(x)
+        and math.isfinite(y)
+        and math.isfinite(z)
+        and F32_RUN_FLOOR < abs(x) < F32_RUN_CEIL
+        and F32_RUN_FLOOR < abs(y) < F32_RUN_CEIL
+        and F32_RUN_FLOOR < abs(z) < F32_RUN_CEIL
+    )
+
+
 def _f32_point_runs(data, lo: int, hi: int) -> list[tuple[int, int]]:
     """Framed 12-byte-stride f32 point runs in ``[lo, hi)`` as (start, triples).
 
@@ -680,43 +693,37 @@ def _f32_point_runs(data, lo: int, hi: int) -> list[tuple[int, int]]:
     (:func:`_framed_run`) and when it is not an exponent table
     (:func:`_exponent_table_like`) -- the audit's two false positives.
     """
-    size = hi - lo
-    if size < 12:
+    min_start = max(lo, 4)
+    if hi < min_start + 12 * F32_RUN_MIN_TRIPLES:
         return []
-    ok = bytearray(size - 11)
-    for offset in range(size - 11):
-        x, y, z = struct.unpack_from("<3f", data, lo + offset)
-        ok[offset] = (
-            1
-            if (
-                math.isfinite(x)
-                and math.isfinite(y)
-                and math.isfinite(z)
-                and F32_RUN_FLOOR < abs(x) < F32_RUN_CEIL
-                and F32_RUN_FLOOR < abs(y) < F32_RUN_CEIL
-                and F32_RUN_FLOOR < abs(z) < F32_RUN_CEIL
-            )
-            else 0
-        )
     runs: list[tuple[int, int]] = []
-    offset = 0
-    while offset < len(ok):
-        if ok[offset] and (offset < 12 or not ok[offset - 12]):
+    search_pos = min_start - 4
+    search_end = hi - 12 * F32_RUN_MIN_TRIPLES - 2
+    last_triple_start = hi - 12
+    while search_pos < search_end:
+        tag_pos = data.find(F32_RUN_TAG, search_pos, search_end)
+        if tag_pos < 0:
+            break
+        start = tag_pos + 4
+        if (
+            data[start - 1] == 0x01
+            and data[start - 2] >= F32_RUN_MIN_TRIPLES
+            and (start - lo < 12 or not _f32_run_triple_ok(data, start - 12))
+        ):
             length = 0
-            cursor = offset
-            offset += 1  # a refused run must not hide one that starts inside it
-            while cursor < len(ok) and ok[cursor]:
+            cursor = start
+            while cursor <= last_triple_start and _f32_run_triple_ok(data, cursor):
                 length += 1
                 cursor += 12
             if length >= F32_RUN_MIN_TRIPLES:
-                framed = _framed_run(data, lo + offset - 1, length)
+                framed = _framed_run(data, start, length)
                 if framed is not None and not _exponent_table_like(
                     data, framed[0], framed[1]
                 ):
                     runs.append(framed)
-                    offset = cursor
-        else:
-            offset += 1
+                    search_pos = cursor - 4
+                    continue
+        search_pos = tag_pos + 1
     return runs
 
 

@@ -77,17 +77,24 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
-import importlib.util
 import json
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from _viewer_harness import (  # noqa: E402
+    StaticServer as _BaseStaticServer,
+    load_fixtures_gen,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SITE = REPO_ROOT / "site"
@@ -165,17 +172,6 @@ class RunError(Exception):
     """An operator-facing failure: the run aborts loudly (no partial
     population rate is possible — the CSV/note are written only by the
     two modes' own completion paths)."""
-
-
-def load_fixtures_gen():
-    """``tests/fixtures_gen.py`` by file path — the fidelity_run.py
-    convention (the one repo import, in-process fixture generation)."""
-    path = REPO_ROOT / "tests" / "fixtures_gen.py"
-    spec = importlib.util.spec_from_file_location("repro_fixtures_gen", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def sha256_file(path: Path) -> str:
@@ -416,46 +412,12 @@ def margin_verdict(rate: float, published: float, margin: float) -> bool:
 # ---------------------------------------------------------------------------
 
 
-class StaticServer:
+class StaticServer(_BaseStaticServer):
     """``python3 -m http.server`` over site/ — GET-only static files,
     the read-only serving the spec names. The corpus files never pass
     through it (they cross via the file input)."""
 
-    def __init__(self, port: int):
-        self.proc = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "http.server",
-                str(port),
-                "--bind",
-                "127.0.0.1",
-                "--directory",
-                str(SITE),
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        self.base = f"http://127.0.0.1:{port}"
-        self.command = (
-            f"python3 -m http.server {port} --bind 127.0.0.1 "
-            f"--directory {SITE} (read-only static)"
-        )
-
-    def wait_ready(self, timeout: float = 10.0) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                with urllib.request.urlopen(f"{self.base}/index.html", timeout=1) as resp:
-                    if resp.status == 200:
-                        return
-            except OSError:
-                time.sleep(0.1)
-        raise RunError("the static server never became ready")
-
-    def stop(self) -> None:
-        self.proc.terminate()
-        self.proc.wait(timeout=5)
+    ready_error = RunError
 
 
 class Driver:
