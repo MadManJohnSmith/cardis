@@ -4412,6 +4412,7 @@ fn triangulate_loops(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
             &hole_polygons,
             &hole_ids,
             &hole_points,
+            BridgeObstacleMode::Midpoint,
         ) else {
             return triangulate_loops_visible(&polygons);
         };
@@ -4502,13 +4503,14 @@ fn triangulate_loops_visible(polygons: &[Polygon]) -> Option<Vec<[Key; 3]>> {
             hole_points.reverse();
         }
         let other_holes: Vec<Vec<V2>> = remaining.iter().map(|hole| hole.1.clone()).collect();
-        let (ids, points) = bridge_hole_visible(
+        let (ids, points) = bridge_hole(
             &merged_ids,
             &merged_points,
             &outer_points,
             &other_holes,
             &hole_ids,
             &hole_points,
+            BridgeObstacleMode::Visible,
         )?;
         merged_ids = ids;
         merged_points = points;
@@ -4529,14 +4531,24 @@ fn rightmost_vertex(points: &[V2]) -> usize {
     best
 }
 
-/// Bridge one hole at its rightmost vertex to a mutually visible vertex.
-fn bridge_hole_visible(
+/// How `bridge_hole` checks a candidate bridge segment against other holes.
+#[derive(Clone, Copy)]
+enum BridgeObstacleMode {
+    /// Reject bridges whose midpoint falls inside any polygon in `obstacle_holes`.
+    Midpoint,
+    /// Reject bridges that cross an edge or touch a vertex of any polygon in `obstacle_holes`.
+    Visible,
+}
+
+/// Splice one clockwise hole into the merged polygon by a bridge.
+fn bridge_hole(
     merged_ids: &[Key],
     merged_points: &[V2],
     outer_points: &[V2],
-    remaining_holes: &[Vec<V2>],
+    obstacle_holes: &[Vec<V2>],
     hole_ids: &[Key],
     hole_points: &[V2],
+    obstacle_mode: BridgeObstacleMode,
 ) -> Option<(Vec<Key>, Vec<V2>)> {
     let hole_start = rightmost_vertex(hole_points);
     let hole_point = hole_points[hole_start];
@@ -4544,11 +4556,12 @@ fn bridge_hole_visible(
     rotated_ids.rotate_left(hole_start);
     let mut rotated_points = hole_points.to_vec();
     rotated_points.rotate_left(hole_start);
+    let distances: Vec<f64> = merged_points
+        .iter()
+        .map(|point| py_dist2(point, &hole_point))
+        .collect();
     let mut candidates: Vec<usize> = (0..merged_points.len()).collect();
-    candidates.sort_by(|a, b| {
-        py_dist2(&merged_points[*a], &hole_point)
-            .total_cmp(&py_dist2(&merged_points[*b], &hole_point))
-    });
+    candidates.sort_by(|a, b| distances[*a].total_cmp(&distances[*b]));
     for bridge_index in candidates {
         let bridge_point = merged_points[bridge_index];
         if bridge_point == hole_point {
@@ -4567,87 +4580,28 @@ fn bridge_hole_visible(
         if segment_blocked(&hole_point, &bridge_point, hole_points, hole_start) {
             continue;
         }
-        let mut blocked = false;
-        for hole in remaining_holes {
-            let crossing = (0..hole.len()).any(|index| {
-                segments_cross(
-                    &hole_point,
-                    &bridge_point,
-                    &hole[index],
-                    &hole[(index + 1) % hole.len()],
-                )
-            });
-            let touching = hole.iter().any(|point| {
-                *point != hole_point
-                    && *point != bridge_point
-                    && point_on_segment(point, &hole_point, &bridge_point)
-            });
-            if crossing || touching {
-                blocked = true;
-                break;
-            }
-        }
+        let blocked = match obstacle_mode {
+            BridgeObstacleMode::Midpoint => obstacle_holes
+                .iter()
+                .any(|hole| point_in_polygon(&midpoint, hole)),
+            BridgeObstacleMode::Visible => obstacle_holes.iter().any(|hole| {
+                let crossing = (0..hole.len()).any(|index| {
+                    segments_cross(
+                        &hole_point,
+                        &bridge_point,
+                        &hole[index],
+                        &hole[(index + 1) % hole.len()],
+                    )
+                });
+                let touching = hole.iter().any(|point| {
+                    *point != hole_point
+                        && *point != bridge_point
+                        && point_on_segment(point, &hole_point, &bridge_point)
+                });
+                crossing || touching
+            }),
+        };
         if blocked {
-            continue;
-        }
-        let mut ids = merged_ids[..=bridge_index].to_vec();
-        ids.extend(rotated_ids.iter().copied());
-        ids.push(rotated_ids[0]);
-        ids.push(merged_ids[bridge_index]);
-        ids.extend(merged_ids[bridge_index + 1..].iter().copied());
-        let mut points = merged_points[..=bridge_index].to_vec();
-        points.extend(rotated_points.iter().copied());
-        points.push(hole_point);
-        points.push(bridge_point);
-        points.extend(merged_points[bridge_index + 1..].iter().copied());
-        return Some((ids, points));
-    }
-    None
-}
-
-/// Splice one clockwise hole into the merged polygon by a bridge.
-fn bridge_hole(
-    merged_ids: &[Key],
-    merged_points: &[V2],
-    outer_points: &[V2],
-    hole_polygons: &[Vec<V2>],
-    hole_ids: &[Key],
-    hole_points: &[V2],
-) -> Option<(Vec<Key>, Vec<V2>)> {
-    let hole_start = rightmost_vertex(hole_points);
-    let hole_point = hole_points[hole_start];
-    let mut rotated_ids = hole_ids.to_vec();
-    rotated_ids.rotate_left(hole_start);
-    let mut rotated_points = hole_points.to_vec();
-    rotated_points.rotate_left(hole_start);
-    let distances: Vec<f64> = merged_points
-        .iter()
-        .map(|point| py_dist2(point, &hole_point))
-        .collect();
-    let mut candidates: Vec<usize> = (0..merged_points.len()).collect();
-    candidates.sort_by(|a, b| distances[*a].total_cmp(&distances[*b]));
-    for bridge_index in candidates {
-        let bridge_point = merged_points[bridge_index];
-        if bridge_point[0] == hole_point[0] && bridge_point[1] == hole_point[1] {
-            continue;
-        }
-        let midpoint = [
-            (hole_point[0] + bridge_point[0]) / 2.0,
-            (hole_point[1] + bridge_point[1]) / 2.0,
-        ];
-        if !point_in_polygon(&midpoint, outer_points) {
-            continue;
-        }
-        if hole_polygons
-            .iter()
-            .any(|hole| point_in_polygon(&midpoint, hole))
-        {
-            continue;
-        }
-        if segment_blocked(&hole_point, &bridge_point, merged_points, bridge_index) {
-            continue;
-        }
-        if segment_blocked(&hole_point, &bridge_point, hole_points, hole_start) {
             continue;
         }
         let mut ids = merged_ids[..=bridge_index].to_vec();

@@ -34,6 +34,7 @@ import collections
 import dataclasses
 import math
 import struct
+from typing import Literal
 
 from catpart.geometry import grid, mesh
 
@@ -3944,6 +3945,7 @@ def _triangulate_loops(
             hole_polygons,
             hole_ids,
             hole_points,
+            "midpoint",
         )
         if merged is None:
             return _triangulate_loops_visible(ordered)
@@ -4002,19 +4004,59 @@ def _reproduces_area(
     )
 
 
-def _bridge_hole_visible(
+def _triangulate_loops_visible(
+    ordered: list[tuple[list[int], list[Vec2], float]],
+) -> list[tuple[int, int, int]] | None:
+    """Fallback: bridge the holes rightmost-first, then ear clip."""
+    outer_ids, outer_points, _ = ordered[0]
+    holes = ordered[1:]
+    if _signed_area(outer_points) < 0.0:
+        outer_ids = outer_ids[::-1]
+        outer_points = outer_points[::-1]
+    remaining = sorted(
+        holes,
+        key=lambda polygon: -max(point[0] for point in polygon[1]),
+    )
+    merged_ids = list(outer_ids)
+    merged_points = list(outer_points)
+    while remaining:
+        hole_ids, hole_points, _ = remaining.pop(0)
+        if _signed_area(hole_points) > 0.0:
+            hole_ids = hole_ids[::-1]
+            hole_points = hole_points[::-1]
+        merged = _bridge_hole(
+            merged_ids,
+            merged_points,
+            outer_points,
+            [points for _, points, _ in remaining],
+            hole_ids,
+            hole_points,
+            "visible",
+        )
+        if merged is None:
+            return None
+        merged_ids, merged_points = merged
+    triangles = _ear_clip(merged_points, merged_ids)
+    if triangles is None or not _reproduces_area(triangles, ordered):
+        return None
+    return triangles
+
+
+def _bridge_hole(
     merged_ids: list[int],
     merged_points: list[Vec2],
     outer_points: list[Vec2],
-    remaining_holes: list[list[Vec2]],
+    obstacle_holes: list[list[Vec2]],
     hole_ids: list[int],
     hole_points: list[Vec2],
+    obstacle_mode: Literal["midpoint", "visible"],
 ) -> tuple[list[int], list[Vec2]] | None:
-    """Bridge one hole at its rightmost vertex to a mutually visible vertex.
+    """Splice one clockwise hole into the merged polygon by a bridge.
 
-    Unlike :func:`_bridge_hole` the segment is tested against every hole not
-    merged yet, so a bridge never crosses a hole. Only used when the present
-    path returns no triangulation.
+    ``obstacle_mode`` selects how ``obstacle_holes`` are checked:
+    ``"midpoint"`` rejects bridges whose midpoint lies inside any obstacle
+    hole, while ``"visible"`` rejects bridges that cross an edge or touch a
+    vertex of any remaining hole.
     """
     hole_start = max(
         range(len(hole_points)),
@@ -4046,115 +4088,29 @@ def _bridge_hole_visible(
             continue
         if _segment_blocked(hole_point, bridge_point, hole_points, hole_start):
             continue
-        blocked = False
-        for hole in remaining_holes:
-            if any(
-                _segments_cross(
-                    hole_point,
-                    bridge_point,
-                    hole[index],
-                    hole[(index + 1) % len(hole)],
+        if obstacle_mode == "midpoint":
+            blocked = any(_point_in_polygon(midpoint, hole) for hole in obstacle_holes)
+        elif obstacle_mode == "visible":
+            blocked = any(
+                any(
+                    _segments_cross(
+                        hole_point,
+                        bridge_point,
+                        hole[index],
+                        hole[(index + 1) % len(hole)],
+                    )
+                    for index in range(len(hole))
                 )
-                for index in range(len(hole))
-            ) or any(
-                _point_on_segment(point, hole_point, bridge_point)
-                for point in hole
-                if point not in (hole_point, bridge_point)
-            ):
-                blocked = True
-                break
+                or any(
+                    _point_on_segment(point, hole_point, bridge_point)
+                    for point in hole
+                    if point not in (hole_point, bridge_point)
+                )
+                for hole in obstacle_holes
+            )
+        else:
+            raise ValueError(f"Unknown obstacle mode: {obstacle_mode!r}")
         if blocked:
-            continue
-        return (
-            merged_ids[: bridge_index + 1]
-            + rotated_ids
-            + [rotated_ids[0], merged_ids[bridge_index]]
-            + merged_ids[bridge_index + 1 :],
-            merged_points[: bridge_index + 1]
-            + rotated_points
-            + [hole_point, bridge_point]
-            + merged_points[bridge_index + 1 :],
-        )
-    return None
-
-
-def _triangulate_loops_visible(
-    ordered: list[tuple[list[int], list[Vec2], float]],
-) -> list[tuple[int, int, int]] | None:
-    """Fallback: bridge the holes rightmost-first, then ear clip."""
-    outer_ids, outer_points, _ = ordered[0]
-    holes = ordered[1:]
-    if _signed_area(outer_points) < 0.0:
-        outer_ids = outer_ids[::-1]
-        outer_points = outer_points[::-1]
-    remaining = sorted(
-        holes,
-        key=lambda polygon: -max(point[0] for point in polygon[1]),
-    )
-    merged_ids = list(outer_ids)
-    merged_points = list(outer_points)
-    while remaining:
-        hole_ids, hole_points, _ = remaining.pop(0)
-        if _signed_area(hole_points) > 0.0:
-            hole_ids = hole_ids[::-1]
-            hole_points = hole_points[::-1]
-        merged = _bridge_hole_visible(
-            merged_ids,
-            merged_points,
-            outer_points,
-            [points for _, points, _ in remaining],
-            hole_ids,
-            hole_points,
-        )
-        if merged is None:
-            return None
-        merged_ids, merged_points = merged
-    triangles = _ear_clip(merged_points, merged_ids)
-    if triangles is None or not _reproduces_area(triangles, ordered):
-        return None
-    return triangles
-
-
-def _bridge_hole(
-    merged_ids: list[int],
-    merged_points: list[Vec2],
-    outer_points: list[Vec2],
-    hole_polygons: list[list[Vec2]],
-    hole_ids: list[int],
-    hole_points: list[Vec2],
-) -> tuple[list[int], list[Vec2]] | None:
-    """Splice one clockwise hole into the merged polygon by a bridge."""
-    hole_start = max(
-        range(len(hole_points)),
-        key=lambda index: (hole_points[index][0], hole_points[index][1]),
-    )
-    hole_point = hole_points[hole_start]
-    rotated_ids = [
-        hole_ids[(hole_start + i) % len(hole_ids)] for i in range(len(hole_ids))
-    ]
-    rotated_points = [
-        hole_points[(hole_start + i) % len(hole_points)]
-        for i in range(len(hole_points))
-    ]
-    candidates = sorted(
-        range(len(merged_points)),
-        key=lambda index: math.dist(merged_points[index], hole_point),
-    )
-    for bridge_index in candidates:
-        bridge_point = merged_points[bridge_index]
-        if bridge_point == hole_point:
-            continue
-        midpoint = (
-            (hole_point[0] + bridge_point[0]) / 2.0,
-            (hole_point[1] + bridge_point[1]) / 2.0,
-        )
-        if not _point_in_polygon(midpoint, outer_points):
-            continue
-        if any(_point_in_polygon(midpoint, hole) for hole in hole_polygons):
-            continue
-        if _segment_blocked(hole_point, bridge_point, merged_points, bridge_index):
-            continue
-        if _segment_blocked(hole_point, bridge_point, hole_points, hole_start):
             continue
         return (
             merged_ids[: bridge_index + 1]
