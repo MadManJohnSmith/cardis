@@ -32,6 +32,7 @@ from __future__ import annotations
 import bisect
 import collections
 import dataclasses
+import heapq
 import itertools
 import math
 import struct
@@ -3303,42 +3304,118 @@ def _ear_clip_narrow(points: list[Vec2]) -> list[tuple[int, int, int]] | None:
     ``_ear_clip`` takes the first ear, so on a strip it fans one rim from a
     corner and is left with the collinear points of the other.
     """
-    remaining = list(range(len(points)))
+    n = len(points)
+    if n < 3:
+        return []
+    order = list(range(n))
     if _signed_area(points) < 0.0:
-        remaining.reverse()
+        order.reverse()
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
-    triangles: list[tuple[int, int, int]] = []
-    while len(remaining) > 2:
-        ears = []
-        for position in range(len(remaining)):
-            corner = (
-                remaining[position - 1],
-                remaining[position],
-                remaining[(position + 1) % len(remaining)],
-            )
-            a, b, c = (points[vertex] for vertex in corner)
-            if _orientation(a, b, c) > epsilon:
-                width = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
-                # Equal arc steps differ in the last bits: compare them rounded.
-                ears.append(
-                    (math.floor(width / (1e-6 * scale) + 0.5), position, corner)
-                )
-        for _width, position, corner in sorted(ears):
-            a, b, c = (points[vertex] for vertex in corner)
-            # A point on the new diagonal would leave a flat remainder.
-            if not any(
-                vertex not in corner
-                and _orientation(a, b, points[vertex]) >= -epsilon
-                and _orientation(b, c, points[vertex]) >= -epsilon
-                and _orientation(c, a, points[vertex]) >= -epsilon
-                for vertex in remaining
-            ):
-                triangles.append(corner)
-                del remaining[position]
-                break
+    width_unit = 1e-6 * scale
+
+    prev_idx = [0] * n
+    next_idx = [0] * n
+    rank = [0] * n
+    alive = [True] * n
+    version = [0] * n
+    for pos, vertex in enumerate(order):
+        prev_idx[vertex] = order[(pos - 1) % n]
+        next_idx[vertex] = order[(pos + 1) % n]
+        rank[vertex] = pos
+
+    reflex: set[int] = set()
+    heap: list[tuple[int, int, int, int]] = []
+    for vertex in order:
+        a = points[prev_idx[vertex]]
+        b = points[vertex]
+        c = points[next_idx[vertex]]
+        if _orientation(a, b, c) > epsilon:
+            width = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
+            # Equal arc steps differ in the last bits: compare them rounded.
+            heap.append((math.floor(width / width_unit + 0.5), rank[vertex], 0, vertex))
         else:
+            reflex.add(vertex)
+    heapq.heapify(heap)
+
+    triangles: list[tuple[int, int, int]] = []
+    remaining_count = n
+    deferred: list[tuple[int, int, int, int]] = []
+    while remaining_count > 2:
+        deferred.clear()
+        chosen: tuple[int, int, int] | None = None
+        while heap:
+            entry = heapq.heappop(heap)
+            _rw, _r, ver, vertex = entry
+            if not alive[vertex] or version[vertex] != ver:
+                continue
+            prev = prev_idx[vertex]
+            foll = next_idx[vertex]
+            a = points[prev]
+            b = points[vertex]
+            c = points[foll]
+            area = _orientation(a, b, c)
+            min_x = min(a[0], b[0], c[0])
+            max_x = max(a[0], b[0], c[0])
+            min_y = min(a[1], b[1], c[1])
+            max_y = max(a[1], b[1], c[1])
+            span = max(max_x - min_x, max_y - min_y)
+            pad = 2.0 * (epsilon / area) * span
+            lo_x = min_x - pad
+            hi_x = max_x + pad
+            lo_y = min_y - pad
+            hi_y = max_y + pad
+            # A point on the new diagonal would leave a flat remainder.
+            blocked = False
+            for candidate in reflex:
+                if candidate == prev or candidate == vertex or candidate == foll:
+                    continue
+                p = points[candidate]
+                if p[0] < lo_x or p[0] > hi_x or p[1] < lo_y or p[1] > hi_y:
+                    continue
+                if (
+                    _orientation(a, b, p) >= -epsilon
+                    and _orientation(b, c, p) >= -epsilon
+                    and _orientation(c, a, p) >= -epsilon
+                ):
+                    blocked = True
+                    break
+            if blocked:
+                deferred.append(entry)
+            else:
+                chosen = (prev, vertex, foll)
+                break
+        if chosen is None:
             return None
+        for entry in deferred:
+            heapq.heappush(heap, entry)
+        prev, vertex, foll = chosen
+        triangles.append((prev, vertex, foll))
+        next_idx[prev] = foll
+        prev_idx[foll] = prev
+        alive[vertex] = False
+        reflex.discard(vertex)
+        remaining_count -= 1
+        if remaining_count > 2:
+            for neighbor in (prev, foll):
+                version[neighbor] += 1
+                a = points[prev_idx[neighbor]]
+                b = points[neighbor]
+                c = points[next_idx[neighbor]]
+                if _orientation(a, b, c) > epsilon:
+                    reflex.discard(neighbor)
+                    width = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
+                    heapq.heappush(
+                        heap,
+                        (
+                            math.floor(width / width_unit + 0.5),
+                            rank[neighbor],
+                            version[neighbor],
+                            neighbor,
+                        ),
+                    )
+                else:
+                    reflex.add(neighbor)
     return triangles
 
 
@@ -3438,32 +3515,50 @@ def _triangulate_cylinder_polygon(
     }
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
-    for _ in range(len(points) * len(points)):
-        turned = False
-        for index in range(len(triangles)):
-            for k in range(3):
-                a, b, c = (triangles[index][(k + step) % 3] for step in range(3))
-                other = owner.get((b, a))
-                if other is None:
-                    continue
-                d = next(v for v in triangles[other] if v not in (a, b))
-                if (
-                    abs(points[c][0] - points[d][0])
-                    >= abs(points[a][0] - points[b][0]) - 1e-9 * scale
-                    or _orientation(points[c], points[a], points[d]) <= epsilon
-                    or _orientation(points[d], points[b], points[c]) <= epsilon
-                ):
-                    continue
-                triangles[index] = [c, a, d]
-                triangles[other] = [d, b, c]
-                del owner[(a, b)], owner[(b, a)]
-                for owned, triangle in ((index, (c, a, d)), (other, (d, b, c))):
-                    for step in range(3):
-                        owner[(triangle[step], triangle[(step + 1) % 3])] = owned
-                turned = True
-                break
-        if not turned:
+    queue: collections.deque[tuple[int, int]] = collections.deque()
+    in_queue: set[tuple[int, int]] = set()
+    for triangle in triangles:
+        for k in range(3):
+            a = triangle[k]
+            b = triangle[(k + 1) % 3]
+            if (b, a) in owner:
+                key = (a, b) if a < b else (b, a)
+                if key not in in_queue:
+                    in_queue.add(key)
+                    queue.append(key)
+    max_flips = len(points) * len(points)
+    flips = 0
+    while queue:
+        a, b = queue.popleft()
+        in_queue.discard((a, b))
+        index = owner.get((a, b))
+        other = owner.get((b, a))
+        if index is None or other is None:
+            continue
+        c = next(v for v in triangles[index] if v != a and v != b)
+        d = next(v for v in triangles[other] if v != a and v != b)
+        if (
+            abs(points[c][0] - points[d][0])
+            >= abs(points[a][0] - points[b][0]) - 1e-9 * scale
+            or _orientation(points[c], points[a], points[d]) <= epsilon
+            or _orientation(points[d], points[b], points[c]) <= epsilon
+        ):
+            continue
+        triangles[index] = [c, a, d]
+        triangles[other] = [d, b, c]
+        del owner[(a, b)], owner[(b, a)]
+        for owned, triangle in ((index, (c, a, d)), (other, (d, b, c))):
+            for step in range(3):
+                owner[(triangle[step], triangle[(step + 1) % 3])] = owned
+        flips += 1
+        if flips >= max_flips:
             break
+        for p, q in ((c, a), (a, d), (d, b), (b, c)):
+            if (q, p) in owner:
+                key = (p, q) if p < q else (q, p)
+                if key not in in_queue:
+                    in_queue.add(key)
+                    queue.append(key)
     for triangle in triangles:
         along = [points[vertex][0] for vertex in triangle]
         if max(along) - min(along) > 2.0 * _ARC_STEP_RAD * radius * (1.0 + 1e-9):
@@ -4092,10 +4187,10 @@ def _triangulate_loops_visible(
         holes,
         key=lambda polygon: -max(point[0] for point in polygon[1]),
     )
+    remaining_points = [points for _, points, _ in remaining]
     merged_ids = list(outer_ids)
     merged_points = list(outer_points)
-    while remaining:
-        hole_ids, hole_points, _ = remaining.pop(0)
+    for index, (hole_ids, hole_points, _) in enumerate(remaining):
         if _signed_area(hole_points) > 0.0:
             hole_ids = hole_ids[::-1]
             hole_points = hole_points[::-1]
@@ -4103,7 +4198,7 @@ def _triangulate_loops_visible(
             merged_ids,
             merged_points,
             outer_points,
-            [points for _, points, _ in remaining],
+            remaining_points[index + 1 :],
             hole_ids,
             hole_points,
         )
@@ -4199,7 +4294,8 @@ def _ear_clip(
     the first clean result wins, and the original result is kept
     when no rotation cleans up.
     """
-    result = _ear_clip_once(points, vertex_ids)
+    initial_clips: list[int] = []
+    result = _ear_clip_once(points, vertex_ids, 0, None, initial_clips)
     if result is None:
         return None
     scale = max(1.0, *(abs(value) for point in points for value in point))
@@ -4214,21 +4310,44 @@ def _ear_clip(
 
     if clean(result):
         return result
-    for rotation in range(1, len(points)):
-        rotated = _ear_clip_once(
-            points[rotation:] + points[:rotation],
-            vertex_ids[rotation:] + vertex_ids[:rotation],
-        )
-        if rotated is not None and clean(rotated):
-            return rotated
+    n = len(points)
+    min_x = min(p[0] for p in points)
+    max_x = max(p[0] for p in points)
+    min_y = min(p[1] for p in points)
+    max_y = max(p[1] for p in points)
+    for i in range(n):
+        a = points[i]
+        b = points[(i + 1) % n]
+        dx = b[0] - a[0]
+        dy = b[1] - a[1]
+        best_x = min_x if dy >= 0.0 else max_x
+        best_y = max_y if dx >= 0.0 else min_y
+        if dx * (best_y - a[1]) - dy * (best_x - a[0]) <= epsilon:
+            return result
+    failed_starts: set[tuple[int, int]] = set()
+    if len(initial_clips) == 2:
+        failed_starts.add((initial_clips[0], initial_clips[1]))
+    for rotation in range(1, n):
+        clips: list[int] = []
+        rotated = _ear_clip_once(points, vertex_ids, rotation, failed_starts, clips)
+        if rotated is not None:
+            if clean(rotated):
+                return rotated
+            if len(clips) == 2:
+                failed_starts.add((clips[0], clips[1]))
     return result
 
 
 def _ear_clip_once(
-    points: list[Vec2], vertex_ids: list[int]
+    points: list[Vec2],
+    vertex_ids: list[int],
+    start_offset: int = 0,
+    failed_starts: set[tuple[int, int]] | None = None,
+    first_clips_out: list[int] | None = None,
 ) -> list[tuple[int, int, int]] | None:
-    remaining = list(range(len(points)))
-    triangles: list[tuple[int, int, int]] = []
+    n = len(points)
+    if n < 3:
+        return None
     # Ears must clear the same collinearity threshold as the convex
     # test: writer noise can make a collinear intermediate vertex
     # look like a sliver ear (measured on Jack_Branch_3 face 1758),
@@ -4236,51 +4355,100 @@ def _ear_clip_once(
     # clipping the neighbouring corner first.
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
+
+    prev_idx = [(i - 1) % n for i in range(n)]
+    next_idx = [(i + 1) % n for i in range(n)]
+    alive = [True] * n
+    reflex: set[int] = {
+        i
+        for i in range(n)
+        if _orientation(points[prev_idx[i]], points[i], points[next_idx[i]]) <= epsilon
+    }
+
+    head = start_offset % n
+    remaining_count = n
+    triangles: list[tuple[int, int, int]] = []
+    first_clip: int | None = None
+    second_clip: int | None = None
     guard = 0
-    while len(remaining) > 3:
+    while remaining_count > 3:
         guard += 1
-        if guard > len(points) * len(points) + 16:
+        if guard > n * n + 16:
             return None
         clipped = False
-        for position in range(len(remaining)):
-            previous = remaining[position - 1]
-            current = remaining[position]
-            following = remaining[(position + 1) % len(remaining)]
-            if (
-                _orientation(points[previous], points[current], points[following])
-                <= epsilon
-            ):
+        current = head
+        for _ in range(remaining_count):
+            previous = prev_idx[current]
+            following = next_idx[current]
+            a = points[previous]
+            b = points[current]
+            c = points[following]
+            if _orientation(a, b, c) <= epsilon:
+                current = following
                 continue
-            if any(
-                index not in (previous, current, following)
-                and _orientation(points[previous], points[current], points[index]) > 0.0
-                and _orientation(points[current], points[following], points[index])
-                > 0.0
-                and _orientation(points[following], points[previous], points[index])
-                > 0.0
-                for index in remaining
-            ):
+            min_x = min(a[0], b[0], c[0])
+            max_x = max(a[0], b[0], c[0])
+            min_y = min(a[1], b[1], c[1])
+            max_y = max(a[1], b[1], c[1])
+            blocked = False
+            for index in reflex:
+                if index == previous or index == current or index == following:
+                    continue
+                p = points[index]
+                if p[0] < min_x or p[0] > max_x or p[1] < min_y or p[1] > max_y:
+                    continue
+                if (
+                    _orientation(a, b, p) > 0.0
+                    and _orientation(b, c, p) > 0.0
+                    and _orientation(c, a, p) > 0.0
+                ):
+                    blocked = True
+                    break
+            if blocked:
+                current = following
                 continue
+            if first_clip is None:
+                first_clip = current
+            elif second_clip is None:
+                second_clip = current
+                if failed_starts is not None and (first_clip, current) in failed_starts:
+                    return None
             triangles.append(
                 (vertex_ids[previous], vertex_ids[current], vertex_ids[following])
             )
-            del remaining[position]
+            next_idx[previous] = following
+            prev_idx[following] = previous
+            alive[current] = False
+            reflex.discard(current)
+            if current == head:
+                head = following
+            remaining_count -= 1
+            for neighbor in (previous, following):
+                if (
+                    _orientation(
+                        points[prev_idx[neighbor]],
+                        points[neighbor],
+                        points[next_idx[neighbor]],
+                    )
+                    <= epsilon
+                ):
+                    reflex.add(neighbor)
+                else:
+                    reflex.discard(neighbor)
             clipped = True
             break
         if not clipped:
             return None
-    triangles.append(
-        (
-            vertex_ids[remaining[0]],
-            vertex_ids[remaining[1]],
-            vertex_ids[remaining[2]],
-        )
-    )
-    if (
-        _orientation(points[remaining[0]], points[remaining[1]], points[remaining[2]])
-        <= 0.0
-    ):
+    if remaining_count < 3 or not alive[head]:
         return None
+    i0 = head
+    i1 = next_idx[i0]
+    i2 = next_idx[i1]
+    triangles.append((vertex_ids[i0], vertex_ids[i1], vertex_ids[i2]))
+    if _orientation(points[i0], points[i1], points[i2]) <= 0.0:
+        return None
+    if first_clips_out is not None and first_clip is not None and second_clip is not None:
+        first_clips_out.extend((first_clip, second_clip))
     return triangles
 
 
