@@ -69,6 +69,9 @@ PLANE, CYLINDER, CONE, SPHERE, TORUS = 0xC8, 0xC9, 0xCA, 0xCB, 0xCC
 EXTRUSION, REVOLUTION, NURBS = 0xD2, 0xD3, 0xE7
 OFFSET = 0xD7
 FILLET, RULED = 0xD8, 0xF3
+#: A surface moved to another place.  Its E5 class is not known, so this is the
+#: class of the framed record (:func:`catpart.brep.framed_solid._moved_surface`).
+MOVED = 0x3D
 #: A surface that says how it was made: the first record it names is the surface
 #: itself, and the others are where it came from.  A copy (0xd4), an offset
 #: (0xd6), a rolling-ball fillet (0xf1), and two kinds of chamfer.
@@ -396,11 +399,18 @@ def _stored_sweep(
         if found is None and kind == FILLET:
             found = framed_sweeps.open_fillet(body)
         if found is not None:
-            knots, start = framed_sweeps._head(body)
-            columns = 10 if kind == FILLET else 6
-            end = struct.unpack_from("<5d", body, start + 24 * columns * len(knots))
-            return found, (0.0, end[4]) if kind == FILLET else end[2:4]
+            return found, sweep_section(kind, body)
     return None
+
+
+def sweep_section(kind: int, body: bytes) -> tuple[float, float] | None:
+    """The second parameter of a sweep at the two ends of its section."""
+    head = framed_sweeps._head(body)
+    columns = 10 if kind == FILLET else 6
+    if head is None or head[1] + 24 * columns * len(head[0]) + 40 > len(body):
+        return None
+    end = struct.unpack_from("<5d", body, head[1] + 24 * columns * len(head[0]))
+    return (0.0, end[4]) if kind == FILLET else end[2:4]
 
 
 def swept_limits(kind: int, payload: bytes) -> tuple[float, ...] | None:
@@ -449,6 +459,48 @@ def _swept(kind: int, payload: bytes) -> Surface | None:
 
     return dataclasses.replace(
         written, point=lambda u, v: written.point(*there(u, v)), written=there
+    )
+
+
+def _moved(base: Surface, move: bytes) -> Surface | None:
+    """A surface after a move: the images of the three axes, and where the origin goes.
+
+    (u, v) is the one of the surface before the move.  Only moves that keep the
+    hand were seen, so a mirror or a change of size is refused.
+    """
+    if len(move) != 96:
+        return None
+    numbers = struct.unpack("<12d", move)
+    *axes, place = (numbers[i : i + 3] for i in range(0, 12, 3))
+    if (
+        not all(map(math.isfinite, numbers))
+        or not _orthonormal(*axes)
+        or math.dist(_cross(axes[0], axes[1]), axes[2]) > 1e-9
+    ):
+        return None
+
+    def there(point: Point3) -> Point3:
+        return _along(place, *zip(point, axes))
+
+    def turned(frame: tuple | dict | None) -> tuple | dict | None:
+        if frame is None:
+            return None
+        if isinstance(frame, dict):
+            poles = tuple(tuple(map(there, row)) for row in frame["control_points"])
+            return {**frame, "control_points": poles}
+        origin, *units = frame[:4]
+        nowhere = (0.0, 0.0, 0.0)
+        return (
+            there(origin),
+            *(_along(nowhere, *zip(unit, axes)) for unit in units),
+            *frame[4:],
+        )
+
+    return dataclasses.replace(
+        base,
+        point=lambda u, v: there(base.point(u, v)),
+        frame=turned(base.frame),
+        patch=turned(base.patch),
     )
 
 
@@ -1050,6 +1102,11 @@ class Store:
             named = references(payload)
             if named is not None and named[0]:
                 found = self._surface(named[0][0], depth + 1)
+        elif kind == MOVED and depth < 4:
+            named = references(payload)
+            if named is not None and len(named[0]) == 1:
+                base = self._surface(named[0][0], depth + 1)
+                found = _moved(base, payload[named[1] :])
         elif kind == OFFSET and depth < 4:
             found = self._offset(payload, depth + 1)
         elif kind in (EXTRUSION, REVOLUTION):

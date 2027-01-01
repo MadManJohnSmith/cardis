@@ -1,0 +1,15 @@
+measure,value
+faces of the largest body,609
+"of them, faces that e5_planar reads",403
+"of them, faces on a moved surface (0x3d)",36
+"of them, faces on an arc too wide for the STEP writer",2
+edge ends with a place on a moved surface and on another one,192
+"of them, ends in one place",192
+farthest of them (mm),8.6e-07
+"control, rows for columns: ends in one place",0
+vertices,8966
+triangles,18096
+"closed, manifold and oriented",true
+faces with the hand of the file,609
+volume (mm3),138687.1
+volume with steps of half the angle (mm3),138538.7
