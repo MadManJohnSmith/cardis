@@ -65,3 +65,34 @@ def test_doc_pane_programmatic_heading_focus_visible_styles() -> None:
     assert '.doc-pane [tabindex="-1"]:focus-visible' in css
     focus_visible_rule = css.split('.doc-pane [tabindex="-1"]:focus-visible', 1)[1].split("}", 1)[0]
     assert "outline:" in focus_visible_rule
+
+
+def test_docs_portal_and_markdown_router_register_user_guide_as_default() -> None:
+    docs_html = DOCS_HTML.read_text(encoding="utf-8")
+    markdown_js = (REPO_ROOT / "site" / "markdown.js").read_text(encoding="utf-8")
+
+    # Default mobile TOC summary label points to Viewer manual.
+    assert '<span class="toc-summary-current" id="toc-current">Viewer manual</span>' in docs_html
+
+    # "User guide" is the first group in GROUPS so DOCS[0] defaults to viewer-manual.
+    groups_match = re.search(r"const GROUPS = \[(.*?)\n  \];", docs_html, re.S)
+    assert groups_match is not None
+    groups_block = groups_match.group(1)
+    assert groups_block.lstrip().startswith('["User guide", [')
+
+    user_guide_entries = (
+        ("viewer-manual", "docs/viewer-manual.md"),
+        ("supported-formats", "docs/supported-formats.md"),
+        ("cli-reference", "docs/cli-reference.md"),
+        ("troubleshooting", "docs/troubleshooting.md"),
+    )
+    for doc_id, repo_path in user_guide_entries:
+        assert f'["{doc_id}"' in groups_block, f"{doc_id} missing from GROUPS in site/docs.html"
+        assert f'"{repo_path}"' in groups_block, f"{repo_path} missing from GROUPS in site/docs.html"
+        assert f'"{repo_path}": "docs.html#{doc_id}"' in markdown_js, (
+            f"{repo_path} route missing from SITE_DOCS in site/markdown.js"
+        )
+
+    # Existing project, release, and format routes stay intact.
+    for existing_id in ("architecture", "roadmap", "exact-step-progress", "release-1.0", "format/README"):
+        assert f'["{existing_id}"' in groups_block, f"existing route {existing_id} missing from GROUPS"
