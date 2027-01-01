@@ -325,7 +325,11 @@ def test_noisy_out_of_tolerance_patch_is_refused_fail_closed():
         return (base[0], base[1], base[2] + bump)
 
     vertices, triangles = _grid_mesh(noisy, 45, 45)
-    attempt = analyze_freeform_group(vertices, _group(triangles))
+    # This checks why the patch is refused, not how fast: under load the
+    # default wall-clock budget ran out first ("over-budget", #1660).
+    attempt = analyze_freeform_group(
+        vertices, _group(triangles), time_budget_s=600.0
+    )
     assert attempt.surface is None
     assert attempt.refusal in {"residual", "fold", "sharp-crease"}
 
