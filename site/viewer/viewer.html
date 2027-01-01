@@ -75,6 +75,13 @@
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
+      <div id="remote-fetch-error" class="remote-fetch-error" role="alert" hidden>
+        <p id="remote-fetch-error-text" class="remote-fetch-error-text"></p>
+        <div class="remote-fetch-error-actions">
+          <button id="remote-fetch-error-edit" type="button" class="remote-fetch-error-btn remote-fetch-error-edit">Edit URLs</button>
+          <button id="remote-fetch-error-dismiss" type="button" class="remote-fetch-error-btn remote-fetch-error-dismiss">Dismiss</button>
+        </div>
+      </div>
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view">

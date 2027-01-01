@@ -133,6 +133,7 @@ import {
   buildEmbedUrl,
   buildViewerHash,
   fetchRemoteModels,
+  parseUrlList,
   parseViewerHash,
 } from "./url_loader.js";
 
@@ -148,6 +149,10 @@ const els = {
   ingestWarning: document.getElementById("ingest-warning"),
   ingestWarningText: document.getElementById("ingest-warning-text"),
   ingestWarningDismiss: document.getElementById("ingest-warning-dismiss"),
+  remoteFetchError: document.getElementById("remote-fetch-error"),
+  remoteFetchErrorText: document.getElementById("remote-fetch-error-text"),
+  remoteFetchErrorEdit: document.getElementById("remote-fetch-error-edit"),
+  remoteFetchErrorDismiss: document.getElementById("remote-fetch-error-dismiss"),
   canvas: document.getElementById("scene"),
   sceneLoader: document.getElementById("scene-loader"),
   sceneLoaderTitle: document.getElementById("scene-loader-title"),
@@ -798,7 +803,44 @@ if (els.ingestWarningDismiss) {
   els.ingestWarningDismiss.addEventListener("click", clearIngestWarning);
 }
 
+let lastSubmittedUrlInput = "";
+let lastLoadedStatusText = "";
+
+function showRemoteFetchError(message) {
+  if (!els.remoteFetchError || !els.remoteFetchErrorText) return;
+  if (!message) {
+    clearRemoteFetchError();
+    return;
+  }
+  els.remoteFetchErrorText.textContent = message;
+  els.remoteFetchError.hidden = false;
+}
+
+function clearRemoteFetchError() {
+  if (!els.remoteFetchError || !els.remoteFetchErrorText) return;
+  els.remoteFetchErrorText.textContent = "";
+  els.remoteFetchError.hidden = true;
+}
+
+if (els.remoteFetchErrorDismiss) {
+  els.remoteFetchErrorDismiss.addEventListener("click", clearRemoteFetchError);
+}
+if (els.remoteFetchErrorEdit) {
+  els.remoteFetchErrorEdit.addEventListener("click", () => {
+    openUrlModal(els.remoteFetchErrorEdit, { prefillText: lastSubmittedUrlInput });
+  });
+}
+
+function hasActiveScene() {
+  return Boolean(
+    meshObject ||
+    displayGroup ||
+    (assemblyScene && assemblyScene.root && assemblyScene.root.children.length > 0),
+  );
+}
+
 function clearScene() {
+  clearRemoteFetchError();
   hideSceneLoader();
   setExport(null);
   clearMassProperties();
@@ -1927,6 +1969,7 @@ function showError(cls, detail) {
 }
 
 function clearError() {
+  clearRemoteFetchError();
   els.errorPanel.hidden = true;
   els.errorClass.textContent = "";
   els.errorDetail.textContent = "";
@@ -3095,7 +3138,14 @@ function clearModelHash() {
   }
 }
 
-async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEpoch()) {
+async function loadFromUrls(urls, { updateHash = true, preserveActiveScene = false } = {}, epoch = nextLoadEpoch()) {
+  const hadActiveScene = Boolean(
+    preserveActiveScene && (viewerState.status === "loaded" || hasActiveScene()),
+  );
+  if (viewerState.status === "loaded" && els.status) {
+    lastLoadedStatusText = els.status.textContent || "";
+  }
+  const prevStatusText = lastLoadedStatusText || (els.status ? els.status.textContent : "");
   clearError();
   viewerState.status = "decoding";
   viewerState.error = null;
@@ -3118,14 +3168,24 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
     });
   } catch (err) {
     if (isStaleLoad(epoch)) return false;
+    const errorClass = (err && err.error_class) || "remote-cors-error";
+    const detail = (err && err.detail) || String(err);
+    if (hadActiveScene) {
+      viewerState.status = "loaded";
+      viewerState.error = null;
+      if (prevStatusText) {
+        setStatus(prevStatusText);
+      }
+      showRemoteFetchError(detail);
+      publishState();
+      return false;
+    }
     clearScene();
     activeCatalog = null;
     updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
     els.drop.classList.remove("compact");
-    const errorClass = (err && err.error_class) || "remote-cors-error";
-    const detail = (err && err.detail) || String(err);
     viewerState.status = "failed";
     viewerState.fileName = null;
     viewerState.error = { error_class: errorClass, detail };
@@ -5172,16 +5232,44 @@ function refreshShareModalFields() {
   shareEmbedCode.value = buildEmbedSnippet(embedUrl);
 }
 
-function openUrlModal(triggerEl = openUrlBtn) {
-  if (!urlModal) return;
-  closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
+function clearUrlModalError() {
   if (urlModalError) {
     urlModalError.textContent = "";
     urlModalError.hidden = true;
   }
-  if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
-    urlModalInput.value = shareSource.models.join("\n");
+  if (urlModalInput) {
+    urlModalInput.removeAttribute("aria-invalid");
+    urlModalInput.removeAttribute("aria-describedby");
+  }
+}
+
+function showUrlModalError(message) {
+  if (urlModalError) {
+    urlModalError.textContent = message;
+    urlModalError.hidden = false;
+  }
+  if (urlModalInput) {
+    urlModalInput.setAttribute("aria-invalid", "true");
+    if (urlModalError && urlModalError.id) {
+      urlModalInput.setAttribute("aria-describedby", urlModalError.id);
+    }
+    if (typeof urlModalInput.focus === "function") {
+      urlModalInput.focus();
+    }
+  }
+}
+
+function openUrlModal(triggerEl = openUrlBtn, { prefillText = null } = {}) {
+  if (!urlModal) return;
+  closeModals({ restoreFocus: false });
+  modalReturnFocus = triggerEl || null;
+  clearUrlModalError();
+  if (urlModalInput) {
+    if (typeof prefillText === "string" && prefillText.length > 0) {
+      urlModalInput.value = prefillText;
+    } else if (!urlModalInput.value && shareSource?.models?.length) {
+      urlModalInput.value = shareSource.models.join("\n");
+    }
   }
   urlModal.hidden = false;
   if (urlModalInput && typeof urlModalInput.focus === "function") {
@@ -5278,21 +5366,24 @@ if (urlModal) {
     if (ev.target === urlModal) closeModals();
   });
 }
+if (urlModalInput) {
+  urlModalInput.addEventListener("input", clearUrlModalError);
+}
 if (urlModalLoad) {
   urlModalLoad.addEventListener("click", async () => {
-    const rawLines = String(urlModalInput?.value || "")
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    if (rawLines.length === 0) {
-      if (urlModalError) {
-        urlModalError.textContent = "Please enter at least one HTTPS URL.";
-        urlModalError.hidden = false;
-      }
+    const rawValue = String(urlModalInput?.value || "");
+    let validatedUrls;
+    try {
+      validatedUrls = parseUrlList(rawValue);
+    } catch (err) {
+      const msg = (err && err.detail) || (err && err.message) || "Please enter at least one HTTPS URL.";
+      showUrlModalError(msg);
       return;
     }
+    clearUrlModalError();
+    lastSubmittedUrlInput = rawValue.trim() || validatedUrls.join("\n");
     closeModals({ restoreFocus: false });
-    await loadFromUrls(rawLines, { updateHash: true });
+    await loadFromUrls(validatedUrls, { updateHash: true, preserveActiveScene: true });
   });
 }
 
