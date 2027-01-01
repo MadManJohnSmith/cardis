@@ -30,3 +30,7 @@ port/target/
 
 # Local runtime artifacts (JSONL/STEP/census scratch), never committed.
 .runtime/
+
+# Node.js dev dependencies (pinned ESLint in package.json / package-lock.json).
+node_modules/
+

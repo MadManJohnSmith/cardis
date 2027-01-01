@@ -1,6 +1,6 @@
 {
   "schema": "fitness-baselines-v0",
-  "about": "Locked headline figures (N-942, #954). Each one changes only with its source: L1/L2/L3 with a new accepted row of fitness/history.jsonl (ADR-0001), exact STEP with a new whole-Dev run under ADR-0006/ADR-0007, parity with a new full-corpus parity run. Parity is `dated`: the figure the READMEs quote, measured 2026-11-29 at 93760ce and not re-measured; `not_current` cites the later note that contradicts it. tests/test_site_numbers.py pins this file to those sources and to the site and both READMEs; scripts/agents/check_refs.py flags a metric rate in a PR body that matches none of these. L3 has no pct: it is construct coverage, never a percentage.",
+  "about": "Locked headline figures (N-942, #954). Each one changes only with its source: L1/L2/L3 with a new accepted row of fitness/history.jsonl (ADR-0001), exact STEP with a new whole-Dev run under ADR-0006/ADR-0007, full-corpus parity with a full-corpus parity run, and Dev parity with a whole-Dev parity run (ab_run.py --level parity --sample all-dev or scripts/wasm_parity.py --split dev). Parity records carry their verified commit SHA and wasm_source_digest(); parity-wasm-dev stays `dated` whenever site/viewer/pkg has been rebuilt at a different source digest. tests/test_site_numbers.py pins this file to those sources, to site/viewer/pkg, and to the site and both READMEs; scripts/agents/check_refs.py flags a metric rate in a PR body that matches none of these. L3 has no pct: it is construct coverage, never a percentage.",
   "baselines": [
     {
       "id": "L1-dev",
@@ -180,12 +180,7 @@
         "path": "docs/evidence/2026-11-29-phase3-dup-pin-ablation.md",
         "data": "docs/evidence/data/phase3-fidelity-full-corpus-claims.csv"
       },
-      "commit": "93760ce",
-      "not_current": {
-        "id": "dyn-829",
-        "path": "docs/evidence/2026-12-15-dyn-829-n603-polyline-display.md",
-        "says": "Python = native Rust on 1,362 of 1,381 Dev parts; the published 3,266/3,266 does not hold on today's base"
-      }
+      "commit": "93760ce"
     },
     {
       "id": "parity-wasm",
@@ -203,6 +198,24 @@
         "data": "docs/evidence/data/phase3-wasm-parity.json"
       },
       "commit": "93760ce"
+    },
+    {
+      "id": "parity-wasm-dev",
+      "metric": "parity",
+      "label": "Python = shipped WASM bundle parity, whole Dev",
+      "count": 1381,
+      "total": 1381,
+      "pct": "100.00",
+      "measured": "2026-12-25",
+      "status": "dated",
+      "source": {
+        "kind": "note",
+        "id": "dyn-939",
+        "path": "docs/evidence/2026-12-25-dyn-939-dev-rerun.md",
+        "data": "docs/evidence/data/wasm-parity-b22f1561-dev.csv"
+      },
+      "commit": "b22f1561",
+      "wasm_source_digest": "d5595fa2a3a097762a036e8f661d4b6960750257668332176f0c902510a181ed"
     }
   ]
 }
