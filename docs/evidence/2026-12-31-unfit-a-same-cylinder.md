@@ -23,6 +23,8 @@ A share of the parts get a surface for every face on the retry with stored surfa
 
 Of the 39 parts, 1 is `exact_ok` on the branch and 1 is `validation_failed` in the shared run. 33 are still refused and 4 reached the time limit. `07d3c70bcaa6`, run alone, ends in `validation_failed` (Rule 2, bad wires).
 
+The counts above are from `e99377d9`, where the last try ran before the stored-solid roads. The review then moved it after them, so that it cannot replace or delay a part that those roads write. A re-run of the parts `bdd7ec876d08`, `07d3c70bcaa6` and `d665cd12f7be` after the move, one at a time on a loaded machine with a longer time limit, gave `exact_ok`, a time-out and `validation_failed`. The time of `bdd7ec876d08` was above the official limit of that runner, so its gain depends on the load of the machine.
+
 On the sample `dyn126-regression-200`, level exact, `main` at `16a6f265` against `e99377d9`: no part lost and none gained.
 
 ## What this does NOT show
