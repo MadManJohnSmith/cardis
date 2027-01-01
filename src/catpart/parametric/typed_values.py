@@ -8,6 +8,11 @@ the typed values.  The measurements are in
 ``docs/evidence/2027-01-01-typed-parameter-values.md``; the layout is in
 ``docs/format/parametric-records.md`` section 7.
 
+``scan_typed_values(data, owners=True)`` also says which feature holds each
+value.  After the objects a stream stores one link record per object, in the
+same order, and the record names the object that owns it; see
+``docs/evidence/2027-01-01-typed-value-owners.md``.
+
 Nothing is searched for inside a stream.  Every chunk, attribute record and
 literal must end exactly where the enclosing length says; an object whose
 records do not is counted in ``unparsed`` and yields no guessed value.  A
@@ -66,6 +71,17 @@ _HEADER_WINDOW = 400
 #: From this stream version on, an object header names its type and itself;
 #: before it, itself only.
 _TWO_TEXT_VERSION = 31
+#: From this version on, a link record opens with a byte of presence bits;
+#: before it, that byte also holds the class number in its high half.
+_LINK_BITS_VERSION = 30
+#: From this version on, a byte after the presence bits says whether the class
+#: is a number or a link.
+_CLASS_FORM_VERSION = 35
+#: The attribute that holds the display name of an object.
+_ALIAS = "MMAlias"
+#: Owner chains longer than this give no owner.  The corpus maximum is 13; the
+#: limit ends cycles and keeps the scan linear on damaged input.
+_OWNER_DEPTH = 64
 #: The object form byte of an object with records and no value.
 _PLAIN_OBJECT = 0
 #: The object form byte of a literal: a typed value follows its attributes.
@@ -78,6 +94,30 @@ class _Malformed(Exception):
 
 
 @dataclasses.dataclass(frozen=True)
+class ValueOwner:
+    """One object that holds a value, or holds its holder.
+
+    ``number`` is the instance number the file stores beside ``name``, for
+    the types that have one.  ``alias`` is the stored display name of an
+    object that has its own.  ``type_name`` is ``None`` in the oldest layouts.
+    ``offset`` is the first byte of the object.
+    """
+
+    name: str
+    number: int | None
+    type_name: str | None
+    alias: str | None
+    offset: int
+
+    @property
+    def label(self) -> str:
+        """The alias, or the name with its number: ``Sketch.2``."""
+        if self.alias:
+            return self.alias
+        return self.name if self.number is None else f"{self.name}.{self.number}"
+
+
+@dataclasses.dataclass(frozen=True)
 class TypedValue:
     """One decoded value.
 
@@ -86,6 +126,11 @@ class TypedValue:
     ``is_set`` is a literal's own flag; an unset literal keeps the stored
     default in ``value``.  A list attribute has a tuple as ``value``.
     ``offset`` is the first byte of the record.
+
+    ``owners`` is the chain of objects that hold the value, nearest first, up
+    to the part (``Limit.1``, ``Pad.2``, ``HybridBody.1``, ``Part1``).  For an
+    attribute the first one is the object that carries it.  It is ``None``
+    when it was not asked for or the links do not resolve.
     """
 
     name: str
@@ -95,6 +140,7 @@ class TypedValue:
     is_set: bool
     source: str
     offset: int
+    owners: tuple[ValueOwner, ...] | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -129,6 +175,7 @@ class _Stream(NamedTuple):
     sealed: bool
     objects: list[tuple[int, int]]
     pool: list[str]
+    links: tuple[int, int]
 
 
 class _Cursor:
@@ -336,13 +383,14 @@ def _stream(data: bytes, start: int) -> _Stream:
         pos += length
     if pos != end - 1 or data[pos] != 0xDE:
         raise _Malformed
-    pos = end + _length(data, end, size, 0x08)
+    links = end + 6, end + _length(data, end, size, 0x08)
+    pos = links[1]
     pos += _length(data, pos, size, 0x0B)
     if data[pos : pos + 1] != b"\xfe":
         raise _Malformed
     pos += 1
     pool = _pool(data, pos + 6, pos + _length(data, pos, size, 0x02))
-    return _Stream(data[start + 4] - 0x81, chunk == 0x0C, objects, pool)
+    return _Stream(data[start + 4] - 0x81, chunk == 0x0C, objects, pool, links)
 
 
 def _header(cursor: _Cursor, version: int) -> tuple[str | None, str]:
@@ -361,6 +409,142 @@ def _seal(cursor: _Cursor) -> None:
     else:
         cursor.integer()
         cursor.byte()
+
+
+def _identity(stream: _Stream, data: bytes, start: int, end: int, alias: str | None):
+    """The id of the object at ``start`` and how it is called."""
+    body = start + 7 + _length(data, start + 7, end, 0x06)
+    cursor = _Cursor(data, start + 13, body, stream.pool)
+    type_text, name = _header(cursor, stream.version)
+    number = None
+    if stream.version >= _TWO_TEXT_VERSION:
+        identifier = _object_id(cursor)
+        _seal(cursor)
+        if data[start + 14] & 8:
+            number = cursor.integer()
+    else:
+        for _ in range(3):
+            cursor.integer()  # not decoded
+        _seal(cursor)
+        if cursor.take(2)[0] & 1:
+            number = cursor.integer()
+        identifier = _object_id(cursor)
+    if number is not None and number < 0:
+        number = None
+    return identifier, ValueOwner(name, number, type_text, alias, start)
+
+
+def _object_id(cursor: _Cursor) -> int:
+    if cursor.byte() != 0xEA:
+        raise _Malformed
+    return int.from_bytes(cursor.take(4), "little")
+
+
+def _link(cursor: _Cursor) -> int | None:
+    """An object id of this stream, or ``None`` for none or one elsewhere."""
+    if cursor.absent():
+        return None
+    lead = cursor.data[cursor.pos]
+    if lead not in (0xE5, 0xF6):
+        return cursor.integer()
+    cursor.take(1)
+    cursor.take(16 if lead == 0xF6 else int.from_bytes(cursor.take(4), "little"))
+    cursor.integer()
+    return None
+
+
+def _owner_link(cursor: _Cursor, version: int) -> int | None:
+    """The owner id a link record stores; the cursor ends after its head."""
+    bits = cursor.byte()
+    if version < _LINK_BITS_VERSION:
+        if bits >> 4 == 0:
+            form = cursor.byte()
+            if form == 0xFD:
+                cursor.integer()  # a class number past the half byte
+            elif form == _ABSENT:
+                _link(cursor)
+                cursor.text()  # the class by name, at its first use
+            else:
+                raise _Malformed
+        if bits & 1:
+            _link(cursor)
+        if bits & 2:
+            cursor.integer()
+        owner = _link(cursor)
+        if bits & 4:
+            _link(cursor)
+        return owner
+    by_name = bits & 1
+    if by_name:
+        cursor.text()
+    if version >= _CLASS_FORM_VERSION:
+        if bits & 4:
+            if by_name or cursor.byte() == 0:
+                _link(cursor)
+            else:
+                cursor.integer()
+    else:
+        if bits & 2:
+            cursor.integer()
+        if bits & 4:
+            _link(cursor)
+    if bits & 8:
+        cursor.integer()
+    owner = _link(cursor) if bits & 0x10 else None
+    if bits & 0x40:
+        _link(cursor)  # a second object, not decoded
+    return owner
+
+
+def _owner_chains(
+    stream: _Stream, data: bytes, aliases: list[str | None]
+) -> list[tuple[ValueOwner, ...] | None]:
+    """For each object, itself and every object above it, or ``None``.
+
+    The link records follow the order of the objects.  When their chain does
+    not close or their count differs, no object gets an owner.
+    """
+    nothing: list = [None] * len(stream.objects)
+    pos, end = stream.links
+    found: list[int | None] = []
+    table: dict[int, tuple[ValueOwner, int | None] | None] = {}
+    for (first, last), alias in zip(stream.objects, aliases):
+        try:
+            stop = pos + _length(data, pos, end, 0x09)
+        except _Malformed:
+            return nothing
+        identifier = None
+        if data[first + 7 : first + 9] == b"\x7c\x06":
+            try:
+                number, node = _identity(stream, data, first, last, alias)
+                cursor = _Cursor(data, pos + 6, stop, stream.pool)
+                owner = _owner_link(cursor, stream.version)
+                if cursor.pos + _length(data, cursor.pos, stop, 0x0A) != stop:
+                    raise _Malformed
+            except (_Malformed, IndexError):
+                pass
+            else:
+                identifier = number
+                # An id used twice names neither object.
+                table[number] = None if number in table else (node, owner)
+        found.append(identifier)
+        pos = stop
+    if pos != end:
+        return nothing
+    return [_chain(table, identifier) for identifier in found]
+
+
+def _chain(table: dict, identifier: int | None) -> tuple[ValueOwner, ...] | None:
+    chain: list[ValueOwner] = []
+    while len(chain) < _OWNER_DEPTH:
+        entry = table.get(identifier)
+        if entry is None:
+            return None
+        node, identifier = entry
+        chain.append(node)
+        if identifier is None:
+            return tuple(chain)
+    return None
 
 
 def _object(stream: _Stream, data: bytes, start: int, end: int):
@@ -407,13 +591,40 @@ def _object(stream: _Stream, data: bytes, start: int, end: int):
     return values, relation
 
 
+def _with_owners(
+    stream: _Stream, data: bytes, decoded: list[list[TypedValue]]
+) -> list[list[TypedValue]]:
+    """The values of each object of a stream, with their owners filled in."""
+    aliases = [
+        next((v.value for v in found if v.name == _ALIAS and _is_text(v)), None)
+        for found in decoded
+    ]
+    out = []
+    for found, chain in zip(decoded, _owner_chains(stream, data, aliases)):
+        if chain is not None:
+            # A literal is an object itself, so its owners start above it.
+            held = {SOURCE_ATTRIBUTE: chain, SOURCE_LITERAL: chain[1:]}
+            found = [dataclasses.replace(v, owners=held[v.source]) for v in found]
+        out.append(found)
+    return out
+
+
+def _is_text(value: TypedValue) -> bool:
+    return value.source == SOURCE_ATTRIBUTE and isinstance(value.value, str)
+
+
 def signature_parameters(signature: str) -> tuple[int, ...]:
     """The parameter numbers a relation signature declares (``#1_ : ...``)."""
     return tuple(int(number) for number in _SIGNATURE_PARAMETER.findall(signature))
 
 
-def scan_typed_values(data: bytes | bytearray | memoryview) -> TypedValues:
-    """Decode the typed values of every framed object stream in ``data``."""
+def scan_typed_values(
+    data: bytes | bytearray | memoryview, *, owners: bool = False
+) -> TypedValues:
+    """Decode the typed values of every framed object stream in ``data``.
+
+    With ``owners`` each value also says which objects hold it.
+    """
     raw = bytes(data)
     values: list[TypedValue] = []
     relations: list[Relation] = []
@@ -426,14 +637,19 @@ def scan_typed_values(data: bytes | bytearray | memoryview) -> TypedValues:
             skipped += 1
         else:
             streams += 1
+            decoded: list[list[TypedValue]] = []
             for first, last in stream.objects:
                 try:
                     found, relation = _object(stream, raw, first, last)
                 except (_Malformed, IndexError):
                     unparsed += 1
-                    continue
-                values.extend(found)
+                    found, relation = [], None
+                decoded.append(found)
                 if relation is not None:
                     relations.append(relation)
+            if owners:
+                decoded = _with_owners(stream, raw, decoded)
+            for found in decoded:
+                values.extend(found)
         start = raw.find(_STREAM_MAGIC, start + 1)
     return TypedValues(tuple(values), tuple(relations), streams, skipped, unparsed)

@@ -159,6 +159,20 @@
       "required": ["status", "added", "removed", "changed"],
       "additionalProperties": false
     },
+    "typed_values": {
+      "type": "object",
+      "description": "Typed values of the framed object streams, named by the objects that own them (path is root first, null when the owner links do not resolve; empty when nothing owns the value). status is negative unless both documents carry such streams. The lists are capped; totals are exact.",
+      "properties": {
+        "status": {"enum": ["ok", "negative"]},
+        "added": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": ["string", "null"]}, "name": {"type": "string"}, "source": {"enum": ["literal", "attribute"]}, "kind": {"enum": ["real", "magnitude", "integer", "boolean", "enumeration", "string"]}, "type_name": {"type": ["string", "null"]}, "confidence": {"enum": ["confirmed", "candidate", "inference"]}, "value": {}, "set": {"type": "boolean"}}, "required": ["path", "name", "source", "kind", "type_name", "confidence", "value", "set"], "additionalProperties": false}},
+        "removed": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": ["string", "null"]}, "name": {"type": "string"}, "source": {"enum": ["literal", "attribute"]}, "kind": {"enum": ["real", "magnitude", "integer", "boolean", "enumeration", "string"]}, "type_name": {"type": ["string", "null"]}, "confidence": {"enum": ["confirmed", "candidate", "inference"]}, "value": {}, "set": {"type": "boolean"}}, "required": ["path", "name", "source", "kind", "type_name", "confidence", "value", "set"], "additionalProperties": false}},
+        "changed": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": ["string", "null"]}, "name": {"type": "string"}, "source": {"enum": ["literal", "attribute"]}, "kind": {"enum": ["real", "magnitude", "integer", "boolean", "enumeration", "string"]}, "type_name": {"type": ["string", "null"]}, "confidence": {"enum": ["confirmed", "candidate", "inference"]}, "old": {}, "new": {}, "old_set": {"type": "boolean"}, "new_set": {"type": "boolean"}}, "required": ["path", "name", "source", "kind", "type_name", "confidence", "old", "new", "old_set", "new_set"], "additionalProperties": false}},
+        "totals": {"type": "object", "properties": {"added": {"type": "integer", "minimum": 0}, "removed": {"type": "integer", "minimum": 0}, "changed": {"type": "integer", "minimum": 0}}, "required": ["added", "removed", "changed"], "additionalProperties": false},
+        "truncated": {"type": "boolean"}
+      },
+      "required": ["status", "added", "removed", "changed", "totals", "truncated"],
+      "additionalProperties": false
+    },
     "constraints": {
       "type": "object",
       "description": "Assembly constraint occurrences (constraint-prefixed pool names) on products. On parts the dictionary records constraints as a documented negative, so the section is empty with status negative.",
@@ -321,7 +335,8 @@
               "face_id": {"type": "integer", "minimum": 0},
               "component_id": {"type": "integer", "minimum": 0},
               "area_delta": {"type": "number"},
-              "normal_dot": {"type": "number", "minimum": -1, "maximum": 1}
+              "normal_dot": {"type": "number", "minimum": -1, "maximum": 1},
+              "centroid_shift": {"type": ["number", "null"], "minimum": 0}
             },
             "required": ["face_id", "component_id", "area_delta", "normal_dot"],
             "additionalProperties": false

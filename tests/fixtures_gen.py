@@ -3826,3 +3826,41 @@ def build_e5_filleted_box() -> bytes:
         + _e5_filleted_box_records(),
         pad_before_table=0x600,
     )
+
+
+def extent_catalog(
+    free: list[tuple[int, int]],
+    streams: list[tuple[str, list[tuple[int, int]]]],
+    *,
+    padding: int = 0,
+) -> bytes:
+    """A ``CB0001`` catalog with extent lists (tail-catalog.md 2.7).
+
+    ``free`` and each stream's list hold ``(start, length)`` pairs; a stream's
+    pairs are in logical order.  ``padding`` zero bytes follow the trailer.
+    """
+
+    def be(*values: int) -> bytes:
+        return b"".join(value.to_bytes(4, "big") for value in values)
+
+    def rows(extents: list[tuple[int, int]], *, chained: bool) -> bytes:
+        out, logical = b"", 0
+        for start, length in extents:
+            out += be(start, length, length, logical, 0)
+            logical += length if chained else 0
+        return out
+
+    def record(sequence: int, size: int, extents: list[tuple[int, int]], *, chained: bool) -> bytes:
+        head = be(86 + 20 * len(extents), sequence) + bytes(6) + be(size)
+        return head.ljust(82, b"\x00") + be(len(extents)) + rows(extents, chained=chained)
+
+    out = b"CATIA_V5 CB0001\x00".ljust(64, b"\x00") + record(1, 0, free, chained=False)
+    gap = 87
+    for sequence, (name, extents) in enumerate(streams, 2):
+        raw = name.encode("utf-16-le") + b"\x00\x00"
+        out += bytes(gap) + len(raw).to_bytes(2, "little") + raw
+        # The record's first byte is the name field's last one.
+        size = sum(length for _, length in extents)
+        out += record(sequence, size, extents, chained=True)[1:]
+        gap = 79
+    return out + be(len(out) + 12) + b"CB__END\x00" + bytes(padding)

@@ -113,3 +113,8 @@ them were not on the disk of this run.
   into the pool of the stream that holds the record.
 * dyn-14 V-06 (no unit beside a value) stands for the inline records. A framed literal
   stores the name of its magnitude.
+
+## 2027-01-01: owners decided
+
+The feature that owns a literal, open above, is decided in
+[the owners note](2027-01-01-typed-value-owners.md): it comes from the link records.
