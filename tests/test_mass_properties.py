@@ -481,3 +481,118 @@ def test_bvh_depth_stays_logarithmic_on_graded_coordinates() -> None:
         return 1 if count else 1 + max(depth(left), depth(right))
 
     assert depth(0) <= 8
+
+
+def test_multi_shell_valid_nested_and_crossing_assembly() -> None:
+    outer = _box_mesh(0.0, 0.0, 0.0, 20.0, 10.0, 10.0)
+    cav1 = _box_mesh(2.0, 2.0, 2.0, 6.0, 6.0, 6.0)
+    cav2 = _box_mesh(12.0, 2.0, 2.0, 16.0, 6.0, 6.0)
+    v_ok, t_ok = _combine([outer, cav1, cav2])
+    props_ok = _compute(v_ok, t_ok)
+    assert props_ok["volume_valid"] is True
+    assert math.isclose(props_ok["volume"], 1872.0, abs_tol=1e-9)
+
+    cav3 = _box_mesh(4.0, 4.0, 4.0, 8.0, 8.0, 8.0)
+    v_bad, t_bad = _combine([outer, cav1, cav3])
+    props_bad = _compute(v_bad, t_bad)
+    assert props_bad["volume_valid"] is False
+    assert props_bad["volume"] is None
+    assert props_bad["centroid"] is None
+    assert props_bad["volume_invalid_reason"] == "ambiguous-shells"
+
+
+def test_multi_cavity_cube_exact_properties() -> None:
+    meshes: list[Mesh] = [_box_mesh(0.0, 0.0, 0.0, 100.0, 100.0, 100.0)]
+    cavity_vol_sum = 0.0
+    cavity_mx_sum = 0.0
+    cavity_my_sum = 0.0
+    cavity_mz_sum = 0.0
+    cavity_area_sum = 0.0
+    idx = 0
+    for ix in range(3):
+        for iy in range(3):
+            for iz in range(3):
+                x0 = 5.0 + ix * 32.0
+                y0 = 5.0 + iy * 32.0
+                z0 = 5.0 + iz * 32.0
+                side = 8.0 + (idx % 3) * 2.0
+                vc, tc = _box_mesh(x0, y0, z0, x0 + side, y0 + side, z0 + side)
+                meshes.append((vc, tc if idx % 2 == 0 else _invert(tc)))
+                vol = side * side * side
+                cavity_vol_sum += vol
+                cavity_mx_sum += vol * (x0 + 0.5 * side)
+                cavity_my_sum += vol * (y0 + 0.5 * side)
+                cavity_mz_sum += vol * (z0 + 0.5 * side)
+                cavity_area_sum += 6.0 * side * side
+                idx += 1
+
+    v, t = _combine(meshes)
+    props = _compute(v, t)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    expected_vol = 1_000_000.0 - cavity_vol_sum
+    expected_area = 60_000.0 + cavity_area_sum
+    assert math.isclose(props["volume"], expected_vol, abs_tol=1e-6)
+    assert math.isclose(props["surface_area"], expected_area, abs_tol=1e-6)
+    cx, cy, cz = props["centroid"]
+    assert math.isclose(cx, (1_000_000.0 * 50.0 - cavity_mx_sum) / expected_vol, abs_tol=1e-9)
+    assert math.isclose(cy, (1_000_000.0 * 50.0 - cavity_my_sum) / expected_vol, abs_tol=1e-9)
+    assert math.isclose(cz, (1_000_000.0 * 50.0 - cavity_mz_sum) / expected_vol, abs_tol=1e-9)
+
+
+def test_nested_island_depth_two_exact_properties() -> None:
+    outer = _box_mesh(0.0, 0.0, 0.0, 20.0, 20.0, 20.0)
+    vc, tc = _box_mesh(2.0, 2.0, 2.0, 18.0, 18.0, 18.0)
+    island = _box_mesh(5.0, 5.0, 5.0, 13.0, 13.0, 13.0)
+    v, t = _combine([outer, (vc, _invert(tc)), island])
+
+    props = _compute(v, t)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    expected_vol = 8000.0 - 4096.0 + 512.0
+    expected_c = (8000.0 * 10.0 - 4096.0 * 10.0 + 512.0 * 9.0) / expected_vol
+    assert math.isclose(props["volume"], expected_vol, abs_tol=1e-9)
+    assert all(math.isclose(c, expected_c, abs_tol=1e-9) for c in props["centroid"])
+
+
+def _regular_tetrahedron(scale: float, offset: tuple[float, float, float]) -> Mesh:
+    ox, oy, oz = offset
+    vertices = [
+        (ox + scale, oy + scale, oz + scale),
+        (ox + scale, oy - scale, oz - scale),
+        (ox - scale, oy + scale, oz - scale),
+        (ox - scale, oy - scale, oz + scale),
+    ]
+    triangles = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
+    return vertices, triangles
+
+
+def test_many_disjoint_tetrahedra_exact_properties() -> None:
+    count = 1_000
+    v, t = _combine([_regular_tetrahedron(1.0, (m * 10.0, 0.0, 0.0)) for m in range(count)])
+    props = compute_mass_properties_from_flags(v, t, manifold=True, closed=True, oriented=True)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    assert math.isclose(props["volume"], count * (8.0 / 3.0), abs_tol=1e-7)
+    cx, cy, cz = props["centroid"]
+    assert math.isclose(cx, (count - 1) * 5.0, abs_tol=1e-7)
+    assert math.isclose(cy, 0.0, abs_tol=1e-9)
+    assert math.isclose(cz, 0.0, abs_tol=1e-9)
+
+
+def test_every_probe_point_must_agree_on_a_thin_wall() -> None:
+    # The first probe alone calls this void "inside" and would accept 14 times
+    # the true wall volume; a later probe lands on the container's boundary.
+    x, y, z = 1.0e5, 1.0e5, -1.0e5
+    near, far = 1e-6, 1e-9
+    outer = _box_mesh(x, y, z, x + 1000.0, y + 1.0, z + 0.2)
+    void = _box_mesh(
+        x + near, y + near, z + near, x + 1000.0 - near, y + 1.0 - near, z + 0.2 - far
+    )
+    v, t = _combine([outer, void])
+    v = [(px * 0.6 - py * 0.8, px * 0.8 + py * 0.6, pz) for px, py, pz in v]
+
+    props = _compute(v, t)
+    assert props["volume_valid"] is False
+    assert props["volume"] is None
+    assert props["volume_invalid_reason"] == "ambiguous-shells"
