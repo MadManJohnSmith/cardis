@@ -26,6 +26,57 @@ import * as THREE from "./three.module.min.js";
 
 export const VIEW_NAMES = ["iso", "front", "back", "top", "bottom", "left", "right"];
 
+export const NAVIGATION_PRESETS = ["cardis", "catia", "solidworks", "unigraphics", "proengineer"];
+export const DEFAULT_NAVIGATION_STYLE = "cardis";
+
+export function normalizeNavigationPreset(style) {
+  return NAVIGATION_PRESETS.includes(style) ? style : DEFAULT_NAVIGATION_STYLE;
+}
+
+/* Map a mouse button bitmask (buttons: 1=left, 2=right, 4=middle),
+   modifier keys, and CATIA chord-zoom latch to a drag mode
+   ("orbit" | "pan" | "zoom" | null) for the active CAD preset. */
+export function resolveNavigationDragMode(style, {
+  buttons = 0,
+  shiftKey = false,
+  ctrlKey = false,
+  catiaZoomLatched = false,
+} = {}) {
+  const preset = normalizeNavigationPreset(style);
+  const hasLeft = (buttons & 1) !== 0;
+  const hasRight = (buttons & 2) !== 0;
+  const hasMiddle = (buttons & 4) !== 0;
+
+  if (preset === "catia") {
+    if (!hasMiddle) return null;
+    if (ctrlKey) return "zoom";
+    if (hasLeft || hasRight) return "orbit";
+    return catiaZoomLatched ? "zoom" : "pan";
+  }
+  if (preset === "solidworks") {
+    if (!hasMiddle) return null;
+    if (ctrlKey) return "pan";
+    if (shiftKey) return "zoom";
+    return "orbit";
+  }
+  if (preset === "unigraphics") {
+    if (!hasMiddle) return null;
+    if (ctrlKey || hasLeft) return "zoom";
+    if (shiftKey || hasRight) return "pan";
+    return "orbit";
+  }
+  if (preset === "proengineer") {
+    if (!hasMiddle) return null;
+    if (ctrlKey) return "zoom";
+    if (shiftKey) return "pan";
+    return "orbit";
+  }
+  // Default "cardis" preset: left-drag orbits, right/middle/Shift-drag pans.
+  if (hasRight || hasMiddle || (hasLeft && shiftKey)) return "pan";
+  if (hasLeft) return "orbit";
+  return null;
+}
+
 /* The default transition duration (ms) — short enough to read as a
    camera jump, long enough to see the rotation (CATIA's animation). */
 export const VIEW_TRANSITION_MS = 280;
@@ -378,6 +429,7 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     mode: initialMode,
     orbitMode: initialOrbitMode, // "fixed" | "free"
     userUpAxis: initialUpOverride ? initialUpOverride.clone() : null,
+    navigationStyle: normalizeNavigationPreset(opts.navigationStyle),
     target: new THREE.Vector3(0, 0, 0),
     radius: 10,
     az: Math.PI * 0.25,
@@ -386,7 +438,7 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     freeDir: new THREE.Vector3(1, 1, 1).normalize(),
     freeUp: initialUp.clone(),
     dragging: false,
-    dragMode: null, // "orbit" | "pan" | null
+    dragMode: null, // "orbit" | "pan" | "zoom" | null
     lastX: 0,
     lastY: 0,
     // The scripted-check surface for the current view preset.
@@ -749,14 +801,90 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     }
   }
 
+  function setNavigationStyle(style) {
+    const next = normalizeNavigationPreset(style);
+    if (state.navigationStyle !== next) {
+      state.navigationStyle = next;
+      onChange();
+    }
+    return state.navigationStyle;
+  }
+
   /* --- user interaction (drag orbit, wheel and pinch dolly) ------- */
 
   if (canvas) {
-    // One pointer orbits (or pans on right/middle/Shift+left drag);
-    // two pointers pan via midpoint delta and dolly via finger spread.
+    // One touch pointer always orbits; two touch pointers pan via midpoint
+    // delta and dolly via finger spread. Mouse buttons dispatch through
+    // the active CAD navigation preset.
     const pointers = new Map();
     let pinch = 0;
     let mid = null;
+    let activeButtons = 0;
+    let catiaChordButton = false;
+    let catiaChordMoved = false;
+    let catiaChordStartX = 0;
+    let catiaChordStartY = 0;
+    let catiaZoomLatched = false;
+    const CATIA_CHORD_MOVE_THRESHOLD = 3;
+
+    const resetCatiaChord = () => {
+      catiaChordButton = false;
+      catiaChordMoved = false;
+      catiaZoomLatched = false;
+    };
+    const buttonBitFromEvent = (ev) => {
+      if (ev.button === 2) return 2;
+      if (ev.button === 1) return 4;
+      return 1;
+    };
+    const effectiveButtons = (ev, fallback = 0) =>
+      typeof ev.buttons === "number" ? ev.buttons : fallback;
+
+    const updateMouseDragMode = (ev, nextButtons, isMove = false) => {
+      const prevButtons = activeButtons;
+      activeButtons = nextButtons;
+      const hadMiddle = (prevButtons & 4) !== 0;
+      const hasMiddle = (nextButtons & 4) !== 0;
+      const hadChord = (prevButtons & 3) !== 0;
+      const hasChord = (nextButtons & 3) !== 0;
+
+      if (state.navigationStyle === "catia") {
+        if (!hasMiddle) {
+          resetCatiaChord();
+        } else {
+          if (!hadChord && hasChord) {
+            catiaChordButton = true;
+            catiaChordMoved = false;
+            catiaChordStartX = ev.clientX ?? state.lastX;
+            catiaChordStartY = ev.clientY ?? state.lastY;
+            catiaZoomLatched = false;
+          } else if (hadMiddle && hadChord && !hasChord) {
+            if (catiaChordButton && !catiaChordMoved) {
+              catiaZoomLatched = true;
+            } else {
+              catiaZoomLatched = false;
+            }
+            catiaChordButton = false;
+          } else if (isMove && catiaChordButton && hasChord && !catiaChordMoved) {
+            const cx = ev.clientX ?? state.lastX;
+            const cy = ev.clientY ?? state.lastY;
+            if (Math.hypot(cx - catiaChordStartX, cy - catiaChordStartY) > CATIA_CHORD_MOVE_THRESHOLD) {
+              catiaChordMoved = true;
+            }
+          }
+        }
+      } else {
+        resetCatiaChord();
+      }
+
+      state.dragMode = resolveNavigationDragMode(state.navigationStyle, {
+        buttons: nextButtons,
+        shiftKey: Boolean(ev.shiftKey),
+        ctrlKey: Boolean(ev.ctrlKey),
+        catiaZoomLatched,
+      });
+    };
+
     const spread = () => {
       const [a, b] = [...pointers.values()];
       return Math.hypot(a.x - b.x, a.y - b.y);
@@ -770,25 +898,47 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     });
     canvas.addEventListener("pointerdown", (ev) => {
       cancelTransition();
-      if (ev.button === 1 && typeof ev.preventDefault === "function") ev.preventDefault();
-      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      const buttons = effectiveButtons(ev, buttonBitFromEvent(ev));
+      if ((ev.button === 1 || (buttons & 4)) && typeof ev.preventDefault === "function") {
+        ev.preventDefault();
+      }
+      pointers.set(ev.pointerId, {
+        x: ev.clientX,
+        y: ev.clientY,
+        pointerType: ev.pointerType || "mouse",
+      });
       canvas.setPointerCapture(ev.pointerId);
       if (pointers.size === 2) {
         state.dragging = false;
         state.dragMode = null;
+        resetCatiaChord();
         pinch = spread();
         mid = midpoint();
         return;
       }
       state.dragging = pointers.size === 1;
-      state.dragMode = state.dragging
-        ? (ev.button === 2 || ev.button === 1 || Boolean(ev.shiftKey) ? "pan" : "orbit")
-        : null;
       state.lastX = ev.clientX;
       state.lastY = ev.clientY;
+      if (!state.dragging) {
+        state.dragMode = null;
+        return;
+      }
+      if (ev.pointerType === "touch") {
+        resetCatiaChord();
+        state.dragMode = "orbit";
+      } else {
+        updateMouseDragMode(ev, buttons, false);
+      }
     });
     canvas.addEventListener("pointermove", (ev) => {
-      if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pointers.has(ev.pointerId)) {
+        const prev = pointers.get(ev.pointerId);
+        pointers.set(ev.pointerId, {
+          x: ev.clientX,
+          y: ev.clientY,
+          pointerType: ev.pointerType || prev.pointerType || "mouse",
+        });
+      }
       if (pointers.size === 2) {
         const now = spread();
         const nowMid = midpoint();
@@ -815,9 +965,23 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       const dy = ev.clientY - state.lastY;
       state.lastX = ev.clientX;
       state.lastY = ev.clientY;
+      const isTouch = ev.pointerType === "touch" || pointers.get(ev.pointerId)?.pointerType === "touch";
+      if (!isTouch) {
+        const buttons = effectiveButtons(ev, activeButtons);
+        updateMouseDragMode(ev, buttons, true);
+      }
+      if (!state.dragMode) return;
       if (state.dragMode === "pan") {
         pan(dx, dy);
         apply();
+        return;
+      }
+      if (state.dragMode === "zoom") {
+        if (dy !== 0) {
+          const factor = Math.exp(dy * 0.008);
+          state.radius = Math.min(Math.max(state.radius * factor, 0.01), 1e7);
+          apply();
+        }
         return;
       }
       if (state.orbitMode === "free") {
@@ -831,14 +995,34 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       apply();
     });
     const endDrag = (ev) => {
+      const isTouch = ev.pointerType === "touch" || pointers.get(ev.pointerId)?.pointerType === "touch";
+      if (
+        ev.type !== "pointercancel" &&
+        !isTouch &&
+        pointers.size === 1 &&
+        typeof ev.buttons === "number" &&
+        ev.buttons !== 0
+      ) {
+        // Another mouse button is still held (e.g. CATIA middle-hold chord
+        // releasing left/right): keep pointer capture and transition dragMode.
+        if (typeof ev.clientX === "number" && typeof ev.clientY === "number") {
+          state.lastX = ev.clientX;
+          state.lastY = ev.clientY;
+        }
+        updateMouseDragMode(ev, ev.buttons, false);
+        return;
+      }
       pointers.delete(ev.pointerId);
       pinch = 0;
       mid = null;
+      activeButtons = 0;
+      resetCatiaChord();
       state.dragging = false;
       state.dragMode = null;
       if (pointers.size === 1) {
         // The finger left on the screen carries on orbiting from where it is.
         const [rest] = pointers.values();
+        rest.pointerType = "touch";
         state.dragging = true;
         state.dragMode = "orbit";
         state.lastX = rest.x;
@@ -923,6 +1107,7 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     setUpAxis,
     flipUpAxis,
     setOrbitMode,
+    setNavigationStyle,
     setPreset,
     /* The orbit pose as plain numbers, for a link that reopens this view. */
     pose() {
@@ -958,6 +1143,7 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
         mode: state.mode,
         orbitMode: state.orbitMode,
         upAxis: [upAxis.x, upAxis.y, upAxis.z],
+        navigationStyle: state.navigationStyle,
         projection: camera.isOrthographicCamera ? "orthographic" : "perspective",
         currentView: state.currentView,
         transitioning: state.transitioning,

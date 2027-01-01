@@ -105,8 +105,10 @@ import {
 } from "./section.js";
 import {
   isFitAllShortcut,
+  loadNavigationStyle,
   loadShortcutMode,
   resolveShortcutAction,
+  saveNavigationStyle,
   saveShortcutMode,
 } from "./shortcuts.js";
 import {
@@ -460,10 +462,12 @@ function cancelPendingRender() {
 
 // The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
 // screen-space pan, wheel/pinch dolly, keyboard orbit/zoom, ortho sync,
-// and the 7 CAD-view presets.
+// CAD mouse navigation presets, and the 7 CAD-view presets.
+let navigationStyle = loadNavigationStyle();
 const orbit = createCadOrbit(camera, els.canvas, {
   orbitMode: savedOrbitMode,
   upAxis: savedUpAxis,
+  navigationStyle,
   onChange: () => {
     requestRender();
     publishState();
@@ -4302,7 +4306,7 @@ if (searchInput) {
   });
 
   els.canvas.addEventListener("pointerdown", (ev) => {
-    if (ev.button === 0 && !ev.shiftKey) {
+    if (ev.button === 0 && !ev.shiftKey && !(ev.buttons & 4)) {
       leftDown = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
       rightDown = null;
       return;
@@ -5723,7 +5727,7 @@ if (measureBtn) {
 
   els.canvas.addEventListener("pointerdown", (ev) => {
     hideHoverReticle();
-    if (ev.button !== 0 || ev.shiftKey) {
+    if (ev.button !== 0 || ev.shiftKey || (ev.buttons & 4)) {
       down = null;
       return;
     }
@@ -5762,7 +5766,7 @@ if (measureBtn) {
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
-    if (!measuring || ev.button !== 0 || ev.shiftKey || !d || d.id !== ev.pointerId) return;
+    if (!measuring || ev.button !== 0 || ev.shiftKey || (ev.buttons & 4) || !d || d.id !== ev.pointerId) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     measureAt(ev);
   });
@@ -6093,6 +6097,9 @@ if (shareCopyEmbed) {
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
 const shortcutModeSelect = document.getElementById("shortcut-mode");
+const navStyleSelect = document.getElementById("nav-style");
+const sceneHintEl = document.getElementById("scene-hint");
+const keysMouseSummaryEl = document.getElementById("keys-mouse-summary");
 const stageEl = els.canvas ? els.canvas.closest(".stage") : null;
 let shortcutMode = loadShortcutMode();
 if (shortcutModeSelect) {
@@ -6100,6 +6107,58 @@ if (shortcutModeSelect) {
   shortcutModeSelect.addEventListener("change", () => {
     shortcutMode = saveShortcutMode(shortcutModeSelect.value);
   });
+}
+
+const NAVIGATION_HINTS = {
+  cardis: {
+    scene:
+      "drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)",
+    summary:
+      "Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+  catia: {
+    scene:
+      "CATIA V5: middle-drag to pan · middle+left or middle+right drag to orbit · wheel or middle-hold+click drag to zoom",
+    summary:
+      "Mouse (CATIA V5): middle-drag to pan, middle+left or middle+right drag to orbit, wheel / Ctrl+middle-drag / middle-hold+click drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+  solidworks: {
+    scene:
+      "SolidWorks: middle-drag to orbit · Ctrl+middle-drag to pan · wheel or Shift+middle-drag to zoom",
+    summary:
+      "Mouse (SolidWorks): middle-drag to orbit, Ctrl+middle-drag to pan, wheel or Shift+middle-drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+  unigraphics: {
+    scene:
+      "Unigraphics (NX): middle-drag to orbit · Shift+middle or middle+right drag to pan · wheel, Ctrl+middle, or middle+left drag to zoom",
+    summary:
+      "Mouse (Unigraphics / NX): middle-drag to orbit, Shift+middle-drag or middle+right drag to pan, wheel / Ctrl+middle-drag / middle+left drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+  proengineer: {
+    scene:
+      "Pro/Engineer (Creo): middle-drag to orbit · Shift+middle-drag to pan · wheel or Ctrl+middle-drag to zoom",
+    summary:
+      "Mouse (Pro/Engineer / Creo): middle-drag to orbit, Shift+middle-drag to pan, wheel or Ctrl+middle-drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+};
+
+function syncNavigationHints(style) {
+  const copy = NAVIGATION_HINTS[style] || NAVIGATION_HINTS.cardis;
+  if (sceneHintEl) sceneHintEl.textContent = copy.scene;
+  if (keysMouseSummaryEl) keysMouseSummaryEl.textContent = copy.summary;
+}
+
+if (navStyleSelect) {
+  navStyleSelect.value = navigationStyle;
+  navStyleSelect.addEventListener("change", () => {
+    navigationStyle = saveNavigationStyle(navStyleSelect.value);
+    orbit.setNavigationStyle(navigationStyle);
+    syncNavigationHints(navigationStyle);
+    publishState();
+  });
+}
+if (navigationStyle !== "cardis") {
+  syncNavigationHints(navigationStyle);
 }
 function toggleKeys() {
   keysHelp.hidden = !keysHelp.hidden;

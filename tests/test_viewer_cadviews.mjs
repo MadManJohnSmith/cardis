@@ -10,6 +10,8 @@ import assert from "node:assert/strict";
 import * as THREE from "../site/viewer/three.module.min.js";
 import {
   CATIA_VIEW_PRESETS,
+  DEFAULT_NAVIGATION_STYLE,
+  NAVIGATION_PRESETS,
   VIEW_NAMES,
   catiaToWorld,
   computeComponents,
@@ -18,14 +20,22 @@ import {
   formatUpAxisKey,
   modeUpAxis,
   normalizeUpVector,
+  normalizeNavigationPreset,
   orthoFrustumForRadius,
   poseFromDirUp,
   reorderByComponents,
+  resolveNavigationDragMode,
   resolvePreset,
   slerpUnit,
   syncOrthoCamera,
   upAxisBasisQuaternion,
 } from "../site/viewer/cadviews.js";
+import {
+  NAVIGATION_STORAGE_KEY,
+  loadNavigationStyle,
+  normalizeNavigationStyle,
+  saveNavigationStyle,
+} from "../site/viewer/shortcuts.js";
 
 const EPS = 1e-6;
 function vecClose(actual, expected, eps = EPS, label = "") {
@@ -835,6 +845,208 @@ function newCamera() {
   vecClose(camera.up, [0, 0, 1], EPS, "fixed mode restores active +Z up vector");
   assert.ok(Math.abs(orbit.pose().pol - 0.01) < 1e-6, "near-pole return clamps to PHI_MIN cleanly");
   assert.ok(Number.isFinite(azBeforeReturn), "prior azimuth was finite");
+}
+
+/* ---- 15. CAD mouse navigation presets, persistence, chords, touch ---- */
+
+{
+  // Preset catalog and persistence in shortcuts.js.
+  assert.deepEqual(
+    NAVIGATION_PRESETS,
+    ["cardis", "catia", "solidworks", "unigraphics", "proengineer"],
+    "all five CAD navigation presets exported",
+  );
+  assert.equal(DEFAULT_NAVIGATION_STYLE, "cardis", "default preset is cardis");
+  assert.equal(normalizeNavigationPreset("catia"), "catia");
+  assert.equal(normalizeNavigationPreset("unknown"), "cardis");
+  assert.equal(normalizeNavigationStyle("solidworks"), "solidworks");
+  assert.equal(normalizeNavigationStyle("bogus"), "cardis");
+
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+  };
+  assert.equal(loadNavigationStyle(mockStorage), "cardis", "empty storage defaults to cardis");
+  assert.equal(saveNavigationStyle("catia", mockStorage), "catia");
+  assert.equal(store.get(NAVIGATION_STORAGE_KEY), "catia", "persisted under cardis-viewer-nav-style");
+  assert.equal(loadNavigationStyle(mockStorage), "catia", "loads saved catia preset");
+  assert.equal(saveNavigationStyle("invalid", mockStorage), "cardis", "invalid value normalizes to cardis");
+  assert.equal(loadNavigationStyle(null), "cardis", "null storage falls back to cardis");
+
+  const throwingStorage = {
+    getItem() { throw new Error("SecurityError"); },
+    setItem() { throw new Error("SecurityError"); },
+  };
+  assert.equal(loadNavigationStyle(throwingStorage), "cardis", "load survives storage error");
+  assert.equal(saveNavigationStyle("proengineer", throwingStorage), "proengineer", "save survives storage error");
+
+  // Pure matcher sanity checks.
+  assert.equal(resolveNavigationDragMode("cardis", { buttons: 1 }), "orbit");
+  assert.equal(resolveNavigationDragMode("cardis", { buttons: 1, shiftKey: true }), "pan");
+  assert.equal(resolveNavigationDragMode("cardis", { buttons: 2 }), "pan");
+  assert.equal(resolveNavigationDragMode("cardis", { buttons: 4 }), "pan");
+  assert.equal(resolveNavigationDragMode("catia", { buttons: 1 }), null);
+  assert.equal(resolveNavigationDragMode("catia", { buttons: 4 }), "pan");
+  assert.equal(resolveNavigationDragMode("catia", { buttons: 5 }), "orbit");
+  assert.equal(resolveNavigationDragMode("catia", { buttons: 6 }), "orbit");
+  assert.equal(resolveNavigationDragMode("catia", { buttons: 4, ctrlKey: true }), "zoom");
+  assert.equal(resolveNavigationDragMode("catia", { buttons: 4, catiaZoomLatched: true }), "zoom");
+  assert.equal(resolveNavigationDragMode("solidworks", { buttons: 4 }), "orbit");
+  assert.equal(resolveNavigationDragMode("solidworks", { buttons: 4, ctrlKey: true }), "pan");
+  assert.equal(resolveNavigationDragMode("solidworks", { buttons: 4, shiftKey: true }), "zoom");
+  assert.equal(resolveNavigationDragMode("unigraphics", { buttons: 4 }), "orbit");
+  assert.equal(resolveNavigationDragMode("unigraphics", { buttons: 4, shiftKey: true }), "pan");
+  assert.equal(resolveNavigationDragMode("unigraphics", { buttons: 6 }), "pan");
+  assert.equal(resolveNavigationDragMode("unigraphics", { buttons: 4, ctrlKey: true }), "zoom");
+  assert.equal(resolveNavigationDragMode("unigraphics", { buttons: 5 }), "zoom");
+  assert.equal(resolveNavigationDragMode("proengineer", { buttons: 4 }), "orbit");
+  assert.equal(resolveNavigationDragMode("proengineer", { buttons: 4, shiftKey: true }), "pan");
+  assert.equal(resolveNavigationDragMode("proengineer", { buttons: 4, ctrlKey: true }), "zoom");
+
+  // Controller integration with live switching and pointer capture tracking.
+  const handlers = {};
+  let captured = new Set();
+  const canvas = {
+    clientHeight: 400,
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    setPointerCapture(id) { captured.add(id); },
+    releasePointerCapture(id) { captured.delete(id); },
+  };
+  const camera = new THREE.PerspectiveCamera(50, 1.5, 0.01, 1e7);
+  const sched = syncScheduler(16);
+  const orbit = createCadOrbit(camera, canvas, {
+    navigationStyle: "catia",
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+  });
+  orbit.setMode("part");
+  orbit.setPreset("top", { center: new THREE.Vector3(0, 0, 0), radius: 10 });
+  assert.equal(orbit.readout().navigationStyle, "catia", "initial navigationStyle reported in readout");
+
+  // CATIA: bare left-drag does nothing (preserves selection).
+  const poseBeforeLeft = orbit.pose();
+  handlers.pointerdown({ pointerId: 1, button: 0, buttons: 1, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 1, button: 0, buttons: 1, clientX: 150, clientY: 120 });
+  handlers.pointerup({ pointerId: 1, button: 0, buttons: 0, clientX: 150, clientY: 120 });
+  assert.deepEqual(orbit.pose(), poseBeforeLeft, "CATIA bare left-drag does not move camera");
+
+  // CATIA: middle-drag pans.
+  const target0 = new THREE.Vector3(...orbit.readout().target);
+  const dir0 = orbit.readout().dir;
+  handlers.pointerdown({ pointerId: 2, button: 1, buttons: 4, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 2, button: 1, buttons: 4, clientX: 140, clientY: 120 });
+  assert.notEqual(orbit.readout().target[0], target0.x, "CATIA middle-drag pans target");
+  assert.deepEqual(orbit.readout().dir.map((v) => +v.toFixed(9)), dir0.map((v) => +v.toFixed(9)), "CATIA middle-drag keeps direction");
+
+  // CATIA: pressing left while holding middle (buttons 4 -> 5) transitions to orbit without dropping capture.
+  const azBeforeChord = orbit.pose().az;
+  handlers.pointermove({ pointerId: 2, button: 0, buttons: 5, clientX: 140, clientY: 120 });
+  handlers.pointermove({ pointerId: 2, button: 0, buttons: 5, clientX: 190, clientY: 140 });
+  assert.notEqual(orbit.pose().az, azBeforeChord, "CATIA middle+left chord orbits");
+  assert.equal(captured.has(2), true, "pointer capture kept during CATIA middle+left chord");
+
+  // Releasing left via pointerup while middle stays held (buttons: 4) keeps pointer capture and returns to pan.
+  const targetAfterOrbit = orbit.readout().target.slice();
+  const azAfterOrbit = orbit.pose().az;
+  handlers.pointerup({ pointerId: 2, button: 0, buttons: 4, clientX: 190, clientY: 140 });
+  assert.equal(captured.has(2), true, "pointer capture preserved when releasing left while middle stays held");
+  handlers.pointermove({ pointerId: 2, button: 1, buttons: 4, clientX: 210, clientY: 140 });
+  assert.notEqual(orbit.readout().target[0], targetAfterOrbit[0], "CATIA returns to pan after releasing chord orbit");
+  assert.equal(orbit.pose().az, azAfterOrbit, "returning to pan does not orbit");
+
+  // CATIA: middle+right chord also orbits.
+  handlers.pointermove({ pointerId: 2, button: 2, buttons: 6, clientX: 210, clientY: 140 });
+  handlers.pointermove({ pointerId: 2, button: 2, buttons: 6, clientX: 250, clientY: 150 });
+  assert.notEqual(orbit.pose().az, azAfterOrbit, "CATIA middle+right chord orbits");
+  handlers.pointerup({ pointerId: 2, button: 1, buttons: 0, clientX: 250, clientY: 150 });
+  assert.equal(captured.has(2), false, "pointer capture released when all buttons released");
+
+  // CATIA: middle-hold + quick left click-release latches zoom drag.
+  const rBeforeChordZoom = orbit.readout().radius;
+  handlers.pointerdown({ pointerId: 3, button: 1, buttons: 4, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 3, button: 0, buttons: 5, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 3, button: 0, buttons: 4, clientX: 101, clientY: 100 });
+  handlers.pointermove({ pointerId: 3, button: 1, buttons: 4, clientX: 101, clientY: 60 }); // drag up -> zoom in
+  assert.ok(orbit.readout().radius < rBeforeChordZoom, "CATIA middle-hold+click drag up zooms in");
+  handlers.pointerup({ pointerId: 3, button: 1, buttons: 0, clientX: 101, clientY: 60 });
+
+  // CATIA: Ctrl+middle vertical drag zooms.
+  const rBeforeCtrlZoom = orbit.readout().radius;
+  handlers.pointerdown({ pointerId: 4, button: 1, buttons: 4, ctrlKey: true, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 4, button: 1, buttons: 4, ctrlKey: true, clientX: 100, clientY: 150 }); // drag down -> zoom out
+  assert.ok(orbit.readout().radius > rBeforeCtrlZoom, "CATIA Ctrl+middle drag down zooms out");
+  handlers.pointerup({ pointerId: 4, button: 1, buttons: 0, ctrlKey: true, clientX: 100, clientY: 150 });
+
+  // Touch gestures remain unchanged under CATIA preset.
+  const azBeforeTouch = orbit.pose().az;
+  handlers.pointerdown({ pointerId: 20, pointerType: "touch", button: 0, buttons: 1, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 20, pointerType: "touch", button: 0, buttons: 1, clientX: 150, clientY: 110 });
+  assert.notEqual(orbit.pose().az, azBeforeTouch, "single-finger touch still orbits in CATIA preset");
+  const rBeforeTouchPinch = orbit.readout().radius;
+  handlers.pointerdown({ pointerId: 21, pointerType: "touch", button: 0, buttons: 1, clientX: 250, clientY: 110 });
+  handlers.pointermove({ pointerId: 21, pointerType: "touch", button: 0, buttons: 1, clientX: 350, clientY: 110 });
+  assert.ok(orbit.readout().radius < rBeforeTouchPinch, "two-finger touch pinch still zooms in CATIA preset");
+  handlers.pointerup({ pointerId: 20, pointerType: "touch" });
+  handlers.pointerup({ pointerId: 21, pointerType: "touch" });
+
+  // Live switch to SolidWorks: middle orbits, Ctrl+middle pans, Shift+middle zooms.
+  assert.equal(orbit.setNavigationStyle("solidworks"), "solidworks");
+  assert.equal(orbit.readout().navigationStyle, "solidworks");
+  const azSw = orbit.pose().az;
+  handlers.pointerdown({ pointerId: 5, button: 1, buttons: 4, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 5, button: 1, buttons: 4, clientX: 140, clientY: 100 });
+  handlers.pointerup({ pointerId: 5, button: 1, buttons: 0 });
+  assert.notEqual(orbit.pose().az, azSw, "SolidWorks middle-drag orbits");
+
+  const tSw = orbit.readout().target.slice();
+  handlers.pointerdown({ pointerId: 6, button: 1, buttons: 4, ctrlKey: true, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 6, button: 1, buttons: 4, ctrlKey: true, clientX: 140, clientY: 100 });
+  handlers.pointerup({ pointerId: 6, button: 1, buttons: 0, ctrlKey: true });
+  assert.notEqual(orbit.readout().target[0], tSw[0], "SolidWorks Ctrl+middle-drag pans");
+
+  const rSw = orbit.readout().radius;
+  handlers.pointerdown({ pointerId: 7, button: 1, buttons: 4, shiftKey: true, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 7, button: 1, buttons: 4, shiftKey: true, clientX: 100, clientY: 60 });
+  handlers.pointerup({ pointerId: 7, button: 1, buttons: 0, shiftKey: true });
+  assert.ok(orbit.readout().radius < rSw, "SolidWorks Shift+middle-drag zooms");
+
+  // Live switch to Unigraphics (NX): middle orbits, middle+right pans, middle+left zooms.
+  assert.equal(orbit.setNavigationStyle("unigraphics"), "unigraphics");
+  const tNx = orbit.readout().target.slice();
+  handlers.pointerdown({ pointerId: 8, button: 1, buttons: 6, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 8, button: 1, buttons: 6, clientX: 130, clientY: 100 });
+  handlers.pointerup({ pointerId: 8, button: 1, buttons: 0 });
+  assert.notEqual(orbit.readout().target[0], tNx[0], "Unigraphics middle+right pans");
+
+  const rNx = orbit.readout().radius;
+  handlers.pointerdown({ pointerId: 9, button: 1, buttons: 5, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 9, button: 1, buttons: 5, clientX: 100, clientY: 140 });
+  handlers.pointerup({ pointerId: 9, button: 1, buttons: 0 });
+  assert.ok(orbit.readout().radius > rNx, "Unigraphics middle+left zooms");
+
+  // Live switch to Pro/Engineer (Creo): middle orbits, Shift+middle pans, Ctrl+middle zooms.
+  assert.equal(orbit.setNavigationStyle("proengineer"), "proengineer");
+  const tProe = orbit.readout().target.slice();
+  handlers.pointerdown({ pointerId: 10, button: 1, buttons: 4, shiftKey: true, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 10, button: 1, buttons: 4, shiftKey: true, clientX: 130, clientY: 100 });
+  handlers.pointerup({ pointerId: 10, button: 1, buttons: 0, shiftKey: true });
+  assert.notEqual(orbit.readout().target[0], tProe[0], "Pro/Engineer Shift+middle pans");
+
+  const rProe = orbit.readout().radius;
+  handlers.pointerdown({ pointerId: 11, button: 1, buttons: 4, ctrlKey: true, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 11, button: 1, buttons: 4, ctrlKey: true, clientX: 100, clientY: 60 });
+  handlers.pointerup({ pointerId: 11, button: 1, buttons: 0, ctrlKey: true });
+  assert.ok(orbit.readout().radius < rProe, "Pro/Engineer Ctrl+middle zooms");
+
+  // Live switch back to CARDIS default: left-drag orbits again.
+  assert.equal(orbit.setNavigationStyle("unknown-preset"), "cardis", "unknown preset falls back to cardis");
+  assert.equal(orbit.readout().navigationStyle, "cardis");
+  const azCardis = orbit.pose().az;
+  handlers.pointerdown({ pointerId: 12, button: 0, buttons: 1, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 12, button: 0, buttons: 1, clientX: 140, clientY: 100 });
+  handlers.pointerup({ pointerId: 12, button: 0, buttons: 0 });
+  assert.notEqual(orbit.pose().az, azCardis, "CARDIS left-drag orbits after switching back");
 }
 
 console.log("test_viewer_cadviews: all checks passed");
