@@ -2058,3 +2058,44 @@ def test_ear_clip_narrow_is_blocked_by_a_convex_vertex_on_the_diagonal() -> None
         (1.6666666579570237, 2.999999986055221),
     ]
     assert e5_planar._ear_clip_narrow(points) == [(9, 0, 1), (3, 4, 5), (3, 5, 6), (8, 9, 1), (8, 1, 2), (7, 8, 2), (6, 7, 2), (6, 2, 3)]
+
+
+def test_cylinder_polygon_flips_sweep_the_triangles_in_order() -> None:
+    # Two diagonals can be turned in either order with different results.
+    radius = 10.0
+    axis = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    payload = b"\x80" + struct.pack(
+        "<16d", *axis, radius, 0.0, 2.0 * math.pi * radius, -10.0, 20.0, 1.0, 1.0
+    )
+    ring = [
+        (radius * math.cos(u / radius), radius * math.sin(u / radius), float(v))
+        for u, v in [(0.0, 0.0), (2.4, 0.0), (3.7, -2.0), (4.0, 0.0), (4.3, 0.0), (6.0, 1.0), (6.0, 6.0), (4.4, 8.0), (3.5, 5.0), (3.2, 9.0), (2.5, 5.0), (0.0, 4.0)]
+    ]
+    edges = tuple(
+        e5_planar._Edge(
+            v0=i + 1,
+            v1=(i + 1) % len(ring) + 1,
+            p0=point,
+            p1=ring[(i + 1) % len(ring)],
+            edge_id=100 + i,
+        )
+        for i, point in enumerate(ring)
+    )
+    triangles = e5_planar._triangulate_cylinder_polygon(
+        payload,
+        e5_planar._Face(face_id=1, edges=edges),
+        {i + 1: point for i, point in enumerate(ring)},
+        tolerance=1e-4,
+    )
+    assert [tuple(key[1] for key in triangle) for triangle in triangles] == [
+        (10, 11, 2),
+        (3, 4, 9),
+        (6, 7, 8),
+        (5, 6, 8),
+        (4, 5, 8),
+        (4, 8, 9),
+        (10, 2, 3),
+        (3, 9, 10),
+        (12, 1, 2),
+        (12, 2, 11),
+    ]

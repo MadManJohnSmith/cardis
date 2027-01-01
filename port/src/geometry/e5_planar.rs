@@ -34,7 +34,8 @@
 //! the ``vector_norm`` emulation, where CPython itself uses ``fma``.
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::f64::consts::PI;
 
 use crate::bytes::{f64_le, u16_le, u32_le};
@@ -3904,61 +3905,62 @@ fn triangulate_cylinder_polygon(
     let scale = max_with_one(points.iter().flatten().map(|value| value.abs()));
     let epsilon = 1e-9 * scale * scale;
     let along = |a: usize, b: usize| (points[a][0] - points[b][0]).abs();
-    let canonical = |a: usize, b: usize| if a < b { (a, b) } else { (b, a) };
-    let mut queue: VecDeque<(usize, usize)> = VecDeque::new();
-    let mut in_queue: HashSet<(usize, usize)> = HashSet::new();
-    for triangle in &triangles {
+    // Sweep the triangles in order until a sweep turns nothing, as if all were
+    // looked at each time.  A turn changes only its two triangles and the
+    // answer for those across their sides, so only they are looked at again:
+    // later in this sweep when ahead of it, in the next one otherwise.
+    let mut sweep: BinaryHeap<Reverse<usize>> = (0..triangles.len()).map(Reverse).collect();
+    let mut following: BinaryHeap<Reverse<usize>> = BinaryHeap::new();
+    let mut queued = vec![true; triangles.len()];
+    let mut sweeps = 0_usize;
+    while sweeps < points.len() * points.len() {
+        let Some(Reverse(index)) = sweep.pop() else {
+            break;
+        };
+        queued[index] = false;
         for k in 0..3 {
-            let a = triangle[k];
-            let b = triangle[(k + 1) % 3];
-            if owner.contains_key(&(b, a)) {
-                let key = canonical(a, b);
-                if in_queue.insert(key) {
-                    queue.push_back(key);
+            let [a, b, c] = std::array::from_fn(|step| triangles[index][(k + step) % 3]);
+            let Some(&other) = owner.get(&(b, a)) else {
+                continue;
+            };
+            let d = triangles[other]
+                .into_iter()
+                .find(|vertex| *vertex != a && *vertex != b)?;
+            if along(c, d) >= along(a, b) - 1e-9 * scale
+                || orientation(&points[c], &points[a], &points[d]) <= epsilon
+                || orientation(&points[d], &points[b], &points[c]) <= epsilon
+            {
+                continue;
+            }
+            triangles[index] = [c, a, d];
+            triangles[other] = [d, b, c];
+            owner.remove(&(a, b));
+            owner.remove(&(b, a));
+            for owned in [index, other] {
+                let triangle = triangles[owned];
+                for step in 0..3 {
+                    owner.insert((triangle[step], triangle[(step + 1) % 3]), owned);
                 }
             }
-        }
-    }
-    let max_flips = points.len() * points.len();
-    let mut flips = 0_usize;
-    while let Some((a, b)) = queue.pop_front() {
-        in_queue.remove(&(a, b));
-        let (Some(&index), Some(&other)) = (owner.get(&(a, b)), owner.get(&(b, a))) else {
-            continue;
-        };
-        let c = triangles[index]
-            .into_iter()
-            .find(|vertex| *vertex != a && *vertex != b)?;
-        let d = triangles[other]
-            .into_iter()
-            .find(|vertex| *vertex != a && *vertex != b)?;
-        if along(c, d) >= along(a, b) - 1e-9 * scale
-            || orientation(&points[c], &points[a], &points[d]) <= epsilon
-            || orientation(&points[d], &points[b], &points[c]) <= epsilon
-        {
-            continue;
-        }
-        triangles[index] = [c, a, d];
-        triangles[other] = [d, b, c];
-        owner.remove(&(a, b));
-        owner.remove(&(b, a));
-        for owned in [index, other] {
-            let triangle = triangles[owned];
-            for step in 0..3 {
-                owner.insert((triangle[step], triangle[(step + 1) % 3]), owned);
+            let across = [(c, a), (a, d), (d, b), (b, c)]
+                .into_iter()
+                .filter_map(|(p, q)| owner.get(&(q, p)).copied());
+            for touched in [index, other].into_iter().chain(across) {
+                if !queued[touched] {
+                    queued[touched] = true;
+                    let heap = if touched > index {
+                        &mut sweep
+                    } else {
+                        &mut following
+                    };
+                    heap.push(Reverse(touched));
+                }
             }
-        }
-        flips += 1;
-        if flips >= max_flips {
             break;
         }
-        for (p, q) in [(c, a), (a, d), (d, b), (b, c)] {
-            if owner.contains_key(&(q, p)) {
-                let key = canonical(p, q);
-                if in_queue.insert(key) {
-                    queue.push_back(key);
-                }
-            }
+        if sweep.is_empty() {
+            std::mem::swap(&mut sweep, &mut following);
+            sweeps += 1;
         }
     }
     let widest = 2.0 * ARC_STEP_RAD * radius * (1.0 + 1e-9);
@@ -5794,6 +5796,81 @@ mod tests {
         ];
         let strip_tris = ear_clip_narrow(&strip).expect("collinear strip triangulates");
         assert_eq!(strip_tris.len(), strip.len() - 2);
+    }
+
+    #[test]
+    fn cylinder_polygon_flips_sweep_the_triangles_in_order() {
+        let radius = 10.0;
+        let mut payload = vec![0x80];
+        payload.extend(doubles(&[
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            radius,
+            0.0,
+            2.0 * PI * radius,
+            -10.0,
+            20.0,
+            1.0,
+            1.0,
+        ]));
+        let ring: Vec<V3> = [
+            [0.0, 0.0],
+            [2.4, 0.0],
+            [3.7, -2.0],
+            [4.0, 0.0],
+            [4.3, 0.0],
+            [6.0, 1.0],
+            [6.0, 6.0],
+            [4.4, 8.0],
+            [3.5, 5.0],
+            [3.2, 9.0],
+            [2.5, 5.0],
+            [0.0, 4.0],
+        ]
+        .iter()
+        .map(|&[u, v]: &V2| [radius * (u / radius).cos(), radius * (u / radius).sin(), v])
+        .collect();
+        let coords: Coordinates = ring
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| ((i + 1) as u32, p))
+            .collect();
+        let edges: Vec<Edge> = (0..ring.len())
+            .map(|i| Edge {
+                v0: (i + 1) as u32,
+                v1: ((i + 1) % ring.len() + 1) as u32,
+                p0: ring[i],
+                p1: ring[(i + 1) % ring.len()],
+                mid_points: Vec::new(),
+                edge_id: (100 + i) as u32,
+                uv_points: Vec::new(),
+            })
+            .collect();
+        let lp = Loop { edges };
+        let triangles = triangulate_cylinder_polygon(&payload, &lp, &coords, 1e-4).unwrap();
+        let ids: Vec<[u32; 3]> = triangles.iter().map(|t| t.map(|key| key.1)).collect();
+        assert_eq!(
+            ids,
+            [
+                [10, 11, 2],
+                [3, 4, 9],
+                [6, 7, 8],
+                [5, 6, 8],
+                [4, 5, 8],
+                [4, 8, 9],
+                [10, 2, 3],
+                [3, 9, 10],
+                [12, 1, 2],
+                [12, 2, 11]
+            ]
+        );
     }
 
     #[test]

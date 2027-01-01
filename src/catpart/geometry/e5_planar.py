@@ -3477,50 +3477,45 @@ def _triangulate_cylinder_polygon(
     }
     scale = max(1.0, *(abs(value) for point in points for value in point))
     epsilon = 1e-9 * scale * scale
-    queue: collections.deque[tuple[int, int]] = collections.deque()
-    in_queue: set[tuple[int, int]] = set()
-    for triangle in triangles:
+    # Sweep the triangles in order until a sweep turns nothing, as if all were
+    # looked at each time.  A turn changes only its two triangles and the
+    # answer for those across their sides, so only they are looked at again:
+    # later in this sweep when ahead of it, in the next one otherwise.
+    sweep = list(range(len(triangles)))
+    following: list[int] = []
+    queued = [True] * len(triangles)
+    sweeps = 0
+    while sweep and sweeps < len(points) * len(points):
+        index = heapq.heappop(sweep)
+        queued[index] = False
         for k in range(3):
-            a = triangle[k]
-            b = triangle[(k + 1) % 3]
-            if (b, a) in owner:
-                key = (a, b) if a < b else (b, a)
-                if key not in in_queue:
-                    in_queue.add(key)
-                    queue.append(key)
-    max_flips = len(points) * len(points)
-    flips = 0
-    while queue:
-        a, b = queue.popleft()
-        in_queue.discard((a, b))
-        index = owner.get((a, b))
-        other = owner.get((b, a))
-        if index is None or other is None:
-            continue
-        c = next(v for v in triangles[index] if v != a and v != b)
-        d = next(v for v in triangles[other] if v != a and v != b)
-        if (
-            abs(points[c][0] - points[d][0])
-            >= abs(points[a][0] - points[b][0]) - 1e-9 * scale
-            or _orientation(points[c], points[a], points[d]) <= epsilon
-            or _orientation(points[d], points[b], points[c]) <= epsilon
-        ):
-            continue
-        triangles[index] = [c, a, d]
-        triangles[other] = [d, b, c]
-        del owner[(a, b)], owner[(b, a)]
-        for owned, triangle in ((index, (c, a, d)), (other, (d, b, c))):
-            for step in range(3):
-                owner[(triangle[step], triangle[(step + 1) % 3])] = owned
-        flips += 1
-        if flips >= max_flips:
+            a, b, c = (triangles[index][(k + step) % 3] for step in range(3))
+            other = owner.get((b, a))
+            if other is None:
+                continue
+            d = next(v for v in triangles[other] if v not in (a, b))
+            if (
+                abs(points[c][0] - points[d][0])
+                >= abs(points[a][0] - points[b][0]) - 1e-9 * scale
+                or _orientation(points[c], points[a], points[d]) <= epsilon
+                or _orientation(points[d], points[b], points[c]) <= epsilon
+            ):
+                continue
+            triangles[index] = [c, a, d]
+            triangles[other] = [d, b, c]
+            del owner[(a, b)], owner[(b, a)]
+            for owned, triangle in ((index, (c, a, d)), (other, (d, b, c))):
+                for step in range(3):
+                    owner[(triangle[step], triangle[(step + 1) % 3])] = owned
+            across = (owner.get((q, p)) for p, q in ((c, a), (a, d), (d, b), (b, c)))
+            for touched in (index, other, *across):
+                if touched is not None and not queued[touched]:
+                    queued[touched] = True
+                    heapq.heappush(sweep if touched > index else following, touched)
             break
-        for p, q in ((c, a), (a, d), (d, b), (b, c)):
-            if (q, p) in owner:
-                key = (p, q) if p < q else (q, p)
-                if key not in in_queue:
-                    in_queue.add(key)
-                    queue.append(key)
+        if not sweep:
+            sweep, following = following, sweep
+            sweeps += 1
     for triangle in triangles:
         along = [points[vertex][0] for vertex in triangle]
         if max(along) - min(along) > 2.0 * _ARC_STEP_RAD * radius * (1.0 + 1e-9):
