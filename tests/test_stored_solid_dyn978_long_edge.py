@@ -1,4 +1,4 @@
-"""A long fitted edge of a B-spline surface is written with fewer segments (dyn-970)."""
+"""A long fitted edge of a B-spline surface is written with fewer segments (dyn-978)."""
 
 import itertools
 import math
