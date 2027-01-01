@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 795e22d6088277a5">
+<meta name="cardis:translation-of" content="viewer/viewer.html 78f40d4c750108b4">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -214,6 +214,7 @@
             <button id="measure-clear" type="button" class="measure-clear">Limpiar</button>
           </span>
           <button id="share-view" type="button" disabled>Compartir vista</button>
+          <button id="save-view-btn" type="button" title="Guardar o alternar vistas guardadas (B)" disabled>Guardar vista</button>
           <button id="fullscreen-toggle" type="button" hidden>Pantalla completa</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Teclas</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
@@ -314,6 +315,7 @@
           <div><dt>[ / ]</dt><dd>Pieza anterior o siguiente (cuando hay varios archivos .CATPart cargados)</dd></div>
           <div><dt>Intro / Espacio</dt><dd>Marcar el punto o cara central al medir (enfoca la vista 3D)</dd></div>
           <div><dt>Esc</dt><dd>Cancelar el punto pendiente o salir del modo de medición</dd></div>
+          <div><dt>B</dt><dd>Mostrar u ocultar el panel de vistas guardadas</dd></div>
           <div><dt>↑ ↓ ← →</dt><dd>Moverse entre filas y botones en la lista del ensamble (Inicio / Fin para extremos de fila)</dd></div>
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
         </dl>
@@ -536,9 +538,16 @@
           </div>
           <div id="share-modal-local" class="share-local-notice" hidden>
             <p class="modal-desc">Los archivos locales se quedan en tu equipo y nunca se suben, así que no pueden generar un enlace ni un código para insertar.</p>
-            <p class="modal-desc">Para compartir o insertar un modelo, alójalo en una URL pública HTTPS y ábrelo con <strong>Abrir desde URL</strong>.</p>
+            <p class="modal-desc">Guarda un marcador local para volver a este ángulo después, o copia/exporta un JSON portable del estado de vista para compartirlo con alguien que tenga el mismo archivo.</p>
+            <div class="share-local-actions">
+              <button id="share-local-save-bookmark" class="modal-btn modal-btn-primary" type="button">Guardar marcador local</button>
+              <button id="share-local-copy-json" class="modal-btn modal-btn-accent" type="button">Copiar JSON de vista</button>
+              <button id="share-local-export-json" class="modal-btn modal-btn-accent" type="button">Exportar JSON de vista</button>
+            </div>
+            <p id="share-local-status" class="modal-status" role="status" aria-live="polite" hidden></p>
+            <p class="modal-desc">Para compartir o insertar un modelo alojado, súbelo a una URL pública HTTPS y ábrelo con <strong>Abrir desde URL</strong>.</p>
             <div class="modal-actions">
-              <button id="share-open-url-btn" class="modal-btn modal-btn-accent" type="button">Abrir desde URL</button>
+              <button id="share-open-url-btn" class="modal-btn" type="button">Abrir desde URL</button>
               <button id="share-local-close" class="modal-btn" type="button">Cerrar</button>
             </div>
           </div>
@@ -582,6 +591,38 @@
         </div>
         <div id="assembly-tree-container" class="tree-container">
           <ul id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-panel-heading"></ul>
+        </div>
+      </section>
+
+      <section id="saved-views-panel" class="panel" hidden>
+        <div class="fold">
+          <h2 class="fold-head"><button id="saved-views-toggle" type="button" class="fold-toggle" aria-expanded="true" aria-controls="saved-views-body">Vistas guardadas</button></h2>
+          <div id="saved-views-body" class="fold-body">
+            <p class="lede">Guardadas localmente en este dispositivo para este modelo.</p>
+            <form id="save-view-form" class="saved-views-form">
+              <input id="save-view-name" class="saved-views-input" type="text" maxlength="80" placeholder="Nombre de la vista (ej. Corte de proa)" aria-label="Nombre de la vista" autocomplete="off">
+              <button id="save-view-submit" type="submit" class="saved-views-save-btn">Guardar</button>
+            </form>
+            <p id="saved-views-error" class="saved-views-error" role="alert" hidden></p>
+            <p id="saved-views-status" class="saved-views-status" role="status" aria-live="polite" hidden></p>
+            <ul id="saved-views-list" class="saved-views-list" aria-label="Vistas de cámara guardadas"></ul>
+            <p id="saved-views-empty" class="saved-views-empty dim">Aún no hay vistas guardadas para este modelo.</p>
+            <div class="saved-views-footer" role="group" aria-label="Acciones JSON de vistas guardadas">
+              <button id="saved-views-copy-json" type="button" class="saved-views-foot-btn">Copiar JSON</button>
+              <button id="saved-views-paste-json" type="button" class="saved-views-foot-btn">Pegar JSON</button>
+              <button id="saved-views-export-json" type="button" class="saved-views-foot-btn">Exportar JSON</button>
+              <button id="saved-views-import-json" type="button" class="saved-views-foot-btn">Importar JSON</button>
+              <input id="saved-views-file-input" type="file" accept=".json,application/json" hidden>
+            </div>
+            <div id="saved-views-paste-box" class="saved-views-paste-box" hidden>
+              <label for="saved-views-paste-input" class="saved-views-paste-label">Pegar JSON del estado de vista</label>
+              <textarea id="saved-views-paste-input" class="saved-views-paste-input" rows="4" spellcheck="false" placeholder='{"version": 1, "camera": ...}'></textarea>
+              <div class="saved-views-paste-actions">
+                <button id="saved-views-paste-apply" type="button" class="saved-views-save-btn">Importar y aplicar</button>
+                <button id="saved-views-paste-cancel" type="button" class="saved-views-foot-btn">Cancelar</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

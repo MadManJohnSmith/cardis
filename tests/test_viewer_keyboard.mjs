@@ -69,6 +69,8 @@ import {
     ["m", "measure-toggle"],
     ["[", "part-prev"],
     ["]", "part-next"],
+    ["b", "saved-views-toggle"],
+    ["B", "saved-views-toggle"],
     ["?", "keys-help"],
   ];
 
@@ -120,6 +122,8 @@ import {
     [{ key: "}", code: "BracketRight", altKey: true, shiftKey: true }, "part-next"],
     [{ key: "”", code: "BracketLeft", altKey: true, shiftKey: true }, "part-prev"],
     [{ key: "’", code: "BracketRight", altKey: true, shiftKey: true }, "part-next"],
+    [{ key: "B", altKey: true, shiftKey: true }, "saved-views-toggle"],
+    [{ key: "ı", code: "KeyB", altKey: true, shiftKey: true }, "saved-views-toggle"],
     [{ key: "?", altKey: true, shiftKey: true }, "keys-help"],
     [{ key: "/", code: "Slash", altKey: true, shiftKey: true }, "keys-help"],
   ];

@@ -153,6 +153,22 @@ import {
   createPartBatchState,
   formatPartCounter,
 } from "./part_switcher.js";
+import {
+  addBookmark,
+  buildModelFingerprint,
+  createViewState,
+  deleteBookmark,
+  formatBookmarkMeta,
+  loadModelBookmarks,
+  mergeImportedBookmarks,
+  overwriteBookmark,
+  parseViewStateJson,
+  renameBookmark,
+  saveModelBookmarks,
+  serializeBookmarkSet,
+  serializeSingleView,
+  validateViewState,
+} from "./view_state.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -227,6 +243,7 @@ const els = {
   measureBtn: document.getElementById("measure-toggle"),
   measureTools: document.getElementById("measure-tools"),
   shareBtn: document.getElementById("share-view"),
+  saveViewBtn: document.getElementById("save-view-btn"),
   searchInput: document.getElementById("assembly-search"),
   searchCount: document.getElementById("assembly-search-count"),
   sizeReadout: document.getElementById("size-readout"),
@@ -1022,6 +1039,7 @@ function setModelControlsEnabled(enabled) {
     els.sectionBtn,
     els.measureBtn,
     els.shareBtn,
+    els.saveViewBtn,
   ];
   for (const btn of controls) {
     if (btn) btn.disabled = !enabled;
@@ -1142,6 +1160,7 @@ function clearScene() {
     }
   }
   if (typeof clearShareMsg === "function") clearShareMsg();
+  if (typeof resetSavedViewsPanel === "function") resetSavedViewsPanel();
   if (els.searchInput) els.searchInput.value = "";
   if (els.searchCount) els.searchCount.textContent = "";
   measuring = false;
@@ -2792,6 +2811,14 @@ async function loadFlatAssemblyFromQuery() {
   }
   setModelControlsEnabled(true);
   viewerState.status = "loaded";
+  if (typeof activateSavedViewsForModel === "function") {
+    activateSavedViewsForModel({
+      mode: "assembly",
+      rootName: manifest.title || "flat-assembly",
+      fileName: manifest.title || "flat-assembly",
+      flatAssembly: new URLSearchParams(location.search).get("flatAssembly") || manifest.title || "flat-assembly",
+    });
+  }
   if (typeof applySection === "function") applySection();
   publishState();
   resize();
@@ -3102,6 +3129,9 @@ async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = fal
     );
     setModelControlsEnabled(true);
     viewerState.status = "loaded";
+    if (typeof activateSavedViewsForModel === "function") {
+      activateSavedViewsForModel({ mode: "part", fileName: file.name, byteSize: file.size });
+    }
   } else {
     setStatus(
       `${file.name} — ${summary.vertex_count} vertices, ` +
@@ -3109,6 +3139,9 @@ async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = fal
     );
     setModelControlsEnabled(true);
     viewerState.status = "loaded";
+    if (typeof activateSavedViewsForModel === "function") {
+      activateSavedViewsForModel({ mode: "part", fileName: file.name, byteSize: file.size });
+    }
   }
   if (typeof applySection === "function") applySection();
   publishState();
@@ -3177,6 +3210,18 @@ function finalizeAssemblyUI(doc, catalog, rootName, counts) {
   );
   setModelControlsEnabled(true);
   viewerState.status = "loaded";
+  if (typeof activateSavedViewsForModel === "function") {
+    const rootEntry =
+      (catalog && typeof catalog.resolveProduct === "function" && catalog.resolveProduct(rootName)) ||
+      (catalog && catalog.byPath && catalog.byPath.get(rootName)) ||
+      null;
+    const rootSize = rootEntry && Number.isFinite(rootEntry.size)
+      ? rootEntry.size
+      : rootEntry && rootEntry.file && Number.isFinite(rootEntry.file.size)
+        ? rootEntry.file.size
+        : null;
+    activateSavedViewsForModel({ mode: "assembly", rootName, fileName: rootName, byteSize: rootSize });
+  }
   if (typeof applySection === "function") applySection();
   publishState();
   resize();
@@ -3374,6 +3419,13 @@ async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   setModelControlsEnabled(true);
   viewerState.status = "loaded";
+  if (typeof activateSavedViewsForModel === "function") {
+    activateSavedViewsForModel({
+      mode: "assembly",
+      rootName: manifest.title || "TR-1700-S42",
+      fileName: manifest.title || "TR-1700-S42",
+    });
+  }
   if (typeof applySection === "function") applySection();
   publishState();
   resize();
@@ -5985,6 +6037,10 @@ const shareModalHosted = document.getElementById("share-modal-hosted");
 const shareModalLocal = document.getElementById("share-modal-local");
 const shareLocalClose = document.getElementById("share-local-close");
 const shareOpenUrlBtn = document.getElementById("share-open-url-btn");
+const shareLocalSaveBookmark = document.getElementById("share-local-save-bookmark");
+const shareLocalCopyJson = document.getElementById("share-local-copy-json");
+const shareLocalExportJson = document.getElementById("share-local-export-json");
+const shareLocalStatus = document.getElementById("share-local-status");
 const shareIncludeCamera = document.getElementById("share-include-camera");
 const shareIncludeCut = document.getElementById("share-include-cut");
 const shareCutHint = document.getElementById("share-cut-hint");
@@ -6127,11 +6183,16 @@ if (shareModal) {
   overlayController.registerDialog("share", {
     element: shareModal,
     defaultTrigger: shareBtn,
-    getInitialFocus: () => (shareSource ? shareDirectLink : shareOpenUrlBtn) || shareModalClose,
+    getInitialFocus: () =>
+      (shareSource ? shareDirectLink : shareLocalSaveBookmark || shareOpenUrlBtn) || shareModalClose,
     onBeforeOpen: () => {
       if (shareModalStatus) {
         shareModalStatus.textContent = "";
         shareModalStatus.hidden = true;
+      }
+      if (shareLocalStatus) {
+        shareLocalStatus.textContent = "";
+        shareLocalStatus.hidden = true;
       }
       if (shareSource) {
         if (shareModalHosted) shareModalHosted.hidden = false;
@@ -6285,6 +6346,677 @@ if (shareCopyEmbed) {
   shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
+/* ---- Named camera bookmarks (Saved views panel + offline JSON) ------ */
+const savedViewsPanel = document.getElementById("saved-views-panel");
+const savedViewsToggle = document.getElementById("saved-views-toggle");
+const savedViewsBody = document.getElementById("saved-views-body");
+const saveViewForm = document.getElementById("save-view-form");
+const saveViewNameInput = document.getElementById("save-view-name");
+const savedViewsError = document.getElementById("saved-views-error");
+const savedViewsStatus = document.getElementById("saved-views-status");
+const savedViewsList = document.getElementById("saved-views-list");
+const savedViewsEmpty = document.getElementById("saved-views-empty");
+const savedViewsCopyJsonBtn = document.getElementById("saved-views-copy-json");
+const savedViewsPasteJsonBtn = document.getElementById("saved-views-paste-json");
+const savedViewsExportJsonBtn = document.getElementById("saved-views-export-json");
+const savedViewsImportJsonBtn = document.getElementById("saved-views-import-json");
+const savedViewsFileInput = document.getElementById("saved-views-file-input");
+const savedViewsPasteBox = document.getElementById("saved-views-paste-box");
+const savedViewsPasteInput = document.getElementById("saved-views-paste-input");
+const savedViewsPasteApplyBtn = document.getElementById("saved-views-paste-apply");
+const savedViewsPasteCancelBtn = document.getElementById("saved-views-paste-cancel");
+
+let currentModelFingerprint = null;
+let currentModelDisplayName = "";
+let savedBookmarks = [];
+let activeBookmarkId = null;
+let editingBookmarkId = null;
+
+function clearSavedViewsMessages() {
+  if (savedViewsError) {
+    savedViewsError.textContent = "";
+    savedViewsError.hidden = true;
+  }
+  if (savedViewsStatus) {
+    savedViewsStatus.textContent = "";
+    savedViewsStatus.hidden = true;
+    savedViewsStatus.classList.remove("is-warning");
+  }
+}
+
+function showSavedViewsError(msg) {
+  if (savedViewsStatus) {
+    savedViewsStatus.textContent = "";
+    savedViewsStatus.hidden = true;
+    savedViewsStatus.classList.remove("is-warning");
+  }
+  if (savedViewsError) {
+    savedViewsError.textContent = msg;
+    savedViewsError.hidden = !msg;
+  }
+}
+
+function showSavedViewsStatus(msg, { warning = false } = {}) {
+  if (savedViewsError) {
+    savedViewsError.textContent = "";
+    savedViewsError.hidden = true;
+  }
+  if (savedViewsStatus) {
+    savedViewsStatus.textContent = msg;
+    savedViewsStatus.hidden = !msg;
+    savedViewsStatus.classList.toggle("is-warning", Boolean(warning));
+  }
+}
+
+function resetSavedViewsPanel() {
+  currentModelFingerprint = null;
+  currentModelDisplayName = "";
+  savedBookmarks = [];
+  activeBookmarkId = null;
+  editingBookmarkId = null;
+  clearSavedViewsMessages();
+  if (saveViewNameInput) saveViewNameInput.value = "";
+  if (savedViewsPasteBox) savedViewsPasteBox.hidden = true;
+  if (savedViewsPasteInput) savedViewsPasteInput.value = "";
+  if (savedViewsList) savedViewsList.innerHTML = "";
+  if (savedViewsEmpty) savedViewsEmpty.hidden = false;
+  if (savedViewsPanel) savedViewsPanel.hidden = true;
+}
+
+function activateSavedViewsForModel(info) {
+  currentModelFingerprint = buildModelFingerprint(info);
+  currentModelDisplayName = String(info.rootName || info.fileName || "model");
+  savedBookmarks = loadModelBookmarks(safeLocalStorage(), currentModelFingerprint);
+  activeBookmarkId = null;
+  editingBookmarkId = null;
+  clearSavedViewsMessages();
+  if (savedViewsPasteBox) savedViewsPasteBox.hidden = true;
+  if (savedViewsPanel) savedViewsPanel.hidden = false;
+  renderSavedViewsList();
+}
+
+function expandSavedViewsPanel({ focusInput = false, scroll = false } = {}) {
+  if (!savedViewsPanel || savedViewsPanel.hidden) return;
+  if (savedViewsToggle && savedViewsBody) {
+    savedViewsToggle.setAttribute("aria-expanded", "true");
+    savedViewsBody.hidden = false;
+  }
+  if (scroll && typeof savedViewsPanel.scrollIntoView === "function") {
+    savedViewsPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  if (focusInput && saveViewNameInput && typeof saveViewNameInput.focus === "function") {
+    saveViewNameInput.focus();
+  }
+}
+
+function toggleSavedViewsPanel() {
+  if (!savedViewsPanel || savedViewsPanel.hidden || !savedViewsToggle || !savedViewsBody) return;
+  const expanded = savedViewsToggle.getAttribute("aria-expanded") === "true";
+  if (expanded) {
+    savedViewsToggle.setAttribute("aria-expanded", "false");
+    savedViewsBody.hidden = true;
+  } else {
+    expandSavedViewsPanel({ focusInput: true, scroll: true });
+  }
+}
+
+function captureCurrentViewState(name) {
+  const hiddenParts = [];
+  let explodedScale = 0;
+  let ghostedTargetId = null;
+  if (viewerState.mode === "assembly" && assemblyScene) {
+    explodedScale = Number(assemblyScene.explodedScale) || 0;
+    ghostedTargetId = typeof assemblyScene.getGhostedTargetId === "function"
+      ? assemblyScene.getGhostedTargetId()
+      : null;
+    if (assemblyScene.instances) {
+      for (const inst of assemblyScene.instances.values()) {
+        if (inst && inst.userData && inst.userData.isPlacedSpatial && !inst.visible) {
+          hiddenParts.push(inst.name);
+        }
+      }
+      hiddenParts.sort();
+    }
+  }
+  const sectionSnapshot = {
+    open: Boolean(sectionState.open),
+    showPlanes: Boolean(sectionState.showPlanes),
+    axes: {
+      x: { ...sectionState.axes.x },
+      y: { ...sectionState.axes.y },
+      z: { ...sectionState.axes.z },
+    },
+  };
+  return createViewState({
+    name: name || `View ${savedBookmarks.length + 1}`,
+    pose: orbit.pose(),
+    projection: projectionMode,
+    section: sectionSnapshot,
+    assembly: {
+      explodedScale,
+      hiddenParts,
+      ghostedTargetId,
+    },
+  });
+}
+
+function applyViewState(rawView, { announce = true } = {}) {
+  const validated = validateViewState(rawView);
+  if (!validated.ok) {
+    showSavedViewsError(validated.error);
+    return { ok: false, error: validated.error, unknownParts: [] };
+  }
+  const view = validated.value;
+
+  // 1. Camera pose & projection
+  orbit.setPose(view.camera);
+  setProjection(view.projection);
+
+  // 2. Section planes
+  sectionState.open = view.section.open;
+  sectionState.showPlanes = view.section.showPlanes;
+  for (const axis of SECTION_AXES) {
+    sectionState.axes[axis] = { ...view.section.axes[axis] };
+  }
+  applySection();
+
+  // 3. Assembly explode, visibility, and ghosting (ignoring unknown parts gracefully)
+  const unknownParts = [];
+  if (viewerState.mode === "assembly" && assemblyScene && assemblyUI) {
+    if (typeof assemblyUI.setExplodedScale === "function") {
+      assemblyUI.setExplodedScale(view.assembly.explodedScale);
+    } else if (typeof assemblyScene.setExplodedScale === "function") {
+      assemblyScene.setExplodedScale(view.assembly.explodedScale);
+    }
+
+    if (typeof assemblyUI.showAll === "function") {
+      assemblyUI.showAll();
+    } else if (typeof assemblyScene.setAllVisibility === "function") {
+      assemblyScene.clearIsolation();
+      assemblyScene.setAllVisibility(true);
+    }
+
+    for (const partId of view.assembly.hiddenParts) {
+      if (assemblyScene.getInstance(partId)) {
+        if (typeof assemblyUI.setInstanceVisibility === "function") {
+          assemblyUI.setInstanceVisibility(partId, false);
+        } else {
+          assemblyScene.setInstanceVisibility(partId, false);
+        }
+      } else {
+        unknownParts.push(partId);
+      }
+    }
+
+    if (typeof assemblyUI.toggleGhostOthers === "function") {
+      assemblyUI.toggleGhostOthers(false);
+    } else if (typeof assemblyScene.clearGhosting === "function") {
+      assemblyScene.clearGhosting();
+    }
+    if (view.assembly.ghostedTargetId) {
+      if (assemblyScene.getInstance(view.assembly.ghostedTargetId)) {
+        if (typeof assemblyUI.selectInstance === "function") {
+          assemblyUI.selectInstance(view.assembly.ghostedTargetId);
+        }
+        if (typeof assemblyUI.toggleGhostOthers === "function") {
+          assemblyUI.toggleGhostOthers(true);
+        } else if (typeof assemblyScene.ghostOthers === "function") {
+          assemblyScene.ghostOthers(view.assembly.ghostedTargetId, true);
+        }
+      } else if (!unknownParts.includes(view.assembly.ghostedTargetId)) {
+        unknownParts.push(view.assembly.ghostedTargetId);
+      }
+    }
+  } else {
+    for (const partId of view.assembly.hiddenParts) unknownParts.push(partId);
+    if (view.assembly.ghostedTargetId && !unknownParts.includes(view.assembly.ghostedTargetId)) {
+      unknownParts.push(view.assembly.ghostedTargetId);
+    }
+  }
+
+  requestRender();
+  publishState();
+
+  activeBookmarkId = savedBookmarks.some((b) => b.id === view.id) ? view.id : null;
+  renderSavedViewsList();
+
+  if (announce) {
+    if (unknownParts.length === 1) {
+      showSavedViewsStatus(`Restored view "${view.name}" (1 unknown part ignored).`, { warning: true });
+    } else if (unknownParts.length > 1) {
+      showSavedViewsStatus(`Restored view "${view.name}" (${unknownParts.length} unknown parts ignored).`, { warning: true });
+    } else {
+      showSavedViewsStatus(`Restored view "${view.name}".`);
+    }
+  }
+  return { ok: true, view, unknownParts };
+}
+
+function persistBookmarks(nextList) {
+  const res = saveModelBookmarks(safeLocalStorage(), currentModelFingerprint, nextList);
+  if (!res.ok) {
+    showSavedViewsError(res.error);
+    return false;
+  }
+  savedBookmarks = res.bookmarks;
+  return true;
+}
+
+function makeIconSvg(kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  if (kind === "update") {
+    path.setAttribute("fill-rule", "evenodd");
+    path.setAttribute("clip-rule", "evenodd");
+    path.setAttribute("d", "M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z");
+  } else if (kind === "rename") {
+    path.setAttribute("d", "M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z");
+  } else {
+    path.setAttribute("fill-rule", "evenodd");
+    path.setAttribute("clip-rule", "evenodd");
+    path.setAttribute("d", "M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z");
+  }
+  svg.appendChild(path);
+  return svg;
+}
+
+function renderSavedViewsList() {
+  if (!savedViewsList) return;
+  savedViewsList.innerHTML = "";
+  if (savedViewsEmpty) {
+    savedViewsEmpty.hidden = savedBookmarks.length > 0;
+  }
+  for (const bm of savedBookmarks) {
+    const li = document.createElement("li");
+    li.className = "saved-view-row" + (bm.id === activeBookmarkId ? " is-active" : "");
+    li.dataset.viewId = bm.id;
+
+    if (editingBookmarkId === bm.id) {
+      const form = document.createElement("form");
+      form.className = "saved-view-rename-form";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "saved-view-rename-input";
+      input.maxLength = 80;
+      input.value = bm.name;
+      input.setAttribute("aria-label", `Rename ${bm.name}`);
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "submit";
+      saveBtn.className = "saved-views-foot-btn";
+      saveBtn.textContent = "Save";
+      saveBtn.setAttribute("aria-label", "Save name");
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "saved-views-foot-btn";
+      cancelBtn.textContent = "×";
+      cancelBtn.setAttribute("aria-label", "Cancel rename");
+      cancelBtn.addEventListener("click", () => {
+        editingBookmarkId = null;
+        renderSavedViewsList();
+      });
+
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const res = renameBookmark(savedBookmarks, bm.id, input.value);
+        if (!res.ok) {
+          showSavedViewsError(res.error);
+          return;
+        }
+        if (persistBookmarks(res.bookmarks)) {
+          editingBookmarkId = null;
+          renderSavedViewsList();
+          showSavedViewsStatus(`Renamed view to "${input.value.trim()}".`);
+        }
+      });
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          editingBookmarkId = null;
+          renderSavedViewsList();
+        }
+      });
+
+      form.append(input, saveBtn, cancelBtn);
+      li.appendChild(form);
+      savedViewsList.appendChild(li);
+      queueMicrotask(() => {
+        input.focus();
+        input.select();
+      });
+      continue;
+    }
+
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "saved-view-apply";
+    const nameEl = document.createElement("span");
+    nameEl.className = "saved-view-name";
+    nameEl.textContent = bm.name;
+    const metaEl = document.createElement("span");
+    metaEl.className = "saved-view-meta";
+    metaEl.textContent = formatBookmarkMeta(bm);
+    applyBtn.append(nameEl, metaEl);
+    applyBtn.addEventListener("click", () => {
+      applyViewState(bm);
+    });
+
+    const actions = document.createElement("div");
+    actions.className = "saved-view-actions";
+
+    const updateBtn = document.createElement("button");
+    updateBtn.type = "button";
+    updateBtn.className = "saved-view-icon-btn";
+    updateBtn.title = "Update with current view";
+    updateBtn.setAttribute("aria-label", `Update ${bm.name} with current view`);
+    updateBtn.appendChild(makeIconSvg("update"));
+    updateBtn.addEventListener("click", () => {
+      const captured = captureCurrentViewState(bm.name);
+      if (!captured.ok) {
+        showSavedViewsError(captured.error);
+        return;
+      }
+      const res = overwriteBookmark(savedBookmarks, bm.id, captured.value);
+      if (!res.ok) {
+        showSavedViewsError(res.error);
+        return;
+      }
+      if (persistBookmarks(res.bookmarks)) {
+        activeBookmarkId = bm.id;
+        renderSavedViewsList();
+        showSavedViewsStatus(`Updated view "${bm.name}".`);
+      }
+    });
+
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "saved-view-icon-btn";
+    renameBtn.title = "Rename view";
+    renameBtn.setAttribute("aria-label", `Rename ${bm.name}`);
+    renameBtn.appendChild(makeIconSvg("rename"));
+    renameBtn.addEventListener("click", () => {
+      editingBookmarkId = bm.id;
+      renderSavedViewsList();
+    });
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "saved-view-icon-btn is-danger";
+    deleteBtn.title = "Delete view";
+    deleteBtn.setAttribute("aria-label", `Delete ${bm.name}`);
+    deleteBtn.appendChild(makeIconSvg("delete"));
+    deleteBtn.addEventListener("click", () => {
+      const res = deleteBookmark(savedBookmarks, bm.id);
+      if (!res.ok) return;
+      if (persistBookmarks(res.bookmarks)) {
+        if (activeBookmarkId === bm.id) activeBookmarkId = null;
+        renderSavedViewsList();
+        showSavedViewsStatus(`Deleted view "${bm.name}".`);
+      }
+    });
+
+    actions.append(updateBtn, renameBtn, deleteBtn);
+    li.append(applyBtn, actions);
+    savedViewsList.appendChild(li);
+  }
+}
+
+function buildViewStateExportJson({ singleCurrent = false } = {}) {
+  const modelMeta = {
+    name: currentModelDisplayName || viewerState.fileName || "model",
+    fingerprint: currentModelFingerprint || undefined,
+  };
+  if (singleCurrent || savedBookmarks.length === 0) {
+    const captured = captureCurrentViewState(currentModelDisplayName ? `${currentModelDisplayName} view` : "Saved view");
+    if (!captured.ok) return { ok: false, error: captured.error };
+    return { ok: true, count: 1, isSet: false, json: serializeSingleView(captured.value, modelMeta) };
+  }
+  return {
+    ok: true,
+    count: savedBookmarks.length,
+    isSet: true,
+    json: serializeBookmarkSet(savedBookmarks, modelMeta),
+  };
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* fall back to execCommand */
+    }
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = Boolean(document.execCommand && document.execCommand("copy"));
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function downloadJsonFile(jsonText, suffix = "views") {
+  const base = String(currentModelDisplayName || "cardis-model")
+    .replace(/\.[^.]+$/, "")
+    .replace(/[^a-z0-9._-]+/gi, "-")
+    .replace(/^-+|-+$/g, "") || "cardis-model";
+  const filename = `${base}-${suffix}.json`;
+  const blob = new Blob([jsonText], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function importViewStateJsonText(text) {
+  const parsed = parseViewStateJson(text);
+  if (!parsed.ok) {
+    showSavedViewsError(parsed.error);
+    return false;
+  }
+  const merged = mergeImportedBookmarks(savedBookmarks, parsed.views);
+  if (!merged.ok) {
+    showSavedViewsError(merged.error || "Could not import views.");
+    return false;
+  }
+  if (!persistBookmarks(merged.bookmarks)) {
+    return false;
+  }
+  const firstAdded = merged.bookmarks[merged.bookmarks.length - merged.addedCount];
+  const applied = firstAdded ? applyViewState(firstAdded, { announce: false }) : { ok: true, unknownParts: [] };
+  renderSavedViewsList();
+
+  const unknownCount = applied.unknownParts ? applied.unknownParts.length : 0;
+  if (unknownCount > 0) {
+    if (merged.addedCount === 1 && unknownCount === 1) {
+      showSavedViewsStatus("Imported 1 view (1 unknown part ignored).", { warning: true });
+    } else {
+      showSavedViewsStatus(`Imported ${merged.addedCount} views (${unknownCount} unknown parts ignored).`, { warning: true });
+    }
+  } else if (merged.addedCount === 1) {
+    showSavedViewsStatus("Imported 1 view and applied it.");
+  } else {
+    showSavedViewsStatus(`Imported ${merged.addedCount} views and applied "${firstAdded.name}".`);
+  }
+  return true;
+}
+
+if (els.saveViewBtn) {
+  els.saveViewBtn.addEventListener("click", () => {
+    expandSavedViewsPanel({ focusInput: true, scroll: true });
+  });
+}
+
+if (saveViewForm) {
+  saveViewForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (viewerState.status !== "loaded" || !currentModelFingerprint) return;
+    const rawName = saveViewNameInput ? saveViewNameInput.value : "";
+    const captured = captureCurrentViewState(rawName);
+    if (!captured.ok) {
+      showSavedViewsError(captured.error);
+      return;
+    }
+    const added = addBookmark(savedBookmarks, captured.value);
+    if (!added.ok) {
+      showSavedViewsError(added.error);
+      return;
+    }
+    if (persistBookmarks(added.bookmarks)) {
+      activeBookmarkId = added.bookmark.id;
+      if (saveViewNameInput) saveViewNameInput.value = "";
+      renderSavedViewsList();
+      showSavedViewsStatus(`Saved view "${added.bookmark.name}".`);
+    }
+  });
+}
+
+if (savedViewsCopyJsonBtn) {
+  savedViewsCopyJsonBtn.addEventListener("click", async () => {
+    if (viewerState.status !== "loaded") return;
+    const out = buildViewStateExportJson({ singleCurrent: false });
+    if (!out.ok) {
+      showSavedViewsError(out.error);
+      return;
+    }
+    const copied = await copyTextToClipboard(out.json);
+    if (copied) {
+      showSavedViewsStatus(out.isSet ? `${out.count} saved views copied as JSON.` : "View JSON copied to clipboard.");
+    } else {
+      showSavedViewsError("Could not copy JSON to clipboard; use Export JSON instead.");
+    }
+  });
+}
+
+if (savedViewsExportJsonBtn) {
+  savedViewsExportJsonBtn.addEventListener("click", () => {
+    if (viewerState.status !== "loaded") return;
+    const out = buildViewStateExportJson({ singleCurrent: false });
+    if (!out.ok) {
+      showSavedViewsError(out.error);
+      return;
+    }
+    downloadJsonFile(out.json, out.isSet ? "views" : "view");
+    showSavedViewsStatus(out.isSet ? `Exported ${out.count} saved views as JSON.` : "View JSON exported.");
+  });
+}
+
+if (savedViewsImportJsonBtn && savedViewsFileInput) {
+  savedViewsImportJsonBtn.addEventListener("click", () => {
+    savedViewsFileInput.value = "";
+    savedViewsFileInput.click();
+  });
+  savedViewsFileInput.addEventListener("change", async () => {
+    const file = savedViewsFileInput.files && savedViewsFileInput.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importViewStateJsonText(text);
+    } catch {
+      showSavedViewsError("Invalid JSON syntax.");
+    }
+  });
+}
+
+if (savedViewsPasteJsonBtn) {
+  savedViewsPasteJsonBtn.addEventListener("click", async () => {
+    if (viewerState.status !== "loaded") return;
+    let clipText = "";
+    if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+      try {
+        clipText = await navigator.clipboard.readText();
+      } catch {
+        clipText = "";
+      }
+    }
+    if (clipText && clipText.trim()) {
+      const ok = importViewStateJsonText(clipText);
+      if (ok) {
+        if (savedViewsPasteBox) savedViewsPasteBox.hidden = true;
+        return;
+      }
+    }
+    if (savedViewsPasteBox) {
+      savedViewsPasteBox.hidden = false;
+      if (savedViewsPasteInput) {
+        if (clipText && clipText.trim()) savedViewsPasteInput.value = clipText;
+        savedViewsPasteInput.focus();
+      }
+      if (!clipText || !clipText.trim()) {
+        showSavedViewsStatus("Clipboard read unavailable. Paste JSON below.");
+      }
+    }
+  });
+}
+
+if (savedViewsPasteApplyBtn && savedViewsPasteInput) {
+  savedViewsPasteApplyBtn.addEventListener("click", () => {
+    const ok = importViewStateJsonText(savedViewsPasteInput.value);
+    if (ok && savedViewsPasteBox) {
+      savedViewsPasteInput.value = "";
+      savedViewsPasteBox.hidden = true;
+    }
+  });
+}
+
+if (savedViewsPasteCancelBtn && savedViewsPasteBox) {
+  savedViewsPasteCancelBtn.addEventListener("click", () => {
+    savedViewsPasteBox.hidden = true;
+    clearSavedViewsMessages();
+  });
+}
+
+if (shareLocalSaveBookmark) {
+  shareLocalSaveBookmark.addEventListener("click", () => {
+    closeModals({ restoreFocus: false });
+    expandSavedViewsPanel({ focusInput: true, scroll: true });
+  });
+}
+
+if (shareLocalCopyJson) {
+  shareLocalCopyJson.addEventListener("click", async () => {
+    const out = buildViewStateExportJson({ singleCurrent: true });
+    if (!out.ok) return;
+    const copied = await copyTextToClipboard(out.json);
+    if (shareLocalStatus) {
+      shareLocalStatus.textContent = copied
+        ? "View JSON copied to clipboard."
+        : "Could not copy JSON to clipboard; use Export JSON instead.";
+      shareLocalStatus.hidden = false;
+    }
+  });
+}
+
+if (shareLocalExportJson) {
+  shareLocalExportJson.addEventListener("click", () => {
+    const out = buildViewStateExportJson({ singleCurrent: true });
+    if (!out.ok) return;
+    downloadJsonFile(out.json, "view");
+    if (shareLocalStatus) {
+      shareLocalStatus.textContent = "View JSON exported.";
+      shareLocalStatus.hidden = false;
+    }
+  });
+}
+
 // Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, A axes, S section, M measure, ? the list.
 // Configurable via #shortcut-mode (on / focus / off, persisted in localStorage) with
 // Alt+Shift+<key> fallback when single-character shortcuts are disabled.
@@ -6413,6 +7145,7 @@ document.addEventListener("keydown", (ev) => {
       if (!activePartBatch || activePartBatch.entries.length < 2) return;
       if (activePartBatch.index < activePartBatch.entries.length - 1) loadPartBatchEntry(activePartBatch.index + 1);
       break;
+    case "saved-views-toggle": toggleSavedViewsPanel(); break;
     case "keys-help": if (keysHelp) toggleKeys(); break;
     default: return;
   }

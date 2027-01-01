@@ -212,6 +212,7 @@
             <button id="measure-clear" type="button" class="measure-clear">Clear</button>
           </span>
           <button id="share-view" type="button" disabled>Share view</button>
+          <button id="save-view-btn" type="button" title="Save or toggle saved views (B)" disabled>Save view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
@@ -312,6 +313,7 @@
           <div><dt>[ / ]</dt><dd>Previous or next part (when multiple .CATPart files are loaded)</dd></div>
           <div><dt>Enter / Space</dt><dd>Pick the center point or face while measuring (focus the 3D view)</dd></div>
           <div><dt>Esc</dt><dd>Cancel pending pick or exit measurement mode</dd></div>
+          <div><dt>B</dt><dd>Toggle saved views panel</dd></div>
           <div><dt>↑ ↓ ← →</dt><dd>Move across rows and buttons in the assembly list (Home / End for row ends)</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
@@ -534,9 +536,16 @@
           </div>
           <div id="share-modal-local" class="share-local-notice" hidden>
             <p class="modal-desc">Local files stay on your device and are never uploaded, so they cannot produce a shareable link or embed.</p>
-            <p class="modal-desc">To share or embed a model, host the file at a public HTTPS URL and open it via <strong>Open from URL</strong>.</p>
+            <p class="modal-desc">Save a local bookmark to revisit this angle later, or copy/export a portable view-state JSON snippet for a teammate who has the same file.</p>
+            <div class="share-local-actions">
+              <button id="share-local-save-bookmark" class="modal-btn modal-btn-primary" type="button">Save local bookmark</button>
+              <button id="share-local-copy-json" class="modal-btn modal-btn-accent" type="button">Copy view JSON</button>
+              <button id="share-local-export-json" class="modal-btn modal-btn-accent" type="button">Export view JSON</button>
+            </div>
+            <p id="share-local-status" class="modal-status" role="status" aria-live="polite" hidden></p>
+            <p class="modal-desc">To share or embed a hosted model, place the file at a public HTTPS URL and open it via <strong>Open from URL</strong>.</p>
             <div class="modal-actions">
-              <button id="share-open-url-btn" class="modal-btn modal-btn-accent" type="button">Open from URL</button>
+              <button id="share-open-url-btn" class="modal-btn" type="button">Open from URL</button>
               <button id="share-local-close" class="modal-btn" type="button">Close</button>
             </div>
           </div>
@@ -580,6 +589,38 @@
         </div>
         <div id="assembly-tree-container" class="tree-container">
           <ul id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-panel-heading"></ul>
+        </div>
+      </section>
+
+      <section id="saved-views-panel" class="panel" hidden>
+        <div class="fold">
+          <h2 class="fold-head"><button id="saved-views-toggle" type="button" class="fold-toggle" aria-expanded="true" aria-controls="saved-views-body">Saved views</button></h2>
+          <div id="saved-views-body" class="fold-body">
+            <p class="lede">Saved locally on this device for this model.</p>
+            <form id="save-view-form" class="saved-views-form">
+              <input id="save-view-name" class="saved-views-input" type="text" maxlength="80" placeholder="View name (e.g. Bow section)" aria-label="View name" autocomplete="off">
+              <button id="save-view-submit" type="submit" class="saved-views-save-btn">Save</button>
+            </form>
+            <p id="saved-views-error" class="saved-views-error" role="alert" hidden></p>
+            <p id="saved-views-status" class="saved-views-status" role="status" aria-live="polite" hidden></p>
+            <ul id="saved-views-list" class="saved-views-list" aria-label="Saved camera views"></ul>
+            <p id="saved-views-empty" class="saved-views-empty dim">No saved views for this model yet.</p>
+            <div class="saved-views-footer" role="group" aria-label="Saved views JSON actions">
+              <button id="saved-views-copy-json" type="button" class="saved-views-foot-btn">Copy JSON</button>
+              <button id="saved-views-paste-json" type="button" class="saved-views-foot-btn">Paste JSON</button>
+              <button id="saved-views-export-json" type="button" class="saved-views-foot-btn">Export JSON</button>
+              <button id="saved-views-import-json" type="button" class="saved-views-foot-btn">Import JSON</button>
+              <input id="saved-views-file-input" type="file" accept=".json,application/json" hidden>
+            </div>
+            <div id="saved-views-paste-box" class="saved-views-paste-box" hidden>
+              <label for="saved-views-paste-input" class="saved-views-paste-label">Paste view-state JSON</label>
+              <textarea id="saved-views-paste-input" class="saved-views-paste-input" rows="4" spellcheck="false" placeholder='{"version": 1, "camera": ...}'></textarea>
+              <div class="saved-views-paste-actions">
+                <button id="saved-views-paste-apply" type="button" class="saved-views-save-btn">Import &amp; apply</button>
+                <button id="saved-views-paste-cancel" type="button" class="saved-views-foot-btn">Cancel</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

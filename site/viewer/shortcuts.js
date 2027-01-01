@@ -96,6 +96,8 @@ const KEY_TO_ACTION = {
   M: "measure-toggle",
   "[": "part-prev",
   "]": "part-next",
+  b: "saved-views-toggle",
+  B: "saved-views-toggle",
   "?": "keys-help",
 };
 
@@ -131,6 +133,7 @@ const CODE_TO_ACTION = {
   KeyM: "measure-toggle",
   BracketLeft: "part-prev",
   BracketRight: "part-next",
+  KeyB: "saved-views-toggle",
   Slash: "keys-help",
 };
 
