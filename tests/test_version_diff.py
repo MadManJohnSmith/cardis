@@ -273,7 +273,11 @@ def test_summary_says_that_the_solid_moved(monkeypatch):
     b = build_fixture("part", seed=3, variant="geometry")
     diff = diff_versions(a, b)
     assert diff["geometry"]["bbox_delta"]["extent"] == [0.0, 0.0, 0.0]
-    assert diff["geometry"]["face_groups_changed"] == 0
+    # Same areas and normals, 5 mm away: the faces moved, so they changed.
+    sample = diff["geometry"]["face_groups_changed_sample"]
+    assert diff["geometry"]["face_groups_changed"] >= len(sample) > 0
+    assert all(face["centroid_shift"] == pytest.approx(5.0) for face in sample)
+    _validate(diff)
     moved = "bbox extent delta 0, 0, 0; bbox min delta 0, 0, -5; bbox max delta 0, 0, -5;"
     assert moved in summarize(diff)
     assert "bbox min delta" not in summarize(diff_versions(a, same_place))

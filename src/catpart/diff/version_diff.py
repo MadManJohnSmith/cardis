@@ -43,8 +43,8 @@ with the confidence of the dictionary entry it relies on
   candidate).  Instances match by name; a moved instance reports the
   translation delta and the rotation angle from its transform.
 - **geometry** -- when a mesh exports: bbox, signed-volume, triangle and
-  face-group deltas, and a per-face-group changed count from area and
-  normal comparison (``inference``: the grouping is the exporter's
+  face-group deltas, and a per-face-group changed count from area,
+  normal and centroid comparison (``inference``: the grouping is the exporter's
   candidate side channel).  No mesh is a recorded reason, never an error.
 
 ``unexplained_bytes`` is the honest remainder: the documents are aligned
@@ -257,6 +257,7 @@ class _GroupMeasure:
     component_id: int
     area: float
     normal: tuple[float, float, float]
+    centroid: tuple[float, float, float]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -304,6 +305,7 @@ def _mesh_measure(data: bytes) -> _MeshMeasure:
     for group in groups:
         area = 0.0
         normal = [0.0, 0.0, 0.0]
+        moment = [0.0, 0.0, 0.0]
         for i, j, k in group.triangles:
             if i >= len(vertices) or j >= len(vertices) or k >= len(vertices):
                 continue
@@ -313,7 +315,11 @@ def _mesh_measure(data: bytes) -> _MeshMeasure:
             ux, uy, uz = bx - ax, by - ay, bz - az
             vx, vy, vz = cx - ax, cy - ay, cz - az
             nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-            area += 0.5 * math.sqrt(nx * nx + ny * ny + nz * nz)
+            part = 0.5 * math.sqrt(nx * nx + ny * ny + nz * nz)
+            area += part
+            moment[0] += part * (ax + bx + cx) / 3.0
+            moment[1] += part * (ay + by + cy) / 3.0
+            moment[2] += part * (az + bz + cz) / 3.0
             normal[0] += nx
             normal[1] += ny
             normal[2] += nz
@@ -323,8 +329,13 @@ def _mesh_measure(data: bytes) -> _MeshMeasure:
             if norm > 0.0
             else (0.0, 0.0, 0.0)
         )
+        centroid = (
+            (moment[0] / area, moment[1] / area, moment[2] / area)
+            if area > 0.0
+            else (0.0, 0.0, 0.0)
+        )
         group_measures.append(
-            _GroupMeasure(group.face_id, group.component_id, area, unit)
+            _GroupMeasure(group.face_id, group.component_id, area, unit, centroid)
         )
     return _MeshMeasure(
         vertex_count=len(vertices),
@@ -1020,7 +1031,13 @@ def _diff_geometry(side_a: _Side, side_b: _Side, *, mesh: bool) -> dict:
         old, new = groups_a[key], groups_b[key]
         scale = max(1.0, abs(old.area), abs(new.area))
         normal_dot = max(-1.0, min(1.0, sum(o * n for o, n in zip(old.normal, new.normal))))
-        if abs(old.area - new.area) > 1e-6 * scale or normal_dot < 1.0 - 1e-9:
+        shift = math.dist(old.centroid, new.centroid)
+        reach = max(1.0, *map(abs, old.centroid), *map(abs, new.centroid))
+        if (
+            abs(old.area - new.area) > 1e-6 * scale
+            or normal_dot < 1.0 - 1e-9
+            or shift > 1e-6 * reach
+        ):
             changed += 1
             if len(sample) < FACE_GROUP_SAMPLE:
                 sample.append(
@@ -1029,6 +1046,7 @@ def _diff_geometry(side_a: _Side, side_b: _Side, *, mesh: bool) -> dict:
                         "component_id": key[1],
                         "area_delta": new.area - old.area,
                         "normal_dot": normal_dot,
+                        "centroid_shift": _finite(shift),
                     }
                 )
     base["face_groups_changed"] = changed
