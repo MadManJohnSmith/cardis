@@ -1618,7 +1618,7 @@ fn export_store_data_collect(
                 // regions (dual-catalog / unknown-version layouts). Only adopt
                 // a recovered span when it exports cleanly; otherwise preserve
                 // the honest missing-geometry-store refusal unchanged.
-                for (ordinal, span) in store::locate_self_named_stores(data, &blocks, d8_outer)
+                for (ordinal, span) in store::locate_self_named_stores(data, blocks, d8_outer)
                     .into_iter()
                     .enumerate()
                 {
