@@ -124,6 +124,9 @@ MERGE_GAP = 32
 #: Above this many chunk-pair comparisons the matcher is not attempted and
 #: the trimmed middle is reported as one coarse region (bounded runtime).
 MAX_MATCHER_CELLS = 4_000_000
+#: The same bound for one group of typed values, where repeated values make the
+#: matcher far slower per cell.  The largest group seen on Dev holds 19.
+MAX_TYPED_CELLS = 40_000
 #: Cap on the listed unexplained regions (totals stay exact).
 MAX_REGIONS = 64
 #: Two parameter values closer than this (relative) are one value: CATIA
@@ -683,7 +686,8 @@ def _typed_groups(values) -> dict[tuple, list]:
     groups: dict[tuple, list] = collections.defaultdict(list)
     for value in values:
         resolved = value.owners is not None
-        path = " > ".join(o.label for o in reversed(value.owners or ()))
+        # Clip each label before joining: a damaged file can carry huge names.
+        path = " > ".join(o.label[:MAX_TYPED_TEXT] for o in reversed(value.owners or ()))
         key = (path, value.name, value.source, value.kind, value.type_name or "", resolved)
         groups[key].append(value)
     return groups
@@ -692,8 +696,10 @@ def _typed_groups(values) -> dict[tuple, list]:
 def _typed_keys(values_a, values_b) -> tuple[list, list]:
     """One hashable token per value; floats within tolerance share a token."""
     floats = sorted(
-        v.value for v in (*values_a, *values_b)
-        if isinstance(v.value, float) and math.isfinite(v.value)
+        item
+        for v in (*values_a, *values_b)
+        for item in (v.value if isinstance(v.value, tuple) else (v.value,))
+        if isinstance(item, float) and math.isfinite(item)
     )
     classes: dict[float, float] = {}
     first: float | None = None
@@ -702,10 +708,16 @@ def _typed_keys(values_a, values_b) -> tuple[list, list]:
             first = number
         classes[number] = first
 
+    def one(item):
+        # The type goes with the class so 1.0 stays apart from 1 and True.
+        if isinstance(item, float):
+            return ("float", classes.get(item, repr(item)))
+        return (type(item).__name__, item)
+
     def token(v):
-        if isinstance(v.value, float):
-            return (classes.get(v.value, repr(v.value)), v.is_set)
-        return (v.value, v.is_set)
+        if isinstance(v.value, tuple):
+            return (tuple(one(item) for item in v.value), v.is_set)
+        return (one(v.value), v.is_set)
 
     return [token(v) for v in values_a], [token(v) for v in values_b]
 
@@ -714,7 +726,7 @@ def _align_typed(values_a, values_b):
     """Pairs ``(old, new)`` of one group; ``None`` marks an addition or removal.
 
     The equal ends are trimmed first.  A middle too large for the matcher is
-    paired in order, so no group costs more than :data:`MAX_MATCHER_CELLS`.
+    paired in order, so no group costs more than :data:`MAX_TYPED_CELLS`.
     """
     keys_a, keys_b = _typed_keys(values_a, values_b)
     lo = 0
@@ -723,7 +735,7 @@ def _align_typed(values_a, values_b):
     hi_a, hi_b = len(keys_a), len(keys_b)
     while hi_a > lo and hi_b > lo and keys_a[hi_a - 1] == keys_b[hi_b - 1]:
         hi_a, hi_b = hi_a - 1, hi_b - 1
-    if (hi_a - lo) * (hi_b - lo) > MAX_MATCHER_CELLS:
+    if (hi_a - lo) * (hi_b - lo) > MAX_TYPED_CELLS:
         opcodes = [("replace", 0, hi_a - lo, 0, hi_b - lo)]
     else:
         opcodes = difflib.SequenceMatcher(

@@ -10,6 +10,8 @@ synthetic CSVs.
 
 from __future__ import annotations
 
+import difflib
+
 import csv
 import importlib.util
 import json
@@ -18,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from catpart.diff import version_diff
+from catpart.parametric.typed_values import TypedValue
 from catpart.diff import SCHEMA_NAME, VersionDiff, diff_versions, summarize
 from catpart.diff.__main__ import main as diff_main
 from catpart.schema import load_schema
@@ -504,3 +508,27 @@ def test_typed_value_lists_are_capped_and_large_groups_stay_bounded(monkeypatch)
     assert typed["totals"]["changed"] == 60
     assert len(typed["changed"]) == 5
     assert typed["truncated"]
+
+
+def _typed(value, kind="real"):
+    return TypedValue("Mode", kind, None, value, True, "attribute", 0)
+
+
+def test_float_noise_inside_a_list_value_is_not_a_change():
+    old, new = _typed((0.1 + 0.2, 1.0)), _typed((0.3, 1.0))
+    assert list(version_diff._align_typed([old], [new])) == []  # noqa: SLF001
+    moved = _typed((0.4, 1.0))
+    assert list(version_diff._align_typed([old], [moved])) == [(old, moved)]  # noqa: SLF001
+
+
+def test_a_huge_typed_group_is_paired_in_order_not_matched(monkeypatch):
+    calls = []
+    real = difflib.SequenceMatcher
+    monkeypatch.setattr(
+        version_diff.difflib, "SequenceMatcher", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
+    size = 300  # 90,000 cells, past MAX_TYPED_CELLS
+    olds = [_typed(float(i % 2)) for i in range(size)]
+    news = [_typed(float((i + 1) % 2)) for i in range(size)]
+    assert len(list(version_diff._align_typed(olds, news))) == size  # noqa: SLF001
+    assert not calls
