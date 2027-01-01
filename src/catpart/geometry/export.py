@@ -46,6 +46,7 @@ from catpart.brep.exact_types import FaceGroup
 
 from catpart.geometry.errors import ExportError
 from catpart.geometry import (
+    big_endian_brep,
     display,
     early_brep,
     e5_planar,
@@ -1149,6 +1150,10 @@ def _display_fallback(
         # CATPrtCont records.
         planar_body = framed_brep.decode(data)
         brep_route = WARN_FRAMED_BREP_BODY_MESHED
+    if planar_body is None:
+        # Some parts hold the E5 stream in big-endian order.
+        planar_body = big_endian_brep.decode(data)
+        brep_route = WARN_E5_PLANAR_BODY_MESHED
     if planar_body is not None:
         tree = display.scan_feature_tree(data)
         summary, _, _ = _display_summary(previous, scan, tree, grid_scan)

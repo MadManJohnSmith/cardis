@@ -69,6 +69,15 @@ def test_malformed_chains_fail_closed():
     assert framed == dict.fromkeys(faults)
 
 
+def test_the_flag_0x81_is_read_only_without_references():
+    body = record(2, 0x208, refs=(3,), tail=struct.pack("<I", 1))
+    face = record(3, 0x200, refs=(2,), tail=b"\x01\x00\x00")
+    plane = record(4, 0xC8, tail=b"\x00" * 8, marker=0x81)
+    assert set(early_brep.frame_records(body + face + plane)) == {2, 3, 4}
+    named = record(4, 0xC8, refs=(2,), marker=0x81)
+    assert early_brep.frame_records(body + face + named) is None
+
+
 def test_a_refused_chain_is_walked_once(monkeypatch):
     # Each suffix of a chain with a broken end was tried again: n*n records.
     chain = b"".join(record(rid, 0x0D, tail=struct.pack("<I", 1)) for rid in range(1, 400))
@@ -135,3 +144,49 @@ def test_early_brep_accepts_two_byte_face_tails():
         assert framed[3] == (0x00, b"\x81\x82" + tail)
     bad = record(3, 0x200, refs=(2,), tail=b"\x02\x00")
     assert early_brep.frame_records(body + bad) is None
+
+
+def _refs(payload):
+    refs, pos = e5_planar._references(payload)
+    return refs, payload[pos:]
+
+
+def _folded(records):
+    """``records`` of the cube in the form with back-references."""
+    out = dict(records)
+    for rid, (cls, payload) in records.items():
+        refs, tail = _refs(payload) if cls in (0x00, 0x08, 0x09) else ([], b"")
+        if cls == 0x08:
+            out[rid] = cls, early_brep._pack([*refs, rid], tail)
+        elif cls == 0x00:
+            out[rid] = cls, early_brep._pack([*refs[1:], refs[0]], tail)
+        elif cls == 0x09:
+            face = next(
+                f for f, (c, p) in records.items() if c == 0x00 and rid in _refs(p)[0]
+            )
+            edges = []
+            for pcurve, edge_use in zip(refs[::2], refs[1::2], strict=True):
+                curve, vertex0, vertex1, par0, par1 = _refs(records[edge_use][1])[0]
+                edges += [pcurve, edge_use, par0, vertex0, par1, vertex1]
+                out[edge_use] = 0xFF, early_brep._pack([curve], b"\x01\x00")
+            out[rid] = cls, early_brep._pack([*edges, rid, face], tail)
+    return out
+
+
+def test_back_references_are_unfolded():
+    records = early_brep.frame_records(early_cube())
+    folded = _folded(records)
+    assert e5_planar._decode_records(folded) is None
+    mesh_body = e5_planar._decode_records(early_brep._unfold_back_references(folded))
+    assert mesh_body is not None
+    assert (len(mesh_body.vertices), len(mesh_body.triangles)) == (8, 12)
+
+
+def test_back_references_that_disagree_fail_closed():
+    folded = _folded(early_brep.frame_records(early_cube()))
+    loops = [rid for rid, (cls, _) in folded.items() if cls == 0x09]
+    refs, tail = _refs(folded[loops[1]][1])
+    # A second face names the first face's edge-use, with other ends.
+    refs[1] = _refs(folded[loops[0]][1])[0][1]
+    folded[loops[1]] = 0x09, early_brep._pack(refs, tail)
+    assert early_brep._unfold_back_references(folded) is None
