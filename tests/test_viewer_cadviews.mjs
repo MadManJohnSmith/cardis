@@ -15,13 +15,16 @@ import {
   computeComponents,
   createCadOrbit,
   easeInOut,
+  formatUpAxisKey,
   modeUpAxis,
+  normalizeUpVector,
   orthoFrustumForRadius,
   poseFromDirUp,
   reorderByComponents,
   resolvePreset,
   slerpUnit,
   syncOrthoCamera,
+  upAxisBasisQuaternion,
 } from "../site/viewer/cadviews.js";
 
 const EPS = 1e-6;
@@ -685,6 +688,153 @@ function newCamera() {
   sched.pump(3);
   assert.equal(fire("ArrowLeft"), true, "ArrowLeft cancels active transition");
   assert.equal(orbit.readout().transitioning, false, "transition cancelled on keyboard orbit");
+}
+
+/* ---- 15. up-axis selection, flip, mode override, and mid-flight cancel ---- */
+
+{
+  vecClose(normalizeUpVector("+z"), [0, 0, 1], EPS, "normalizeUpVector +z");
+  vecClose(normalizeUpVector("-z"), [0, 0, -1], EPS, "normalizeUpVector -z");
+  vecClose(normalizeUpVector("+y"), [0, 1, 0], EPS, "normalizeUpVector +y");
+  vecClose(normalizeUpVector("-y"), [0, -1, 0], EPS, "normalizeUpVector -y");
+  assert.equal(normalizeUpVector(null), null, "normalizeUpVector null");
+  assert.equal(normalizeUpVector([0, 0, 0]), null, "normalizeUpVector zero vector");
+  assert.equal(formatUpAxisKey([0, 0, 1]), "+z");
+  assert.equal(formatUpAxisKey([0, 0, -1]), "-z");
+  assert.equal(formatUpAxisKey([0, 1, 0]), "+y");
+  assert.equal(formatUpAxisKey([0, -1, 0]), "-y");
+
+  // upAxisBasisQuaternion aligns +Z to the target up axis with right-handed basis.
+  for (const [key, expectedTop] of [
+    ["+z", [0, 0, 1]],
+    ["+y", [0, 1, 0]],
+    ["-z", [0, 0, -1]],
+    ["-y", [0, -1, 0]],
+  ]) {
+    const q = upAxisBasisQuaternion(key, "part");
+    vecClose(new THREE.Vector3(0, 0, 1).applyQuaternion(q), expectedTop, EPS, `basis ${key} top`);
+    const pTop = resolvePreset("top", "part", key);
+    vecClose(pTop.dir, expectedTop, EPS, `resolvePreset top with ${key}`);
+  }
+
+  // Controller up-axis switching & flip, plus setMode override behavior.
+  const camera = newCamera();
+  const sched = syncScheduler(16);
+  const orbit = createCadOrbit(camera, null, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+  });
+  orbit.setMode("part");
+  orbit.frame(new THREE.Vector3(0, 0, 0), 5);
+  assert.equal(orbit.readout().orbitMode, "fixed", "defaults to fixed orbitMode");
+  vecClose(new THREE.Vector3(...orbit.readout().upAxis), [0, 0, 1], EPS, "part default upAxis +Z");
+
+  // Switching mode with no explicit override switches active upAxis to modeUpAxis(mode).
+  orbit.setMode("assembly");
+  vecClose(new THREE.Vector3(...orbit.readout().upAxis), [0, 1, 0], EPS, "assembly default upAxis +Y");
+  orbit.setMode("part");
+  vecClose(new THREE.Vector3(...orbit.readout().upAxis), [0, 0, 1], EPS, "back to part default +Z");
+
+  // Explicit user override to +Y in part mode aligns presets and survives setMode().
+  orbit.setUpAxis("+y");
+  vecClose(new THREE.Vector3(...orbit.readout().upAxis), [0, 1, 0], EPS, "user override +Y");
+  vecClose(camera.up, [0, 1, 0], EPS, "camera.up aligned to +Y");
+  orbit.setPreset("top", { center: new THREE.Vector3(), radius: 4 });
+  vecClose(new THREE.Vector3(...orbit.readout().dir), [0, 1, 0], EPS, "part +Y override top dir");
+  orbit.setPreset("front", { center: new THREE.Vector3(), radius: 4 });
+  vecClose(new THREE.Vector3(...orbit.readout().dir), [0, 0, -1], EPS, "part +Y override front dir");
+  vecClose(new THREE.Vector3(...orbit.readout().up), [0, 1, 0], EPS, "part +Y override front up");
+
+  // Flip up toggles +Y -> -Y -> +Y.
+  orbit.flipUpAxis();
+  vecClose(new THREE.Vector3(...orbit.readout().upAxis), [0, -1, 0], EPS, "flipUpAxis -> -Y");
+  vecClose(camera.up, [0, -1, 0], EPS, "camera.up aligned to -Y");
+  orbit.setPreset("top", { center: new THREE.Vector3(), radius: 4 });
+  vecClose(new THREE.Vector3(...orbit.readout().dir), [0, -1, 0], EPS, "-Y override top dir");
+
+  // Explicit override is honored across setMode().
+  orbit.setMode("assembly");
+  vecClose(new THREE.Vector3(...orbit.readout().upAxis), [0, -1, 0], EPS, "setMode honors explicit override");
+  orbit.setUpAxis(null);
+  vecClose(new THREE.Vector3(...orbit.readout().upAxis), [0, 1, 0], EPS, "setUpAxis(null) restores mode default");
+
+  // Mid-flight preset tween is cancelled before rebasing on setUpAxis / flipUpAxis.
+  const mSched = manualScheduler(28);
+  const mCam = newCamera();
+  const mOrbit = createCadOrbit(mCam, null, {
+    scheduleFrame: mSched.scheduleFrame,
+    frameDelta: mSched.frameDelta,
+  });
+  mOrbit.frame(new THREE.Vector3(), 10);
+  mOrbit.setPreset("front", { center: new THREE.Vector3(), radius: 10 });
+  assert.equal(mOrbit.readout().transitioning, true, "tween active");
+  mSched.pump(3);
+  mOrbit.setUpAxis("+y");
+  assert.equal(mOrbit.readout().transitioning, false, "setUpAxis cancels active tween");
+  vecClose(new THREE.Vector3(...mOrbit.readout().upAxis), [0, 1, 0], EPS, "setUpAxis rebased to +Y");
+  mOrbit.setPreset("right", { center: new THREE.Vector3(), radius: 10 });
+  assert.equal(mOrbit.readout().transitioning, true, "second tween active");
+  mSched.pump(2);
+  mOrbit.flipUpAxis();
+  assert.equal(mOrbit.readout().transitioning, false, "flipUpAxis cancels active tween");
+  vecClose(new THREE.Vector3(...mOrbit.readout().upAxis), [0, -1, 0], EPS, "flipUpAxis rebased to -Y");
+}
+
+/* ---- 16. free-orbit trackball drag, arrow keys over pole, fixed-up recovery ---- */
+
+{
+  const handlers = {};
+  const canvas = {
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  const camera = newCamera();
+  const sched = syncScheduler(16);
+  const orbit = createCadOrbit(camera, canvas, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+  });
+  orbit.setMode("part");
+  orbit.setPreset("front", { center: new THREE.Vector3(0, 0, 0), radius: 10 });
+  orbit.setOrbitMode("free");
+  assert.equal(orbit.readout().orbitMode, "free", "orbitMode switched to free");
+
+  // Drag vertically past the +Z pole: camera.up.z becomes negative (inverted) without clamping.
+  const pitchSteps = Math.ceil((Math.PI * 0.75) / 0.008); // ~135 deg over the pole
+  handlers.pointerdown({ pointerId: 1, button: 0, clientX: 100, clientY: 100 });
+  for (let i = 1; i <= 15; i++) {
+    handlers.pointermove({ pointerId: 1, button: 0, clientX: 100, clientY: 100 + (pitchSteps * i) / 15 });
+  }
+  handlers.pointerup({ pointerId: 1, button: 0 });
+  assert.ok(camera.up.z < -0.5, `free-orbit vertical drag crosses pole and inverts up (got up.z=${camera.up.z})`);
+
+  // ArrowUp in free mode continues pitching unconstrained over poles.
+  const upBeforeArrows = camera.up.clone();
+  for (let i = 0; i < 18; i++) {
+    handlers.keydown({ key: "ArrowUp", preventDefault() {} });
+  }
+  // 18 * (pi/18) = pi radians -> camera.up flips sign relative to before.
+  assert.ok(camera.up.dot(upBeforeArrows) < -0.95, "ArrowUp in free mode pitches full 180 deg unconstrained");
+
+  // pose() / setPose() round-trip in free mode preserves exact camera position & up.
+  const posBeforePose = camera.position.clone();
+  const upBeforePose = camera.up.clone();
+  const savedFree = JSON.parse(JSON.stringify(orbit.pose()));
+  orbit.setPose(savedFree);
+  vecClose(camera.position, [posBeforePose.x, posBeforePose.y, posBeforePose.z], 1e-5, "free pose round-trip pos");
+  vecClose(camera.up, [upBeforePose.x, upBeforePose.y, upBeforePose.z], 1e-5, "free pose round-trip up");
+
+  // Returning to fixed mode near a pole preserves azimuth cleanly without NaN or jump.
+  orbit.setOrbitMode("free");
+  orbit.setPreset("top", { center: new THREE.Vector3(0, 0, 0), radius: 10 });
+  const azBeforeReturn = orbit.pose().az;
+  orbit.setOrbitMode("fixed");
+  assert.equal(orbit.readout().orbitMode, "fixed", "returned to fixed orbitMode");
+  assert.ok(Number.isFinite(orbit.pose().az) && Number.isFinite(orbit.pose().pol), "fixed pose finite after pole return");
+  vecClose(camera.up, [0, 0, 1], EPS, "fixed mode restores active +Z up vector");
+  assert.ok(Math.abs(orbit.pose().pol - 0.01) < 1e-6, "near-pole return clamps to PHI_MIN cleanly");
+  assert.ok(Number.isFinite(azBeforeReturn), "prior azimuth was finite");
 }
 
 console.log("test_viewer_cadviews: all checks passed");

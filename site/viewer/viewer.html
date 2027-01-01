@@ -168,6 +168,11 @@
           <button id="view-left" type="button" disabled>Left</button>
           <button id="view-right" type="button" disabled>Right</button>
           <button id="projection-toggle" type="button" aria-pressed="false" title="Toggle orthographic projection (O)" disabled>Ortho</button>
+          <span class="views-toolbar-sep" aria-hidden="true"></span>
+          <button id="up-z" type="button" aria-pressed="true" title="Set Z axis as up" disabled>Z-up</button>
+          <button id="up-y" type="button" aria-pressed="false" title="Set Y axis as up" disabled>Y-up</button>
+          <button id="up-flip" type="button" aria-pressed="false" title="Flip up vector" disabled>Flip up</button>
+          <button id="orbit-mode-toggle" type="button" aria-pressed="false" title="Toggle free orbit trackball mode (K)" disabled>Free orbit</button>
         </div>
         <button id="axes-toggle" type="button" aria-pressed="false">Origin axes</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
@@ -273,6 +278,7 @@
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
           <div><dt>1–7</dt><dd>Iso, front, back, top, bottom, left, right views</dd></div>
           <div><dt>O</dt><dd>Orthographic / perspective projection</dd></div>
+          <div><dt>K</dt><dd>Free orbit / fixed-up rotation</dd></div>
           <div><dt>W</dt><dd>Wireframe</dd></div>
           <div><dt>E</dt><dd>Edges</dd></div>
           <div><dt>A</dt><dd>Origin axes</dd></div>

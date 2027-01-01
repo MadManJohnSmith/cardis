@@ -419,6 +419,13 @@ body { --accent: var(--link); }
   cursor: pointer;
 }
 .views-toolbar button:hover:not(:disabled) { border-color: var(--accent); }
+.views-toolbar-sep {
+  display: inline-block;
+  width: 1px;
+  height: 20px;
+  background: var(--control-edge);
+  margin: 0 2px;
+}
 
 /* ---- Geometric Properties panel (client-side mesh metrics) ------- */
 .geometry-props {
