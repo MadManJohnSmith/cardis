@@ -8,6 +8,7 @@ const harness = {
   wasmInitCalls: 0,
   wasmInitImpl: async () => {},
   decodeExportCalls: 0,
+  decodeExportImpl: null,
   decodeInspectCalls: 0,
   decodeProductCalls: 0,
 };
@@ -41,6 +42,9 @@ registerHooks({
           }
           export function decode_export(bytes) {
             h.decodeExportCalls += 1;
+            if (typeof h.decodeExportImpl === "function") {
+              return h.decodeExportImpl(bytes);
+            }
             return {
               vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
               triangles: new Uint32Array([0, 1, 2]),
@@ -610,5 +614,145 @@ test("English and Spanish homepage drag listeners ignore non-file drags and acce
     dispatchDoc("dragenter", fileEvent);
     assert.equal(zone.classList.contains("over"), true, `${relPath} should activate dropzone on file drag`);
     assert.equal(prevented, true);
+  }
+});
+
+test("loading a second model resets section state and DOM controls without leaking prior offsets", async () => {
+  harness.wasmInitCalls = 0;
+  harness.wasmInitImpl = async () => {};
+  harness.decodeExportCalls = 0;
+
+  const makeDecodedPart = (min, max) => ({
+    vertices: new Float32Array([
+      min[0], min[1], min[2],
+      max[0], min[1], min[2],
+      min[0], max[1], max[2],
+    ]),
+    triangles: new Uint32Array([0, 1, 2]),
+    curves: [],
+    summary: {
+      vertex_count: 3,
+      triangle_count: 1,
+      degenerate_triangle_count: 0,
+      mesh: { manifold: true, closed: false, oriented: true, edge_count: 3, boundary_edge_count: 3 },
+      warnings: [],
+      quality: { status: "complete", declined: {}, declined_total: 0, dup_pin_loops: 0, inferred_grid_meshes: 0, untrimmed_bspline_surfaces: 0 },
+      bounding_box: { min, max },
+    },
+  });
+
+  const parts = [
+    makeDecodedPart([0, 0, 0], [10, 10, 0]),
+    makeDecodedPart([100, 200, 300], [120, 220, 320]),
+  ];
+  let partIdx = 0;
+  harness.decodeExportImpl = () => parts[Math.min(partIdx++, parts.length - 1)];
+
+  try {
+    const { win, getOrCreate } = installViewerEnv();
+    await bootViewer();
+
+    const waitForLoadedFile = async (fileName, timeoutMs = 5000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (win.viewer && win.viewer.status === "loaded" && win.viewer.fileName === fileName) {
+          return win.viewer;
+        }
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      throw new Error(
+        `Timed out waiting for ${fileName} to load; got status=${win.viewer?.status}, fileName=${win.viewer?.fileName}`,
+      );
+    };
+
+    const fileInput = getOrCreate("file-input");
+
+    // 1. Load first model
+    fileInput.files = [new File([new Uint8Array([1, 2, 3, 4])], "First.CATPart")];
+    fileInput.dispatchEvent({ type: "change" });
+    await waitForLoadedFile("First.CATPart");
+
+    // 2. Open section panel and mutate toggles, flips, sliders, numeric offsets, and showPlanes
+    const sectionBtn = getOrCreate("section-toggle");
+    const sectionPanel = getOrCreate("section-panel");
+    const sectionShowPlanes = getOrCreate("section-show-planes");
+    const enableX = getOrCreate("section-enable-x");
+    const enableY = getOrCreate("section-enable-y");
+    const enableZ = getOrCreate("section-enable-z");
+    const flipX = getOrCreate("section-flip-x");
+    const flipY = getOrCreate("section-flip-y");
+    const sliderX = getOrCreate("section-slider-x");
+    const sliderY = getOrCreate("section-slider-y");
+    const sliderZ = getOrCreate("section-slider-z");
+    const offsetX = getOrCreate("section-offset-x");
+    const offsetY = getOrCreate("section-offset-y");
+    const offsetZ = getOrCreate("section-offset-z");
+
+    sectionBtn.click();
+    assert.equal(win.viewer.section.open, true);
+
+    sectionShowPlanes.checked = false;
+    sectionShowPlanes.dispatchEvent({ type: "change" });
+
+    flipX.click();
+    offsetX.value = "7.5";
+    offsetX.dispatchEvent({ type: "input" });
+
+    enableY.checked = true;
+    enableY.dispatchEvent({ type: "change" });
+    flipY.click();
+    offsetY.value = "2.25";
+    offsetY.dispatchEvent({ type: "input" });
+
+    enableZ.checked = true;
+    enableZ.dispatchEvent({ type: "change" });
+    sliderZ.value = "820";
+    sliderZ.dispatchEvent({ type: "input" });
+
+    assert.equal(win.viewer.section.showPlanes, false);
+    assert.equal(win.viewer.section.axes.x.flipped, true);
+    assert.equal(win.viewer.section.axes.y.enabled, true);
+    assert.equal(win.viewer.section.axes.y.flipped, true);
+    assert.equal(win.viewer.section.axes.z.enabled, true);
+    assert.equal(win.viewer.section.axes.z.slider, 820);
+
+    // 3. Load second model with different bounds
+    fileInput.files = [new File([new Uint8Array([5, 6, 7, 8])], "Second.CATPart")];
+    fileInput.dispatchEvent({ type: "change" });
+    await waitForLoadedFile("Second.CATPart");
+
+    // 4. Before reopening panel, state and controls must be reset to defaults (preserving showPlanes)
+    assert.equal(win.viewer.section.open, false);
+    assert.equal(win.viewer.section.showPlanes, false);
+    assert.equal(win.viewer.section.clippingPlanes, 0);
+    assert.deepEqual(win.viewer.section.axes, {
+      x: { enabled: true, flipped: false, slider: 500 },
+      y: { enabled: false, flipped: false, slider: 500 },
+      z: { enabled: false, flipped: false, slider: 500 },
+    });
+
+    assert.equal(sectionBtn.getAttribute("aria-pressed"), "false");
+    assert.equal(sectionPanel.hidden, true);
+    assert.equal(sectionShowPlanes.checked, false);
+    assert.equal(enableX.checked, true);
+    assert.equal(enableY.checked, false);
+    assert.equal(enableZ.checked, false);
+    assert.equal(flipX.getAttribute("aria-pressed"), "false");
+    assert.equal(flipY.getAttribute("aria-pressed"), "false");
+    assert.equal(flipY.disabled, true);
+    assert.equal(sliderX.value, "500");
+    assert.equal(sliderY.value, "500");
+    assert.equal(sliderZ.value, "500");
+    assert.equal(offsetX.value, "110.0");
+    assert.equal(offsetY.value, "210.0");
+    assert.equal(offsetZ.value, "310.0");
+
+    // 5. Reopening panel keeps second model's midpoint (110.0), not stale 7.5
+    sectionBtn.click();
+    assert.equal(win.viewer.section.open, true);
+    assert.equal(win.viewer.section.clippingPlanes, 1);
+    assert.equal(offsetX.value, "110.0");
+  } finally {
+    harness.decodeExportImpl = null;
   }
 });

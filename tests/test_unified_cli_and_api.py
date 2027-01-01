@@ -171,18 +171,49 @@ def test_describe_exact_unavailable_in_wheel_reports_actionable_error(
 
 
 def test_top_level_catpart_public_api_exports() -> None:
-    expected = {
+    expected_callables = {
         "build_inspect_report",
         "build_export",
         "describe_file",
         "to_prompt",
         "diff_versions",
         "build_assembly_graph",
+        "export_mesh",
     }
-    assert set(catpart.__all__) == expected
-    for name in expected:
+    expected_constants = {"SUPPORTED_FORMATS"}
+    assert set(catpart.__all__) == expected_callables | expected_constants
+    for name in expected_callables:
         assert callable(getattr(catpart, name))
+    for name in expected_constants:
+        val = getattr(catpart, name)
+        assert not callable(val)
+        assert isinstance(val, tuple) and val
     assert catpart.describe.to_prompt is to_prompt
+
+
+def test_top_level_export_mesh_multi_format_and_strict_suffix(
+    tmp_path: Path, build_fixture
+) -> None:
+    part = tmp_path / "box.CATPart"
+    part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+
+    for ext, magic in (
+        (".ply", b"ply\n"),
+        (".stl", b"CARDIS binary STL"),
+        (".obj", b"# catpart-export:"),
+        (".glb", b"glTF"),
+    ):
+        dst = tmp_path / f"mesh{ext}"
+        summary = catpart.export_mesh(part, dst)
+        assert summary["schema_version"] == 1
+        assert summary["triangle_count"] == 12
+        assert dst.is_file()
+        assert dst.read_bytes().startswith(magic)
+
+    bad_dst = tmp_path / "mesh.gltf"
+    with pytest.raises(ValueError, match=r"\.gltf"):
+        catpart.export_mesh(part, bad_dst)
+    assert not bad_dst.exists()
 
 
 def test_readme_documents_five_cardis_subcommands_and_omits_maintainer_scripts() -> None:
@@ -191,3 +222,54 @@ def test_readme_documents_five_cardis_subcommands_and_omits_maintainer_scripts()
         assert f"`cardis {cmd}`" in readme
     for removed in ("cardis-fitness", "catpart-fitness", "cardis-rewrite", "catpart-rewrite"):
         assert removed not in readme
+
+
+def test_cardis_help_describes_multiformat_and_batch_export(capsys) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cardis_main(["--help"])
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    for token in ("PLY", "STL", "OBJ", "GLB", "batch"):
+        assert token in out
+
+
+def test_cli_and_python_reference_doc_and_site_wiring() -> None:
+    ref_doc = (ROOT / "docs" / "cli-and-python.md").read_text(encoding="utf-8")
+    for cmd in PUBLIC_COMMANDS:
+        assert f"cardis {cmd}" in ref_doc
+    assert "python -m catpart" in ref_doc
+    for flag in ("-o", "--format", "--output-dir", "--recursive", "--jobs"):
+        assert flag in ref_doc
+    for fn_name in catpart.__all__:
+        assert fn_name in ref_doc
+
+    docs_html = (ROOT / "site" / "docs.html").read_text(encoding="utf-8")
+    assert '["cli-and-python", "CLI and Python API", "docs/cli-and-python.md"]' in docs_html
+
+    publish_script = (ROOT / "scripts" / "publish_fitness.py").read_text(encoding="utf-8")
+    assert '"docs/cli-and-python.md"' in publish_script
+
+    en_home = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    es_home = (ROOT / "site" / "es" / "index.html").read_text(encoding="utf-8")
+    assert 'href="docs.html#cli-and-python"' in en_home
+    assert 'href="../docs.html#cli-and-python"' in es_home
+    for page in (en_home, es_home):
+        for cmd in PUBLIC_COMMANDS:
+            assert f"cardis {cmd}" in page
+        for fmt in ("PLY", "STL", "OBJ", "GLB"):
+            assert fmt in page
+        for legacy in ("cardis-inspect", "cardis-export", "cardis-describe", "cardis-diff"):
+            assert legacy not in page
+
+    for readme_name in ("README.md", "README.es.md"):
+        text = (ROOT / readme_name).read_text(encoding="utf-8")
+        for cmd in PUBLIC_COMMANDS:
+            assert f"`cardis {cmd}`" in text
+        for fmt in ("PLY", "STL", "OBJ", "GLB"):
+            assert fmt in text
+        assert "docs/cli-and-python.md" in text
+
+    arch = (ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
+    assert "catpart-*" not in arch
+    assert "unified `cardis` CLI" in arch
+
