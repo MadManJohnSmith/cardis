@@ -15,6 +15,7 @@ import {
   computeSnapshotLimits,
   computeXrayEdgeOpacity,
   formatSnapshotCaption,
+  isDefaultDisplaySettings,
   loadDisplaySettings,
   normalizeDisplaySettings,
   resolveBackgroundColor,
@@ -319,4 +320,19 @@ test("AssemblyScene global X-ray preserves shared GeometryPool materials and syn
   assert.equal(assembly._xrayMaterialCache.size, 0, "clear() disposes and empties cached X-ray materials");
 
   assembly.dispose();
+});
+
+test("isDefaultDisplaySettings flags any popover setting that differs from the default", () => {
+  assert.equal(isDefaultDisplaySettings(null), true);
+  assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, showGrid: true, xrayOpacity: 70 }), true);
+  for (const change of [
+    { backgroundPreset: "white" },
+    { customBackground: "#223344" },
+    { lightingPreset: "bright" },
+    { edgeColor: "#ff5a36" },
+    { creaseAngleDeg: 45 },
+    { xrayEnabled: true },
+  ]) {
+    assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, ...change }), false, JSON.stringify(change));
+  }
 });

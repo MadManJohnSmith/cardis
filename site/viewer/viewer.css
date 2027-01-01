@@ -2896,6 +2896,20 @@ dialog.export-modal {
   border-top: 1px solid var(--card-edge);
   padding-top: 10px;
 }
+.display-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--card-edge);
+}
+.display-popover .display-reset-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 6px 12px;
+  color: var(--ink);
+}
+.snapshot-display-bar :disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
 .display-shortcut-hint {
   font-size: 11px;
   color: var(--ink-dim);

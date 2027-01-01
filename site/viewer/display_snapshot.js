@@ -182,6 +182,22 @@ export function normalizeDisplaySettings(raw) {
 }
 
 /**
+ * True when every setting the Display popover edits is at its default. The
+ * grid is a toolbar toggle, and the remembered X-ray opacity is invisible
+ * while X-ray is off, so neither counts.
+ *
+ * @param {unknown} settings
+ * @returns {boolean}
+ */
+export function isDefaultDisplaySettings(settings) {
+  const norm = normalizeDisplaySettings(settings);
+  return (
+    ["backgroundPreset", "customBackground", "lightingPreset", "edgeColor", "creaseAngleDeg", "xrayEnabled"]
+      .every((key) => norm[key] === DEFAULT_DISPLAY_SETTINGS[key])
+  );
+}
+
+/**
  * Safely loads persisted display settings from a Storage-like object.
  *
  * @param {{ getItem?: (k: string) => string|null }|null|undefined} storage

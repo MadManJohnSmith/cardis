@@ -161,6 +161,7 @@ import {
   isShortRightClick,
 } from "./context_menu.js";
 import {
+  DEFAULT_DISPLAY_SETTINGS,
   SNAPSHOT_PRESETS,
   applyAspectLock,
   clampCreaseAngle,
@@ -169,6 +170,7 @@ import {
   computePreviewDimensions,
   computeXrayEdgeOpacity,
   formatSnapshotCaption,
+  isDefaultDisplaySettings,
   loadDisplaySettings,
   resolveBackgroundColor,
   resolveLightingPreset,
@@ -5154,6 +5156,7 @@ const displayEdgeAngleInput = document.getElementById("display-edge-angle");
 const displayEdgeAngleValue = document.getElementById("display-edge-angle-value");
 const displayOpacityInput = document.getElementById("display-opacity");
 const displayOpacityValue = document.getElementById("display-opacity-value");
+const displayResetBtn = document.getElementById("display-reset");
 let edgeRebuildTimerId = null;
 
 function applyBackground() {
@@ -5331,6 +5334,31 @@ function syncDisplayControls() {
   if (els.xrayBtn) {
     els.xrayBtn.setAttribute("aria-pressed", displaySettings.xrayEnabled ? "true" : "false");
   }
+  if (displayResetBtn) {
+    displayResetBtn.disabled = isDefaultDisplaySettings(displaySettings);
+  }
+}
+
+function resetDisplaySettings() {
+  if (edgeRebuildTimerId !== null) {
+    clearTimeout(edgeRebuildTimerId);
+    edgeRebuildTimerId = null;
+  }
+  displaySettings = { ...DEFAULT_DISPLAY_SETTINGS, showGrid: displaySettings.showGrid };
+  saveDisplaySettings(safeLocalStorage(), displaySettings);
+  syncDisplayControls();
+  refreshToggles(viewerState.curveCount);
+  applyBackground();
+  applyLighting();
+  applyEdgeColor();
+  applyXray();
+  rebuildPartEdges(displaySettings.creaseAngleDeg);
+  assemblyScene.setEdgeAngle(displaySettings.creaseAngleDeg);
+  publishState();
+  requestRender();
+  if (snapshotDialog && snapshotDialog.open) {
+    updateSnapshotPreview();
+  }
 }
 
 function setBackgroundPreset(preset, customHex = null) {
@@ -5413,6 +5441,9 @@ if (displayToggle && displayPopover) {
       scheduleEdgeAngleRebuild(angle);
     });
   }
+  if (displayResetBtn) {
+    displayResetBtn.addEventListener("click", resetDisplaySettings);
+  }
   if (displayOpacityInput) {
     displayOpacityInput.addEventListener("input", () => {
       const raw = Math.round(Number(displayOpacityInput.value));
@@ -5485,9 +5516,11 @@ function syncSnapshotBackgroundControls() {
   if (snapshotDialog && typeof snapshotDialog.querySelectorAll === "function") {
     snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === snapshotBackgroundPreset));
+      btn.disabled = Boolean(snapshotTransparent && snapshotTransparent.checked);
     });
   }
   if (snapshotBgColorInput) {
+    snapshotBgColorInput.disabled = Boolean(snapshotTransparent && snapshotTransparent.checked);
     snapshotBgColorInput.value = snapshotCustomBackground;
     const pill = snapshotBgColorInput.closest ? snapshotBgColorInput.closest(".display-color-pill") : null;
     if (pill) pill.classList.toggle("active", snapshotBackgroundPreset === "custom");
@@ -5825,6 +5858,7 @@ if (snapshotDialog) {
   }
   if (snapshotTransparent) {
     snapshotTransparent.addEventListener("change", () => {
+      syncSnapshotBackgroundControls();
       setSnapshotStatus("");
       updateSnapshotPreview();
     });
