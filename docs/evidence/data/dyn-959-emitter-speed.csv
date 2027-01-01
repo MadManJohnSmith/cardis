@@ -1,0 +1,8 @@
+measure,base,head
+slow parts run,13,13
+"slow parts under the emitter cap, CPU time",1,6
+CPU s of the slow parts that ended on both sides,3053.8,2503.2
+"slow parts with the same STEP, mesh and metadata",,9
+sample parts with the same output,,478
+sample parts with another output,,0
+sample parts stopped before they ended,,6
