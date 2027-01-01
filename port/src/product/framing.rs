@@ -27,7 +27,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::pool::{PoolItem, walk_chain};
+use super::pool::{PoolItem, walk_chain_bounded};
+
+/// Maximum total pool items walked per byte of input across a single framing scan.
+///
+/// Any non-overlapping pool chain consumes at least 1 byte per item, so a
+/// budget of `4 * data.len()` walked items comfortably covers multi-candidate
+/// valid files while bounding overlapping `fe 7c 02` scans to O(N) work.
+pub const MAX_WALKED_ITEMS_FACTOR: usize = 4;
 
 /// Framing record anchor signature (`\xfe\x7c`).
 pub const FRAME_MARK: [u8; 2] = [0xfe, 0x7c];
@@ -116,15 +123,20 @@ pub fn count_assembly_tokens(items: &[PoolItem<'_>]) -> usize {
         .count()
 }
 
-/// Scan `data` for all framing records anchored at `fe 7c 02` that tile into a non-empty item chain.
-pub fn scan_framing_candidates<'a>(data: &'a [u8]) -> Vec<PoolCandidate<'a>> {
-    let mut candidates = Vec::new();
+fn visit_framing_candidates<'a, F>(data: &'a [u8], mut on_candidate: F)
+where
+    F: FnMut(PoolCandidate<'a>),
+{
     if data.len() < 8 {
-        return candidates;
+        return;
     }
 
+    let mut budget = data.len().saturating_mul(MAX_WALKED_ITEMS_FACTOR);
     let limit = data.len() - 7;
     for h in 0..limit {
+        if budget == 0 {
+            break;
+        }
         if data[h] == FRAME_MARK[0] && data[h + 1] == FRAME_MARK[1] {
             if data[h + 2] != FRAME_TAG_POOL {
                 continue;
@@ -142,16 +154,19 @@ pub fn scan_framing_candidates<'a>(data: &'a [u8]) -> Vec<PoolCandidate<'a>> {
             }
 
             for tb in 0..=2 {
+                if budget == 0 {
+                    break;
+                }
                 let st = h + 7 + tb;
                 if st > rec_end {
                     continue;
                 }
-                let (items, tiled) = walk_chain(data, st, rec_end);
+                let (items, tiled) = walk_chain_bounded(data, st, rec_end, &mut budget);
                 if tiled && !items.is_empty() {
                     let pool_span = rec_end - st;
                     let length_law_ok = verify_length_law(ln, tb, pool_span);
                     let assembly_token_count = count_assembly_tokens(&items);
-                    candidates.push(PoolCandidate {
+                    on_candidate(PoolCandidate {
                         header_offset: h,
                         length: ln,
                         tail_bytes_count: tb,
@@ -165,6 +180,13 @@ pub fn scan_framing_candidates<'a>(data: &'a [u8]) -> Vec<PoolCandidate<'a>> {
             }
         }
     }
+}
+
+/// Scan `data` for framing records anchored at `fe 7c 02` that tile into a non-empty item chain,
+/// bounded by a linear total walked-item budget.
+pub fn scan_framing_candidates<'a>(data: &'a [u8]) -> Vec<PoolCandidate<'a>> {
+    let mut candidates = Vec::new();
+    visit_framing_candidates(data, |cand| candidates.push(cand));
     candidates
 }
 
@@ -192,10 +214,22 @@ pub fn pick_structure_pool<'a>(candidates: &[PoolCandidate<'a>]) -> Option<PoolC
     best.cloned()
 }
 
-/// Find the structure pool in `data` by scanning candidates and selecting the winning pool.
+/// Find the structure pool in `data` by streaming candidates and retaining only the winning pool.
 pub fn find_structure_pool<'a>(data: &'a [u8]) -> Option<PoolCandidate<'a>> {
-    let candidates = scan_framing_candidates(data);
-    pick_structure_pool(&candidates)
+    let mut best: Option<PoolCandidate<'a>> = None;
+    visit_framing_candidates(data, |cand| {
+        if cand.assembly_token_count < 2 {
+            return;
+        }
+        let better = best.as_ref().is_none_or(|curr| {
+            (cand.assembly_token_count, cand.items.len())
+                > (curr.assembly_token_count, curr.items.len())
+        });
+        if better {
+            best = Some(cand);
+        }
+    });
+    best
 }
 
 /// Count R15-generation attribute-reference entries (`\xfe\xfe?[\x01-\x7f][name]\x80`).
@@ -490,5 +524,50 @@ mod tests {
             extract_r15_instance_names(&data),
             vec!["Bracket.1".to_string(), "Fixture.1".to_string()]
         );
+    }
+
+    fn build_overlapping_framing_payload(k: usize, m: usize, with_tokens: bool) -> Vec<u8> {
+        let tail: &[u8] = if with_tokens {
+            b"\x0bASMPRODUCT\x07PRDREP"
+        } else {
+            b"\x05HELLO\x05WORLD"
+        };
+        let total_len = k * 254 + m + tail.len();
+        let mut buf = Vec::with_capacity(total_len);
+        for j in 0..k {
+            let h = 254 * j;
+            let ln = (total_len - h - 1) as u32;
+            buf.extend_from_slice(&FRAME_MARK);
+            buf.push(FRAME_TAG_POOL);
+            buf.extend_from_slice(&ln.to_le_bytes());
+            buf.resize(h + 254, 0x01);
+        }
+        buf.resize(k * 254 + m, 0x01);
+        buf.extend_from_slice(tail);
+        buf
+    }
+
+    #[test]
+    fn repeated_overlapping_headers_bound_scan_work_and_pick_first() {
+        let data = build_overlapping_framing_payload(80, 16_000, true);
+        let pool = find_structure_pool(&data).expect("first header tiles the full pool");
+        assert_eq!(pool.header_offset, 0);
+        assert_eq!(pool.tail_bytes_count, 0);
+        assert_eq!(pool.assembly_token_count, 2);
+        let cands = scan_framing_candidates(&data);
+        let total_items: usize = cands.iter().map(|c| c.items.len()).sum();
+        assert!(
+            total_items <= data.len() * MAX_WALKED_ITEMS_FACTOR,
+            "total walked items {total_items} exceeded linear budget"
+        );
+    }
+
+    #[test]
+    fn repeated_overlapping_headers_without_tokens_stay_bounded() {
+        let data = build_overlapping_framing_payload(80, 16_000, false);
+        assert!(find_structure_pool(&data).is_none());
+        let cands = scan_framing_candidates(&data);
+        let total_items: usize = cands.iter().map(|c| c.items.len()).sum();
+        assert!(total_items <= data.len() * MAX_WALKED_ITEMS_FACTOR);
     }
 }

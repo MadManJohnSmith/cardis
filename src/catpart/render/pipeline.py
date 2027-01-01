@@ -9,10 +9,9 @@ same-directory temp file, and returns a ``render-summary-v1`` dict.
 from __future__ import annotations
 
 import mmap
-import os
-import tempfile
 from pathlib import Path
 
+from catpart.export.atomic import write_atomically
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import _export_data
 from catpart.render.camera import (
@@ -36,30 +35,9 @@ def _write_png_atomically(
     pixels: bytes | bytearray | memoryview,
 ) -> None:
     """Write PNG bytes atomically to ``out_path`` via a same-dir temp file."""
-    target = Path(out_path)
-    if target.exists() and not target.is_file():
-        with open(target, "wb") as fh:
-            write_rgba_png(fh, width, height, pixels)
-        return
-    tmp_name: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as fh:
-            tmp_name = fh.name
-            write_rgba_png(fh, width, height, pixels)
-        os.replace(tmp_name, target)
-        tmp_name = None
-    finally:
-        if tmp_name is not None:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
+    write_atomically(
+        out_path, lambda fh: write_rgba_png(fh, width, height, pixels)
+    )
 
 
 def render_mesh_to_png(

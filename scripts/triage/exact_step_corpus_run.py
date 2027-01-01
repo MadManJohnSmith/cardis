@@ -127,6 +127,7 @@ _FALLBACK_SURFACE_PROVENANCES = frozenset({"decoded", "fitted"})
 #: Rule 3 thresholds (cp-00 exact values).
 _FALLBACK_MAX_VERTEX_DIST_MM = 1e-3
 _FALLBACK_PLANE_VOLUME_TOL_REL = 1e-6
+_FALLBACK_MAX_CHORD_VOLUME_TOL_REL = 0.25
 
 #: Default dedicated OCCT venv interpreter (cp-00 preflight).
 DEFAULT_OCC_PYTHON = Path.home() / ".local" / "share" / "catpart-occ" / "bin" / "python"
@@ -559,13 +560,21 @@ def _fallback_metric(
         and volume_mm3 is not None
         and volume_mm3 > 0
         and all(volume is not None and volume > 0 for volume in per_solid)
+        and "BRepCheck_UnorientableShape" not in statuses
     )
 
     all_planar = set(by_surface) <= {"PLANE"}
-    declared = _json_num(getattr(export, "chord_vol_tol_rel", None))
-    volume_tol = (
-        _FALLBACK_PLANE_VOLUME_TOL_REL if all_planar else (declared or 1e-4)
-    )
+    raw_declared = getattr(export, "chord_vol_tol_rel", None)
+    if all_planar:
+        volume_tol: float | None = _FALLBACK_PLANE_VOLUME_TOL_REL
+    elif raw_declared is None:
+        volume_tol = 1e-4
+    else:
+        declared = _json_num(raw_declared)
+        if declared is None or declared <= 0.0 or declared >= 1.0:
+            volume_tol = None
+        else:
+            volume_tol = min(declared, _FALLBACK_MAX_CHORD_VOLUME_TOL_REL)
     require_volume = (
         not allow_missing_rule3
         or mesh_volume_mm3 is not None
@@ -575,7 +584,8 @@ def _fallback_metric(
     rel_volume_err = None
     if require_volume:
         if (
-            mesh_volume is None
+            volume_tol is None
+            or mesh_volume is None
             or not math.isfinite(mesh_volume)
             or mesh_volume <= 0.0
             or volume_mm3 is None

@@ -65,6 +65,7 @@ from typing import Any
 
 from catpart.brep.exact_types import (
     ALLOWED_ENTITIES,
+    MAX_CHORD_VOLUME_TOL_REL,
     ExactStepExport,
     FaceGroup,
     FaceSurface,
@@ -3874,6 +3875,24 @@ def _build_edge_curve_ladder(
             surface_a, surface_b, points, v_start, v_end
         )
     except ExactSolidError:
+        # The conic misses a vertex, so a reader trims it between two other
+        # points of it, which on a thin ellipse can be the long way round
+        # (dyn-943).  A chord inside the fit envelope is the faithful edge.
+        direction = _unit(_sub(v_end, v_start))
+        envelope = max(SPLINE_SURFACE_TOLERANCE_MM, surface_a.max_mm, surface_b.max_mm)
+        if (
+            curve.kind == "ELLIPSE"
+            and direction is not None
+            and _sampled_line_on_surfaces(v_start, v_end, surface_a, surface_b)
+            <= envelope
+        ):
+            return EdgeCurveGeometry(
+                kind="LINE",
+                start=v_start,
+                end=v_end,
+                closed=False,
+                direction=direction,
+            )
         return curve
 
 
@@ -7416,8 +7435,8 @@ def _chord_volume_tolerance(
     if not has_curved:
         return 1e-6
     if mesh_volume <= 0.0:
-        return max(1e-4, bound)
-    return max(1e-4, 2.0 * bound / mesh_volume)
+        return min(MAX_CHORD_VOLUME_TOL_REL, max(1e-4, bound))
+    return min(MAX_CHORD_VOLUME_TOL_REL, max(1e-4, 2.0 * bound / mesh_volume))
 
 
 #: A planar face group whose triangle normals leave this half-angle from

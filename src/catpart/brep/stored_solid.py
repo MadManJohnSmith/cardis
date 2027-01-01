@@ -36,7 +36,12 @@ import types
 from collections.abc import Callable, Iterator, Sequence
 
 from catpart.brep import exact_solid, framed_sweeps, spline_geometry
-from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
+from catpart.brep.exact_types import (
+    MAX_CHORD_VOLUME_TOL_REL,
+    ExactStepExport,
+    FaceGroup,
+    FaceSurface,
+)
 from catpart.brep.step_entities import StepEntityArena
 from catpart.brep.stored_profiles import (
     StoredCurve,
@@ -1778,7 +1783,9 @@ class _Writer:
                 self.arena.face_bound(loop) if bounds else self.arena.face_outer_bound(loop)
             )
         read = self.store.surface(ids[0])
-        same = (own * sense == 1) != read.flipped
+        # ``own`` turns the edges only.  In the sense too, it contradicts the
+        # loop, and a reader then takes the rest of a torus (dyn-943).
+        same = (sense == 1) != read.flipped
         self.faces.append(_face_surface(read, same))
         return self.arena.advanced_face(len(self.faces), "decoded", bounds, surface, same)
 
@@ -2177,9 +2184,12 @@ def _volume_tolerance(
     solid = types.SimpleNamespace(outer=shell, voids=())
     known = exact_solid._chord_volume_tolerance([solid], points, surfaces)
     if missed == 0.0 or volume <= 0.0:
-        return known
+        return min(MAX_CHORD_VOLUME_TOL_REL, known)
     # At its floor, the first number says nothing about the other faces.
-    return max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * missed / volume)
+    return min(
+        MAX_CHORD_VOLUME_TOL_REL,
+        max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * missed / volume),
+    )
 
 
 def stored_solid_step(

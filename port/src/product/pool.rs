@@ -115,18 +115,27 @@ pub fn is_uscore_shape(s: &str) -> bool {
     }
 }
 
-/// Walk and tile the item chain within `[start, end)`.
+/// Walk and tile the item chain within `[start, end)`, consuming from `budget`.
 ///
-/// Returns `(items, tiles_exactly)`.
-/// The chain is valid if and only if every item's length fits and the items consume
-/// `[start, end)` exactly with zero padding.
-pub fn walk_chain<'a>(data: &'a [u8], start: usize, end: usize) -> (Vec<PoolItem<'a>>, bool) {
+/// Each item loop step decrements `budget` by 1. If `budget` reaches 0 before
+/// reaching `end`, returns `(Vec::new(), false)` so callers can enforce a
+/// linear total work bound across multiple candidate spans.
+pub fn walk_chain_bounded<'a>(
+    data: &'a [u8],
+    start: usize,
+    end: usize,
+    budget: &mut usize,
+) -> (Vec<PoolItem<'a>>, bool) {
     if start > end || end > data.len() {
         return (Vec::new(), false);
     }
     let mut items = Vec::new();
     let mut i = start;
     while i < end {
+        if *budget == 0 {
+            return (Vec::new(), false);
+        }
+        *budget -= 1;
         let head = data[i];
         if head == 0x00 {
             // LONG item: <00> <u32le n> <n bytes>
@@ -162,6 +171,16 @@ pub fn walk_chain<'a>(data: &'a [u8], start: usize, end: usize) -> (Vec<PoolItem
     }
     let tiled = i == end;
     (items, tiled)
+}
+
+/// Walk and tile the item chain within `[start, end)`.
+///
+/// Returns `(items, tiles_exactly)`.
+/// The chain is valid if and only if every item's length fits and the items consume
+/// `[start, end)` exactly with zero padding.
+pub fn walk_chain<'a>(data: &'a [u8], start: usize, end: usize) -> (Vec<PoolItem<'a>>, bool) {
+    let mut unlimited = usize::MAX;
+    walk_chain_bounded(data, start, end, &mut unlimited)
 }
 
 /// Decode a sequence of pool items into strings.
