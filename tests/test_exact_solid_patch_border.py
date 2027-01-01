@@ -52,16 +52,38 @@ def _flat():
 
 
 @pytest.mark.parametrize("patch_first", [True, False])
-def test_the_edge_follows_the_curved_border(patch_first):
+def test_the_edge_follows_the_curved_border_on_the_last_road(patch_first):
     patch, flat = _patch(), _flat()
     pair = (patch, flat) if patch_first else (flat, patch)
     start, end = (0.0, 0.0, 0.0), (2.0, 0.0, 0.0)
 
-    curve = exact_solid._build_edge_curve(*pair, [start, end], start, end)
+    with exact_solid.with_border_lines() as replaced:
+        curve = exact_solid._build_edge_curve(*pair, [start, end], start, end)
 
-    assert curve.control_points
+    assert replaced
+    assert _farthest(curve, patch) <= 1e-6
+
+
+def test_the_first_attempt_keeps_its_curve():
+    # The border line makes a first attempt pass that used to fail, and then the
+    # decoded stored solids of the part are never tried (PR 1823).
+    patch = _patch()
+    start, end = (0.0, 0.0, 0.0), (2.0, 0.0, 0.0)
+
+    curve = exact_solid._build_edge_curve(patch, _flat(), [start, end], start, end)
+
+    assert _farthest(curve, patch) > 0.1
+
+
+def _farthest(curve, patch):
     knots = exact_solid.expand_knots(curve.knots, curve.multiplicities)
-    for step in range(9):
-        t = knots[curve.degree] + (knots[-curve.degree - 1] - knots[curve.degree]) * step / 8
-        point = exact_solid._evaluate_spline(curve.control_points, curve.degree, knots, t)
-        assert surface_nearest(patch.params, point)[3] <= 1e-6
+    low, high = knots[curve.degree], knots[-curve.degree - 1]
+    return max(
+        surface_nearest(
+            patch.params,
+            exact_solid._evaluate_spline(
+                curve.control_points, curve.degree, knots, low + (high - low) * step / 8
+            ),
+        )[3]
+        for step in range(9)
+    )

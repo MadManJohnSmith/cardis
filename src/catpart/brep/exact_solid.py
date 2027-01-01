@@ -1606,6 +1606,27 @@ _BALANCED_CORNERS: contextvars.ContextVar[list[int] | None] = contextvars.Contex
 )
 
 
+#: Where the edges that took a border line are listed; ``None`` keeps them.
+_BORDER_LINES: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar(
+    "border_lines", default=None
+)
+
+
+@contextlib.contextmanager
+def with_border_lines() -> Iterator[list[int]]:
+    """Let an edge that leaves a stored patch take a line of the patch (dyn-975).
+
+    Off by default: it changes which solids validate, and the stored solids of
+    a part that fails must stay ahead of it.
+    """
+    replaced: list[int] = []
+    token = _BORDER_LINES.set(replaced)
+    try:
+        yield replaced
+    finally:
+        _BORDER_LINES.reset(token)
+
+
 @contextlib.contextmanager
 def record_balanced_corners() -> Iterator[list[int]]:
     """List the vertices that only the balanced solve kept inside this block."""
@@ -3278,11 +3299,14 @@ def _build_edge_curve(
         built = _build_edge_curve_ladder(
             surface_a, surface_b, chain_points, v_start, v_end
         )
-        if _leaves_patch(built, (surface_a, surface_b)):
+        replaced = _BORDER_LINES.get()
+        if replaced is not None and _leaves_patch(built, (surface_a, surface_b)):
             line = _parameter_line_edge(
                 surface_a, surface_b, chain_points, v_start, v_end
             )
-            built = line or built
+            if line is not None:
+                replaced.append(1)
+                built = line
         return _with_closed_conic_sense(built, chain_points)
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
