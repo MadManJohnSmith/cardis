@@ -5,6 +5,11 @@ the features that own them.  With ``--set SLOT=VALUE -o OUT`` it writes an
 edited copy through :func:`catpart.patch.apply_patches`, which refuses any
 change it cannot verify.
 
+Each listed slot has its ``stored_type`` and ``is_set``; an unset literal
+holds a stored default.  The value is written as the file stores it, with no
+unit conversion.  Two slots may have the same ``name``; the byte offset in
+``slot_id`` tells them apart.
+
 The edit changes the stored literal only.  It does not update the geometry,
 and no CATIA release has opened a file edited this way.
 """
