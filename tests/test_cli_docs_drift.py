@@ -211,7 +211,7 @@ def test_site_homepages_match_canonical_cli_and_export_metadata() -> None:
     )
 
 
-def test_site_gallery_exact_step_and_architecture_use_unified_cli() -> None:
+def test_site_gallery_and_exact_step_use_unified_cli() -> None:
     gallery = GALLERY_HTML.read_text(encoding="utf-8")
     assert "<code>cardis export</code>" in gallery
     assert "<code>cardis inspect</code>" in gallery
@@ -224,6 +224,8 @@ def test_site_gallery_exact_step_and_architecture_use_unified_cli() -> None:
     assert "cardis-export" not in exact_step
     _check_formats_present(_strip_html(exact_step), "site/exact-step.html")
 
+
+def test_architecture_doc_uses_unified_cli() -> None:
     arch = ARCHITECTURE_MD.read_text(encoding="utf-8")
     assert "unified `cardis` CLI" in arch
     assert "`catpart-*` command-line tools" not in arch
