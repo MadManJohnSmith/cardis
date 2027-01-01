@@ -1039,6 +1039,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn972_published_metrics.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_framed_brep_census.py"
 args = ["--check"]
 corpus_free = true
