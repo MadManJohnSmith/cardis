@@ -69,10 +69,13 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # bridging side attempt) merged with wave/gates-1374 in the emitter.
 # Re-pinned for the emitter speed wave (2027-01-01): the tries of a part share
 # what the store circles gave each face, with the same STEP text and metadata.
+# Re-pinned for step-timeouts (2027-01-01): a corner, a trim edge or a perpendicular
+# foot of any near face now bounds a vertex from above; one solid is integrated once.
+# Rules and tolerances are unchanged (docs/evidence/2027-01-01-step-timeouts.md).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
     "scripts/triage/exact_step_emitter.py": "2b64babf8ceed93eeb36cf5d11436edb74fdbbe46c072c9bb0cdd822ec6897b6",
-    "scripts/triage/exact_step_validate.py": "4f92246c4042054debd9e65ac19c5e2c9f18350dd422552ed647e2bcb5ca7e57",
+    "scripts/triage/exact_step_validate.py": "647c3b24882aa7e6cf40912f2eb1149f75cc9168ff03ec98b2a347d5db16ef44",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }
 EXPECTED_PARTS = 1381

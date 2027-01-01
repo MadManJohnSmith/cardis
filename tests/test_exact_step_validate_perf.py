@@ -158,6 +158,45 @@ def test_bvh_pruning_matches_bruteforce_on_randomized_boxes() -> None:
     assert total_evals < 80 * 40
 
 
+def test_bvh_items_within_matches_bruteforce() -> None:
+    rng = random.Random(20270101)
+    entries = []
+    for index in range(60):
+        low = [rng.uniform(-20.0, 20.0) for _ in range(3)]
+        high = [value + rng.uniform(0.0, 4.0) for value in low]
+        entries.append(((*low, *high), index % 40))
+    root = esv._build_bvh(entries)
+    assert root is not None
+    hits = 0
+    for _ in range(200):
+        point = tuple(rng.uniform(-22.0, 22.0) for _ in range(3))
+        expected = {
+            index
+            for box, index in entries
+            if esv._point_to_aabb_lower_bound(point, box) <= 1.5
+        }
+        assert esv._bvh_items_within(root, point, 1.5) == expected
+        hits += bool(expected)
+    assert hits > 10
+
+
+def test_point_grid_finds_the_nearest_point_across_cells() -> None:
+    rng = random.Random(7)
+    points = [tuple(rng.uniform(-3.0, 3.0) for _ in range(3)) for _ in range(300)]
+    grid = esv._PointGrid(points, 0.5)
+    found = 0
+    for _ in range(300):
+        point = tuple(rng.uniform(-3.0, 3.0) for _ in range(3))
+        true = min(math.dist(point, other) for other in points)
+        nearest = grid.nearest(point)
+        assert nearest >= true
+        if true <= 0.5:
+            assert nearest == true
+            found += 1
+    assert found > 30
+    assert grid.nearest((50.0, 0.0, 0.0)) == math.inf
+
+
 def test_face_probe_lower_bound_is_o1_and_bspline_cost_defers_to_analytic() -> None:
     """_FaceProbe.lower_bound stays O(1) even with sub_boxes, and B-splines defer on ties."""
     box = (0.0, 0.0, 0.0, 10.0, 10.0, 10.0)
@@ -593,6 +632,66 @@ _OCCT_CASES = textwrap.dedent(
         cases.append(case)
     module._MIN_ACCEL_EDGES = fewest_edges
 
+    # Mesh points lie within the tolerance of a face, at a corner, on an edge or
+    # inside the trim, and most are never measured exactly.  One point at a time,
+    # so no larger distance hides a wrong bound.
+    def near_points(shape, seed):
+        import random
+
+        from OCP.BRep import BRep_Tool
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.BRepTools import BRepTools
+        from OCP.TopAbs import TopAbs_EDGE
+
+        rng = random.Random(seed)
+        points = []
+        explorer = TopExp_Explorer(shape, TopAbs_EDGE)
+        while explorer.More():
+            edge = TopoDS.Edge(explorer.Current())
+            explorer.Next()
+            if BRep_Tool.Degenerated_s(edge):
+                continue
+            curve = BRepAdaptor_Curve(edge)
+            first, last = curve.FirstParameter(), curve.LastParameter()
+            points += [curve.Value(first + (last - first) * t) for t in (0.0, 0.37)]
+        for face in faces_of(shape):
+            surface = BRep_Tool.Surface_s(face)
+            u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+            for s, t in ((0.5, 0.5), (0.21, 0.83), (0.77, 0.34)):
+                points.append(surface.Value(u0 + (u1 - u0) * s, v0 + (v1 - v0) * t))
+        return [
+            [c + rng.uniform(-5e-4, 5e-4) for c in (p.X(), p.Y(), p.Z())]
+            for p in points
+        ]
+
+
+    near_shapes = {
+        "cube": cube,
+        "cylinder_with_holes": holed_cylinder,
+        "plate_with_hole": plate,
+        "cone": BRepPrimAPI_MakeCone(8.0, 3.0, 15.0).Shape(),
+        "sphere": BRepPrimAPI_MakeSphere(9.0).Shape(),
+        "torus": BRepPrimAPI_MakeTorus(12.0, 3.0).Shape(),
+        "bspline_face": spline,
+        "helical_bspline": helix_face,
+        "moved_cone": moved_cone,
+    }
+    for seed, (name, shape) in enumerate(near_shapes.items()):
+        points = near_points(shape, seed)
+        cases.append(check("near_" + name, points, faces_of(shape)))
+        for point in points:
+            case = check("near_" + name, [point], faces_of(shape))
+            if case["diff"] > 1e-9:
+                cases.append(case)
+                break
+        far = check("near_then_far_" + name, points + [[90.0, 80.0, 70.0]], faces_of(shape))
+        cases.append(far)
+
+    # On the plane of the top face, but in its hole: the foot is on the surface
+    # and outside the trim, so it is no bound.
+    cases.append(check("foot_in_hole", plate_vertices[-5:] + [[30.0, 20.0, 10.0]],
+                       faces_of(plate)))
+
     duplicated = [list(point) for point in cube_vertices for _ in range(3)]
     cases.append(check("duplicate_vertices", duplicated, faces_of(cube)))
 
@@ -643,6 +742,16 @@ def test_fast_distance_matches_naive_reference() -> None:
         "duplicate_vertices",
         "displaced_0_01",
         "displaced_0_002",
+        "near_cube",
+        "near_cylinder_with_holes",
+        "near_plate_with_hole",
+        "near_cone",
+        "near_sphere",
+        "near_torus",
+        "near_bspline_face",
+        "near_helical_bspline",
+        "near_moved_cone",
+        "foot_in_hole",
     }
     for case in cases:
         assert math.isfinite(float(case["naive"])), case
