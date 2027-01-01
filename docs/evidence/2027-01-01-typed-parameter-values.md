@@ -89,14 +89,14 @@ them were not on the disk of this run.
 | `is_set` flag: the value is the user's, not a default | candidate |
 | `Boolean` literals: which of 1 and 2 is true | open |
 | Names of the other enumeration values | open |
-| The feature that owns a literal | open |
+| The feature that owns a literal | open here; decided in [the owners note](2027-01-01-typed-value-owners.md) |
 | The flags byte of a literal and of an object header | open |
 
 ## Limits
 
-* The literal is named by its role (`Depth`, `Offset`), not by its feature. An object
-  table after the objects seems to hold the owner; it is not decoded, so two pads in one
-  part give two values `Length` and nothing says which is which.
+* The literal is named by its role (`Depth`, `Offset`), not by its feature. The feature
+  comes from the link records, decoded later the same day:
+  [the owners note](2027-01-01-typed-value-owners.md).
 * `Boolean` literals come out as an enumeration with the stored number. 0 is mostly found
   on unset literals. No part shows which of 1 and 2 means true.
 * 269 parts have no framed stream. They use the older inline layout with the same type

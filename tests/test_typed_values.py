@@ -41,6 +41,7 @@ class Stream:
     def __init__(self, version=0xA0, sealed=False):
         self.version, self.sealed = version, sealed
         self.pool, self.objects = ["catalogManager", ""], []
+        self.links = []
 
     def text(self, value):
         if value not in self.pool:
@@ -57,9 +58,29 @@ class Stream:
         head = self.text(name) + integer(900) + lead + word.to_bytes(size, "little")
         return head + self.text("") + payload + extra + FE
 
-    def add(self, name, type_text="Feature", attributes=b"", literal=None):
-        header = b"" if self.version < 0xA0 else b"\x00\x04" + self.text(type_text)
-        header += self.text(name) + b"\xea" + struct.pack("<I", 7)
+    def add(
+        self,
+        name,
+        type_text="Feature",
+        attributes=b"",
+        literal=None,
+        number=None,
+        owner=None,
+        ident=None,
+    ):
+        """Adds an object; ``owner`` is an id, or the bytes of a link record."""
+        ident = len(self.objects) + 1 if ident is None else ident
+        mark = b"\xea" + struct.pack("<I", ident)
+        seal = integer(70000) + b"\x00"
+        if self.version >= 0xA0:
+            flags = b"\x00\x04" if number is None else b"\x00\x08"
+            header = flags + self.text(type_text) + self.text(name) + mark + seal
+            header += b"" if number is None else integer(number)
+        else:
+            flags = b"\x04\x00" if number is None else b"\x05\x00"
+            header = self.text(name) + integer(0) * 3 + seal + flags
+            header += (b"" if number is None else integer(number)) + mark
+        self.links.append(owner if isinstance(owner, bytes) else self.link(owner))
         body = chunk(0x06, header) + chunk(0x07, attributes + FE)
         if literal is not None:
             body += literal
@@ -68,13 +89,23 @@ class Stream:
         form = b"\x00" if literal is None else b"\x02"
         self.objects.append(chunk(0x05, form + body))
 
-    def literal(self, name, type_text, code, payload, is_set=True):
+    def link(self, owner):
+        """The head of a link record: a class number, then the owner."""
+        if self.version < 0x9F:
+            return b"\x24" + (FE if owner is None else integer(owner)) + FE
+        newer = self.version >= 0xA4
+        bits = (4 if newer else 2) | (0 if owner is None else 0x10)
+        head = bytes((bits,)) + (b"\x01" if newer else b"") + integer(5)
+        return head + (b"" if owner is None else integer(owner))
+
+    def literal(self, name, type_text, code, payload, is_set=True, **place):
         kind = FE if type_text is None else self.text(type_text)
         value = integer(3) + integer(code) + integer(int(is_set)) + kind + payload
-        self.add(name, type_text or "Any", literal=value)
+        self.add(name, type_text or "Any", literal=value, **place)
 
     def build(self):
         items = b""
+        links = b"".join(chunk(0x09, x + chunk(0x0A, FE)) for x in self.links)
         for value in self.pool:
             raw = value.encode()
             if len(raw) < 0x31:
@@ -88,7 +119,7 @@ class Stream:
             + chunk(0x0C if self.sealed else 0x03, FE)
             + integer(111)
             + chunk(0x04, b"".join(self.objects) + b"\xde")
-            + chunk(0x08, b"")
+            + chunk(0x08, links)
             + chunk(0x0B, b"")
             + FE
             + chunk(0x02, integer(len(self.pool)) + items)
@@ -214,6 +245,120 @@ def test_truncated_or_mutated_streams_never_raise():
         for _ in range(3):
             mutated[generator.randrange(len(data))] = generator.randrange(256)
         scan_typed_values(mutated)
+
+
+def labels(values):
+    return {
+        v.name: None if v.owners is None else [o.label for o in v.owners]
+        for v in values
+    }
+
+
+@pytest.mark.parametrize("version", [0x9D, 0x9F, 0xA0, 0xA1, 0xA4, 0xA5])
+def test_owners_name_every_object_above_a_value(version):
+    s = Stream(version=version, sealed=version >= 0xA4)
+    s.add("Part1", "MechanicalPart")
+    s.add("HybridBody", owner=1, number=1)
+    for number in (1, 2):
+        s.add("Pad", "Pad", number=number, owner=2)
+    length = ("LENGTH", MAGNITUDE)
+    s.literal("First", *length, real(15.0), owner=3)
+    s.literal("Second", *length, real(30.0), owner=4)
+    s.add(
+        "Hole",
+        number=7,
+        owner=2,
+        attributes=s.attribute("MMAlias", TEXT, s.text("D 6")),
+    )
+    s.literal("Diameter", *length, real(6.0), owner=7)
+    s.literal("Loose", *length, real(1.0))
+    data = s.build()
+    values = scan_typed_values(data, owners=True).values
+    assert labels(values) == {
+        "First": ["Pad.1", "HybridBody.1", "Part1"],
+        "Second": ["Pad.2", "HybridBody.1", "Part1"],
+        "MMAlias": ["D 6", "HybridBody.1", "Part1"],
+        "Diameter": ["D 6", "HybridBody.1", "Part1"],
+        "Loose": [],
+    }
+    assert set(labels(scan_typed_values(data).values).values()) == {None}
+
+
+def test_link_record_forms():
+    """The optional fields that stand before the owner do not move it."""
+    blob = b"\xe5" + struct.pack("<I", 3) + b"\xfe\xfe\xfe" + integer(4)
+    elsewhere = b"\xf6" + bytes(16) + integer(1)
+    owner = integer(1)
+    forms = {
+        0x9D: [b"\x04\xfd" + integer(40) + owner + FE, b"\x24" + owner + owner],
+        0xA0: [b"\x1a" + integer(5) + integer(-1) + owner, b"\x16\x85" + blob + owner],
+        0xA4: [b"\x54\x01\x85" + owner + owner, b"\x14\x00" + blob + owner],
+    }
+    for version, heads in forms.items():
+        s = Stream(version=version)
+        s.add("Part1")
+        for index, head in enumerate(heads):
+            s.literal(f"V{index}", "Integer", INT, integer(1), owner=head)
+        outside = s.link(1)[:-1] if version >= 0x9F else b"\x24"
+        outside += elsewhere + (b"" if version >= 0x9F else FE)
+        s.literal("Outside", "Integer", INT, integer(1), owner=outside)
+        found = labels(scan_typed_values(s.build(), owners=True).values)
+        assert found == {"V0": ["Part1"], "V1": ["Part1"], "Outside": []}
+
+
+def test_links_that_do_not_resolve_give_no_owner():
+    def scan(change):
+        s = Stream()
+        s.add("Part1")
+        s.add("Sketch", number=1, owner=1)
+        s.literal("Radius", "LENGTH", MAGNITUDE, real(2.0), owner=2)
+        change(s)
+        (value,) = scan_typed_values(s.build(), owners=True).values
+        assert value.value == 2.0
+        return labels([value])["Radius"]
+
+    def link(index, owner):
+        return lambda s: s.links.__setitem__(index, s.link(owner))
+
+    assert scan(lambda s: None) == ["Sketch.1", "Part1"]
+    assert scan(link(1, 99)) is None  # an owner that is not there
+    assert scan(link(0, 2)) is None  # a cycle
+    assert scan(link(2, 3)) is None  # its own owner
+    assert scan(lambda s: s.add("Other", ident=2)) is None  # two with one id
+    assert scan(lambda s: s.links.pop()) is None  # fewer records than objects
+    assert scan(lambda s: s.links.append(s.link(1))) is None  # more records
+    assert scan(lambda s: s.links.__setitem__(2, s.link(2) + FE)) is None
+
+
+def test_a_long_owner_chain_is_refused_in_linear_work():
+    s = Stream()
+    for index in range(3000):
+        s.add("Body", owner=index or None)
+    s.literal("Deep", "Integer", INT, integer(1), owner=3000)
+    s.literal("Near", "Integer", INT, integer(1), owner=2)
+    values = scan_typed_values(s.build(), owners=True).values
+    assert labels(values) == {"Deep": None, "Near": ["Body", "Body"]}
+
+
+def test_damaged_links_never_raise():
+    s = Stream(sealed=True, version=0xA4)
+    s.add("Part1")
+    s.add("Sketch", number=1, owner=1, attributes=s.attribute("Mode", INT, integer(4)))
+    s.literal("Radius", "LENGTH", MAGNITUDE, real(2.0), owner=2)
+    data = s.build()
+    for cut in range(len(data)):
+        scan_typed_values(data[:cut], owners=True)
+    generator = random.Random(84)
+    for _ in range(4000):
+        mutated = bytearray(data)
+        for _ in range(3):
+            mutated[generator.randrange(len(data))] = generator.randrange(256)
+        plain = scan_typed_values(mutated)
+        owned = scan_typed_values(mutated, owners=True)
+        assert repr([v.value for v in owned.values]) == repr(
+            [v.value for v in plain.values]
+        )
+        assert owned.unparsed == plain.unparsed
 
 
 def test_the_spec_tree_reader_sees_no_value_in_a_framed_stream():
