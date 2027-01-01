@@ -47,18 +47,23 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
 # stored-solid roads, that joins the faces of one stored cylinder. Rules and
 # tolerances are unchanged.
+# Re-pinned for #1436 (2026-12-31): after every road of main the emitter tries an
+# adaptive re-split, with stored curves offered to stalled edges. Rules and
+# tolerances are unchanged.
+# Re-pinned for D1 (2026-12-26): the vertex distance skips vertices already within
+# the running maximum (docs/evidence/2027-01-01-vertex-upper-bound.md).
 # Re-pinned for PR #1374 (ADR-0006 validator hardening & per-solid cap metadata,
 # merged with main / PR #1421 emitter retry cache, PR #1416 BVH/timeout split,
-# itertools.pairwise cleanup, owner decision D2 loose-sheet Rule 3 volume, and
-# #846 stored-cylinder join retry):
+# itertools.pairwise cleanup, owner decision D2 loose-sheet Rule 3 volume, #846
+# stored-cylinder join retry, #1436 adaptive re-split, and D1 vertex upper bound):
 # - exact_types.py: add MAX_CHORD_VOLUME_TOL_REL = 0.25 and reject chord_vol_tol_rel >= 1.0 / non-finite.
 # - exact_step_validate.py & exact_step_corpus_run.py: fail Rule 2 on BRepCheck_UnorientableShape and
-#   enforce fail-closed Rule 3 ceiling MAX_CHORD_VOLUME_TOL_REL = 0.25.
-# - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata (merged with #846).
+#   enforce fail-closed Rule 3 ceiling MAX_CHORD_VOLUME_TOL_REL = 0.25 (merged with D1).
+# - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata (merged with #846 and #1436).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
-    "scripts/triage/exact_step_emitter.py": "ed2a5d55e75f997ad7c2025b6ccab48d36dd7a8c54f6ddc0f2120db515ac5524",
-    "scripts/triage/exact_step_validate.py": "e0a685d59587a516195841540a576eda2b0c30e18200d558c304fe188929ba63",
+    "scripts/triage/exact_step_emitter.py": "913630a0570c1fd8bf40d46b5f3f6318746d2aa23e1b25485c3fcf9d7886f4d9",
+    "scripts/triage/exact_step_validate.py": "4f92246c4042054debd9e65ac19c5e2c9f18350dd422552ed647e2bcb5ca7e57",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }
 EXPECTED_PARTS = 1381

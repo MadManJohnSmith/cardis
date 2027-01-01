@@ -1052,10 +1052,49 @@ button.feature-row { min-width: 24px; min-height: 24px; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.25;
+}
+
+button.summary-chip {
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, color 0.15s;
+}
+button.summary-chip:hover {
+  filter: brightness(1.06);
+}
+button.summary-chip.summary-total:hover {
+  filter: none;
+  border-color: var(--ink-faint);
+  background: var(--card);
+}
+button.summary-chip.summary-total.has-active-filters {
+  border-color: var(--control-edge);
+}
+
+button.summary-chip[aria-pressed="true"] {
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+button.summary-chip.summary-placed[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--good) 26%, var(--card));
+  border-color: var(--good);
+}
+button.summary-chip.summary-identity[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--cool) 26%, var(--card));
+  border-color: var(--cool);
+}
+button.summary-chip.summary-unresolved[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--warn) 26%, var(--card));
+  border-color: var(--warn);
+}
+button.summary-chip.summary-undecodable[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--bad) 26%, var(--card));
+  border-color: var(--bad);
 }
 
 .summary-total {
@@ -1065,6 +1104,7 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 }
 .summary-flat-preview {
   width: 100%;
+  border-radius: 6px;
   background: var(--bg-soft);
   border: 1px solid var(--card-edge);
   color: var(--ink-dim);
@@ -1076,6 +1116,7 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .summary-chip .chip-val {
   font-weight: 700;
   font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 3b. Missing Parts Recovery Banner */
@@ -1242,7 +1283,6 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 }
 
 .assembly-tree {
-  list-style: none;
   margin: 0;
   padding-block: 4px;
   padding-right: 2px;
@@ -1299,6 +1339,11 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 }
 .node-cell-status {
   gap: 6px;
+}
+.node-cell-status:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
 }
 
 .icon-btn {
@@ -1854,7 +1899,138 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 
 /* Viewer tools (find, section, keys, full screen). */
 .assembly-search { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
-.assembly-search input { flex: 1; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--control-edge); background: var(--bg-soft); color: var(--ink); font: 15px var(--sans); }
+.assembly-search-wrap { position: relative; flex: 1; display: flex; align-items: center; min-width: 0; }
+.assembly-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 64px 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--control-edge);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font: 14px var(--sans);
+}
+.assembly-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.assembly-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink-dim);
+  font: 500 12px var(--sans);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.assembly-search-clear:hover {
+  background: var(--card);
+  color: var(--ink);
+}
+.assembly-search-clear[hidden] { display: none; }
+#assembly-search-count {
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hidden-selection-banner {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, var(--card));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hidden-selection-banner[hidden] { display: none; }
+.hidden-selection-msg {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.hidden-selection-msg strong {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.hidden-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hidden-selection-reveal-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: var(--card);
+  color: var(--accent-ink);
+  font: 600 12px var(--sans);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.hidden-selection-reveal-btn:hover {
+  background: var(--tint-soft);
+}
+.hidden-selection-dismiss-btn {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-dim);
+  font: 500 12px var(--sans);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.hidden-selection-dismiss-btn:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+
+.assembly-empty-state {
+  margin: 8px 0;
+  padding: 18px 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--card-edge);
+  background: var(--bg-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.assembly-empty-state[hidden] { display: none; }
+.assembly-empty-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.assembly-empty-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.assembly-empty-clear-btn {
+  margin-top: 2px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--card);
+  color: var(--accent-ink);
+  font: 600 12.5px var(--sans);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.assembly-empty-clear-btn:hover {
+  background: var(--tint-soft);
+}
 
 /* Multi-axis X/Y/Z Section planes panel */
 .section-panel {
@@ -2590,6 +2766,13 @@ dialog.export-modal {
 .mass-density-wrap:focus-within {
   border-color: var(--accent);
 }
+.mass-density-wrap.is-invalid {
+  border-color: var(--bad, #dc2626);
+  background: rgba(220, 38, 38, 0.08);
+}
+.mass-density-wrap.is-invalid:focus-within {
+  border-color: var(--bad, #dc2626);
+}
 .mass-density-input {
   width: 48px;
   border: none;
@@ -2661,6 +2844,10 @@ dialog.export-modal {
   line-height: 1.45;
 }
 .mass-notice[hidden] { display: none; }
+.mass-notice.is-error {
+  border-color: rgba(220, 38, 38, 0.45);
+  background: rgba(220, 38, 38, 0.1);
+}
 .mass-actions {
   display: flex;
   align-items: center;
@@ -2891,6 +3078,20 @@ dialog.export-modal {
 .display-group-sep {
   border-top: 1px solid var(--card-edge);
   padding-top: 10px;
+}
+.display-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--card-edge);
+}
+.display-popover .display-reset-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 6px 12px;
+  color: var(--ink);
+}
+.snapshot-display-bar :disabled {
+  opacity: .48;
+  cursor: not-allowed;
 }
 .display-shortcut-hint {
   font-size: 11px;

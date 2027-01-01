@@ -1271,6 +1271,264 @@ test("ingestFiles skips magic probes for .CATPart/.CATProduct and bounds remaini
   assert.ok(idxA < idxFail && idxFail < idxB, `Expected deterministic order, got indices ${idxA}, ${idxFail}, ${idxB}`);
 });
 
+/* -------------------------------------------------------------------------- */
+/* Test 26: CAD Pre-Filtering in ingestFiles ZIP Ingestion                    */
+/* -------------------------------------------------------------------------- */
+test("ingestFiles skips decompressing non-CAD ZIP entries while keeping CAD, nested ZIPs, and extensionless parts", async () => {
+  const nestedZip = createSyntheticZip([
+    { path: "nested/sub_part.CATPart", content: "nested_part_bytes", method: 8 },
+    { path: "nested/ignore_me.pdf", content: Buffer.alloc(4096, 0x25), method: 8 },
+  ]);
+
+  const mixedZip = createSyntheticZip([
+    { path: "pkg/Root.CATProduct", content: "root_product_bytes", method: 8 },
+    { path: "pkg/parts/bracket.CATPart", content: "bracket_bytes", method: 8 },
+    { path: "pkg/parts/raw_part_no_ext", content: "extensionless_part_bytes", method: 8 },
+    { path: "pkg/sub/bundle.zip", content: nestedZip, method: 8 },
+    { path: "pkg/docs/manual.pdf", content: Buffer.alloc(8192, 0x50), method: 8 },
+    { path: "pkg/docs/render.png", content: Buffer.alloc(8192, 0x89), method: 8 },
+    { path: "pkg/docs/readme.txt", content: Buffer.alloc(8192, 0x54), method: 8 },
+    { path: "pkg/exports/model.step", content: Buffer.alloc(8192, 0x53), method: 8 },
+  ]);
+
+  // Instrument DecompressionStream to count how many deflate streams are actually inflated
+  const OrigDS = globalThis.DecompressionStream;
+  let deflateCalls = 0;
+  class CountingDecompressionStream extends OrigDS {
+    constructor(format) {
+      super(format);
+      if (format === "deflate-raw") deflateCalls++;
+    }
+  }
+
+  const progress = [];
+  let res;
+  try {
+    globalThis.DecompressionStream = CountingDecompressionStream;
+    // Budget of 2048 bytes is plenty for CAD + nested ZIP entries (~500B total),
+    // but far smaller than the 36 KiB of skipped non-CAD entries.
+    res = await ingestFiles([{ name: "mixed.zip", bytes: new Uint8Array(mixedZip) }], {
+      maxTotalBytes: 2048,
+      onProgress: (p) => progress.push(p),
+    });
+  } finally {
+    globalThis.DecompressionStream = OrigDS;
+  }
+
+  // Only 4 outer CAD/zip/extensionless entries + 1 inner CAD entry = 5 deflate streams (0 non-CAD inflated)
+  assert.equal(deflateCalls, 5, `Expected 5 deflate streams (4 outer + 1 inner), got ${deflateCalls}`);
+
+  // Verify CAD, nested ZIP part, and extensionless part are registered and resolvable
+  assert.equal(res.productsCount, 1);
+  assert.equal(res.partsCount, 2);
+  assert.equal(res.totalFiles, 4); // Root.CATProduct, bracket.CATPart, raw_part_no_ext, sub_part.CATPart
+  assert.equal(res.rootProduct?.name, "Root.CATProduct");
+  assert.equal(new TextDecoder().decode(res.catalog.resolvePart("bracket").bytes), "bracket_bytes");
+  assert.equal(new TextDecoder().decode(res.catalog.resolvePart("sub_part").bytes), "nested_part_bytes");
+  assert.equal(new TextDecoder().decode(res.catalog.resolvePart("raw_part_no_ext").bytes), "extensionless_part_bytes");
+
+  // Non-CAD files must not be registered
+  const paths = res.catalog.getAllEntries().map((e) => e.path);
+  for (const skipped of ["pkg/docs/manual.pdf", "pkg/docs/render.png", "pkg/docs/readme.txt", "pkg/exports/model.step", "nested/ignore_me.pdf"]) {
+    assert.ok(!paths.includes(skipped), `Non-CAD entry ${skipped} should not be registered`);
+  }
+
+  // Progress for outer archive must reach completed === total (8) with total === 8
+  const outerProgress = progress.filter((p) => p.archive === "mixed.zip");
+  assert.equal(outerProgress.length, 8);
+  assert.deepEqual(outerProgress.map((p) => p.completed), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.ok(outerProgress.every((p) => p.total === 8));
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 27: Overlap Detection Still Runs on Filtered-Out Non-CAD Entries      */
+/* -------------------------------------------------------------------------- */
+test("ingestFiles rejects overlapping local headers even when entries are non-CAD", async () => {
+  const payload = Buffer.alloc(4096, 0x41);
+  const compressed = zlib.deflateRawSync(payload);
+  const localName = Buffer.from("shared.pdf", "utf-8");
+
+  const locHdr = Buffer.alloc(30 + localName.length);
+  locHdr.writeUInt32LE(0x04034b50, 0);
+  locHdr.writeUInt16LE(20, 4);
+  locHdr.writeUInt16LE(8, 8);
+  locHdr.writeUInt32LE(compressed.length, 18);
+  locHdr.writeUInt32LE(payload.length, 22);
+  locHdr.writeUInt16LE(localName.length, 26);
+  localName.copy(locHdr, 30);
+
+  const cdHeaders = [];
+  for (let i = 0; i < 4; i++) {
+    const nameBuf = Buffer.from(`overlap_${i}.pdf`, "utf-8");
+    const cdHdr = Buffer.alloc(46 + nameBuf.length);
+    cdHdr.writeUInt32LE(0x02014b50, 0);
+    cdHdr.writeUInt16LE(20, 4);
+    cdHdr.writeUInt16LE(20, 6);
+    cdHdr.writeUInt16LE(8, 10);
+    cdHdr.writeUInt32LE(compressed.length, 20);
+    cdHdr.writeUInt32LE(payload.length, 24);
+    cdHdr.writeUInt16LE(nameBuf.length, 28);
+    cdHdr.writeUInt32LE(0, 42); // All point to offset 0
+    nameBuf.copy(cdHdr, 46);
+    cdHeaders.push(cdHdr);
+  }
+
+  const cdBuf = Buffer.concat(cdHeaders);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(4, 8);
+  eocd.writeUInt16LE(4, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(locHdr.length + compressed.length, 16);
+
+  const overlapNonCadZip = Buffer.concat([locHdr, compressed, cdBuf, eocd]);
+
+  await assert.rejects(
+    async () => ingestFiles([{ name: "overlap_pdf.zip", bytes: new Uint8Array(overlapNonCadZip) }]),
+    (err) => err instanceof ZipLimitError && err.code === "OVERLAPPING_ENTRIES"
+  );
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 28: Bounded Parallel DEFLATE Concurrency & Deterministic CD Order     */
+/* -------------------------------------------------------------------------- */
+test("unpackZip bounds parallel decompression concurrency and preserves Central Directory order", async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const entries = [];
+  for (let i = 0; i < 16; i++) {
+    const pad = String(i).padStart(2, "0");
+    if (i === 5 || i === 11) {
+      entries.push({ path: `unsupported_${pad}.CATPart`, content: `u${i}`, method: 12 });
+    } else {
+      entries.push({ path: `part_${pad}.CATPart`, content: `payload_${pad}`, method: 8 });
+    }
+  }
+  const zipBuf = createSyntheticZip(entries);
+
+  const OrigDS = globalThis.DecompressionStream;
+  let active = 0;
+  let maxActive = 0;
+  let streamSeq = 0;
+
+  // Wrap DecompressionStream with inverted delays so later entries finish before earlier entries
+  class DelayedDecompressionStream {
+    constructor(format) {
+      const inner = new OrigDS(format);
+      const mySeq = streamSeq++;
+      const delayMs = ((14 - mySeq) % 7) * 4 + 2;
+      const innerWriter = inner.writable.getWriter();
+      const innerReader = inner.readable.getReader();
+      let started = false;
+      let decremented = false;
+      const finish = () => {
+        if (started && !decremented) {
+          decremented = true;
+          active--;
+        }
+      };
+
+      this.writable = {
+        getWriter: () => ({
+          write: async (chunk) => {
+            if (!started) {
+              started = true;
+              active++;
+              if (active > maxActive) maxActive = active;
+            }
+            return innerWriter.write(chunk);
+          },
+          close: () => innerWriter.close(),
+          abort: (reason) => {
+            finish();
+            return innerWriter.abort(reason);
+          },
+        }),
+      };
+      this.readable = {
+        getReader: () => ({
+          read: async () => {
+            await sleep(delayMs);
+            const res = await innerReader.read();
+            if (res.done) finish();
+            return res;
+          },
+          cancel: (reason) => {
+            finish();
+            return innerReader.cancel(reason);
+          },
+          releaseLock: () => {
+            finish();
+            innerReader.releaseLock();
+          },
+        }),
+      };
+    }
+  }
+
+  const warnings = [];
+  const progress = [];
+  let extracted;
+  try {
+    globalThis.DecompressionStream = DelayedDecompressionStream;
+    extracted = await unpackZip(new Uint8Array(zipBuf), {
+      concurrency: 4,
+      warnings,
+      onProgress: (p) => progress.push(p),
+    });
+  } finally {
+    globalThis.DecompressionStream = OrigDS;
+  }
+
+  assert.ok(maxActive > 1, `Expected concurrent DEFLATE decompression (>1), got maxActive=${maxActive}`);
+  assert.ok(maxActive <= 4, `Expected concurrency bound <=4, got maxActive=${maxActive}`);
+  assert.equal(active, 0, "All decompression streams should finish cleanly");
+
+  // Deterministic Central Directory order for extractedFiles and warnings
+  const expectedParts = entries.filter((e) => e.method === 8).map((e) => e.path);
+  assert.deepEqual(extracted.map((f) => f.path), expectedParts);
+  assert.deepEqual(warnings.map((w) => w.entry), ["unsupported_05.CATPart", "unsupported_11.CATPart"]);
+  assert.equal(progress.length, entries.length);
+  assert.deepEqual(
+    progress.map((p) => p.completed),
+    Array.from({ length: entries.length }, (_, i) => i + 1)
+  );
+  assert.ok(progress.every((p) => p.total === entries.length));
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 29: Concurrent maxTotalBytes Budget Enforcement with Forged Headers   */
+/* -------------------------------------------------------------------------- */
+test("unpackZip enforces cumulative maxTotalBytes across concurrent DEFLATE tasks", async () => {
+  // 6 entries * 4096 bytes = 24576 bytes total; forge header uncompressedSize to 16 bytes
+  const rawEntries = Array.from({ length: 6 }, (_, i) => ({
+    path: `p${i}.CATPart`,
+    content: Buffer.alloc(4096, 0x30 + i),
+    method: 8,
+  }));
+  const zipBuf = Buffer.from(createSyntheticZip(rawEntries));
+
+  // Forge uncompressedSize to 16 in every local header and CDFH
+  let pos = 0;
+  while ((pos = zipBuf.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), pos)) !== -1) {
+    zipBuf.writeUInt32LE(16, pos + 22);
+    pos += 4;
+  }
+  pos = 0;
+  while ((pos = zipBuf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), pos)) !== -1) {
+    zipBuf.writeUInt32LE(16, pos + 24);
+    pos += 4;
+  }
+
+  await assert.rejects(
+    async () =>
+      unpackZip(new Uint8Array(zipBuf), {
+        concurrency: 4,
+        maxTotalBytes: 10000,
+      }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_TOTAL_BYTES"
+  );
+});
+
 async function run() {
   console.log("Running VirtualFileCatalog & Ingestion Coordinator test suite...\n");
   let passed = 0;

@@ -77,6 +77,9 @@ export const CATALOG = Object.freeze({
     "meta.colParent": "parent",
     "meta.colIdx": "idx",
     "meta.inspectFailed": "inspect failed",
+
+    // Mass properties panel (#mass-panel)
+    "mass.invalidDensity": "Enter a positive density greater than 0 g/cm³ to calculate mass.",
   }),
 
   es: Object.freeze({
@@ -151,6 +154,9 @@ export const CATALOG = Object.freeze({
     "meta.colParent": "padre",
     "meta.colIdx": "índ.",
     "meta.inspectFailed": "error de inspección",
+
+    // Mass properties panel (#mass-panel)
+    "mass.invalidDensity": "Introduce una densidad positiva mayor que 0 g/cm³ para calcular la masa.",
   }),
 });
 
