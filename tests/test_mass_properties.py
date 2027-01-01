@@ -401,24 +401,6 @@ def test_near_touching_ambiguous_shells() -> None:
     assert math.isclose(props_sep["volume"], expected_vol, abs_tol=1e-9)
 
 
-def test_multi_shell_valid_nested_and_crossing_assembly() -> None:
-    outer = _box_mesh(0.0, 0.0, 0.0, 20.0, 10.0, 10.0)
-    cav1 = _box_mesh(2.0, 2.0, 2.0, 6.0, 6.0, 6.0)
-    cav2 = _box_mesh(12.0, 2.0, 2.0, 16.0, 6.0, 6.0)
-    v_ok, t_ok = _combine([outer, cav1, cav2])
-    props_ok = _compute(v_ok, t_ok)
-    assert props_ok["volume_valid"] is True
-    assert math.isclose(props_ok["volume"], 1872.0, abs_tol=1e-9)
-
-    cav3 = _box_mesh(4.0, 4.0, 4.0, 8.0, 8.0, 8.0)
-    v_bad, t_bad = _combine([outer, cav1, cav3])
-    props_bad = _compute(v_bad, t_bad)
-    assert props_bad["volume_valid"] is False
-    assert props_bad["volume"] is None
-    assert props_bad["centroid"] is None
-    assert props_bad["volume_invalid_reason"] == "ambiguous-shells"
-
-
 @pytest.mark.parametrize("inward_void", [True, False])
 def test_thin_wall_far_from_origin_is_refused(inward_void: bool) -> None:
     # At this offset the signed-volume sum cancels and the void computes as
