@@ -508,7 +508,7 @@ def _extended_bspline_patch(
     folded = sf._projection_fold_count(points, triangles, geometry[0])
     if folded and folded * 4 <= len(triangles):
         normals.extend(
-            sf._unfolded_projection_normals(points, triangles, geometry[0])
+            sf._unfolded_projection_normals(triangles, geometry[0])
         )
     best: tuple[float, float, int] | None = None
     for normal in normals:

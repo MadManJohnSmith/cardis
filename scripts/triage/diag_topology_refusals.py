@@ -466,8 +466,8 @@ def _install_instrumentation(trace: Trace, *, capture_edges: bool = True) -> lis
     # 4. Corner solves: rank, condition, tangent angle, shift/residual.
     original_solve = es._solve_corner
 
-    def traced_solve(surfaces, seed, corner):  # noqa: ANN001
-        solved = original_solve(surfaces, seed, corner)
+    def traced_solve(surfaces, seed):  # noqa: ANN001
+        solved = original_solve(surfaces, seed)
         trace.corner_solves += 1
         try:
             gradients = [
@@ -488,7 +488,7 @@ def _install_instrumentation(trace: Trace, *, capture_edges: bool = True) -> lis
             if trace.corner_min_angle is None or angle < trace.corner_min_angle:
                 trace.corner_min_angle = angle
         residual_limit = es._corner_residual_limit(surfaces, seed)
-        shift_limit = es._corner_shift_limit(seed)
+        shift_limit = es._corner_shift_limit()
         failed = (
             solved.failure is not None
             or solved.residual_mm > residual_limit
@@ -630,8 +630,8 @@ def _emit_once(
         if solve_fallback:
             traced_solve = es._solve_corner
 
-            def fallback_solve(surfaces, seed, corner):  # noqa: ANN001
-                solved = traced_solve(surfaces, seed, corner)
+            def fallback_solve(surfaces, seed):  # noqa: ANN001
+                solved = traced_solve(surfaces, seed)
                 if solved.failure is None and solved.rank > 0:
                     return solved
                 generic = _generic_corner_solve(surfaces, seed)
