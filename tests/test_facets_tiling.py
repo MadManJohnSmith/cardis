@@ -32,8 +32,9 @@ byte-identity check through the export seam — lives in
 
 from __future__ import annotations
 
-import statistics
+import gc
 import struct
+import sys
 import time
 
 import pytest
@@ -555,17 +556,33 @@ def test_scan_facets_scales_linearly_with_header_count() -> None:
     small = unit * 1000
     large = unit * 4000
 
-    def median_seconds(buf: bytes, expected: int) -> float:
-        samples = []
-        for _ in range(3):
-            t0 = time.perf_counter()
-            scan = scan_facets(buf, 0, len(buf), clean_store=False)
-            samples.append(time.perf_counter() - t0)
-            assert len(scan.records) == expected
-        return statistics.median(samples)
+    # Best of several alternating samples, garbage collector off, CPU time of
+    # this thread: wall time and collector passes inflate the long sample more
+    # than the short one under load (#1644). Windows keeps wall time: its
+    # thread clock ticks every 16 ms.
+    clock = time.perf_counter if sys.platform == "win32" else time.thread_time
 
-    t_small = median_seconds(small, 1000)
-    t_large = median_seconds(large, 4000)
+    def seconds(buf: bytes, expected: int) -> float:
+        gc.collect()
+        gc.disable()
+        t0 = clock()
+        scan = scan_facets(buf, 0, len(buf), clean_store=False)
+        elapsed = clock() - t0
+        gc.enable()
+        assert len(scan.records) == expected
+        return elapsed
+
+    t_small = t_large = float("inf")
+    collecting = gc.isenabled()
+    try:
+        for _ in range(5):
+            t_small = min(t_small, seconds(small, 1000))
+            t_large = min(t_large, seconds(large, 4000))
+    finally:
+        if collecting:
+            gc.enable()
+        else:
+            gc.disable()
     ratio = t_large / max(t_small, 1e-9)
     assert ratio < 9.0, (
         f"expected near-linear scaling for 4x header count (1000 -> 4000), "
