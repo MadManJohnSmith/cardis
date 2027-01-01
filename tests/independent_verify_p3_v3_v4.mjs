@@ -11,23 +11,18 @@ import {
   VirtualFileCatalog,
   CatalogEntry,
   normalizePath,
-  extractFilename,
   extractStem,
   extractExtension,
   STATUS_RESOLVED,
   STATUS_UNRESOLVED,
 } from "../site/viewer/catalog.js";
 import {
-  isZipSignature,
-  isZipFile,
-  decompressDeflateRaw,
   unpackZip,
   selectRootProduct,
   ingestFiles,
 } from "../site/viewer/ingest.js";
 import {
   AssemblyScene,
-  GeometryPool,
   STATUS_PLACED,
   STATUS_IDENTITY,
   STATUS_UNDECODABLE,
@@ -36,14 +31,7 @@ import {
   transformPointBasis,
   composeCatiaMatrix,
   catiaToThreeMatrix,
-  composeThreeMatrix,
-  decomposeTransform,
-  normalizePartNumber,
   buildBufferGeometry,
-  computeAssemblyCentroid,
-  computeExplodedPosition,
-  computeEulerDegrees,
-  computeAxisAngle,
 } from "../site/viewer/assembly_scene.js";
 
 const EPSILON = 1e-9;

@@ -197,20 +197,19 @@ fn unfold_back_references(framed: &[(u32, u8, Vec<u8>)]) -> Option<Vec<(u32, u8,
         .collect();
     let is_class = |id: u32, class: u8| parsed.get(&id).is_some_and(|record| record.0 == class);
 
-    let mut out: HashMap<u32, Vec<u8>> = HashMap::new();
+    let mut out = framed.to_vec();
     let mut bodies = 0;
-    let mut edge_uses: Vec<u32> = Vec::new();
     let mut ends_of: HashMap<u32, [u32; 4]> = HashMap::new();
-    for (id, class, _) in framed {
+    for (at, (id, class, _)) in framed.iter().enumerate() {
         let (id, class) = (*id, *class);
         let (_, refs, tail) = &parsed[&id];
         if class == e5_planar::BODY && refs.last() == Some(&id) {
-            out.insert(id, pack(&refs[..refs.len() - 1], tail)?);
+            out[at].2 = pack(&refs[..refs.len() - 1], tail)?;
             bodies += 1;
         } else if class == e5_planar::FACE && refs.len() > 1 && is_class(refs[0], e5_planar::LOOP) {
             let mut turned = refs.clone();
             turned.rotate_right(1);
-            out.insert(id, pack(&turned, tail)?);
+            out[at].2 = pack(&turned, tail)?;
         } else if class == e5_planar::LOOP {
             if refs.len() < 8 || (refs.len() - 2) % 6 != 0 || refs[refs.len() - 2] != id {
                 return None;
@@ -231,33 +230,26 @@ fn unfold_back_references(framed: &[(u32, u8, Vec<u8>)]) -> Option<Vec<(u32, u8,
                 {
                     return None;
                 }
-                match ends_of.get(&edge_use) {
-                    Some(prior) if *prior != ends => return None,
-                    Some(_) => {}
-                    None => {
-                        ends_of.insert(edge_use, ends);
-                        edge_uses.push(edge_use);
-                    }
+                if *ends_of.entry(edge_use).or_insert(ends) != ends {
+                    return None;
                 }
                 pairs.extend([pcurve, edge_use]);
             }
-            out.insert(id, pack(&pairs, tail)?);
+            out[at].2 = pack(&pairs, tail)?;
         }
     }
-    if bodies == 0 || edge_uses.is_empty() {
+    if bodies == 0 || ends_of.is_empty() {
         return None;
     }
-    for edge_use in edge_uses {
-        let mut refs = vec![parsed[&edge_use].1[0]];
-        refs.extend(ends_of[&edge_use]);
-        out.insert(edge_use, pack(&refs, &[0x01, 0x00, 0x80])?);
+    for record in &mut out {
+        let Some(ends) = ends_of.get(&record.0) else {
+            continue;
+        };
+        let mut refs = vec![parsed[&record.0].1[0]];
+        refs.extend(ends);
+        record.2 = pack(&refs, &[0x01, 0x00, 0x80])?;
     }
-    Some(
-        framed
-            .iter()
-            .map(|(id, class, payload)| (*id, *class, out.remove(id).unwrap_or(payload.clone())))
-            .collect(),
-    )
+    Some(out)
 }
 
 fn decode_framed(framed: &[(u32, u8, Vec<u8>)]) -> Option<PlanarBodyMesh> {
