@@ -106,6 +106,10 @@ MESH_SAMPLES = 1000
 #: A parameter that moves less than this does not move, in mm of arc.
 STILL_MM = 1e-7
 MAX_SEGMENTS = 2048
+#: The turn of a patch that goes round and on, in radians.
+MORE_THAN_A_TURN = 2.0 * math.pi * 1.01
+#: How much of a patch stays round a face that is cut out of it, a part of the face.
+CUT_ROOM = 0.01
 
 
 class Unread(ValueError):
@@ -1238,12 +1242,9 @@ class Store:
         _need(edge is not None and len(edge[0]) == 5, "edge")
         return edge[0][:3]
 
-    def _edge(self, edge_id: int) -> Edge:
-        """An edge on the simplest of its forms that stays on the first one.
-
-        The first form has the parameter of the curve.  On a tolerant edge the
-        forms of the two faces part by micrometres, and the mesh follows the
-        first one.
+    def choices(self, edge_id: int) -> tuple[list[Edge], Unread | None, Edge | None]:
+        """An edge on each of its forms that has both ends, why one does not read,
+        and the edge on the first form.
         """
         curve_id, start, end = self.ends(edge_id)
         at_start, at_end = map(self._parameters, self.topology.parts(edge_id, EDGE)[0][3:])
@@ -1267,6 +1268,17 @@ class Store:
             choices.append(Edge(edge_id, start, end, form, surface, *values))
             if index == 0:
                 first = choices[-1]
+        return choices, first_reason, first
+
+    def _edge(self, edge_id: int) -> Edge:
+        """An edge on the simplest of its forms that stays on the first one.
+
+        The first form has the parameter of the curve.  On a tolerant edge the
+        forms of the two faces part by micrometres, and the mesh follows the
+        first one.
+        """
+        _, start, end = self.ends(edge_id)
+        choices, first_reason, first = self.choices(edge_id)
         if not choices:
             raise first_reason or Unread("edge-without-form")
         order = list(_FORMS)
@@ -1502,7 +1514,10 @@ def _circle(edge: Edge) -> Circle | None:
         origin, u_axis, v_axis, w_axis = surface.frame[:4]
         span = abs(edge.t_end - edge.t_start)
         if abs(dv) * span <= STILL_MM < abs(du) * span:
-            ahead = ahead == ((du > 0.0) != surface.flipped)
+            # The frame, and not ``flipped``, has the hand: a torus written as a
+            # patch says there which side its patch has.
+            right_handed = _dot(_cross(u_axis, v_axis), w_axis) > 0.0
+            ahead = ahead == ((du > 0.0) == right_handed)
             start = edge.point(edge.t_start)
             height = _dot(tuple(p - o for p, o in zip(start, origin)), w_axis)
             centre, axis = _along(origin, (height, w_axis)), w_axis
@@ -1701,6 +1716,86 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
     }
 
 
+def _at_knot(knots: Sequence[float], value: float) -> float:
+    """The knot that this parameter is, but for rounding, or the parameter."""
+    closest = min(knots, key=lambda knot: abs(knot - value))
+    return closest if abs(closest - value) <= 1e-9 * (knots[-1] - knots[0]) else value
+
+
+def _cut_line(
+    homogeneous: Sequence[Sequence[float]],
+    degree: int,
+    knots: Sequence[float],
+    multiplicities: Sequence[int],
+    low: float,
+    high: float,
+) -> tuple[list[Point3], list[float], list[float], list[int]]:
+    """A clamped curve between two parameters: poles, weights, knots and their counts.
+
+    A given pole is its point times its weight, and then the weight.
+    """
+    line = {"degree": degree, "knots": spline_geometry.expand_knots(knots, multiplicities)}
+    scaled, clamped = exact_solid._trimmed_line(
+        {**line, "control_points": [tuple(p[:3]) for p in homogeneous]}, low, high
+    )
+    heavy, _ = exact_solid._trimmed_line(
+        {**line, "control_points": [(p[3], 0.0, 0.0) for p in homogeneous]}, low, high
+    )
+    weights = [w for w, _y, _z in heavy]
+    inner = sorted(set(clamped))
+    return (
+        [tuple(x / w for x in p) for p, w in zip(scaled, weights, strict=True)],
+        weights,
+        inner,
+        [clamped.count(knot) for knot in inner],
+    )
+
+
+def _cut_patch(
+    params: dict, u_limits: tuple[float, float], v_limits: tuple[float, float]
+) -> dict | None:
+    """The part of a clamped patch between these parameters: the same surface."""
+    grid = params["control_points"]
+    weights = params.get("weights") or [[1.0] * len(row) for row in grid]
+    cut = dict(params)
+    for name, limits in (("v", v_limits), ("u", u_limits)):
+        degree, knots = params[f"{name}_degree"], params[f"{name}_knots"]
+        counts = params[f"{name}_multiplicities"]
+        low, high = (_at_knot(knots, min(max(x, knots[0]), knots[-1])) for x in limits)
+        if not low < high or counts[0] != degree + 1 or counts[-1] != degree + 1:
+            return None
+        rows = []
+        for row, sizes in zip(grid, weights):
+            homogeneous = [(*(w * x for x in pole), w) for pole, w in zip(row, sizes)]
+            rows.append(_cut_line(homogeneous, degree, knots, counts, low, high))
+        cut[f"{name}_knots"] = tuple(rows[0][2])
+        cut[f"{name}_multiplicities"] = tuple(rows[0][3])
+        # The other direction is next, and after it the rows are rows again.
+        grid, weights = (tuple(zip(*(row[i] for row in rows))) for i in (0, 1))
+    cut["control_points"] = grid
+    if "weights" in params:
+        cut["weights"] = weights
+    return cut
+
+
+def _turn(poles: Sequence[Point3]) -> float:
+    """How far a polygon turns in all, in radians."""
+    legs = [tuple(b - a for a, b in zip(p, q)) for p, q in itertools.pairwise(poles)]
+    legs = [leg for leg in legs if _dot(leg, leg) > 1e-18]
+    return sum(
+        math.atan2(math.sqrt(_dot(side, side)), _dot(a, b))
+        for a, b in itertools.pairwise(legs)
+        for side in (_cross(a, b),)
+    )
+
+
+def _covers_itself(params: dict) -> bool:
+    """A patch that turns by more than once can be at one point twice."""
+    grid = params["control_points"]
+    lines = (*grid[:: max(1, len(grid) // 8)], *list(zip(*grid))[:: max(1, len(grid[0]) // 8)])
+    return any(_turn(line) > MORE_THAN_A_TURN for line in lines)
+
+
 def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
     """An edge that is a parameter line of its patch: the exact curve, and its way.
 
@@ -1742,33 +1837,21 @@ def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
         for j in range(len(grid[0]))
     ]
     knots = patch[f"{free}_knots"]
-    room = 1e-9 * (knots[-1] - knots[0])
     low, high = sorted(start + speed * t for t in (edge.t_start, edge.t_end))
     if edge.surface.written is not None:
         if fixed == "u":
             low, high = (edge.surface.written(value, x)[1] for x in (low, high))
         elif value not in (first, last):
             return None
-    low, high = (
-        min(knots, key=lambda k: abs(k - x)) if min(abs(k - x) for k in knots) <= room else x
-        for x in (low, high)
-    )
+    low, high = (_at_knot(knots, x) for x in (low, high))
     if not knots[0] <= low < high <= knots[-1]:
         return None
-    line = {"degree": order - 1, "knots": spline_geometry.expand_knots(knots, ends)}
-    scaled, clamped = exact_solid._trimmed_line(
-        {**line, "control_points": [tuple(p[:3]) for p in homogeneous]}, low, high
-    )
-    heavy, _ = exact_solid._trimmed_line(
-        {**line, "control_points": [(p[3], 0.0, 0.0) for p in homogeneous]}, low, high
-    )
-    heavy = [w for w, _y, _z in heavy]
-    inner = sorted(set(clamped))
+    points, heavy, inner, counts = _cut_line(homogeneous, order - 1, knots, ends, low, high)
     curve = {
         "degree": order - 1,
-        "control_points": [tuple(x / w for x in p) for p, w in zip(scaled, heavy, strict=True)],
+        "control_points": points,
         "knots": inner,
-        "multiplicities": [clamped.count(knot) for knot in inner],
+        "multiplicities": counts,
     }
     if max(heavy) - min(heavy) > 1e-12 * max(heavy):
         curve["weights"] = heavy
@@ -1863,6 +1946,69 @@ class _Writer:
             self._surfaces[record_id] = self._write_surface(self.store.surface(record_id))
         return self._surfaces[record_id]
 
+    def _own_part(self, surface_id: int, loops: Sequence[int]) -> Surface | None:
+        """The part of a patch that a face is on, when the patch covers itself.
+
+        The patch of a tube can go round more than once.  Each point is then at
+        several parameters, and a reader that looks for the ones of an edge can
+        take another round for each point of it.  The forms say which round the
+        face is on.  An edge on the seam has the form of one round and the face
+        can be on the next one, so the edges are put end to end first.
+        """
+        surface = self.store.surface(surface_id)
+        if (
+            len(loops) != 1
+            or surface.kind != NURBS
+            or surface.patch is not None
+            or surface.written is not None
+            or not _covers_itself(surface.frame)
+        ):
+            return None
+        sides = []
+        for edge_id, sense, _ends in self._chain(loops[0], 1):
+            on = [e for e in self.store.choices(edge_id)[0] if e.form.surface_id == surface_id]
+            if not on:
+                return None
+            edge, steps = on[0], 32
+            span = edge.t_end - edge.t_start
+            side = [edge.form.uv(edge.t_start + span * i / steps) for i in range(steps + 1)]
+            sides.append(side if sense == 1 else side[::-1])
+        frame = surface.frame
+        limits = [(frame[f"{name}_knots"][0], frame[f"{name}_knots"][-1]) for name in "uv"]
+        for first in range(len(sides)):
+            box = self._joined(surface, sides[first:] + sides[:first], limits)
+            if box is not None:
+                cut = _cut_patch(frame, *box)
+                return None if cut is None else dataclasses.replace(surface, frame=cut)
+        return None
+
+    @staticmethod
+    def _joined(
+        surface: Surface, sides: Sequence[Sequence[Point2]], limits: Sequence[tuple[float, float]]
+    ) -> list[tuple[float, float]] | None:
+        """The box of a loop in (u, v), with each side moved to the end of the one before.
+
+        A side moves only to where the surface has the same points.
+        """
+        loop = list(sides[0])
+        for side in sides[1:]:
+            move = tuple(a - b for a, b in zip(loop[-1], side[0]))
+            moved = [(u + move[0], v + move[1]) for u, v in side]
+            for there, here in zip(moved, side):
+                if any(not a <= x <= b for x, (a, b) in zip(there, limits)):
+                    return None
+                if math.dist(surface.point(*there), surface.point(*here)) > RULE_3_MM:
+                    return None
+            loop += moved
+        if math.dist(surface.point(*loop[0]), surface.point(*loop[-1])) > VERTEX_TOL_MM:
+            return None
+        box = [(min(x), max(x)) for x in zip(*loop)]
+        # A face that goes all the way round ends one round from where it starts.
+        ends = zip(loop[0], loop[-1], box)
+        if any(abs(a - b) > CUT_ROOM * (high - low) for a, b, (low, high) in ends):
+            return None
+        return [(a - CUT_ROOM * (b - a), b + CUT_ROOM * (b - a)) for a, b in box]
+
     def _write_surface(self, surface: Surface) -> int:
         arena, frame = self.arena, surface.patch or surface.frame
         if isinstance(frame, dict):
@@ -1878,6 +2024,22 @@ class _Writer:
             return arena.toroidal_surface(origin, w_axis, *numbers, u_axis)
         wall, radius = numbers
         return arena.conical_surface(origin, w_axis, radius, math.pi / 2.0 - wall, u_axis)
+
+    def _chain(self, loop_id: int, sense: int) -> list[tuple]:
+        """The edges of a loop from end to start, each with its way in the loop."""
+        uses = [
+            (edge, use * sense, self.store.ends(edge)[1:])
+            for edge, use in self.store.topology.loop(loop_id)
+        ]
+        chain = [ends if use == 1 else ends[::-1] for _edge, use, ends in uses]
+        if any(a[1] != b[0] for a, b in zip(chain, chain[1:] + chain[:1])):
+            uses.reverse()
+            chain.reverse()
+        _need(
+            all(a[1] == b[0] for a, b in zip(chain, chain[1:] + chain[:1])),
+            "loop-not-in-order",
+        )
+        return uses
 
     def _level_corner(self, vertex: int, height: Callable) -> tuple[int, int] | None:
         """The corner of a vertex that is on the plane, when it has one."""
@@ -2025,22 +2187,12 @@ class _Writer:
         """A face with its outside on the hand of ``sense``, and the walls it needs."""
         ids, tail = self.store.topology.parts(face_id, FACE)
         own = struct.unpack_from("<h", tail)[0]
-        surface = self.surface(ids[0])
+        part = self._own_part(ids[0], ids[1:])
+        surface = self.surface(ids[0]) if part is None else self._write_surface(part)
         bounds = []
         walls = []
         for loop_id in ids[1:]:
-            uses = [
-                (edge, use * own * sense, self.store.ends(edge)[1:])
-                for edge, use in self.store.topology.loop(loop_id)
-            ]
-            chain = [ends if use == 1 else ends[::-1] for _edge, use, ends in uses]
-            if any(a[1] != b[0] for a, b in zip(chain, chain[1:] + chain[:1])):
-                uses.reverse()
-                chain.reverse()
-            _need(
-                all(a[1] == b[0] for a, b in zip(chain, chain[1:] + chain[:1])),
-                "loop-not-in-order",
-            )
+            uses = self._chain(loop_id, own * sense)
             steps = []
             lifted = self._lifted(self.store.surface(ids[0]), uses)
             for index, (edge, use, _ends) in enumerate(uses):
@@ -2062,7 +2214,7 @@ class _Writer:
             bounds.append(
                 self.arena.face_bound(loop) if bounds else self.arena.face_outer_bound(loop)
             )
-        read = self.store.surface(ids[0])
+        read = part or self.store.surface(ids[0])
         # ``own`` turns the edges only.  In the sense too, it contradicts the
         # loop, and a reader then takes the rest of a torus (dyn-943).
         same = (sense == 1) != read.flipped

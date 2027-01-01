@@ -718,3 +718,121 @@ def test_a_sliver_that_comes_to_a_point_keeps_two_sides() -> None:
 
 def test_two_curves_with_one_end_shared_keep_their_two_vertices() -> None:
     assert ss._thin(straight_side(1, 0.0, True), straight_side(2, 1.05e-3, True)) == []
+
+
+@pytest.mark.parametrize("hand", [1, -1])
+@pytest.mark.parametrize("minor", [1.0, 3.0])
+@pytest.mark.parametrize("way", [1.0, -1.0])
+def test_an_arc_round_a_torus_goes_the_way_of_its_edge(hand, minor, way) -> None:
+    """Also on a torus written as a patch, where ``flipped`` has another sense (#1283)."""
+    limits = (0.0, 2.0, 0.0, 6.28, 0.1, 1.2, -3.0, 3.0)
+    payload = b"\x80" + doubles(
+        0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, hand, 2.0, minor, *limits, 1.0, 1.0, 0.0
+    )
+    torus = ss._torus(payload)
+    assert (torus.patch is not None) == (minor > 2.0)
+    form = ss._line_form(doubles(0.0, 0.7, way, 0.0, 0.0, 9.0), 7)
+    edge = ss.Edge(1, 2, 3, form, torus, 0.2, 1.9)
+
+    circle = ss._circle(edge)
+
+    across = ss._cross(circle.axis, circle.towards)
+    half = 1.7 / 2
+    middle = ss._along(circle.centre, (math.cos(half), circle.towards), (math.sin(half), across))
+    assert middle == pytest.approx(edge.point((0.2 + 1.9) / 2))
+
+
+class WoundBar(HalfBar):
+    """The same bar.  Its round side is a patch that goes round three times.
+
+    The form of one straight side is in another round than the rest of the face.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        quarter = math.pi * RADIUS / 2
+        knots = [quarter * i for i in range(-4, 9)]
+        half = math.sqrt(0.5)
+        poles, weights = [], []
+        for i in range(2 * len(knots) - 1):
+            angle, size = math.pi / 4 * i, half if i % 2 else 1.0
+            x, y = RADIUS * math.cos(angle) / size, RADIUS * math.sin(angle) / size
+            poles += [(x, y, 0.0), (x, y, HEIGHT)]
+            weights += [size, size]
+        count = len(knots)
+        turning = struct.pack("<5I", 2, 0, 0, count, 0) + doubles(*knots)
+        turning += struct.pack(f"<{count}I", 3, *[2] * (count - 2), 3)
+        along = struct.pack("<5I", 1, 0, 0, 2, 0) + doubles(0, HEIGHT) + struct.pack("<2I", 2, 2)
+        body = b"\x80" + turning + along + b"\x01\x00"
+        body += doubles(*(c for pole in poles for c in pole)) + doubles(*weights)
+        self.records[self.round] = (0xE7, body + bytes(148))
+        turn = math.pi * RADIUS
+        side = line(self.round, turn, 0, 0, 1, 0, HEIGHT)
+        (self.moved,) = (i for i, (_c, payload) in self.records.items() if payload == side)
+        self.records[self.moved] = (0x96, line(self.round, -turn, 0, 0, 1, 0, HEIGHT))
+        # An end of an edge says its parameter on both forms too, here one number.
+        for i, (kind, payload) in list(self.records.items()):
+            if kind == 0x0E:
+                (curve,), at = st.references(payload)
+                named = (curve, *st.references(self.records[curve][1])[0])
+                value = payload[at + len(number(1)) :]
+                self.records[i] = (kind, refs(*named) + number(len(named)) + len(named) * value)
+
+
+def test_a_face_on_a_patch_that_covers_itself_gets_its_own_part() -> None:
+    bar = WoundBar()
+    store = ss.Store(bar.records)
+    whole = store.surface(bar.round)
+    face = bar.faces[3][0]
+    loops = store.topology.parts(face, st.FACE)[0][1:]
+
+    part = ss._Writer(store, "bar")._own_part(bar.round, loops)
+
+    knots = part.frame["u_knots"]
+    turn = math.pi * RADIUS
+    assert knots[-1] - knots[0] == pytest.approx(turn * (1 + 2 * ss.CUT_ROOM))
+    cut = ss._spline_surface(part.frame)
+    for i in range(20):
+        u, v = knots[0] + (knots[-1] - knots[0]) * i / 19, HEIGHT * i / 19
+        assert math.dist(cut.point(u, v), whole.point(u, v)) < 1e-9
+
+
+def test_a_patch_stays_whole_when_the_loop_does_not_say_its_part() -> None:
+    bar = WoundBar()
+    turn = math.pi * RADIUS
+    # Half a round away the surface is at other points.
+    bar.records[bar.moved] = (0x96, line(bar.round, 0, 0, 0, 1, 0, HEIGHT))
+    store = ss.Store(bar.records)
+    writer = ss._Writer(store, "bar")
+    loops = store.topology.parts(bar.faces[3][0], st.FACE)[0][1:]
+    assert writer._own_part(bar.round, loops) is None
+    assert writer._own_part(bar.round, [*loops, *loops]) is None
+    # A patch with less than a round is not cut.
+    assert not ss._covers_itself(ss._nurbs(patch(True)).frame)
+    # A face that goes all the way round has no part with one end.
+    tube = store.surface(bar.round)
+    limits = [(-2 * turn, 4 * turn), (0.0, HEIGHT)]
+    ring = [[(0.0, 0.0), (2 * turn, 0.0)], [(0.0, 0.0), (0.0, 1.0)], [(2 * turn, 1.0), (0.0, 1.0)]]
+    assert ss._Writer._joined(tube, [ring[0]], limits) is None
+
+
+@requires_occt
+def test_occt_reads_the_bar_with_the_patch_that_covers_itself(tmp_path) -> None:
+    bar = WoundBar()
+    # OCCT's default volume of a rational patch with a knot each quarter is 0.2 %
+    # off, so the mesh is coarse enough for Rule 3 to allow that.
+    vertices, groups = mesh(steps=24)
+    export = write(bar, (vertices, groups))
+    assert export.refusal is None
+    path = tmp_path / "bar.stp"
+    path.write_text(export.step_text, encoding="utf-8")
+    with esv.PersistentOCCTValidator() as validator:
+        result = esv.validate_exact_step(
+            validator,
+            path,
+            vertices=vertices,
+            triangles=[t for g in groups for t in g.triangles],
+            chord_tol=export.chord_vol_tol_rel,
+        )
+    assert result.ok, result.refusal
+    assert result.volume_mm3 == pytest.approx(math.pi * RADIUS**2 / 2 * HEIGHT, rel=3e-3)

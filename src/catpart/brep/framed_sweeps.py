@@ -32,6 +32,7 @@ import struct
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from catpart.brep.stored_extrusions import FEET_KEPT
 from catpart.brep.stored_surfaces import StoredSurface
 from catpart.geometry import e5_planar, grid
 
@@ -51,8 +52,6 @@ _LAW_TOL = 1e-6
 _SHORT_ARC = 0.02
 #: From here on, the middle weight of the arc is too close to zero.
 _MAX_ANGLE = math.radians(175.0)
-#: Most entries one surface keeps for each of its per-parameter caches.
-_CACHE_SIZE = 20_000
 
 
 def _sub(a: Sequence[float], b: Sequence[float]) -> Point3:
@@ -84,53 +83,49 @@ class _Sweep:
     entity = "B_SPLINE_SURFACE_WITH_KNOTS"
 
     @functools.cached_property
-    def _jets_at(self) -> dict[tuple[float, range], list[Jet]]:
-        return {}
+    def _spans(self) -> list[tuple[float, float, list[tuple[float, ...]]]]:
+        """The start and the width of each span, and its polynomial in each column."""
+        out = []
+        for index, (here, after) in enumerate(itertools.pairwise(self.knots)):
+            width = after - here
+            columns = []
+            for (f0, d0, s0), (f1, d1, s1) in zip(self.jets[index], self.jets[index + 1]):
+                b0, b1, b2 = f0, d0 * width, 0.5 * s0 * width * width
+                rise, slope = f1 - b0 - b1 - b2, d1 * width - b1 - 2.0 * b2
+                bend = 0.5 * s1 * width * width - b2
+                b3 = 10.0 * rise - 4.0 * slope + bend
+                b4 = -15.0 * rise + 7.0 * slope - 2.0 * bend
+                b5 = 6.0 * rise - 3.0 * slope + bend
+                columns.append((b0, b1, b2, b3, b4, b5))
+            out.append((here, width, columns))
+        return out
 
-    @functools.cached_property
-    def _sections(self) -> dict[float, Any]:
-        return {}
+    def _span(self, parameter: float) -> tuple[float, float, list[tuple[float, ...]]]:
+        """The place in its span of a parameter, from 0 to 1, the width and the columns."""
+        start, width, columns = self._spans[
+            min(max(bisect.bisect_right(self.knots, parameter) - 1, 0), len(self.knots) - 2)
+        ]
+        return (parameter - start) / width, width, columns
 
     def at(self, parameter: float, columns: range) -> list[Jet]:
-        """Value and derivatives of some columns.
-
-        The search for the nearest section asks for the same parameters for every
-        point, so the answers are kept.  No caller changes the list.
-        """
-        key = (parameter, columns)
-        known = self._jets_at.get(key)
-        if known is None:
-            if len(self._jets_at) >= _CACHE_SIZE:
-                self._jets_at.clear()
-            known = self._jets_at[key] = self._evaluate(parameter, columns)
-        return known
-
-    def _evaluate(self, parameter: float, columns: range) -> list[Jet]:
-        span = min(
-            max(bisect.bisect_right(self.knots, parameter) - 1, 0), len(self.knots) - 2
-        )
-        width = self.knots[span + 1] - self.knots[span]
-        t = (parameter - self.knots[span]) / width
-        out = []
-        for column in columns:
-            f0, d0, s0 = self.jets[span][column]
-            f1, d1, s1 = self.jets[span + 1][column]
-            b0, b1, b2 = f0, d0 * width, 0.5 * s0 * width * width
-            rise, slope = f1 - b0 - b1 - b2, d1 * width - b1 - 2.0 * b2
-            bend = 0.5 * s1 * width * width - b2
-            b3 = 10.0 * rise - 4.0 * slope + bend
-            b4 = -15.0 * rise + 7.0 * slope - 2.0 * bend
-            b5 = 6.0 * rise - 3.0 * slope + bend
-            out.append(
-                (
-                    b0 + t * (b1 + t * (b2 + t * (b3 + t * (b4 + t * b5)))),
-                    (b1 + t * (2 * b2 + t * (3 * b3 + t * (4 * b4 + t * 5 * b5))))
-                    / width,
-                    (2 * b2 + t * (6 * b3 + t * (12 * b4 + t * 20 * b5)))
-                    / (width * width),
-                )
+        """Value and derivatives of some columns."""
+        t, width, found = self._span(parameter)
+        return [
+            (
+                b0 + t * (b1 + t * (b2 + t * (b3 + t * (b4 + t * b5)))),
+                (b1 + t * (2 * b2 + t * (3 * b3 + t * (4 * b4 + t * 5 * b5)))) / width,
+                (2 * b2 + t * (6 * b3 + t * (12 * b4 + t * 20 * b5))) / (width * width),
             )
-        return out
+            for b0, b1, b2, b3, b4, b5 in found[columns.start : columns.stop]
+        ]
+
+    def _values(self, parameter: float, count: int) -> list[float]:
+        """The first columns of :meth:`at`, with no derivatives."""
+        t, _width, found = self._span(parameter)
+        return [
+            b0 + t * (b1 + t * (b2 + t * (b3 + t * (b4 + t * b5))))
+            for b0, b1, b2, b3, b4, b5 in found[:count]
+        ]
 
     def _plane(self, parameter: float) -> tuple[Point3, Point3]:
         """A point and the unit normal of a plane that has the whole section."""
@@ -140,6 +135,16 @@ class _Sweep:
         """Distance from a point to one section."""
         raise NotImplementedError
 
+    @functools.cached_property
+    def _steps(self) -> tuple[list[float], list[tuple[Point3, Point3]]]:
+        """The parameters where a search starts, and the planes of their sections."""
+        steps = [
+            a + (b - a) * step / 4.0
+            for a, b in itertools.pairwise(self.knots)
+            for step in range(4)
+        ] + [self.knots[-1]]
+        return steps, [self._plane(step) for step in steps]
+
     def _feet(self, point: Point3) -> list[float]:
         """The parameters of the sections whose plane has the point, and both ends."""
 
@@ -147,12 +152,8 @@ class _Sweep:
             place, across = self._plane(parameter)
             return _dot(_sub(point, place), across)
 
-        steps = [
-            a + (b - a) * step / 4.0
-            for a, b in itertools.pairwise(self.knots)
-            for step in range(4)
-        ] + [self.knots[-1]]
-        values = [height(step) for step in steps]
+        steps, planes = self._steps
+        values = [_dot(_sub(point, place), across) for place, across in planes]
         feet = [steps[0], steps[-1]]
         for a, b, fa, fb in zip(steps, steps[1:], values, values[1:]):
             if fa * fb > 0.0:
@@ -173,13 +174,29 @@ class _Sweep:
             feet.append(b)
         return feet
 
+    @functools.cached_property
+    def _known(self) -> dict[Point3, list[tuple[float, float]]]:
+        return {}
+
+    def _reaches(self, point: Point3) -> list[tuple[float, float]]:
+        """The feet of a point, each one after its distance.
+
+        Each triangle around a vertex asks for them, so they are kept.
+        """
+        found = self._known.get(point)
+        if found is None:
+            found = [(self._reach(point, foot), foot) for foot in self._feet(point)]
+            if len(self._known) >= FEET_KEPT:
+                self._known.clear()
+            self._known[point] = found
+        return found
+
     def distance(self, point: Sequence[float]) -> float:
         """Distance from a point to the fillet, between its two walls."""
-        point = (point[0], point[1], point[2])
-        return min(self._reach(point, foot) for foot in self._feet(point))
+        return min(reach for reach, _foot in self._reaches((point[0], point[1], point[2])))
 
     def _nearest(self, point: Point3) -> float:
-        return min(self._feet(point), key=lambda foot: self._reach(point, foot))
+        return min(self._reaches(point), key=lambda pair: pair[0])[1]
 
     def _spline(self, rows: Sequence[Sequence[Sequence[Jet]]]) -> dict[str, Any]:
         """The B-spline whose rows of poles follow some homogeneous jets."""
@@ -237,24 +254,15 @@ class Fillet(_Sweep):
 
     def _section(self, parameter: float) -> tuple[Point3, Point3, Point3, Point3]:
         """Both contact points and the centre, and the unit normal of their plane."""
-        known = self._sections.get(parameter)
-        if known is None:
-            if len(self._sections) >= _CACHE_SIZE:
-                self._sections.clear()
-            known = self._sections[parameter] = self._cut(parameter)
-        return known
-
-    def _cut(self, parameter: float) -> tuple[Point3, Point3, Point3, Point3]:
-        jets = self.at(parameter, range(9))
-        first, second, centre = (
-            tuple(jets[k + j][0] for k in range(3)) for j in (0, 3, 6)
-        )
+        values = self._values(parameter, 9)
+        first, second, centre = tuple(values[:3]), tuple(values[3:6]), tuple(values[6:])
         across = _cross(_sub(first, centre), _sub(second, centre))
         size = math.hypot(*across)
         if size <= _SHORT_ARC * self.radius**2:
             # The arc is almost one point.  The path of the centre has the same
             # direction.
-            across = _scaled([jet[1] for jet in jets[6:]], self._sense)
+            path = self.at(parameter, range(6, 9))
+            across = _scaled([jet[1] for jet in path], self._sense)
             size = math.hypot(*across) or 1.0
         return first, second, centre, _scaled(across, 1.0 / size)
 
@@ -419,14 +427,6 @@ class Ruled(_Sweep):
 
     def _line(self, parameter: float) -> tuple[Point3, Point3, Point3]:
         """Both ends of a line, and the direction of the sweep in its middle."""
-        known = self._sections.get(parameter)
-        if known is None:
-            if len(self._sections) >= _CACHE_SIZE:
-                self._sections.clear()
-            known = self._sections[parameter] = self._cut(parameter)
-        return known
-
-    def _cut(self, parameter: float) -> tuple[Point3, Point3, Point3]:
         jets = self._ends.at(parameter, range(6))
         start, end = (tuple(jets[k + j][0] for k in range(3)) for j in (0, 3))
         return start, end, tuple(jets[k][1] + jets[k + 3][1] for k in range(3))

@@ -40,6 +40,8 @@ _MAX_WRAPPERS = 4
 #: A span that turns more gets a knot in its middle; the curve is the same.
 _MAX_TURN = math.radians(30.0)
 _LEAST_SPAN = 2.0**-16
+#: Feet kept for each surface before the store starts again from empty.
+FEET_KEPT = 20_000
 
 
 def _dot(a: Sequence[float], b: Sequence[float]) -> float:
@@ -80,6 +82,12 @@ class Profile:
             for _ in range(count)
         )
 
+    @functools.cached_property
+    def _lifted(self) -> list[tuple[float, float, float, float]]:
+        """The poles times their weights, and the weights."""
+        weights = self.weights or (1.0,) * len(self.poles)
+        return [(x * w, y * w, z * w, w) for (x, y, z), w in zip(self.poles, weights)]
+
     def at(self, parameter: float) -> tuple[Point3, Point3]:
         """The point and the first derivative."""
         full, degree = self._full, self.degree
@@ -87,27 +95,34 @@ class Profile:
             max(bisect.bisect_right(full, parameter) - 1, degree),
             len(full) - degree - 2,
         )
-        weights = self.weights or (1.0,) * len(self.poles)
-        work = [
-            [*(c * weights[i] for c in self.poles[i]), weights[i]]
-            for i in range(span - degree, span + 1)
-        ]
-        slope = [0.0] * 4
+        # De Boor, with the four sums written out: a search for a foot asks for
+        # tens of points, and each vertex of a face asks for a foot.
+        work = self._lifted[span - degree : span + 1]
+        sx = sy = sz = sw = 0.0
         for level in range(1, degree + 1):
+            bx, by, bz, bw = work[degree]
             if level == degree:
                 width = full[span + 1] - full[span]
-                slope = [degree * (b - a) / width for a, b in zip(work[-2], work[-1])]
+                ax, ay, az, aw = work[degree - 1]
+                sx = degree * (bx - ax) / width
+                sy = degree * (by - ay) / width
+                sz = degree * (bz - az) / width
+                sw = degree * (bw - aw) / width
             for index in range(degree, level - 1, -1):
                 low = full[index + span - degree]
-                high = full[index + 1 + span - level]
-                share = (parameter - low) / (high - low)
-                work[index] = [
-                    (1.0 - share) * a + share * b
-                    for a, b in zip(work[index - 1], work[index])
-                ]
-        x, y, z, w = work[-1]
-        point = (x / w, y / w, z / w)
-        return point, tuple((slope[k] - point[k] * slope[3]) / w for k in range(3))
+                share = (parameter - low) / (full[index + 1 + span - level] - low)
+                rest = 1.0 - share
+                ax, ay, az, aw = work[index - 1]
+                work[index] = (
+                    rest * ax + share * bx,
+                    rest * ay + share * by,
+                    rest * az + share * bz,
+                    rest * aw + share * bw,
+                )
+                bx, by, bz, bw = ax, ay, az, aw
+        x, y, z, w = work[degree]
+        x, y, z = x / w, y / w, z / w
+        return (x, y, z), ((sx - x * sw) / w, (sy - y * sw) / w, (sz - z * sw) / w)
 
     def _with_knot(self, knot: float) -> Profile:
         """The same curve with one knot more (Boehm)."""
@@ -193,8 +208,24 @@ class Extrusion:
     def _flat(self, vector: Point3) -> Point3:
         return _along(vector, self.direction, -_dot(vector, self.direction))
 
+    @functools.cached_property
+    def _feet(self) -> dict[Point3, tuple[float, float, Point3]]:
+        return {}
+
     def _foot(self, point: Point3) -> tuple[float, float, Point3]:
-        """Distance across the direction, parameter and tangent of the nearest line."""
+        """Distance across the direction, parameter and tangent of the nearest line.
+
+        Each triangle around a vertex asks for it, so it is kept.
+        """
+        found = self._feet.get(point)
+        if found is None:
+            found = self._search(point)
+            if len(self._feet) >= FEET_KEPT:
+                self._feet.clear()
+            self._feet[point] = found
+        return found
+
+    def _search(self, point: Point3) -> tuple[float, float, Point3]:
         samples = self.profile.samples
         apart = [math.hypot(*self._flat(_sub(point, place))) for _, place in samples]
         order = sorted(range(len(samples)), key=apart.__getitem__)[:3]
@@ -205,10 +236,13 @@ class Extrusion:
             for _ in range(60):
                 middle = 0.5 * (low + high)
                 place, tangent = self.profile.at(middle)
+                done = middle == low or middle == high
                 if _dot(self._flat(_sub(point, place)), tangent) > 0.0:
                     low = middle
                 else:
                     high = middle
+                if done:  # no float is left between them, so no step moves them
+                    break
             for parameter in (low, high):
                 place, tangent = self.profile.at(parameter)
                 gap = math.hypot(*self._flat(_sub(point, place)))

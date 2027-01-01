@@ -247,8 +247,13 @@ def fit_unfitted_from_store(
     circles: Sequence[IndexedCircle],
     *,
     tol_mm: float,
+    known: dict[Any, Any] | None = None,
 ) -> tuple[dict[Any, FaceSurface | None], dict[str, int]]:
     """Fill unfitted groups from store-circle seeds; fitted groups are kept.
+
+    A caller that runs one part more than once gives the same ``known`` dict
+    each time, with the same ``circles`` and ``tol_mm``: what a group took, or
+    that it took nothing, is then worked out once for each set of seeds.
 
     Returns the new ``fitted`` mapping (a copy) and counters:
     ``unfitted`` groups seen, ``exact_pair`` and ``seeded_fit`` groups
@@ -264,7 +269,10 @@ def fit_unfitted_from_store(
     stats["unfitted"] = len(missing)
     if not missing or len(circles) < 2:
         return out, stats
-    cylinders, cones = infer_coaxial_pairs(circles, max_seeds=MAX_PAIRS)
+    known = {} if known is None else known
+    if "pairs" not in known:
+        known["pairs"] = infer_coaxial_pairs(circles, max_seeds=MAX_PAIRS)
+    cylinders, cones = known["pairs"]
     if not cylinders and not cones:
         return out, stats
     groups = list(groups)
@@ -277,28 +285,36 @@ def fit_unfitted_from_store(
         points = sf._unique_points(triangles)
         if len(points) < 3:
             continue
-        surface, axes = _exact_surface(points, triangles, cylinders, cones, tol_mm)
+        # The place of the corners too: a closed shell can have moved them.
+        face = (group.triangles, tuple(triangles))
+        if face not in known:
+            known[face] = _exact_surface(points, triangles, cylinders, cones, tol_mm)
+        surface, axes = known[face]
         if surface is not None:
             out[(group.face_id, group.component_id)] = surface
             stats["exact_pair"] += 1
             continue
         seeds = list(sf._neighbor_axes(adjacency.get(index, set()), side)) + axes
-        surface = sf.fit_cylinder_group(
-            vertices,
-            group,
-            neighbor_axes=seeds,
-            circles=circle_records,
-            tol_mm=tol_mm,
-            expand_neighbor_crosses=False,
-        )
-        if surface is None:
-            surface = sf.fit_cone_group(
+        seeded = (*face, tuple(seeds))
+        if seeded not in known:
+            surface = sf.fit_cylinder_group(
                 vertices,
                 group,
                 neighbor_axes=seeds,
+                circles=circle_records,
                 tol_mm=tol_mm,
                 expand_neighbor_crosses=False,
             )
+            if surface is None:
+                surface = sf.fit_cone_group(
+                    vertices,
+                    group,
+                    neighbor_axes=seeds,
+                    tol_mm=tol_mm,
+                    expand_neighbor_crosses=False,
+                )
+            known[seeded] = surface
+        surface = known[seeded]
         if surface is not None:
             out[(group.face_id, group.component_id)] = surface
             stats["seeded_fit"] += 1

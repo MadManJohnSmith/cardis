@@ -6,7 +6,8 @@ sources:
 ---
 # dyn-964: faster exact emitter, same bytes (2027-01-01)
 
-Issue #872.
+Issue #872. Numbered dyn-959 on its branch; renumbered in wave claude-aw because
+dyn-959 was already the Rule 3 face-order note.
 
 ## Question
 
