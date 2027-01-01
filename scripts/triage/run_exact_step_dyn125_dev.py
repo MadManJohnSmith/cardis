@@ -50,7 +50,7 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # with the closed shells of the mesh only; loose open sheets are counted in the
 # row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
 # and the emitter are unchanged.
-# Re-pinned for PR #1429 + negative retry caching (per #837):
+# Re-pinned for negative retry caching (per #837):
 # exact_step_emitter.py extends fit_cache to record unchanged Pass 1 groups
 # that failed the analytic ladder (None or decoded B-spline hits) so retry
 # passes skip redundant analytic fits when triangles and neighbor axes are
