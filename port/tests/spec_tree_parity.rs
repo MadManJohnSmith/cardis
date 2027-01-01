@@ -8,11 +8,12 @@
 //! `tests/test_spec_tree_parity_fixtures.py`), so both sides decode the
 //! SAME committed synthetic fixtures:
 //!
-//! - [`rust_decoder_matches_the_python_golden`] always runs (CI has no
-//!   Python): Rust output == the committed Python expectations;
+//! - [`rust_decoder_matches_the_python_golden`] always runs: Rust output ==
+//!   the committed Python expectations;
 //! - [`live_python_decoder_agrees`] runs both decoders in one comparison
 //!   when a Python carrying `catpart` is reachable (`CATPART_PYTHON`, then
-//!   the repo's `.venv`, then `python3`), and skips otherwise;
+//!   the repo's `.venv`, then `python3`), panicking if
+//!   `SPEC_TREE_PARITY_REQUIRE=1` is set and skipping otherwise;
 //! - [`two_hundred_deterministic_truncations_fail_closed`] is the
 //!   fuzz-style sweep: 200 seeded pseudo-random truncations, no panic and
 //!   only schema-valid, ordered, in-bounds items.
@@ -215,9 +216,18 @@ fn run_python_decoder(python: &Path, request: &[String]) -> Vec<serde_json::Valu
     serde_json::from_slice(&output.stdout).expect("the Python decoder emits JSON")
 }
 
+fn require_live_parity() -> bool {
+    std::env::var("SPEC_TREE_PARITY_REQUIRE").as_deref() == Ok("1")
+}
+
 #[test]
 fn live_python_decoder_agrees() {
     let Some(python) = python_with_catpart() else {
+        if require_live_parity() {
+            panic!(
+                "SPEC_TREE_PARITY_REQUIRE=1 but no Python interpreter with catpart is reachable"
+            );
+        }
         eprintln!("skipping: no Python interpreter with catpart is reachable");
         return;
     };
