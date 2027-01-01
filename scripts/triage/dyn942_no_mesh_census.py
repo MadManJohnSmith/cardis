@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dyn-940: what the Dev parts that end in ``export-failed`` still hold.
+"""dyn-942: what the Dev parts that end in ``export-failed`` still hold.
 
 Population: the parts of issue #881 (the committed 2026-12-19 CSV) and the
 parts in :data:`ALSO`, which fail the same way and were not in that list.
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs" / "evidence" / "data"
 MANIFEST = ROOT / "manifests" / "corpus-manifest.csv"
 ISSUE_LIST = DATA / "dyn-881-n480-export-failed-l2-exact-side.csv"
-OUT = DATA / "dyn-940-no-mesh-census.csv"
+OUT = DATA / "dyn-942-no-mesh-census.csv"
 ALSO = (
     "01bd888df54c",
     "05fe6c233d50",
@@ -223,7 +223,7 @@ def check() -> int:
             problems.append(f"{sha12}: a failed part holds a solid or a curved surface")
     for problem in problems:
         print(f"FAIL {problem}")
-    print(f"dyn940_no_mesh_census: {len(rows)} rows, {len(problems)} problems")
+    print(f"dyn942_no_mesh_census: {len(rows)} rows, {len(problems)} problems")
     return 1 if problems else 0
 
 

@@ -1,8 +1,8 @@
 ---
 sources:
-  - docs/evidence/data/dyn-940-no-mesh-census.csv
+  - docs/evidence/data/dyn-942-no-mesh-census.csv
 ---
-# dyn-940: the parts that still end in `export-failed` hold no solid to write (2026-12-31)
+# dyn-942: the parts that still end in `export-failed` hold no solid to write (2026-12-31)
 
 Issue [#881](https://github.com/MadManJohnSmith/cardis/issues/881). It follows
 [the 2026-12-19 note](2026-12-19-dyn-881-n480-export-failed-l2-exact-side.md),
@@ -16,7 +16,7 @@ Can a change in `src/catpart/brep` or `src/catpart/geometry` take a part out of
 
 ## Method
 
-`scripts/triage/dyn940_no_mesh_census.py build --root DIR` reads the 29 Dev
+`scripts/triage/dyn942_no_mesh_census.py build --root DIR` reads the 29 Dev
 parts of the issue and 8 more Dev parts that fail the same way. It asks the
 exporter for a mesh. For a part with none it reads the E5 records, the
 length-framed records and the stored surfaces, and counts the solid bodies and
