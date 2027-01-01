@@ -76,8 +76,7 @@ def test_shift_limit_stays_the_pre_registered_contract() -> None:
     # The pilot measured 2.2-4.2 float32 ULPs at large coordinates, but a
     # scale-aware allowance was A/B-tested and changed zero part
     # outcomes; the acceptance policy keeps fit-consistent seeds instead.
-    assert _corner_shift_limit((10_000.0, 0.0, 0.0)) == CORNER_REFIT_TOLERANCE_MM
-    assert _corner_shift_limit((0.0, 0.0, 0.0)) == CORNER_REFIT_TOLERANCE_MM
+    assert _corner_shift_limit() == CORNER_REFIT_TOLERANCE_MM
 
 
 def test_large_coordinate_slide_keeps_a_fit_consistent_seed() -> None:
@@ -96,7 +95,7 @@ def test_large_coordinate_slide_keeps_a_fit_consistent_seed() -> None:
         rank=3,
     )
     point, refusal, action = _accept_corner_refit(
-        solved, seed, _corner_shift_limit(seed), 2e-6
+        solved, seed, _corner_shift_limit(), 2e-6
     )
     assert refusal is None
     assert action == "seed"
@@ -113,7 +112,7 @@ def test_large_coordinate_seed_outside_fit_still_refuses() -> None:
         rank=3,
     )
     _point, refusal, action = _accept_corner_refit(
-        solved, seed, _corner_shift_limit(seed), 2e-6
+        solved, seed, _corner_shift_limit(), 2e-6
     )
     assert refusal == "corner-refit-shift-exceeded"
     assert action == "refused"
@@ -140,14 +139,14 @@ def test_rank_deficient_duplicate_plane_corner_is_stable() -> None:
         _cylinder((0.0, 5.0, 0.0), (0.0, 0.0, 1.0), 5.0),
     ]
     seed = (0.0, 0.0, 0.0)
-    solved = _solve_corner(surfaces, seed, 0)
+    solved = _solve_corner(surfaces, seed)
     assert solved.failure is None
     assert solved.rank == 2
     assert solved.shift_mm <= 1e-12
     point, refusal, action = _accept_corner_refit(
         solved,
         seed,
-        _corner_shift_limit(seed),
+        _corner_shift_limit(),
         1e-8,
     )
     assert refusal is None
@@ -174,7 +173,7 @@ def test_float32_residual_floor_covers_sub_ulp_fit_error() -> None:
         rank=3,
     )
     point, refusal, action = _accept_corner_refit(
-        solved, seed, _corner_shift_limit(seed), limit
+        solved, seed, _corner_shift_limit(), limit
     )
     assert refusal is None
     assert action == "candidate"
@@ -188,7 +187,7 @@ def test_float32_residual_floor_covers_sub_ulp_fit_error() -> None:
         rank=3,
     )
     _point, refusal, action = _accept_corner_refit(
-        outside, seed, _corner_shift_limit(seed), limit
+        outside, seed, _corner_shift_limit(), limit
     )
     assert refusal == "corner-refit-residual-exceeded"
     assert action == "refused"
@@ -210,12 +209,12 @@ def test_tangent_fit_slide_falls_back_to_the_decoded_seed() -> None:
         ),
     ]
     seed = (0.0, 0.0, 0.0)
-    solved = _solve_corner(surfaces, seed, 0)
+    solved = _solve_corner(surfaces, seed)
     assert solved.seed_residual_mm == pytest.approx(1e-5, abs=1e-10)
     point, refusal, action = _accept_corner_refit(
         solved,
         seed,
-        _corner_shift_limit(seed),
+        _corner_shift_limit(),
         2e-5,
     )
     assert refusal is None
@@ -318,7 +317,7 @@ def test_a_seed_on_its_own_fit_envelope_survives_re_evaluation_rounding(
         rank=2,
     )
     point, refusal, action = _accept_corner_refit(
-        solved, seed, _corner_shift_limit(seed), limit
+        solved, seed, _corner_shift_limit(), limit
     )
     assert refusal is None
     assert action == "seed"
@@ -342,11 +341,11 @@ def test_a_corner_goes_on_the_line_where_a_plane_touches_a_cylinder() -> None:
         _cylinder(center, (1.0, 0.0, 0.0), 254.0),
     ]
     seed = (1155.7, 254.0, 393.700012207)
-    limits = (_corner_shift_limit(seed), _corner_residual_limit(surfaces, seed))
+    limits = (_corner_shift_limit(), _corner_residual_limit(surfaces, seed))
 
-    usual = _solve_corner(surfaces, seed, 0)
+    usual = _solve_corner(surfaces, seed)
     assert usual.point[2] == pytest.approx(seed[2], abs=1e-9)
-    solved = _solve_tangent_corner(usual, surfaces, seed, 0, *limits)
+    solved = _solve_tangent_corner(usual, surfaces, seed, *limits)
     assert _distance(solved.point, (1155.7, 254.0, center[2])) < 1e-9
     assert _accept_corner_refit(solved, seed, *limits)[2] == "candidate"
 
@@ -367,8 +366,8 @@ def test_a_plane_that_does_not_touch_the_cylinder_keeps_the_usual_solve(
         _cylinder((0.0, 0.0, 0.0), axis, 254.0),
     ]
     seed = (0.0, height, 0.0)
-    usual = _solve_corner(surfaces, seed, 0)
-    assert _solve_tangent_corner(usual, surfaces, seed, 0, 2e-3, 1e-3) is usual
+    usual = _solve_corner(surfaces, seed)
+    assert _solve_tangent_corner(usual, surfaces, seed, 2e-3, 1e-3) is usual
 
 
 def test_a_tangent_corner_that_would_move_too_far_keeps_the_usual_solve() -> None:
@@ -378,9 +377,9 @@ def test_a_tangent_corner_that_would_move_too_far_keeps_the_usual_solve() -> Non
         _cylinder((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 254.0),
     ]
     seed = (0.0, 254.0, 2.0 * CORNER_REFIT_TOLERANCE_MM)
-    usual = _solve_corner(surfaces, seed, 0)
-    limit = _corner_shift_limit(seed)
-    assert _solve_tangent_corner(usual, surfaces, seed, 0, limit, 1e-3) is usual
+    usual = _solve_corner(surfaces, seed)
+    limit = _corner_shift_limit()
+    assert _solve_tangent_corner(usual, surfaces, seed, limit, 1e-3) is usual
 
 
 def test_the_shell_puts_its_tangent_corners_on_the_line_of_contact() -> None:
@@ -435,6 +434,6 @@ def test_a_corner_that_three_surfaces_fix_keeps_the_usual_solve() -> None:
         ),
     ]
     seed = (0.0, 5.0, 1.5e-3)
-    usual = _solve_corner(surfaces, seed, 0)
-    limits = (_corner_shift_limit(seed), _corner_residual_limit(surfaces, seed))
-    assert _solve_tangent_corner(usual, surfaces, seed, 0, *limits) is usual
+    usual = _solve_corner(surfaces, seed)
+    limits = (_corner_shift_limit(), _corner_residual_limit(surfaces, seed))
+    assert _solve_tangent_corner(usual, surfaces, seed, *limits) is usual
