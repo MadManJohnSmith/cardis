@@ -33,6 +33,8 @@ def test_only_full_width_reals_are_slots_and_carry_their_owners():
     (slot,) = _typed(_part())
     assert slot.name == "Part1 > Pad.1 > Height"
     assert slot.current_value == 15.0
+    assert (slot.stored_type, slot.is_set) == ("LENGTH", True)
+    assert slot.to_dict()["stored_type"] == "LENGTH"
     assert not [
         s for s in patch.list_editable_slots(_part()) if s.kind == patch.KIND_TYPED_REAL
     ]
