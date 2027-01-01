@@ -68,7 +68,7 @@ Key options:
 
 ### `cardis render`
 
-Render decoded geometry of `.CATPart`/`.CATProduct` files or directories to PNG images with the built-in software rasterizer (no display or GPU needed) and print a `render-summary-v1` JSON report to stdout. Classified failures exit `1` and print a JSON error line to stderr.
+Render the decoded geometry of `.CATPart` files, or of every `.CATPart` in a directory (`.CATProduct` assemblies found there are skipped), to PNG images with the built-in software rasterizer (no display or GPU needed) and print a `render-summary-v1` JSON report to stdout. Classified failures exit `1` and print a JSON error line to stderr.
 
 ```console
 $ cardis render model.CATPart -o preview.png
@@ -79,7 +79,9 @@ $ cardis render ./parts_dir --recursive --output-dir ./previews --jobs 4
 Key options:
 
 - `-o OUTPUT`, `--output OUTPUT` — Output PNG path for a single input file (default: the input path with a `.png` suffix).
-- `--output-dir DIR`, `--out-dir DIR`, `-r`, `-j JOBS` — Batch output directory, recursive scan and parallel workers.
+- `--output-dir DIR`, `--out-dir DIR` — Batch output directory.
+- `-r`, `--recursive` — Also scan subdirectories.
+- `-j N`, `--jobs N` — Parallel worker processes (default: `1`).
 - `--resolution WxH` — Image size (default: `1280x720`, maximum `4096x4096`).
 - `--view {iso,front,back,top,bottom,left,right}` — Camera preset (default: `iso`).
 - `--camera-direction X,Y,Z`, `--up X,Y,Z` — Custom camera vectors that override the preset.

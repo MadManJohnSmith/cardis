@@ -1044,7 +1044,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
         "-r",
         "--recursive",
         action="store_true",
-        help="recursively search directories for .CATPart/.CATProduct files",
+        help="recursively search directories for .CATPart files",
     )
     parser.add_argument(
         "-j",

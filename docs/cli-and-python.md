@@ -89,9 +89,7 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
 
 ### `cardis render`
 
-Render decoded geometry of `.CATPart`/`.CATProduct` files or directories to PNG
-images with the built-in software rasterizer and print a `render-summary-v1`
-JSON report to `stdout`.
+Render the decoded geometry of `.CATPart` files, or of every `.CATPart` in a directory (`.CATProduct` assemblies found there are skipped), to PNG images with the built-in software rasterizer (no display or GPU needed) and print a `render-summary-v1` JSON report to stdout.
 
 ```console
 $ cardis render model.CATPart -o preview.png

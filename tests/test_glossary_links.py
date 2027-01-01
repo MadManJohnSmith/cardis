@@ -12,6 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+#: Inline links, reference definitions and HTML anchors that target a file URI.
+_LOCAL_URI_LINK_RE = re.compile(r"""(\]\(\s*<?|(?m:^\s*\[[^\]]+\]:\s*<?)|href=["'])file://""")
 EXTERNAL_PREFIXES = ("http://", "https://", "mailto:", "#")
 
 
@@ -78,6 +80,6 @@ def test_no_doc_links_to_a_local_home_directory() -> None:
     local = [
         str(doc.relative_to(ROOT))
         for doc in sorted((ROOT / "docs").rglob("*.md"))
-        if "](file:///" in doc.read_text(encoding="utf-8")
+        if _LOCAL_URI_LINK_RE.search(doc.read_text(encoding="utf-8"))
     ]
     assert not local, "links to one machine's files: " + ", ".join(local)
