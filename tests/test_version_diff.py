@@ -24,6 +24,7 @@ from catpart.schema import load_schema
 from catpart.schema.validate import validate
 import fixtures_gen
 from fixtures_gen import build_catpart, build_fixture
+from test_typed_values import INT, MAGNITUDE, TEXT, TRUTH, Stream, integer, real
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECKER = REPO_ROOT / "scripts" / "triage" / "check_version_diff_csvs.py"
@@ -424,3 +425,73 @@ def test_checker_rejects_summary_drift(tmp_path):
     with summary.open("w", newline="") as fh:
         csv.writer(fh).writerows(rows)
     assert checker.main(["--dir", str(tmp_path)]) == 1
+
+
+def typed_part(depth, count, active, body, extra=False) -> bytes:
+    s = Stream()
+    s.add("Part1", "MechanicalPart")
+    s.add("Pad", "Pad", number=1, owner=1)
+    s.literal("Depth", "LENGTH", MAGNITUDE, real(depth), owner=2)
+    s.literal("Nb", "Integer", INT, integer(count), owner=2)
+    s.add(
+        "Formula",
+        number=1,
+        owner=1,
+        attributes=s.attribute("body", TEXT, s.text(body))
+        + s.attribute("param", TEXT, s.text("#1_ : Length"))
+        + s.attribute("Active", TRUTH, integer(active)),
+    )
+    if extra:
+        s.literal("Label", "String", TEXT, s.text("new"), owner=2)
+    return s.build()
+
+
+def test_typed_values_are_named_by_their_owner() -> None:
+    old = typed_part(20.0, 3, 1, "#1_ * 2")
+    new = typed_part(25.0, 4, 0, "#1_ * 3", extra=True)
+    diff = diff_versions(old, new, mesh=False)
+    typed = diff["typed_values"]
+    assert typed["status"] == "ok"
+    changed = {(e["path"], e["name"]): (e["old"], e["new"]) for e in typed["changed"]}
+    assert changed == {
+        ("Part1 > Pad.1", "Depth"): (20.0, 25.0),
+        ("Part1 > Pad.1", "Nb"): (3, 4),
+        ("Part1 > Formula.1", "body"): ("#1_ * 2", "#1_ * 3"),
+        ("Part1 > Formula.1", "Active"): (True, False),
+    }
+    assert [(e["name"], e["value"]) for e in typed["added"]] == [("Label", "new")]
+    assert typed["totals"] == {"added": 1, "removed": 0, "changed": 4}
+    assert "Part1 > Pad.1 > Depth 20 -> 25" in summarize(diff)
+
+
+def test_typed_values_need_framed_streams_on_both_sides() -> None:
+    new = typed_part(20.0, 3, 1, "x")
+    for old in (b"", b"OSMX" + bytes(40)):
+        typed = diff_versions(old, new, mesh=False)["typed_values"]
+        assert typed["status"] == "negative"
+        assert typed["totals"] == {"added": 0, "removed": 0, "changed": 0}
+
+
+def test_typed_values_equal_files_and_last_bits_are_not_changes() -> None:
+    old = typed_part(20.0, 3, 1, "x")
+    for new in (old, typed_part(20.0 + 1e-12, 3, 1, "x")):
+        assert not any(diff_versions(old, new, mesh=False)["typed_values"]["totals"].values())
+
+
+def test_typed_value_lists_are_capped_and_large_groups_stay_bounded(monkeypatch) -> None:
+    from catpart.diff import version_diff
+
+    monkeypatch.setattr(version_diff, "MAX_TYPED_ENTRIES", 5)
+    monkeypatch.setattr(version_diff, "MAX_MATCHER_CELLS", 100)
+
+    def many(shift):
+        s = Stream()
+        s.add("Part1")
+        for index in range(60):
+            s.literal("Nb", "Integer", INT, integer(index + shift), owner=1)
+        return s.build()
+
+    typed = diff_versions(many(0), many(100), mesh=False)["typed_values"]
+    assert typed["totals"]["changed"] == 60
+    assert len(typed["changed"]) == 5
+    assert typed["truncated"]

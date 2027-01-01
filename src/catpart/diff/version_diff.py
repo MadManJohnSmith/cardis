@@ -28,6 +28,12 @@ with the confidence of the dictionary entry it relies on
   millimetres (``inference`` -- ``unit_system`` is a documented
   negative: the unit is carried by the name, coordinates are only
   *plausibly* mm).
+- **typed values** -- the integer, string, truth, enumeration, magnitude
+  and formula text values of the framed object streams
+  (``scan_typed_values``, docs/format/parametric-records.md section 7),
+  each named by the objects that own it (``Pad.1 > Limit.1``).  Reported
+  only when both sides carry such streams.  They do not count towards
+  ``explained_bytes``.
 - **constraints** -- on products, the constraint-prefixed pool names
   (``assembly_constraints``, candidate).  On parts the dictionary records
   ``constraints`` as a negative: nothing is decoded, so the section stays
@@ -89,6 +95,7 @@ from catpart.parametric.spec_tree import (
     KIND_PARAMETER,
     scan_spec_tree,
 )
+from catpart.parametric.typed_values import TypedValues, scan_typed_values
 from catpart.schema import load_schema
 from catpart.schema.validate import validate
 from catpart.version import UNKNOWN, detect_version
@@ -127,6 +134,11 @@ VALUE_REL_TOL = 1e-9
 VIEW_NAMES = ("viewAngle", "focus", "zoom")
 #: A bounding-box corner that moves less than this (mm) did not move.
 BBOX_MOVE_TOL = 1e-6
+#: Cap on each listed typed-value list (the totals stay exact).
+MAX_TYPED_ENTRIES = 500
+#: Longest string and list written into a typed-value entry.
+MAX_TYPED_TEXT = 2000
+MAX_TYPED_ITEMS = 100
 #: Cap on the per-face-group changed sample (the count stays exact).
 FACE_GROUP_SAMPLE = 16
 
@@ -271,6 +283,7 @@ class _Side:
     constraints: tuple[str, ...]
     mesh: _MeshMeasure | None
     mesh_error: str | None
+    typed: TypedValues | None = None
 
 
 def _mesh_measure(data: bytes) -> _MeshMeasure:
@@ -344,6 +357,7 @@ def _scan_side(data: bytes, *, mesh: bool) -> _Side:
             constraints=(),
             mesh=None,
             mesh_error=None,
+            typed=_scan_typed(data),
         )
     try:
         records = parse_container_table(data)
@@ -396,7 +410,17 @@ def _scan_side(data: bytes, *, mesh: bool) -> _Side:
         constraints=constraints,
         mesh=measured,
         mesh_error=mesh_error,
+        typed=_scan_typed(data),
     )
+
+
+def _scan_typed(data: bytes) -> TypedValues | None:
+    try:
+        return scan_typed_values(data, owners=True)
+    except (TimeoutError, MemoryError):
+        raise
+    except Exception:  # a decoder failure is data
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -640,6 +664,127 @@ def _diff_parameters(side_a: _Side, side_b: _Side, spans: _SpanCollector) -> dic
         "added": added,
         "removed": removed,
         "changed": changed,
+    }
+
+
+def _typed_groups(values) -> dict[tuple, list]:
+    """Values by what they are: owner path, name, source, kind, stored type."""
+    groups: dict[tuple, list] = collections.defaultdict(list)
+    for value in values:
+        resolved = value.owners is not None
+        path = " > ".join(o.label for o in reversed(value.owners or ()))
+        key = (path, value.name, value.source, value.kind, value.type_name or "", resolved)
+        groups[key].append(value)
+    return groups
+
+
+def _typed_keys(values_a, values_b) -> tuple[list, list]:
+    """One hashable token per value; floats within tolerance share a token."""
+    floats = sorted(
+        v.value for v in (*values_a, *values_b)
+        if isinstance(v.value, float) and math.isfinite(v.value)
+    )
+    classes: dict[float, float] = {}
+    first: float | None = None
+    for number in floats:
+        if first is None or not math.isclose(number, first, rel_tol=VALUE_REL_TOL):
+            first = number
+        classes[number] = first
+
+    def token(v):
+        if isinstance(v.value, float):
+            return (classes.get(v.value, repr(v.value)), v.is_set)
+        return (v.value, v.is_set)
+
+    return [token(v) for v in values_a], [token(v) for v in values_b]
+
+
+def _align_typed(values_a, values_b):
+    """Pairs ``(old, new)`` of one group; ``None`` marks an addition or removal.
+
+    The equal ends are trimmed first.  A middle too large for the matcher is
+    paired in order, so no group costs more than :data:`MAX_MATCHER_CELLS`.
+    """
+    keys_a, keys_b = _typed_keys(values_a, values_b)
+    lo = 0
+    while lo < min(len(keys_a), len(keys_b)) and keys_a[lo] == keys_b[lo]:
+        lo += 1
+    hi_a, hi_b = len(keys_a), len(keys_b)
+    while hi_a > lo and hi_b > lo and keys_a[hi_a - 1] == keys_b[hi_b - 1]:
+        hi_a, hi_b = hi_a - 1, hi_b - 1
+    if (hi_a - lo) * (hi_b - lo) > MAX_MATCHER_CELLS:
+        opcodes = [("replace", 0, hi_a - lo, 0, hi_b - lo)]
+    else:
+        opcodes = difflib.SequenceMatcher(
+            None, keys_a[lo:hi_a], keys_b[lo:hi_b], autojunk=False
+        ).get_opcodes()
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag == "equal":
+            continue
+        olds = values_a[lo + i1 : lo + i2]
+        news = values_b[lo + j1 : lo + j2]
+        paired = min(len(olds), len(news))
+        for offset in range(paired):
+            if keys_a[lo + i1 + offset] != keys_b[lo + j1 + offset]:
+                yield olds[offset], news[offset]
+        for old in olds[paired:]:
+            yield old, None
+        for new in news[paired:]:
+            yield None, new
+
+
+def _typed_json(value):
+    if isinstance(value, str):
+        return value[:MAX_TYPED_TEXT]
+    if isinstance(value, tuple):
+        return [_typed_json(item) for item in value[:MAX_TYPED_ITEMS]]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def _diff_typed_values(side_a: _Side, side_b: _Side) -> dict:
+    lists: dict[str, list] = {"added": [], "removed": [], "changed": []}
+    totals = dict.fromkeys(lists, 0)
+    a, b = side_a.typed, side_b.typed
+    decoded = a is not None and b is not None and a.streams > 0 and b.streams > 0
+    if decoded:
+        groups_a = _typed_groups(a.values)
+        groups_b = _typed_groups(b.values)
+        # Literals first: they are the stored parameters and constraints, and
+        # the cap must not drop them behind the objects' own bookkeeping.
+        keys = sorted(set(groups_a) | set(groups_b), key=lambda k: (k[2] != "literal", k))
+        for key in keys:
+            path, name, source, kind, type_name, resolved = key
+            for old, new in _align_typed(groups_a.get(key, []), groups_b.get(key, [])):
+                label = "added" if old is None else "removed" if new is None else "changed"
+                totals[label] += 1
+                if len(lists[label]) >= MAX_TYPED_ENTRIES:
+                    continue
+                entry = {
+                    "path": path[:MAX_TYPED_TEXT] if resolved else None,
+                    "name": name[:MAX_TYPED_TEXT],
+                    "source": source,
+                    "kind": kind,
+                    "type_name": type_name[:MAX_TYPED_TEXT] or None,
+                    "confidence": CONFIDENCE_CANDIDATE,
+                }
+                if label == "changed":
+                    entry.update(
+                        old=_typed_json(old.value),
+                        new=_typed_json(new.value),
+                        old_set=old.is_set,
+                        new_set=new.is_set,
+                    )
+                else:
+                    one = new if old is None else old
+                    entry.update(value=_typed_json(one.value), set=one.is_set)
+                lists[label].append(entry)
+    return {
+        "status": "ok" if decoded else "negative",
+        **lists,
+        "totals": totals,
+        "truncated": any(totals[key] > len(lists[key]) for key in lists),
     }
 
 
@@ -1076,6 +1221,7 @@ def _limits(side_a: _Side, side_b: _Side, *, mesh: bool) -> list[str]:
     limits = [
         "parameters: the value slot is confirmed, the parameter record layout is candidate",
         f"parameters: values closer than {VALUE_REL_TOL:g} (relative) count as equal; a save moves the last bits",
+        "typed values: framed object streams only, candidate; units are not stated and the bytes do not count as explained",
         "units: no unit is stored; degree/millimetre are name-suffix readings, not decoded fields",
         "constraints on parts: dictionary entry 'constraints' is a documented negative",
         "geometry: the mesh is the stored tessellation, not the B-Rep; volume is guarded and withheld (null) on open, non-manifold, unoriented, zero-volume, or ambiguous shells",
@@ -1087,7 +1233,7 @@ def _limits(side_a: _Side, side_b: _Side, *, mesh: bool) -> list[str]:
         limits.append("product instances/constraints: decoded only when both sides are CATProducts")
     if side_a.kind == KIND_NOT_A_CATPART or side_b.kind == KIND_NOT_A_CATPART:
         limits.append(
-            "not a CATIA V5 container: only the total spec-tree scan ran; "
+            "not a CATIA V5 container: only the total spec-tree and typed-value scans ran; "
             "product and geometry decoders did not"
         )
     return limits
@@ -1107,6 +1253,7 @@ def diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff:
     spans = _SpanCollector()
     features = _diff_features(side_a, side_b, spans)
     parameters = _diff_parameters(side_a, side_b, spans)
+    typed_values = _diff_typed_values(side_a, side_b)
     constraints = _diff_constraints(side_a, side_b, spans)
     instances = _diff_instances(side_a, side_b, spans)
     geometry = _diff_geometry(side_a, side_b, mesh=mesh)
@@ -1125,6 +1272,7 @@ def diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff:
         },
         "features": features,
         "parameters": parameters,
+        "typed_values": typed_values,
         "constraints": constraints,
         "product_instances": instances,
         "geometry": geometry,
@@ -1154,6 +1302,18 @@ def _fmt(value: float) -> str:
 def _short_types(entries: list[dict], key: str = "type") -> str:
     counts = collections.Counter(entry[key] for entry in entries)
     return ", ".join(f"{name} {count}" for name, count in sorted(counts.items()))
+
+
+def _typed_label(entry: dict) -> str:
+    return " > ".join(part for part in (entry["path"], entry["name"]) if part)
+
+
+def _typed_text(value) -> str:
+    if isinstance(value, float):
+        return _fmt(value)
+    if isinstance(value, str):
+        return json.dumps(value if len(value) <= 60 else value[:57] + "...", ensure_ascii=False)
+    return json.dumps(value)
 
 
 def summarize(diff) -> str:
@@ -1210,6 +1370,26 @@ def summarize(diff) -> str:
         if parameters["removed"]:
             pieces.append(f"{len(parameters['removed'])} removed")
         sentences.append("Parameters: " + ", ".join(pieces) + ".")
+    typed = document.get("typed_values")
+    if typed and any(typed["totals"].values()):
+        totals = typed["totals"]
+        pieces = []
+        if totals["changed"]:
+            named = ", ".join(
+                f"{_typed_label(entry)} {_typed_text(entry['old'])} -> {_typed_text(entry['new'])}"
+                for entry in typed["changed"][:6]
+            )
+            more = totals["changed"] - min(6, len(typed["changed"]))
+            pieces.append(
+                f"{totals['changed']} changed ({named}"
+                + (f", +{more} more" if more > 0 else "")
+                + ")"
+            )
+        if totals["added"]:
+            pieces.append(f"{totals['added']} added")
+        if totals["removed"]:
+            pieces.append(f"{totals['removed']} removed")
+        sentences.append("Typed values: " + ", ".join(pieces) + ".")
     view = {
         key: sum(1 for entry in document["parameters"][key] if entry.get("saved_view"))
         for key in ("changed", "added", "removed")

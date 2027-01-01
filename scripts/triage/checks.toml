@@ -4145,6 +4145,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/typed_diff_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/typed_parameter_census.py"
 args = ["--check"]
 corpus_free = true
