@@ -77,7 +77,7 @@ def export_all(outdir: Path) -> dict[str, dict]:
             code = main_export([str(path), "-o", str(ply_path)])
         results[stem] = {
             "code": code,
-            "stdout": out.getvalue(),
+            "stdout": out.getvalue().replace(json.dumps(str(outdir))[1:-1], "<outdir>"),
             "stderr": err.getvalue(),
             "ply": ply_path.read_bytes() if ply_path.exists() else None,
         }
