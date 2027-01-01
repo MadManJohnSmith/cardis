@@ -16,6 +16,7 @@ surfaces.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import sys
 from pathlib import Path
@@ -42,6 +43,8 @@ ese = _load("exact_step_emitter", EMITTER_SCRIPT)
 esv = _load("exact_step_validate", VALIDATOR_SCRIPT)
 
 from catpart.brep.exact_types import FaceGroup  # noqa: E402
+from catpart.geometry import composite  # noqa: E402
+from catpart.geometry.errors import ExportError  # noqa: E402
 
 Point = tuple[float, float, float]
 Triangle = tuple[int, int, int]
@@ -719,3 +722,19 @@ def test_emit_stored_solid_fallback_and_ab_toggle(tmp_path: Path, monkeypatch) -
     assert fb_vertices == vertices
     assert fb_triangles == triangles
 
+
+
+def test_both_emitters_take_whole_curve_loops(tmp_path: Path, monkeypatch) -> None:
+    """The B-rep mesh never has a partly welded face (65329ee154d0)."""
+    seen = []
+
+    def spy(_data):
+        seen.append(composite._WHOLE_CURVE_LOOPS.get())
+        raise ExportError("undecoded-variant", "spy")
+
+    monkeypatch.setattr(ese, "export_mesh_with_faces", spy)
+    for emit in (ese.emit_exact_step, ese.emit_stored_solid_fallback):
+        with contextlib.suppress(ExportError):
+            emit(_part_file(tmp_path))
+    assert seen == [True, True]
+    assert composite._WHOLE_CURVE_LOOPS.get() is False

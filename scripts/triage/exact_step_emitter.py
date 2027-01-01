@@ -94,6 +94,7 @@ from catpart.brep.stored_surfaces import (
 from catpart.brep.stored_topology import read_records
 from catpart.brep.wall_fit import refit_walls
 from catpart.brep.surface_fit import refine_face_groups
+from catpart.geometry.composite import whole_curve_loops
 from catpart.geometry.export import export_mesh_with_faces
 from catpart.geometry.surface import decode_exact_surfaces
 from catpart.stream_pieces import in_one_piece
@@ -1031,7 +1032,8 @@ def emit_exact_step(
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
         whole = in_one_piece(data)
-        summary, vertices, triangles, groups = export_mesh_with_faces(whole)
+        with whole_curve_loops():
+            summary, vertices, triangles, groups = export_mesh_with_faces(whole)
         no_surface_display = _has_warning(summary, "no-surface-display")
         if use_decoded_surfaces:
             try:
@@ -1320,7 +1322,8 @@ def emit_stored_solid_fallback(
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
         whole = in_one_piece(data)
-        _summary, vertices, triangles, groups = export_mesh_with_faces(whole)
+        with whole_curve_loops():
+            _summary, vertices, triangles, groups = export_mesh_with_faces(whole)
         framed = bytes(whole)
         try:
             store_records = read_records(whole)
