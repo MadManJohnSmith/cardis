@@ -1,9 +1,9 @@
 sha256,in_issue_881,outcome,catia_binary,store_body_bytes,store_records,store_solid_bodies,framed_records,framed_solid_bodies,framed_curved_surfaces,stored_curved_surfaces,rel_volume_err
 01bd888df54c2790ae436816a0e96b9982945d9df6da7742e3a9b109b1940859,0,empty-geometry-store,1,695,0,0,6318,0,0,0,
 05fe6c233d50ab5350f6bf84721f8070cb189f9c734d6e75ea3daa4251d80926,0,empty-geometry-store,1,3992,0,0,120,0,2,0,
-1d1dfa2ab283678edf439d3ed9da7ea30f17955dbb9ba981a5e3f0f424386f1e,1,validation_failed,1,,,,,,,,0.01151515992746047
+1d1dfa2ab283678edf439d3ed9da7ea30f17955dbb9ba981a5e3f0f424386f1e,1,exact_ok,1,,,,,,,,
 230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719,1,missing-geometry-store,0,,0,0,0,0,0,0,
-24173b9c1a4a575e727f24143bb453635f06b5f19b1e2373e21368b7d8d0a592,1,validation_failed,1,,,,,,,,0.0005686395341575287
+24173b9c1a4a575e727f24143bb453635f06b5f19b1e2373e21368b7d8d0a592,1,exact_ok,1,,,,,,,,
 3590d6f9f029e8f81d9fdf9cd4ea9790a36e4bedd54fd0137ed4c79af841b8b7,1,empty-geometry-store,1,648,0,0,413,0,0,0,
 3a6238219bc6f133f1a809bcd51ff02a6ba4b5d67b82031f4cea32b225b7e927,1,empty-geometry-store,1,1085,99,0,0,0,0,0,
 3b9452edecb4f777bc704d266a27c31fb999c3620e589f3c90442bdec1d3bd6d,0,empty-geometry-store,1,38327,0,0,6318,0,0,0,
@@ -12,7 +12,7 @@ sha256,in_issue_881,outcome,catia_binary,store_body_bytes,store_records,store_so
 521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737,1,missing-geometry-store,0,,0,0,0,0,0,0,
 540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,1,empty-geometry-store,1,2165,0,0,166,0,0,0,
 550e4e2673beabf7421e7cfc2cd477ecabb0d4bcbacfa15c22d1c399daed071f,0,empty-geometry-store,1,18270,0,0,1300,0,0,0,
-5983e0b638d3d185df0c4ebb7a723faec0488538c477c39ebd8ea7af3cb63580,1,validation_failed,1,,,,,,,,0.0012818566210459107
+5983e0b638d3d185df0c4ebb7a723faec0488538c477c39ebd8ea7af3cb63580,1,exact_ok,1,,,,,,,,
 67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,1,empty-geometry-store,1,1592,0,0,82,0,0,0,
 6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23,1,missing-geometry-store,0,,0,0,0,0,0,0,
 6f71ac5eba3f1258ee287a34d337b10e8e7d0260ede0c5ac9aac9dd1ea9d3f72,1,missing-geometry-store,1,,0,0,0,0,0,0,
@@ -22,8 +22,8 @@ sha256,in_issue_881,outcome,catia_binary,store_body_bytes,store_records,store_so
 9628d3293ba16a2dd07f723bf3a241eb08c975d4abedef8d041d2e49f54a4cd9,1,exact_ok,1,,,,,,,,
 b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,1,empty-geometry-store,1,2575,0,0,75,0,0,0,
 bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,1,missing-geometry-store,0,,0,0,0,0,0,0,
-c807a7adb0740c4e079945a906a5ff3d279fbfcc652bebafa4cf8038a06147ee,1,validation_failed,1,,,,,,,,0.0010856678109519944
-ca047ae9ad9eaa82f26c70748afee2bddb8912abf7d441f00a9c77fac4ababda,0,missing-geometry-store,1,,0,0,0,0,0,0,
+c807a7adb0740c4e079945a906a5ff3d279fbfcc652bebafa4cf8038a06147ee,1,exact_ok,1,,,,,,,,
+ca047ae9ad9eaa82f26c70748afee2bddb8912abf7d441f00a9c77fac4ababda,0,exact_ok,1,,,,,,,,
 cab3b6f2e49a5545e8783f1c1f9a4768a00c79678f7d4fc79bef733b22d091bb,0,missing-geometry-store,1,,0,0,0,0,0,0,
 cd4ffbd08ab834ee1b89af3c20f5e13818aced0b1ba8e109ad10306d4a97ac69,1,exact_ok,1,,,,,,,,
 d4115ad2bdebe6c0a27238a804b9a71d3a6457016bd6781ac13a53668e6896c2,1,empty-geometry-store,1,1226,99,0,0,0,0,0,
@@ -33,6 +33,6 @@ e0bacb7ff69e66acc24136256c52dcc185e4da3092ad2a052aac9aae0a3fe476,1,missing-geome
 e2e24efd2331a09cf6b34597303489bfee23839ed56c0013b331a693a2de9e80,0,missing-geometry-store,1,,0,0,0,0,0,0,
 e87d1693be7068f9e090aa8509b9a7632bbd1104d043f131e9944aaa74f7c6b4,1,empty-geometry-store,1,696,0,0,301,0,0,0,
 ed72c188c83a14dfe501a85258aa6a4d50b1f80cbb6566149265aee2ef1be67e,1,missing-geometry-store,1,,99,0,0,0,0,0,
-f826165a255c039634e15326da899d29bdac3e966b182dcf4f6eb71e93740417,1,validation_failed,1,,,,,,,,0.011456685379039624
-fb489a7efbfd1fac9b8ace35486a2894590479d9936290003ddfe5befd3cc90d,1,validation_failed,1,,,,,,,,0.01151515992746538
+f826165a255c039634e15326da899d29bdac3e966b182dcf4f6eb71e93740417,1,exact_ok,1,,,,,,,,
+fb489a7efbfd1fac9b8ace35486a2894590479d9936290003ddfe5befd3cc90d,1,exact_ok,1,,,,,,,,
 fe8985b04d27d4b333b5de4bec6296d3e79643e38804b8f2cc7860abf292d1df,1,exact_ok,1,,,,,,,,
