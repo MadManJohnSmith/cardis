@@ -69,7 +69,7 @@ cargo clippy --locked --all-targets -- -D warnings
 echo "check: cargo clippy -D warnings (port, wasm32-unknown-unknown all-targets)"
 cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
 echo "check: cargo test (port)"
-cargo test --locked
+SPEC_TREE_PARITY_REQUIRE=1 cargo test --locked
 # V4 (ticket #43, spec §7 step 6): the shipped-artifact steps mirror
 # ci.yml's port job — wasm-pack pinned 0.15.1 (recorded on the ticket
 # per §2.1). The build goes to a check dir OUTSIDE the committed pkg/
