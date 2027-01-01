@@ -29,6 +29,12 @@ from typing import Any
 
 from catpart.brep import surface_fit as sf
 from catpart.brep.exact_types import FaceGroup, FaceSurface
+from catpart.brep.spatial_index import (
+    DecodedSurfaceCache,
+    FitStageCache,
+    PartStageCache,
+    StoredSurfaceCache,
+)
 from catpart.brep.spline_geometry import surface_nearest, surface_normal
 from catpart.geometry import e5_planar, grid
 
@@ -387,12 +393,29 @@ def _same_between(
     return True
 
 
+def _cached_plane(
+    vertices: Sequence[Sequence[float]],
+    group: FaceGroup,
+    tol_mm: float,
+    fit_cache: FitStageCache | None,
+) -> FaceSurface | None:
+    if fit_cache is not None and id(group) in fit_cache.planes:
+        return fit_cache.planes[id(group)]
+    plane = sf.fit_plane_group(vertices, group, tol_mm=tol_mm)
+    if fit_cache is not None:
+        fit_cache.keep_group(group)
+        fit_cache.planes[id(group)] = plane
+    return plane
+
+
 def match_stored_surface(
     vertices: Sequence[Sequence[float]],
     group: FaceGroup,
     stored: Sequence[StoredSurface],
     *,
     tol_mm: float,
+    stored_cache: StoredSurfaceCache | None = None,
+    fit_cache: FitStageCache | None = None,
 ) -> FaceSurface | None:
     """The stored surface closest to every vertex of the group, within ``tol_mm``.
 
@@ -401,21 +424,31 @@ def match_stored_surface(
     surface, and there is no match when two stored quadrics or tori that pass
     the vertices are apart between them.
     """
+    group_key = (id(vertices), id(group))
+    if stored_cache is not None and group_key in stored_cache.match_cache:
+        return stored_cache.match_cache[group_key]
+
+    def _finish(result: FaceSurface | None) -> FaceSurface | None:
+        if stored_cache is not None:
+            stored_cache.keep_group(group)
+            stored_cache.match_cache[group_key] = result
+        return result
+
     triangles, _refs = sf._group_triangles(vertices, group)
     points = sf._unique_points(triangles)
-    if not points or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
-        return None
+    if not points or _cached_plane(vertices, group, tol_mm, fit_cache) is not None:
+        return _finish(None)
     best: tuple[float, FaceSurface] | None = None
     rival: StoredSurface | None = None
-    low = [min(point[k] for point in points) + tol_mm for k in range(3)]
-    high = [max(point[k] for point in points) - tol_mm for k in range(3)]
-    for surface in stored:
-        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":  # a sweep (#1216)
-            if best is not None:
-                break
-            start, end = surface.box
-            if any(start[k] > low[k] or end[k] < high[k] for k in range(3)):
-                continue
+    cache = (
+        stored_cache
+        if stored_cache is not None
+        else StoredSurfaceCache(stored, tol_mm)
+    )
+
+    def _test_surface(surface: Any) -> tuple[bool, bool]:
+        """Evaluate one candidate; returns ``(ambiguous, matched)``."""
+        nonlocal best, rival
         distances = []
         for point in points:
             distance = surface.distance(point)
@@ -423,19 +456,19 @@ def match_stored_surface(
                 break
             distances.append(distance)
         if len(distances) < len(points):
-            continue
+            return False, False
         if not _edges_follow(surface, triangles, tol_mm):
-            continue
+            return False, False
         if isinstance(surface, StoredSurface):
             if rival is not None and not _same_between(rival, surface, triangles, tol_mm):
-                return None
+                return True, False
             rival = surface
         if best is not None and max(distances) >= best[0]:
-            continue
+            return False, False
         if (cut := getattr(surface, "for_face", None)) is not None:  # #1253
             surface = cut(points)
             if surface is None:
-                continue
+                return False, False
         found = FaceSurface(
             entity=surface.entity,
             params=dict(surface.params),
@@ -446,19 +479,59 @@ def match_stored_surface(
             curve_confirmed=True,
         )
         best = (max(distances), found)
-    return None if best is None else best[1]
+        return False, True
+
+    for surface in cache.unbounded_before:
+        ambiguous, _ = _test_surface(surface)
+        if ambiguous:
+            return _finish(None)
+
+    if cache.first_bspline_index < len(cache.stored) and best is None:
+        bounded = cache.bounded_candidates(points)
+        if not cache.unbounded_after:
+            for _idx, surface in bounded:
+                if best is not None:
+                    break
+                ambiguous, _ = _test_surface(surface)
+                if ambiguous:
+                    return _finish(None)
+        else:
+            merged = sorted(
+                (*bounded, *cache.unbounded_after), key=lambda pair: pair[0]
+            )
+            last_idx = cache.first_bspline_index - 1
+            for idx, surface in merged:
+                if best is not None:
+                    if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS" or any(
+                        cache.stored[pos].entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+                        for pos in range(last_idx + 1, idx)
+                    ):
+                        break
+                last_idx = idx
+                ambiguous, _ = _test_surface(surface)
+                if ambiguous:
+                    return _finish(None)
+    return _finish(None if best is None else best[1])
 
 
 class _Patch:
     """The normals and the nearest points of a B-spline patch beside it."""
 
-    def __init__(self, params: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        params: dict[str, Any],
+        positions: dict[Any, tuple[float, float]] | None = None,
+    ) -> None:
         self._params = params
+        self._positions = positions
         self._normals: dict[Any, Point3 | None] = {}
 
     def normal(self, point: Any) -> Point3 | None:
         if point not in self._normals:
-            u, v, _on_patch, _distance = self.nearest(point)
+            if self._positions is not None and point in self._positions:
+                u, v = self._positions[point]
+            else:
+                u, v, _on_patch, _distance = self.nearest(point)
             self._normals[point] = surface_normal(self._params, u, v)
         return self._normals[point]
 
@@ -475,6 +548,9 @@ def _stored_patch(
     group: FaceGroup,
     decoded: Sequence[Any],
     tol_mm: float,
+    *,
+    match_cache: DecodedSurfaceCache | None = None,
+    fit_cache: FitStageCache | None = None,
 ) -> FaceSurface | None:
     """The stored B-spline patch of a face that is not flat, before any fit (#1238).
 
@@ -485,48 +561,88 @@ def _stored_patch(
     vertices: when they are apart between them, nothing says which one is right,
     and it raises :class:`TwoPatches`.
     """
-    if not decoded or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
+    if not decoded or _cached_plane(vertices, group, tol_mm, fit_cache) is not None:
         return None
     triangles, _refs = sf._group_triangles(vertices, group)
     points = sf._unique_points(triangles)
     if len(points) < 4:  # three points say nothing, as in the matcher
         return None
-    found: list[FaceSurface] = []
-    for one in decoded:
-        if one.bbox is None or not sf._bspline_bbox_hit(points, one.bbox, tol_mm):
-            continue
-        try:
-            view = sf._DecodedView(one)
-        except (AttributeError, IndexError):  # the matcher skips such a record too
+    cache = (
+        match_cache
+        if match_cache is not None
+        else DecodedSurfaceCache(decoded, tol_mm)
+    )
+    cache.keep_group(group)
+    group_key = (id(vertices), id(group))
+    slack = sf.BSPLINE_BBOX_SLACK * tol_mm
+    found: list[tuple[FaceSurface, _Patch]] = []
+    for one in cache.candidates(points, slack):
+        view = cache.get_view(one, sf._DecodedView)
+        if view is None:  # the matcher skips such a record too
             continue
         params = sf._bspline_params(one)
-        if any(params == other.params for other in found):
+        if any(params == other.params for other, _patch in found):
             continue
+        surface_id = id(one)
         # The matcher gives its dense scan to the two nearest patches only, so
         # each patch is asked alone here (#1292).  Both scans end at the first
-        # vertex off the patch.
-        match = sf.match_decoded_bspline_group(
-            vertices, group, (one,), tol_mm=tol_mm, dense_budget=[0]
+        # vertex off the patch, and non-matching patches fast-reject before
+        # running the 24x24 dense grid projection.
+        status, payload = sf._coarse_decoded_eval(
+            view,
+            points,
+            tol_mm,
+            early_reject=True,
+            match_cache=cache,
+            group_key=group_key,
+            surface_id=surface_id,
         )
-        if match is None and (
-            dense := sf._dense_decoded_match(view, points, tol_mm)
-        ) is not None:
-            match = sf._validated_surface(
+        patch_obj: _Patch | None = None
+        if status == "match":
+            max_mm, rms_mm, positions = payload  # type: ignore[misc]
+            patch_obj = _Patch(params, positions)
+            match: FaceSurface | None = sf._validated_surface(
                 "B_SPLINE_SURFACE_WITH_KNOTS",
                 params,
-                same_sense=sf._joint_axis_score(triangles, _Patch(params).normal),
+                same_sense=sf._decoded_bspline_same_sense(view, triangles, positions),
                 provenance="decoded",
-                rms_mm=dense[1],
-                max_mm=dense[0],
+                rms_mm=rms_mm,
+                max_mm=max_mm,
             )
-        if match is not None:
-            found.append(match)
-    found = [one for one in found if _edges_follow(_Patch(one.params), triangles, tol_mm)]
+        else:
+            first_bad = payload if status == "dropped" else None
+            dense = sf._cached_dense_decoded_match(
+                view,
+                points,
+                tol_mm,
+                match_cache=cache,
+                group_key=group_key,
+                surface_id=surface_id,
+                first_bad_point=first_bad,  # type: ignore[arg-type]
+            )
+            if dense is not None:
+                patch_obj = _Patch(params, dense[2])
+                match = sf._validated_surface(
+                    "B_SPLINE_SURFACE_WITH_KNOTS",
+                    params,
+                    same_sense=sf._joint_axis_score(triangles, patch_obj.normal),
+                    provenance="decoded",
+                    rms_mm=dense[1],
+                    max_mm=dense[0],
+                )
+            else:
+                match = None
+        if match is not None and patch_obj is not None:
+            found.append((match, patch_obj))
+    found = [
+        (one, patch_obj)
+        for one, patch_obj in found
+        if _edges_follow(patch_obj, triangles, tol_mm)
+    ]
     if len(found) < 2:
-        return found[0] if found else None
-    best, *others = sorted(found, key=lambda one: one.max_mm)
+        return found[0][0] if found else None
+    (best, patch), *others = sorted(found, key=lambda pair: pair[0].max_mm)
     # The middle of each facet and of each edge, on the best patch.
-    patch = _Patch(best.params)
     inside = [
         patch.nearest(sf._scale(functools.reduce(sf._add, corners), 1.0 / len(corners)))[2]
         for corners in dict.fromkeys(
@@ -535,8 +651,7 @@ def _stored_patch(
             for corners in (triangle, *itertools.combinations(triangle, 2))
         )
     ]
-    for other in others:
-        rival = _Patch(other.params)
+    for _other, rival in others:
         same = 0
         for point in inside:
             _u, _v, foot, distance = rival.nearest(point)
@@ -656,6 +771,7 @@ def refine_with_stored_surfaces(
     *,
     tol_mm: float,
     patches_first: bool = False,
+    stage_cache: PartStageCache | None = None,
     cached_fits: dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]] | None = None,
     **options: Any,
 ) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
@@ -672,22 +788,62 @@ def refine_with_stored_surfaces(
     The third value is how many groups took a stored surface; with none the
     first two are the ones of ``refine``.
     """
+    base_refine_options = (
+        {**options, "stage_cache": stage_cache}
+        if stage_cache is not None and _accepts_kwarg(refine, "stage_cache")
+        else options
+    )
     if stored is None:
-        return *refine(vertices, groups, tol_mm=tol_mm, **options), 0
+        return *refine(vertices, groups, tol_mm=tol_mm, **base_refine_options), 0
     decoded = options.get("decoded_surfaces") or ()
+    fit_cache = (
+        None if stage_cache is None else stage_cache.get_fit_cache(vertices, tol_mm)
+    )
+    stored_cache = (
+        stage_cache.get_stored_cache(stored, tol_mm)
+        if stage_cache is not None
+        else StoredSurfaceCache(stored, tol_mm)
+    )
+    decoded_cache = (
+        (
+            stage_cache.get_decoded_cache(decoded, tol_mm)
+            if stage_cache is not None
+            else DecodedSurfaceCache(decoded, tol_mm)
+        )
+        if patches_first and decoded
+        else None
+    )
     exact = {
         (group.face_id, group.component_id): surface
         for group in groups
         if (
-            surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm)
-            or (_stored_patch(vertices, group, decoded, tol_mm) if patches_first else None)
+            surface := match_stored_surface(
+                vertices,
+                group,
+                stored,
+                tol_mm=tol_mm,
+                stored_cache=stored_cache,
+                fit_cache=fit_cache,
+            )
+            or (
+                _stored_patch(
+                    vertices,
+                    group,
+                    decoded,
+                    tol_mm,
+                    match_cache=decoded_cache,
+                    fit_cache=fit_cache,
+                )
+                if patches_first
+                else None
+            )
         )
         is not None
     }
     rest = tuple(
         group for group in groups if (group.face_id, group.component_id) not in exact
     )
-    refine_options = dict(options)
+    refine_options = dict(base_refine_options)
     if exact:
         integer_ids = [
             group.component_id
@@ -712,7 +868,9 @@ def refine_with_stored_surfaces(
     refined, fitted = refine(vertices, rest, tol_mm=tol_mm, **refine_options)
     if exact.keys() & fitted.keys():
         # A custom refine ignored min_component_id/reserved_keys: fall back safely.
-        refined, fitted = refine(vertices, tuple(groups), tol_mm=tol_mm, **options)
+        refined, fitted = refine(
+            vertices, tuple(groups), tol_mm=tol_mm, **base_refine_options
+        )
         return refined, fitted, 0
     matched = [
         group for group in groups if (group.face_id, group.component_id) in exact

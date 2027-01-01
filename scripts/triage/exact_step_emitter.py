@@ -73,6 +73,7 @@ from catpart.brep.framed_solid import framed_solid_step
 from catpart.brep.framed_sweeps import stored_sweep_surfaces
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
+from catpart.brep.spatial_index import PartStageCache
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.stored_extrusions import read_stored_extrusions
 from catpart.brep.stored_revolutions import read_stored_revolutions
@@ -428,6 +429,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    stage_cache: PartStageCache | None = None,
     closure_cache: dict[
         tuple[bool, bool],
         tuple[list[Point], list[Triangle], tuple[FaceGroup, ...], dict[str, Any]],
@@ -483,7 +485,13 @@ def _emit_from_groups(
     records.  The metadata says how many regions of the part are facets on one
     of them (``facet_pieces``), and ``repair_facets`` makes one face of each.
     """
-    decoded = tuple(decoded_surfaces)
+    decoded = (
+        decoded_surfaces
+        if isinstance(decoded_surfaces, tuple)
+        else tuple(decoded_surfaces)
+    )
+    cache = stage_cache if stage_cache is not None else PartStageCache()
+
     budget = (
         FIT_BUDGET_TRIANGLES
         if fit_budget_triangles is None
@@ -532,6 +540,16 @@ def _emit_from_groups(
         if closure_cache is not None and key in closure_cache:
             c_verts, c_tris, c_grps, c_info = closure_cache[key]
             return c_verts, c_tris, c_grps, dict(c_info)
+        stage_key = (
+            id(cur_vertices),
+            id(cur_triangles),
+            id(cur_groups),
+            bool(enabled),
+            bool(planar_caps_flag),
+        )
+        if stage_cache is not None and stage_key in stage_cache.closures:
+            c_verts, c_tris, c_grps, c_info = stage_cache.closures[stage_key]
+            return c_verts, c_tris, c_grps, dict(c_info)
         result = _apply_shell_closure(
             cur_vertices,
             cur_triangles,
@@ -541,6 +559,14 @@ def _emit_from_groups(
         )
         if closure_cache is not None:
             closure_cache[key] = (result[0], result[1], result[2], dict(result[3]))
+        if stage_cache is not None:
+            stage_cache._refs.extend((cur_vertices, cur_triangles, cur_groups))
+            stage_cache.closures[stage_key] = (
+                result[0],
+                result[1],
+                result[2],
+                dict(result[3]),
+            )
         return result
 
     first_detail = ""
@@ -605,6 +631,7 @@ def _emit_from_groups(
                     "patches_first": patches_first,
                     "merge_cosurface": merge_cosurface,
                     "rule1_only": True,
+                    "stage_cache": cache,
                 }
                 if cached_fits:
                     refine_kwargs["cached_fits"] = cached_fits
@@ -799,6 +826,7 @@ def _emit_from_groups(
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
                     patches_first=patches_first,
+                    stage_cache=stage_cache,
                 )
                 if capped.refusal is None:
                     return (
@@ -946,6 +974,7 @@ def emit_exact_step(
         if data is not None:
             data.close()
 
+    stage_cache = PartStageCache() if use_retry_cache else None
     closure_cache: (
         dict[
             tuple[bool, bool],
@@ -990,6 +1019,7 @@ def emit_exact_step(
         store_circles=store_circles,
         store_circle_index=store_circle_index,
         e5_surfaces=e5_surfaces,
+        stage_cache=stage_cache,
         closure_cache=closure_cache,
         fit_cache=fit_cache,
         refine_cache=refine_cache,
