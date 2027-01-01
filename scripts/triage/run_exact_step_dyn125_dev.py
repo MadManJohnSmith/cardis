@@ -70,6 +70,11 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata (plus PR #1421 retry cache).
 # Re-pinned for wave claude-an: wave/split-1379 (#837 refusal codes and seam
 # bridging side attempt) merged with wave/gates-1374 in the emitter.
+# Re-pinned for the emitter speed wave (2027-01-01): the tries of a part share
+# what the store circles gave each face, with the same STEP text and metadata.
+# Re-pinned for step-timeouts (2027-01-01): a corner, a trim edge or a perpendicular
+# foot of any near face now bounds a vertex from above; one solid is integrated once.
+# Rules and tolerances are unchanged (docs/evidence/2027-01-01-step-timeouts.md).
 # Re-pinned for b4367e2d05b1 (2027-01-01): a stored-surface run that needed a
 # balanced tangent corner also runs patches first. Rules and tolerances are
 # unchanged.
@@ -77,8 +82,8 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # whole or not at all. Rules and tolerances are unchanged.
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
-    "scripts/triage/exact_step_emitter.py": "e23c4178c3c77a8fae01d0eab7cc0f5f97fee45c335ea1e986691c9cc50de123",
-    "scripts/triage/exact_step_validate.py": "da02dab37c60af43ae5e24004b0364f2d422e9c3ba9b07287eef0d158ca6b667",
+    "scripts/triage/exact_step_emitter.py": "16fdac04d5769292a1680fb1724d6bde8b87b6cdfc24bec9de7ced5b7d4b98a0",
+    "scripts/triage/exact_step_validate.py": "34e1cded51d85472d1ff7b9e824eca4e0403603dd459a051223d03335242b316",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }
 EXPECTED_PARTS = 1381

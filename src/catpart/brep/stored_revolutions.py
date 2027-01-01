@@ -76,8 +76,25 @@ class Revolution:
     def _curve(self) -> list[tuple[float, float, float]]:
         return [(t, *self._flat(p)) for t, p in self.profile.samples]
 
+    @functools.cached_property
+    def _feet(self) -> dict[Point3, tuple[float, float]]:
+        return {}
+
     def _foot(self, point: Sequence[float]) -> tuple[float, float]:
-        """Distance in the half plane of the point, and the profile parameter."""
+        """Distance in the half plane of the point, and the profile parameter.
+
+        Each triangle around a vertex asks for it, so it is kept.
+        """
+        key = (point[0], point[1], point[2])
+        found = self._feet.get(key)
+        if found is None:
+            found = self._search(key)
+            if len(self._feet) >= ext.FEET_KEPT:
+                self._feet.clear()
+            self._feet[key] = found
+        return found
+
+    def _search(self, point: Point3) -> tuple[float, float]:
         radius, height = self._flat(point)
         samples = self._curve
         apart = [math.hypot(r - radius, h - height) for _, r, h in samples]
@@ -91,10 +108,13 @@ class Revolution:
                 r, h = self._flat(place)
                 rise = _dot(tangent, self.axis)
                 out = _dot(tangent, self._azimuth)
+                done = middle == low or middle == high
                 if (radius - r) * out + (height - h) * rise > 0.0:
                     low = middle
                 else:
                     high = middle
+                if done:  # no float is left between them, so no step moves them
+                    break
             for parameter in (low, high):
                 r, h = self._flat(self.profile.at(parameter)[0])
                 gap = math.hypot(radius - r, height - h)
