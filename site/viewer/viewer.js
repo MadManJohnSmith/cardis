@@ -7180,6 +7180,11 @@ if (measureBtn) {
   if (measureClearBtn) {
     measureClearBtn.addEventListener("click", () => clearMeasure());
   }
+  // The toolbar's Clear hides with Measure mode; the saved list outlives it.
+  document.getElementById("measure-clear-all")?.addEventListener("click", () => {
+    clearMeasure();
+    document.getElementById("measure-toggle")?.focus();
+  });
 
   if (measureCopyBtn) {
     measureCopyBtn.addEventListener("click", async () => {
