@@ -33,7 +33,7 @@ reading, not something CI recomputes.
 | **all** | 77 |
 <!-- dyn-948:result-table:end -->
 
-The part with a model solid is `8497f19a04c4`; [dyn-947](2027-01-01-dyn-947-stored-solid-mesh.md)
+The part with a model solid is `8497f19a04c4`; [dyn-949](2027-01-01-dyn-949-stored-solid-mesh.md)
 meshes it.
 
 The 4 parts with construction surfaces are the combined-curve samples. Each

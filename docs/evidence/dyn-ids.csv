@@ -812,5 +812,5 @@ id,family,note,issue,date,collision
 944,dyn-944-bspline-kernels,docs/evidence/2026-12-31-dyn-944-bspline-kernels.md,,2026-12-31,
 945,dyn-945-l2-dev-left,docs/evidence/2026-12-31-dyn-945-l2-dev-left.md,806,2026-12-31,
 946,dyn-946-residual-reuse,docs/evidence/2026-12-31-dyn-946-residual-reuse.md,872,2026-12-31,
-947,dyn-947-stored-solid-mesh,docs/evidence/2027-01-01-dyn-947-stored-solid-mesh.md,810,2027-01-01,
 948,dyn-948-l2-no-face-census,docs/evidence/2027-01-01-dyn-948-l2-no-face-census.md,810,2027-01-01,
+949,dyn-949-stored-solid-mesh,docs/evidence/2027-01-01-dyn-949-stored-solid-mesh.md,810,2027-01-01,
