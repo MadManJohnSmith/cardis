@@ -452,7 +452,7 @@ def _nurbs(payload: bytes) -> Surface | None:
         knots = struct.unpack_from(f"<{count}d", payload, offset)
         multiplicities = struct.unpack_from(f"<{count}I", payload, offset + 8 * count)
         offset += 12 * count
-        if any(not a < b for a, b in zip(knots, knots[1:])) or 0 in multiplicities:
+        if any(not a < b for a, b in itertools.pairwise(knots)) or 0 in multiplicities:
             return None
         lanes.append((degree, knots, multiplicities, sum(multiplicities) - degree - 1))
     marker = payload[offset : offset + 2]
@@ -524,7 +524,7 @@ def _spline_form(rest: bytes, surface_id: int) -> Form | None:
         return None
     seconds = struct.unpack_from(f"<{2 * count}d", rest, 26 + 44 * count)
     if not all(map(math.isfinite, (*knots, *values, *seconds))) or any(
-        not a < b for a, b in zip(knots, knots[1:])
+        not a < b for a, b in itertools.pairwise(knots)
     ):
         return None
     us, vs, dus, dvs = (values[i * count : (i + 1) * count] for i in range(4))
@@ -572,7 +572,7 @@ def _bspline_form(rest: bytes, surface_id: int) -> Form | None:
     multiplicities = struct.unpack_from(f"<{count}I", rest, offset + 8 * count)
     offset += 12 * count
     size = sum(multiplicities) - degree - 1
-    if any(not a < b for a, b in zip(knots, knots[1:])) or 0 in multiplicities:
+    if any(not a < b for a, b in itertools.pairwise(knots)) or 0 in multiplicities:
         return None
     if size <= degree or len(rest) != offset + 16 * size + 37:
         return None
@@ -1162,17 +1162,17 @@ def _fitted_curve(
                         "edge-off-surface",
                     )
     # The parameter of the written curve is close to its length.
-    length = sum(math.dist(a[1], b[1]) for a, b in zip(nodes, nodes[1:]))
+    length = sum(math.dist(a[1], b[1]) for a, b in itertools.pairwise(nodes))
     _need(length > 1e-9, "edge-of-no-length")
     scale = length / (nodes[-1][0] - nodes[0][0])
     poles = [start]
-    for _index, ((t0, p0, d0), (t1, p1, d1)) in enumerate(zip(nodes, nodes[1:])):
+    for (t0, p0, d0), (t1, p1, d1) in itertools.pairwise(nodes):
         h = (t1 - t0) / 3.0
         poles.append(_along(p0, (h, d0)))
         poles.append(_along(p1, (-h, d1)))
     poles.append(end)
     knots = [(t - nodes[0][0]) * scale for t, _p, _d in nodes]
-    _need(all(a < b for a, b in zip(knots, knots[1:])), "edge-of-no-length")
+    _need(all(a < b for a, b in itertools.pairwise(knots)), "edge-of-no-length")
     return {
         "degree": 3,
         "control_points": poles,
@@ -1331,7 +1331,7 @@ def _project_corner(
     """
     if not surfaces:
         return seed
-    shift_limit = exact_solid._corner_shift_limit(seed)
+    shift_limit = exact_solid._corner_shift_limit()
     strict_residual_limit = exact_solid._corner_residual_limit(surfaces, seed)
     residual_limit = max(strict_residual_limit, RULE_3_MM)
     spindle_tori = tuple(s for s in surfaces if _is_spindle_torus(s))
@@ -1341,10 +1341,9 @@ def _project_corner(
     solved: exact_solid._CornerSolve | None = None
     if solvable:
         solved = exact_solid._solve_tangent_corner(
-            exact_solid._solve_corner(solvable, seed, vertex),
+            exact_solid._solve_corner(solvable, seed),
             solvable,
             seed,
-            vertex,
             shift_limit,
             residual_limit,
         )
