@@ -2055,7 +2055,7 @@ impl Ratio {
             || !finite(&den)
             || num[2] <= 0.0
             || num[2] != den[2]
-            || !(den[0].abs() < den[3].abs())
+            || den[0].abs() >= den[3].abs()
         {
             return None;
         }
