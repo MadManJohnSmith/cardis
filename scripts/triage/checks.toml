@@ -1977,6 +1977,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/n85_typed_edit.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/n886_unfitted_census.py"
 args = ["--check"]
 corpus_free = true
@@ -4345,11 +4352,4 @@ script = "scripts/triage/typed_value_owner_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
-status = "green"
-
-[[check]]
-script = "scripts/triage/n85_typed_edit.py"
-args = ["--check"]
-corpus_free = true
-seconds = 0.2
 status = "green"
