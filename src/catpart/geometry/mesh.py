@@ -71,6 +71,29 @@ def mesh_stats(triangles: list[tuple[int, int, int]]) -> MeshStats:
     )
 
 
+def is_manifold(triangles) -> bool:
+    """``mesh_stats(triangles).manifold`` without the other invariants.
+
+    The decode routes only ask this one question on most of their calls;
+    answering it alone skips the directed-edge histogram and stops at the
+    first third use.  Edges are keyed as one integer (pool indices are
+    non-negative and below 2**32).
+    """
+    uses: dict[int, int] = {}
+    get = uses.get
+    for a, b, c in triangles:
+        for key in (
+            a << 32 | b if a <= b else b << 32 | a,
+            b << 32 | c if b <= c else c << 32 | b,
+            c << 32 | a if c <= a else a << 32 | c,
+        ):
+            count = get(key, 0)
+            if count > 1:
+                return False
+            uses[key] = count + 1
+    return True
+
+
 def used_vertex_count(triangles: list[tuple[int, int, int]], n_vertices: int) -> int:
     """How many of the ``n_vertices`` pool positions any triangle uses."""
     used = {i for tri in triangles for i in tri}
