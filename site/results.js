@@ -88,6 +88,7 @@
       { rootMargin: "-80px 0px -70% 0px", threshold: 0 }
     );
     headings.forEach((h) => sectionObserver.observe(h));
+  }
 
   let activeController = null;
   let requestSeq = 0;
