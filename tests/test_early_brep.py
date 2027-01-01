@@ -69,6 +69,15 @@ def test_malformed_chains_fail_closed():
     assert framed == dict.fromkeys(faults)
 
 
+def test_only_a_plane_may_carry_flag_0x81():
+    body = record(2, 0x208, refs=(3,), tail=struct.pack("<I", 1))
+    face = record(3, 0x200, refs=(2,), tail=b"\x01\x00\x00")
+    plane = record(1, 0xC8, tail=struct.pack("<3d", 0.0, 0.0, 0.0), marker=0x81)
+    assert set(early_brep.frame_records(plane + body + face)) == {1, 2, 3}
+    cylinder = record(1, 0xC9, tail=struct.pack("<3d", 0.0, 0.0, 0.0), marker=0x81)
+    assert early_brep.frame_records(cylinder + body + face) is None
+
+
 def test_a_refused_chain_is_walked_once(monkeypatch):
     # Each suffix of a chain with a broken end was tried again: n*n records.
     chain = b"".join(record(rid, 0x0D, tail=struct.pack("<I", 1)) for rid in range(1, 400))

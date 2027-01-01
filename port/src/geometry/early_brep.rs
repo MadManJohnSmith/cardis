@@ -89,9 +89,13 @@ fn longest_chain(data: &[u8]) -> Vec<RawRecord> {
     best
 }
 
+/// Class of a plane record; only a plane is known to carry flag byte 0x81.
+const PLANE: u16 = 0x00C8;
+
 /// ``(refs, tail)`` of an early body, or ``None`` when it is too short.
-fn split(body: &[u8]) -> Option<(Vec<u32>, &[u8])> {
-    if body.len() < 9 || body[..4] != [0; 4] || !matches!(body[4], 0x00 | 0x80) {
+fn split(class: u16, body: &[u8]) -> Option<(Vec<u32>, &[u8])> {
+    let flag_ok = |flag| matches!(flag, 0x00 | 0x80) || (class == PLANE && flag == 0x81);
+    if body.len() < 9 || body[..4] != [0; 4] || !flag_ok(body[4]) {
         return None;
     }
     let count = u32_le(body, 5) as usize;
@@ -120,7 +124,7 @@ fn frame_records(data: &[u8]) -> Option<Vec<(u32, u8, Vec<u8>)>> {
     }
     let mut parsed = Vec::with_capacity(chain.len());
     for record in &chain {
-        let (refs, tail) = split(&data[record.offset + 16..record.end])?;
+        let (refs, tail) = split(record.class, &data[record.offset + 16..record.end])?;
         parsed.push((record.id, record.class, refs, tail));
     }
 
@@ -302,6 +306,18 @@ mod tests {
                 (5, 0xFF, vec![0x80, 1, 0, 0x08, 200, 8]),
             ]
         );
+    }
+
+    #[test]
+    fn only_a_plane_may_carry_flag_0x81() {
+        let body = record(2, 0x208, &[], &[0; 4]);
+        let flagged = |class| {
+            let mut first = record(1, class, &[], &[0; 24]);
+            first[20] = 0x81;
+            [first, body.clone()].concat()
+        };
+        assert!(frame_records(&flagged(PLANE)).is_some());
+        assert!(frame_records(&flagged(0x00C9)).is_none());
     }
 
     #[test]

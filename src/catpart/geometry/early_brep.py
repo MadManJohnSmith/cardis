@@ -9,6 +9,7 @@ The next record starts at ``start + len + 21``: the 16-byte header, the
 is the E5 payload with a different integer encoding::
 
     early: 4 zero bytes | 1 byte (0x00 or 0x80) | u32 nrefs | u32 refs[n] | tail
+           (a plane, class 0x00c8, may also have 0x81 there)
     E5:    compact(nrefs) | compact refs | tail'
 
 ``compact`` is the E5 reference token (``0x80+v`` below 0x80, ``08 v``,
@@ -41,6 +42,8 @@ MAX_PAYLOAD = 1_000_000
 #: The widest E5 reference token has 3 bytes.
 MAX_ID = 1 << 24
 _VERTEX = 0xFE
+#: Class of a plane record; only a plane is known to carry flag byte 0x81.
+_PLANE = 0x00C8
 
 
 def _u32(buf: bytes, off: int) -> int:
@@ -102,9 +105,10 @@ def _longest_chain(data) -> list[tuple[int, int, int, int]]:
     return best
 
 
-def _split(body: bytes) -> tuple[list[int], bytes] | None:
+def _split(cls: int, body: bytes) -> tuple[list[int], bytes] | None:
     """``(refs, tail)`` of an early body, or None when it is too short."""
-    if len(body) < 9 or body[:4] != b"\x00\x00\x00\x00" or body[4] not in (0x00, 0x80):
+    flags = (0x00, 0x80, 0x81) if cls == _PLANE else (0x00, 0x80)
+    if len(body) < 9 or body[:4] != b"\x00\x00\x00\x00" or body[4] not in flags:
         return None
     count = _u32(body, 5)
     if count >= MAX_ID or 9 + 4 * count > len(body):
@@ -118,7 +122,7 @@ def _split(body: bytes) -> tuple[list[int], bytes] | None:
 def _translate(data, chain) -> dict[int, tuple[int, bytes]] | None:
     parsed: dict[int, tuple[int, list[int], bytes]] = {}
     for offset, rid, cls, end in chain:
-        split = _split(data[offset + 16 : end])
+        split = _split(cls, data[offset + 16 : end])
         if split is None:
             return None
         refs, tail = split
