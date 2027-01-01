@@ -773,6 +773,38 @@ fn tail_pole_form(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A trailer after packed poles with one or two of its optional numbers
+/// (twin of `_long_trailer` in `framed_solid.py`): `05 n 05 m`, eight f64,
+/// `01 01 01` or `05 05 01`, eight f64, then for each of two directions a
+/// number and an option (`00`, or `01` and a number), and `07 07`.
+fn long_trailer(trailer: &[u8]) -> bool {
+    if trailer.len() < 135
+        || trailer[0] != 5
+        || trailer[2] != 5
+        || (trailer[68..71] != [1, 1, 1] && trailer[68..71] != [5, 5, 1])
+    {
+        return false;
+    }
+    let mut at = 135;
+    for _ in 0..2 {
+        let Some((_, next)) = signed(trailer, at) else {
+            return false;
+        };
+        at = next;
+        match trailer.get(at) {
+            Some(0) => at += 1,
+            Some(1) => {
+                let Some((_, next)) = signed(trailer, at + 1) else {
+                    return false;
+                };
+                at = next;
+            }
+            _ => return false,
+        }
+    }
+    trailer.get(at..) == Some(&[7u8, 7][..])
+}
+
 fn tail_spline_surface(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut at = 0usize;
@@ -811,7 +843,10 @@ fn tail_spline_surface(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
             if let Some(pole_bytes) = stride.checked_mul(size)
                 && let Some(pole_end) = begin.checked_add(pole_bytes)
                 && let Some(rem) = tail.len().checked_sub(pole_end)
-                && ends.contains(&rem)
+                && (ends.contains(&rem)
+                    || (marker.len() == 1
+                        && matches!(rem, 142 | 143)
+                        && long_trailer(&tail[pole_end..])))
             {
                 out.extend_from_slice(&rational.to_le_bytes());
                 out.extend_from_slice(&tail[begin..]);
@@ -2181,5 +2216,32 @@ mod tests {
         data.extend_from_slice(&[0xB2, 0x03, 0x5F, 1, 4, 0x80]);
 
         assert!(decode(&data).is_none());
+    }
+
+    #[test]
+    fn a_packed_patch_reads_only_a_well_formed_longer_trailer() {
+        fn trailer(first: &[u8], second: &[u8], flags: [u8; 3]) -> Vec<u8> {
+            let mut t = vec![0x05, 0x11, 0x05, 0x11];
+            t.extend_from_slice(&[0u8; 64]);
+            t.extend_from_slice(&flags);
+            t.extend_from_slice(&[0u8; 64]);
+            t.push(0x09);
+            t.extend_from_slice(first);
+            t.push(0x0d);
+            t.extend_from_slice(second);
+            t.extend_from_slice(&[7, 7]);
+            t
+        }
+        let some: &[u8] = &[1, 0x0d];
+        for flags in [[1, 1, 1], [5, 5, 1]] {
+            assert!(long_trailer(&trailer(some, &[0], flags)));
+            assert!(long_trailer(&trailer(some, some, flags)));
+        }
+        assert!(!long_trailer(&[0u8; 143]));
+        assert!(!long_trailer(&trailer(&[2, 0x0d], some, [1, 1, 1])));
+        assert!(!long_trailer(&trailer(some, some, [5, 1, 1])));
+        let mut bad_end = trailer(some, some, [1, 1, 1]);
+        *bad_end.last_mut().unwrap() = 0;
+        assert!(!long_trailer(&bad_end));
     }
 }
