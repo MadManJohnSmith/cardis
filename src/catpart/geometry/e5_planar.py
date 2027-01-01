@@ -32,6 +32,7 @@ from __future__ import annotations
 import bisect
 import collections
 import dataclasses
+import itertools
 import math
 import struct
 
@@ -2925,7 +2926,7 @@ def _triangulate_torus_cap(
     tube = [_tube_angle(basis, point, limit) for _key, point, _uv in first]
     if None in tube:
         return None
-    moves = [after - before for before, after in zip(tube, tube[1:], strict=False)]
+    moves = [after - before for before, after in itertools.pairwise(tube)]
     if not (all(move > 0.0 for move in moves) or all(move < 0.0 for move in moves)):
         return None
 
@@ -2943,7 +2944,7 @@ def _triangulate_torus_cap(
         )
     turns = [
         math.atan2(_dot(w_axis, _cross(before, after)), _dot(before, after))
-        for before, after in zip(across, across[1:], strict=False)
+        for before, after in itertools.pairwise(across)
     ]
     if not (all(turn > 0.0 for turn in turns) or all(turn < 0.0 for turn in turns)):
         return None
@@ -3215,7 +3216,7 @@ def _triangulate_cylinder_face(
 
     def fractions(points: list[Vec3]) -> list[float] | None:
         cumulative = [0.0]
-        for first, second in zip(points, points[1:], strict=False):
+        for first, second in itertools.pairwise(points):
             cumulative.append(cumulative[-1] + math.dist(first, second))
         if cumulative[-1] <= 0.0 or not math.isfinite(cumulative[-1]):
             return None
@@ -3614,7 +3615,7 @@ def _triangulate_fillet_patch(
         grid_keys.append(line)
     points3.update(inner)
     triangles: list[tuple[tuple[str, int, int], ...]] = []
-    for lower, upper in zip(grid_keys, grid_keys[1:], strict=False):
+    for lower, upper in itertools.pairwise(grid_keys):
         for column in range(len(lower) - 1):
             triangles.append((lower[column], lower[column + 1], upper[column + 1]))
             triangles.append((lower[column], upper[column + 1], upper[column]))
