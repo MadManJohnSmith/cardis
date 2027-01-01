@@ -832,7 +832,7 @@ fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
     None
 }
 
-fn references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
+pub(crate) fn references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
     let (count_u32, mut offset) = reference_token(payload, 0)?;
     let count = count_u32 as usize;
     if count > payload.len() - offset {
