@@ -132,11 +132,23 @@ def _dot(a, b):
 def test_resolve_export_format() -> None:
     assert SUPPORTED_FORMATS == ("ply", "stl", "obj", "glb")
     assert resolve_export_format(None, None) == "ply"
+    assert resolve_export_format(None, Path("mesh")) == "ply"
     assert resolve_export_format(None, Path("mesh.ply")) == "ply"
     assert resolve_export_format(None, Path("mesh.STL")) == "stl"
     assert resolve_export_format(None, Path("mesh.obj")) == "obj"
     assert resolve_export_format(None, Path("mesh.glb")) == "glb"
-    assert resolve_export_format(None, Path("mesh.unknown")) == "ply"
+    for bad_name, bad_suffix in (
+        ("mesh.unknown", ".unknown"),
+        ("mesh.gltf", ".gltf"),
+        ("mesh.STEP", ".STEP"),
+    ):
+        with pytest.raises(ValueError) as excinfo:
+            resolve_export_format(None, Path(bad_name))
+        msg = str(excinfo.value)
+        assert bad_suffix in msg
+        for fmt in SUPPORTED_FORMATS:
+            assert fmt in msg
+        assert "--format" in msg
     assert resolve_export_format("glb", Path("mesh.stl")) == "glb"
     with pytest.raises(ValueError, match="unsupported export format"):
         resolve_export_format("step", Path("mesh.step"))
@@ -202,17 +214,24 @@ def test_single_file_export_stl_obj_glb_by_suffix(tmp_path: Path, capsys) -> Non
     part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
     schema = load_schema("export-summary-v1")
 
-    # Baseline default PLY (unchanged contract)
+    # Baseline default PLY (schema-v1 + format/output_path metadata)
     assert main_export([str(part)]) == 0
     ply_summary = json.loads(capsys.readouterr().out)
     validate(ply_summary, schema)
-    assert part.with_suffix(".ply").is_file()
+    ply_out = part.with_suffix(".ply")
+    assert ply_out.is_file()
+    assert ply_summary["format"] == "ply"
+    assert ply_summary["output_path"] == str(ply_out)
+    ply_core = {k: v for k, v in ply_summary.items() if k not in ("format", "output_path")}
 
     # STL inferred from -o suffix
     stl_out = tmp_path / "out.stl"
     assert main_export([str(part), "-o", str(stl_out)]) == 0
     stl_summary = json.loads(capsys.readouterr().out)
-    assert stl_summary == ply_summary
+    validate(stl_summary, schema)
+    assert stl_summary["format"] == "stl"
+    assert stl_summary["output_path"] == str(stl_out)
+    assert {k: v for k, v in stl_summary.items() if k not in ("format", "output_path")} == ply_core
     _, tri_count, stl_tris = parse_binary_stl(stl_out.read_bytes())
     assert tri_count == 12
     # Check CCW outward normals on the 20x100x60 box (centroid = (10, 50, 30))
@@ -230,7 +249,10 @@ def test_single_file_export_stl_obj_glb_by_suffix(tmp_path: Path, capsys) -> Non
     obj_out = tmp_path / "out.obj"
     assert main_export([str(part), "-o", str(obj_out)]) == 0
     obj_summary = json.loads(capsys.readouterr().out)
-    assert obj_summary == ply_summary
+    validate(obj_summary, schema)
+    assert obj_summary["format"] == "obj"
+    assert obj_summary["output_path"] == str(obj_out)
+    assert {k: v for k, v in obj_summary.items() if k not in ("format", "output_path")} == ply_core
     obj_verts, obj_faces = parse_ascii_obj(obj_out.read_text(encoding="ascii"))
     assert len(obj_verts) == 8
     assert len(obj_faces) == 12
@@ -250,7 +272,10 @@ def test_single_file_export_stl_obj_glb_by_suffix(tmp_path: Path, capsys) -> Non
     glb_out = tmp_path / "out.glb"
     assert main_export([str(part), "-o", str(glb_out)]) == 0
     glb_summary = json.loads(capsys.readouterr().out)
-    assert glb_summary == ply_summary
+    validate(glb_summary, schema)
+    assert glb_summary["format"] == "glb"
+    assert glb_summary["output_path"] == str(glb_out)
+    assert {k: v for k, v in glb_summary.items() if k not in ("format", "output_path")} == ply_core
     gltf, bin_chunk = parse_binary_glb(glb_out.read_bytes())
     assert gltf["asset"]["version"] == "2.0"
     assert gltf["meshes"][0]["primitives"][0]["mode"] == 4
@@ -281,11 +306,76 @@ def test_single_file_explicit_format_flag_sets_default_suffix(
     part = tmp_path / "bracket.CATPart"
     part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
     assert main_export([str(part), "--format", "glb"]) == 0
-    capsys.readouterr()
+    captured = capsys.readouterr()
+    assert captured.err == ""
     glb_path = part.with_suffix(".glb")
     assert glb_path.is_file()
+    summary = json.loads(captured.out)
+    assert summary["format"] == "glb"
+    assert summary["output_path"] == str(glb_path)
     gltf, _ = parse_binary_glb(glb_path.read_bytes())
     assert gltf["accessors"][0]["count"] == 8
+
+
+@pytest.mark.parametrize("bad_name", ["out.gltf", "out.step"])
+def test_single_file_export_rejects_unsupported_suffix_without_writing(
+    tmp_path: Path, capsys, bad_name: str
+) -> None:
+    part = tmp_path / "sample.CATPart"
+    part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+    out = tmp_path / bad_name
+
+    with pytest.raises(SystemExit) as excinfo:
+        main_export([str(part), "-o", str(out)])
+    assert excinfo.value.code == 2
+    assert not out.exists()
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert Path(bad_name).suffix in captured.err
+    for fmt in SUPPORTED_FORMATS:
+        assert fmt in captured.err
+    assert "--format" in captured.err
+
+
+def test_single_file_export_warns_on_format_suffix_mismatch(
+    tmp_path: Path, capsys
+) -> None:
+    part = tmp_path / "sample.CATPart"
+    part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+    out = tmp_path / "mesh.ply"
+    schema = load_schema("export-summary-v1")
+
+    code = main_export([str(part), "--format", "stl", "-o", str(out)])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "warning:" in captured.err
+    assert "stl" in captured.err
+    assert ".ply" in captured.err
+
+    summary = json.loads(captured.out)
+    validate(summary, schema)
+    assert summary["format"] == "stl"
+    assert summary["output_path"] == str(out)
+    _, tri_count, _ = parse_binary_stl(out.read_bytes())
+    assert tri_count == 12
+
+
+def test_single_file_export_extensionless_output_defaults_to_ply(
+    tmp_path: Path, capsys
+) -> None:
+    part = tmp_path / "sample.CATPart"
+    part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+    out = tmp_path / "mesh_no_ext"
+
+    code = main_export([str(part), "-o", str(out)])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.err == ""
+    assert out.is_file()
+    assert out.read_bytes().startswith(b"ply\n")
+    summary = json.loads(captured.out)
+    assert summary["format"] == "ply"
+    assert summary["output_path"] == str(out)
 
 
 def test_export_mesh_atomic_leaves_no_file_on_decode_error(tmp_path: Path) -> None:
