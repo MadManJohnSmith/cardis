@@ -1025,6 +1025,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn965_patch_cache.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn966_srf05_map_points.py"
 args = ["--check"]
 corpus_free = true
@@ -1078,6 +1085,13 @@ script = "scripts/triage/build_dyn977_refused_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn981_dup_pin_oracle_dev.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -1992,6 +2006,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/n901_false_surface_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/parity_all_dev.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
