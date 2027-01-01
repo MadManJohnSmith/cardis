@@ -23,6 +23,7 @@ parameterization instead of this search.
 
 from __future__ import annotations
 
+import collections
 import functools
 import math
 
@@ -625,6 +626,10 @@ class _Patch:
 #: Patches kept between calls: sized for multi-face B-spline parts so face
 #: switches do not evict scan grids and nearest-point caches.
 _PATCH_CACHE_SIZE = 128
+#: Projections and scan samples kept for patches that have left that cache.  A
+#: part with more patches than the cache holds would otherwise project the same
+#: points again each time it comes back to a patch.
+_RETIRED_LIMIT = 600_000
 #: Jets and derivative rows kept per patch, likewise.
 _JET_CACHE_SIZE = 2_048
 #: Projections kept per patch before the store starts again from empty.
@@ -633,7 +638,21 @@ _PATCH_FIELDS = (
     "control_points", "weights", "u_degree", "v_degree",
     "u_knots", "v_knots", "u_multiplicities", "v_multiplicities",
 )
-_patches: list[tuple[tuple, _Patch]] = []
+_patches: collections.OrderedDict[tuple[int, ...], tuple[tuple, _Patch]] = (
+    collections.OrderedDict()
+)
+#: ``(fields, size, nearest, scans)`` of patches that left ``_patches``.
+_retired: collections.OrderedDict[tuple[int, ...], tuple] = collections.OrderedDict()
+_retired_size = 0
+
+
+def _retire(key: tuple[int, ...], fields: tuple, patch: _Patch) -> None:
+    global _retired_size
+    size = len(patch.nearest) + sum(map(len, patch._scans.values()))
+    _retired[key] = (fields, size, patch.nearest, patch._scans)
+    _retired_size += size
+    while _retired_size > _RETIRED_LIMIT:
+        _retired_size -= _retired.popitem(last=False)[1][1]
 
 
 def is_frozen(value) -> bool:
@@ -650,16 +669,24 @@ def _patch(params: dict) -> _Patch:
     a stale answer.
     """
     fields = tuple(params.get(name) for name in _PATCH_FIELDS)
-    first = fields[0]
-    for index, (kept, patch) in enumerate(_patches):
-        if kept[0] is first and all(a is b for a, b in zip(kept, fields)):
-            if index:
-                _patches.insert(0, _patches.pop(index))
-            return patch
+    # An entry holds its fields, so none of these ids is used again before the
+    # entry is gone.
+    key = tuple(map(id, fields))
+    kept = _patches.get(key)
+    if kept is not None:
+        _patches.move_to_end(key)
+        return kept[1]
     patch = _Patch(params)
     if is_frozen(fields):
-        _patches.insert(0, (fields, patch))
-        del _patches[_PATCH_CACHE_SIZE:]
+        global _retired_size
+        old = _retired.pop(key, None)
+        if old is not None:
+            _retired_size -= old[1]
+            patch.nearest, patch._scans = old[2], old[3]
+        _patches[key] = (fields, patch)
+        if len(_patches) > _PATCH_CACHE_SIZE:
+            gone, (gone_fields, gone_patch) = _patches.popitem(last=False)
+            _retire(gone, gone_fields, gone_patch)
     return patch
 
 

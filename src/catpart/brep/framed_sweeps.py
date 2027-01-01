@@ -51,6 +51,8 @@ _LAW_TOL = 1e-6
 _SHORT_ARC = 0.02
 #: From here on, the middle weight of the arc is too close to zero.
 _MAX_ANGLE = math.radians(175.0)
+#: Most entries one surface keeps for each of its per-parameter caches.
+_CACHE_SIZE = 20_000
 
 
 def _sub(a: Sequence[float], b: Sequence[float]) -> Point3:
@@ -81,8 +83,29 @@ class _Sweep:
     jets: tuple[tuple[Jet, ...], ...]
     entity = "B_SPLINE_SURFACE_WITH_KNOTS"
 
+    @functools.cached_property
+    def _jets_at(self) -> dict[tuple[float, range], list[Jet]]:
+        return {}
+
+    @functools.cached_property
+    def _sections(self) -> dict[float, Any]:
+        return {}
+
     def at(self, parameter: float, columns: range) -> list[Jet]:
-        """Value and derivatives of some columns."""
+        """Value and derivatives of some columns.
+
+        The search for the nearest section asks for the same parameters for every
+        point, so the answers are kept.  No caller changes the list.
+        """
+        key = (parameter, columns)
+        known = self._jets_at.get(key)
+        if known is None:
+            if len(self._jets_at) >= _CACHE_SIZE:
+                self._jets_at.clear()
+            known = self._jets_at[key] = self._evaluate(parameter, columns)
+        return known
+
+    def _evaluate(self, parameter: float, columns: range) -> list[Jet]:
         span = min(
             max(bisect.bisect_right(self.knots, parameter) - 1, 0), len(self.knots) - 2
         )
@@ -214,6 +237,14 @@ class Fillet(_Sweep):
 
     def _section(self, parameter: float) -> tuple[Point3, Point3, Point3, Point3]:
         """Both contact points and the centre, and the unit normal of their plane."""
+        known = self._sections.get(parameter)
+        if known is None:
+            if len(self._sections) >= _CACHE_SIZE:
+                self._sections.clear()
+            known = self._sections[parameter] = self._cut(parameter)
+        return known
+
+    def _cut(self, parameter: float) -> tuple[Point3, Point3, Point3, Point3]:
         jets = self.at(parameter, range(9))
         first, second, centre = (
             tuple(jets[k + j][0] for k in range(3)) for j in (0, 3, 6)
@@ -388,6 +419,14 @@ class Ruled(_Sweep):
 
     def _line(self, parameter: float) -> tuple[Point3, Point3, Point3]:
         """Both ends of a line, and the direction of the sweep in its middle."""
+        known = self._sections.get(parameter)
+        if known is None:
+            if len(self._sections) >= _CACHE_SIZE:
+                self._sections.clear()
+            known = self._sections[parameter] = self._cut(parameter)
+        return known
+
+    def _cut(self, parameter: float) -> tuple[Point3, Point3, Point3]:
         jets = self._ends.at(parameter, range(6))
         start, end = (tuple(jets[k + j][0] for k in range(3)) for j in (0, 3))
         return start, end, tuple(jets[k][1] + jets[k + 3][1] for k in range(3))
