@@ -1098,4 +1098,100 @@ def test_seam_reference_ignores_sparse_large_angle_step() -> None:
     assert es._seam_reference(face, topology) is None
 
 
+def test_pcurve_tolerance_capped_at_relaxed_limit_even_when_surface_max_mm_is_large() -> None:
+    """_fit_pcurve_2d never emits a pcurve looser than RELAXED_SPLINE_TOLERANCE_MM."""
+    plane = FaceSurface(
+        entity="PLANE",
+        params={"origin": (0.0, 0.0, 0.0), "normal": (0.0, 0.0, 1.0)},
+        same_sense=True,
+        provenance="fitted",
+        rms_mm=0.002,
+        max_mm=0.006,
+    )
+    # Line hovering 0.003 mm above the plane: below surface.max_mm (0.006) but
+    # above RELAXED_SPLINE_TOLERANCE_MM (1e-3), so it must be omitted.
+    hover_line = es.EdgeCurveGeometry(
+        kind="LINE",
+        start=(0.0, 0.0, 0.003),
+        end=(10.0, 0.0, 0.003),
+        closed=False,
+        same_sense=True,
+        direction=(1.0, 0.0, 0.0),
+    )
+    assert es._fit_pcurve_2d(hover_line, plane, es._surface_frame(plane)) is None
+
+
+def test_bspline_pcurve_uv_cache_reuses_shared_corner_projections(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Shared corner vertices on a B-spline face reuse cached UV projections."""
+    grid = [
+        [(float(i) * 2.0, float(j) * 2.0, 0.1 * math.sin(i + j)) for j in range(4)]
+        for i in range(4)
+    ]
+    bspline = FaceSurface(
+        entity="B_SPLINE_SURFACE_WITH_KNOTS",
+        params={
+            "u_degree": 3,
+            "v_degree": 3,
+            "control_points": grid,
+            "u_knots": [0.0, 1.0],
+            "v_knots": [0.0, 1.0],
+            "u_multiplicities": [4, 4],
+            "v_multiplicities": [4, 4],
+            "u_closed": False,
+            "v_closed": False,
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    frame = es._surface_frame(bspline)
+    p00 = es._spline_surface_evaluate(bspline.params, 0.0, 0.0)
+    p10 = es._spline_surface_evaluate(bspline.params, 1.0, 0.0)
+    p11 = es._spline_surface_evaluate(bspline.params, 1.0, 1.0)
+    edge1 = es.EdgeCurveGeometry(
+        kind="B_SPLINE",
+        start=p00,
+        end=p10,
+        closed=False,
+        same_sense=True,
+        degree=3,
+        control_points=tuple(grid[i][0] for i in range(4)),
+        knots=(0.0, 1.0),
+        multiplicities=(4, 4),
+    )
+    edge2 = es.EdgeCurveGeometry(
+        kind="B_SPLINE",
+        start=p10,
+        end=p11,
+        closed=False,
+        same_sense=True,
+        degree=3,
+        control_points=tuple(grid[3][j] for j in range(4)),
+        knots=(0.0, 1.0),
+        multiplicities=(4, 4),
+    )
+    cold_calls = 0
+    orig_nearest = es._spline_surface_nearest
+
+    def counting_nearest(*args, **kwargs):
+        nonlocal cold_calls
+        cold_calls += 1
+        return orig_nearest(*args, **kwargs)
+
+    monkeypatch.setattr(es, "_spline_surface_nearest", counting_nearest)
+    uv_cache: dict[tuple[float, float, float], tuple[float, float]] = {}
+    fit1 = es._fit_pcurve_2d(edge1, bspline, frame, uv_cache=uv_cache)
+    assert fit1 is not None
+    assert p10 in uv_cache
+    calls_after_edge1 = cold_calls
+    fit2 = es._fit_pcurve_2d(edge2, bspline, frame, uv_cache=uv_cache)
+    assert fit2 is not None
+    # Edge 2 starts at cached corner p10, so no cold-start nearest projection is needed.
+    assert cold_calls == calls_after_edge1
+
+
+
 

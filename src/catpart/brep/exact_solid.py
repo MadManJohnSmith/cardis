@@ -1928,7 +1928,13 @@ def _chain_curve(
         if error.refusal != "edge-spline-exceeded":
             raise
         if relaxed <= tight:
-            if start_tangent is None and end_tangent is None and len(chain_points) > 4:
+            if (
+                start_tangent is None
+                and end_tangent is None
+                and len(chain_points) > 4
+                and surface_a.provenance == "decoded"
+                and surface_b.provenance == "decoded"
+            ):
                 start_tangent, end_tangent = _endpoint_tangents(
                     surface_a,
                     surface_b,
@@ -1980,6 +1986,8 @@ def _chain_curve(
             and start_tangent is None
             and end_tangent is None
             and len(chain_points) > 4
+            and surface_a.provenance == "decoded"
+            and surface_b.provenance == "decoded"
         ):
             start_tangent, end_tangent = _endpoint_tangents(
                 surface_a,
@@ -2194,7 +2202,7 @@ def _adaptive_interpolation_refit(
     deviation (not the span midpoint), and stops inserting when the
     error stops halving.  It never accepts a curve above ``tolerance``.
     """
-    use_enhanced = len(cleaned) > 4 or start_tangent is not None or end_tangent is not None
+    use_enhanced = start_tangent is not None or end_tangent is not None
     max_passes = 24 if use_enhanced else 20
     history: list[float] = []
     for _pass in range(max_passes):
@@ -2228,7 +2236,12 @@ def _adaptive_interpolation_refit(
         remaining = _SPLINE_MAX_DATA_POINTS - len(cleaned)
         if remaining <= 0:
             break
-        weights = _segment_curvature_weights(cleaned) if use_enhanced else None
+        exceeded = sum(1 for _seg, dev, _t in deviations if dev > tolerance) > remaining
+        weights = (
+            _segment_curvature_weights(cleaned)
+            if (use_enhanced or exceeded)
+            else None
+        )
         scored: list[tuple[float, int, float]] = []
         for segment, deviation, parameter in deviations:
             if deviation <= tolerance:
@@ -2719,8 +2732,8 @@ def _interpolating_curve_impl(
                 )
             cleaned.insert(1, middle)
         initial_cleaned = list(cleaned)
-        use_local_subdivision = len(initial_cleaned) > 4
-        max_passes = 12 if use_local_subdivision else 10
+        has_tangent_clamp = start_tangent is not None or end_tangent is not None
+        max_passes = 10
         parameters: list[float] = []
         prev_worst = math.inf
         prev_flagged = len(cleaned)
@@ -2781,8 +2794,11 @@ def _interpolating_curve_impl(
                     f"projected B-spline cannot reach {tolerance:g} mm "
                     f"(at least {worst:.6g} mm)",
                 )
-            weights = _segment_curvature_weights(cleaned)
-            if len(flagged) > remaining:
+            budget_constrained = len(flagged) > remaining
+            use_local_subdivision = budget_constrained or has_tangent_clamp
+            weights = _segment_curvature_weights(cleaned) if use_local_subdivision else None
+            if budget_constrained:
+                assert weights is not None
                 flagged.sort(
                     key=lambda item: item[1] * weights[item[0]], reverse=True
                 )
@@ -2799,9 +2815,10 @@ def _interpolating_curve_impl(
                 )
                 minimum_gap = max(1e-7, 1e-6 * segment_length)
                 # Local span subdivision: split high-curvature / high-error spans
-                # at two interior points when remaining budget allows.
+                # at two interior points only when budget-constrained or clamped.
                 if (
                     use_local_subdivision
+                    and weights is not None
                     and extra_budget > 0
                     and weights[segment] > 1.2
                     and segment_worst > 4.0 * tolerance
@@ -7401,7 +7418,7 @@ def _surface_uv_bspline_warm(
                 if damping > 1e4:
                     converged = True
                     break
-        if dist <= accept_mm or (converged and dist <= 10.0 * accept_mm):
+        if dist <= accept_mm or (converged and dist <= 2.0 * accept_mm):
             return u, v
     u, v, _pt, dist = _spline_surface_nearest(params, point, span_seeds=False)
     if dist > max(1e-4, tol_mm):
@@ -7696,7 +7713,10 @@ def _needs_pcurves(
         if u_period is None and v_period is None:
             continue
         t0, t1, eval_3d = _curve_parameter_domain(curve)
-        samples = [eval_3d(t0 + (t1 - t0) * i / 8.0) for i in range(9)]
+        n_check = 3 if curve.kind == "LINE" else 5
+        samples = [
+            eval_3d(t0 + (t1 - t0) * i / float(n_check - 1)) for i in range(n_check)
+        ]
         raw_uvs = [_surface_uv(surface, frame, point) for point in samples]
         unwrapped = _unwrap_uv_chain(
             raw_uvs, u_period, v_period, u_min=u_min, v_min=v_min
@@ -7794,6 +7814,8 @@ def _fit_pcurve_2d(
     surface: FaceSurface,
     frame: _SurfaceFrame,
     anchor: tuple[float, float] | None = None,
+    *,
+    uv_cache: dict[tuple[float, float, float], tuple[float, float]] | None = None,
 ) -> _PcurveFit | None:
     """Fit a validated 2D B-spline pcurve on ``(surface, frame)`` or return ``None``."""
     is_bspline_surf = surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
@@ -7804,17 +7826,16 @@ def _fit_pcurve_2d(
     if not math.isfinite(span) or span <= 1e-15:
         return None
     u_period, v_period, u_min, v_min = _surface_periods(surface)
-    base_count = (
-        max(17, min(33, len(curve.control_points) + 1))
-        if curve.kind == "B_SPLINE"
-        else 17
-    )
-    base_err = max(surface.max_mm, curve.max_deviation_mm)
-    if base_err < RELAXED_SPLINE_TOLERANCE_MM:
-        tolerance = min(RELAXED_SPLINE_TOLERANCE_MM, max(2e-4, 2.0 * base_err))
+    if curve.kind == "LINE":
+        base_count = 9
+    elif curve.kind == "B_SPLINE":
+        base_count = max(9, min(17, len(curve.control_points) + 1))
     else:
-        tolerance = max(RELAXED_SPLINE_TOLERANCE_MM, base_err)
-    target_tolerance = min(tolerance, max(2e-4, base_err))
+        base_count = 13
+    max_samples = 33 if is_bspline_surf else 65
+    base_err = max(surface.max_mm, curve.max_deviation_mm)
+    tolerance = min(RELAXED_SPLINE_TOLERANCE_MM, max(2e-4, 2.0 * base_err))
+    target_tolerance = min(tolerance, max(5e-5, base_err))
 
     if is_bspline_surf:
         u_knots = surface.params["u_knots"]
@@ -7874,17 +7895,27 @@ def _fit_pcurve_2d(
         points_3d = [eval_3d(t) for t in params]
         raw_uvs: list[tuple[float, float]] = []
         for idx, point in enumerate(points_3d):
-            if is_bspline_surf and idx > 0:
-                if idx >= 2:
-                    seed = (
-                        2.0 * raw_uvs[-1][0] - raw_uvs[-2][0],
-                        2.0 * raw_uvs[-1][1] - raw_uvs[-2][1],
+            if is_bspline_surf:
+                cached = uv_cache.get(point) if uv_cache is not None else None
+                if cached is not None:
+                    raw_uvs.append(cached)
+                    continue
+                if idx > 0:
+                    if idx >= 2:
+                        seed = (
+                            2.0 * raw_uvs[-1][0] - raw_uvs[-2][0],
+                            2.0 * raw_uvs[-1][1] - raw_uvs[-2][1],
+                        )
+                    else:
+                        seed = raw_uvs[-1]
+                    uv = _surface_uv(
+                        surface, frame, point, seed_uv=seed, tol_mm=tolerance
                     )
                 else:
-                    seed = raw_uvs[-1]
-                raw_uvs.append(
-                    _surface_uv(surface, frame, point, seed_uv=seed, tol_mm=tolerance)
-                )
+                    uv = _surface_uv(surface, frame, point, tol_mm=tolerance)
+                if uv_cache is not None and (idx == 0 or idx == count - 1):
+                    uv_cache[point] = uv
+                raw_uvs.append(uv)
             else:
                 raw_uvs.append(
                     _surface_uv(surface, frame, point, tol_mm=tolerance)
@@ -8043,14 +8074,14 @@ def _fit_pcurve_2d(
                     break
                 p_surf = _surface_evaluate_uv(surface, frame, u_mid, v_mid)
                 worst_3d = max(worst_3d, _norm(_sub(p_surf, eval_3d(t_mid))))
-                if worst_3d > tolerance and len(params) >= 65:
+                if worst_3d > tolerance and len(params) >= max_samples:
                     break
         else:
             worst_3d = math.inf
         fitted = candidate if controls_ok else None
         if controls_ok and worst_3d <= target_tolerance:
             break
-        if len(params) >= 65 or _attempt >= 2:
+        if len(params) >= max_samples or _attempt >= 2:
             break
         resampled = refine_samples(params, points_3d, raw_uvs)
         if resampled is None:
@@ -8495,7 +8526,8 @@ def _emit_shell(
                 for edge_index, _start_t0 in loop_entries:
                     blocked_pcurve_edges.add(edge_index)
 
-    # Pre-fit candidate pcurves and enforce periodic loop UV continuity/coherence.
+    # Pre-fit candidate pcurves and enforce periodic + B-spline loop UV continuity/coherence.
+    bspline_uv_caches: dict[int, dict[tuple[float, float, float], tuple[float, float]]] = {}
     prefitted_edge_pcurves: dict[int, tuple[_PcurveFit, _PcurveFit]] = {}
     for edge_index in candidate_pcurve_edges:
         if edge_index in blocked_pcurve_edges:
@@ -8507,8 +8539,22 @@ def _emit_shell(
         face_b = face_by_index[face_b_idx]
         frame_a = surface_frames[face_a_idx]
         frame_b = surface_frames[face_b_idx]
+        cache_a = (
+            bspline_uv_caches.setdefault(face_a_idx, {})
+            if face_a.surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+            else None
+        )
+        cache_b = (
+            bspline_uv_caches.setdefault(face_b_idx, {})
+            if face_b.surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+            else None
+        )
         fit_a = _fit_pcurve_2d(
-            curve, face_a.surface, frame_a, pcurve_anchors.get((face_a_idx, edge_index))
+            curve,
+            face_a.surface,
+            frame_a,
+            pcurve_anchors.get((face_a_idx, edge_index)),
+            uv_cache=cache_a,
         )
         fit_b = (
             _fit_pcurve_2d(
@@ -8516,6 +8562,7 @@ def _emit_shell(
                 face_b.surface,
                 frame_b,
                 pcurve_anchors.get((face_b_idx, edge_index)),
+                uv_cache=cache_b,
             )
             if fit_a is not None
             else None
@@ -8523,15 +8570,21 @@ def _emit_shell(
         if fit_a is not None and fit_b is not None:
             prefitted_edge_pcurves[edge_index] = (fit_a, fit_b)
 
-    # Fixed-point pass: ensure no periodic loop has mixed seam-touching/shifted
-    # pcurves or discontinuous 2D UV endpoints between consecutive fitted edges.
+    # Fixed-point pass: ensure no periodic or B-spline loop has mixed/partial
+    # pcurves, conflicting multi-loop UV periods, or discontinuous 2D UV endpoints.
     changed = True
     while changed and prefitted_edge_pcurves:
         changed = False
         for face in topology.faces:
             u_period, v_period, u_min, v_min = _surface_periods(face.surface)
-            if u_period is None and v_period is None:
+            is_bspline_face = face.surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+            is_periodic_face = u_period is not None or v_period is not None
+            if not is_periodic_face and not is_bspline_face:
                 continue
+            has_unpcurved_loop = is_periodic_face and any(
+                all(ei not in prefitted_edge_pcurves for ei, _fwd in lp.edge_uses)
+                for lp in face.loops
+            )
             for loop in face.loops:
                 edge_indices = [ei for ei, _fwd in loop.edge_uses]
                 if len(edge_indices) <= 1:
@@ -8541,27 +8594,32 @@ def _emit_shell(
                     continue
                 missing = [ei for ei in edge_indices if ei not in prefitted_edge_pcurves]
                 if missing:
-                    near_or_past_seam = False
-                    for ei in present:
-                        fit_pair = prefitted_edge_pcurves[ei]
-                        edge = topology.edges[ei]
-                        fit = fit_pair[0] if edge.faces[0] == face.index else fit_pair[1]
-                        for cu, cv in fit[0]:
-                            if u_period is not None and (
-                                cu <= u_min + 1e-2
-                                or cu >= u_min + u_period - 1e-2
-                            ):
-                                near_or_past_seam = True
+                    need_full_loop = is_bspline_face
+                    if not need_full_loop and is_periodic_face:
+                        for ei in present:
+                            fit_pair = prefitted_edge_pcurves[ei]
+                            edge = topology.edges[ei]
+                            fit = (
+                                fit_pair[0]
+                                if edge.faces[0] == face.index
+                                else fit_pair[1]
+                            )
+                            for cu, cv in fit[0]:
+                                if u_period is not None and (
+                                    cu <= u_min + 1e-2
+                                    or cu >= u_min + u_period - 1e-2
+                                ):
+                                    need_full_loop = True
+                                    break
+                                if v_period is not None and (
+                                    cv <= v_min + 1e-2
+                                    or cv >= v_min + v_period - 1e-2
+                                ):
+                                    need_full_loop = True
+                                    break
+                            if need_full_loop:
                                 break
-                            if v_period is not None and (
-                                cv <= v_min + 1e-2
-                                or cv >= v_min + v_period - 1e-2
-                            ):
-                                near_or_past_seam = True
-                                break
-                        if near_or_past_seam:
-                            break
-                    if near_or_past_seam:
+                    if need_full_loop:
                         extra_fits: dict[int, tuple[_PcurveFit, _PcurveFit]] = {}
                         all_filled = True
                         for ei in missing:
@@ -8575,11 +8633,22 @@ def _emit_shell(
                                 break
                             fa = face_by_index[fa_idx]
                             fb = face_by_index[fb_idx]
+                            ca = (
+                                bspline_uv_caches.setdefault(fa_idx, {})
+                                if fa.surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+                                else None
+                            )
+                            cb = (
+                                bspline_uv_caches.setdefault(fb_idx, {})
+                                if fb.surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+                                else None
+                            )
                             f_a = _fit_pcurve_2d(
                                 curves[ei],
                                 fa.surface,
                                 surface_frames[fa_idx],
                                 pcurve_anchors.get((fa_idx, ei)),
+                                uv_cache=ca,
                             )
                             f_b = (
                                 _fit_pcurve_2d(
@@ -8587,6 +8656,7 @@ def _emit_shell(
                                     fb.surface,
                                     surface_frames[fb_idx],
                                     pcurve_anchors.get((fb_idx, ei)),
+                                    uv_cache=cb,
                                 )
                                 if f_a is not None
                                 else None
@@ -8605,6 +8675,35 @@ def _emit_shell(
                                 blocked_pcurve_edges.add(ei)
                             changed = True
                             continue
+                # On a periodic face with a sibling unpcurved loop (e.g. closed CIRCLE),
+                # avoid emitting pcurves shifted outside the base period band.
+                if has_unpcurved_loop:
+                    shifted_outside = False
+                    for ei in present:
+                        fit_pair = prefitted_edge_pcurves.get(ei)
+                        if fit_pair is None:
+                            continue
+                        edge = topology.edges[ei]
+                        fit = fit_pair[0] if edge.faces[0] == face.index else fit_pair[1]
+                        for cu, cv in fit[0]:
+                            if u_period is not None and (
+                                cu < u_min - 1e-2 or cu > u_min + u_period + 1e-2
+                            ):
+                                shifted_outside = True
+                                break
+                            if v_period is not None and (
+                                cv < v_min - 1e-2 or cv > v_min + v_period + 1e-2
+                            ):
+                                shifted_outside = True
+                                break
+                        if shifted_outside:
+                            break
+                    if shifted_outside:
+                        for ei in edge_indices:
+                            prefitted_edge_pcurves.pop(ei, None)
+                            blocked_pcurve_edges.add(ei)
+                        changed = True
+                        continue
                 # Verify consecutive fitted pcurve endpoints meet cleanly in UV space.
                 if not missing:
                     uv_continuous = True
@@ -8630,7 +8729,11 @@ def _emit_shell(
                                 uv_continuous = False
                                 break
                         prev_end_uv = e_uv
-                    if uv_continuous and first_start_uv is not None and prev_end_uv is not None:
+                    if (
+                        uv_continuous
+                        and first_start_uv is not None
+                        and prev_end_uv is not None
+                    ):
                         err_u = abs(prev_end_uv[0] - first_start_uv[0])
                         err_v = abs(prev_end_uv[1] - first_start_uv[1])
                         if u_period is not None and u_period > 0.0:
