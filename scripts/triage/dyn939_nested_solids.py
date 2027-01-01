@@ -48,7 +48,7 @@ from OCP.BRep import BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepGProp import BRepGProp
-from OCP.BRepTopAdaptor import BRepTopAdaptor_FClass2d
+from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.gp import gp_Pnt, gp_Pnt2d
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
@@ -86,8 +86,8 @@ for solid in solids:
 
     box = Bnd_Box()
     BRepBndLib.Add_s(solid, box)
-    xmin, ymin, zmin, xmax, ymax, zmax = box.Get()
-    boxes.append(((xmin, xmax), (ymin, ymax), (zmin, zmax)))
+    lo, hi = box.CornerMin(), box.CornerMax()
+    boxes.append(((lo.X(), hi.X()), (lo.Y(), hi.Y()), (lo.Z(), hi.Z())))
 
     pts = []
     fexp = TopExp_Explorer(solid, TopAbs_FACE)
@@ -95,13 +95,12 @@ for solid in solids:
         face = TopoDS.Face(fexp.Current())
         surf = BRep_Tool.Surface_s(face)
         u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
-        fcls = BRepTopAdaptor_FClass2d(face, 1e-7)
         found = False
         for fu in (0.5, 0.25, 0.75):
             for fv in (0.5, 0.25, 0.75):
                 u = u0 + fu * (u1 - u0)
                 v = v0 + fv * (v1 - v0)
-                state = fcls.Perform(gp_Pnt2d(u, v))
+                state = BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State()
                 if state in (TopAbs_IN, TopAbs_ON):
                     p = surf.Value(u, v)
                     pts.append((float(p.X()), float(p.Y()), float(p.Z())))
