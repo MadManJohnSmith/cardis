@@ -157,13 +157,23 @@ class EditableSlot:
     dictionary_id: str
     confidence: str
     caveats: tuple[str, ...] = ()
+    #: For a typed real: the type text the file stores (``LENGTH``, ``Real``)
+    #: and the literal's own set flag.  ``None`` for every other kind.
+    stored_type: str | None = None
+    is_set: bool | None = None
 
     @property
     def span(self) -> tuple[int, int]:
         return self.offset, self.offset + self.length
 
     def to_dict(self) -> dict:
+        typed = (
+            {"stored_type": self.stored_type, "is_set": self.is_set}
+            if self.kind == KIND_TYPED_REAL
+            else {}
+        )
         return {
+            **typed,
             "slot_id": self.slot_id,
             "kind": self.kind,
             "name": self.name,
@@ -547,6 +557,8 @@ def _typed_slots(raw: bytes) -> list[EditableSlot]:
                 dictionary_id=DICT_TYPED_VALUE,
                 confidence=CONFIDENCE_CANDIDATE,
                 caveats=(_CAVEAT_TYPED, _CAVEAT_LIVE),
+                stored_type=value.type_name,
+                is_set=value.is_set,
             )
         )
     return slots
