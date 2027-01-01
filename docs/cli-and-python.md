@@ -17,6 +17,7 @@ $ cardis --help
 |---|---|
 | `cardis inspect` | Inspect one or more `.CATPart`/`.CATProduct` files and emit schema-v1 JSON |
 | `cardis export` | Export decoded geometry as binary PLY, binary STL, ASCII OBJ, or binary glTF 2.0 (GLB) for a single file or batch directory, and emit an `export-summary-v1` JSON report |
+| `cardis render` | Render decoded geometry to a PNG image and emit a `render-summary-v1` JSON report |
 | `cardis describe` | Describe a `.CATPart`/`.CATProduct` as compact prompt text or `describe-v1` JSON |
 | `cardis diff` | Compare two `.CATPart`/`.CATProduct` documents (`version-diff-v1`) |
 | `cardis assembly` | Build the assembly graph of a `.CATProduct` (`assembly-graph-v1`) |
@@ -85,6 +86,31 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
   `"output_path"`, and `"format"` added), continues past individual file
   failures (writing one JSON error line per failure to `stderr`), and exits `1`
   if any file failed.
+
+### `cardis render`
+
+Render decoded geometry of `.CATPart`/`.CATProduct` files or directories to PNG
+images with the built-in software rasterizer and print a `render-summary-v1`
+JSON report to `stdout`.
+
+```console
+$ cardis render model.CATPart -o preview.png
+$ cardis render model.CATPart --view top --projection ortho
+```
+
+| Flag | Description |
+|---|---|
+| `-o`, `--output PATH` | Output PNG path for a single input file (default: input path with `.png`) |
+| `--output-dir`, `--out-dir DIR` | Batch output directory |
+| `-r`, `--recursive` | Recursively search input directories |
+| `-j`, `--jobs N` | Parallel worker processes (default: `1`) |
+| `--resolution WxH` | Image size (default: `1280x720`, maximum `4096x4096`) |
+| `--view NAME` | `iso` (default), `front`, `back`, `top`, `bottom`, `left` or `right` |
+| `--camera-direction X,Y,Z` | Custom camera direction; overrides `--view` |
+| `--up X,Y,Z` | Custom screen-up vector |
+| `--projection MODE` | `perspective` (default) or `ortho` |
+| `--background COLOR` | `dark` (default), `light`, `white` or `#rrggbb` |
+| `--no-background` | Transparent background |
 
 ### `cardis describe`
 
@@ -160,6 +186,7 @@ scripts remain installed in `pyproject.toml` as compatibility aliases:
 
 - `cardis-inspect` / `catpart-inspect` -> `cardis inspect`
 - `cardis-export` / `catpart-export` -> `cardis export`
+- `cardis-render` / `catpart-render` -> `cardis render`
 - `cardis-describe` / `catpart-describe` -> `cardis describe`
 - `cardis-diff` / `catpart-diff` -> `cardis diff`
 - `cardis-properties` / `catpart-properties` -> `cardis properties`

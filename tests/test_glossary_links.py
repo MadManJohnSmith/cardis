@@ -72,3 +72,12 @@ def test_agent_design_and_spec_doc_links_exist() -> None:
                 if not _resolves_in_repo(doc, path):
                     broken.append(f"{doc.relative_to(ROOT)} -> {target}")
     assert not broken, "broken repo-relative links:\n" + "\n".join(broken)
+
+
+def test_no_doc_links_to_a_local_home_directory() -> None:
+    local = [
+        str(doc.relative_to(ROOT))
+        for doc in sorted((ROOT / "docs").rglob("*.md"))
+        if "](file:///" in doc.read_text(encoding="utf-8")
+    ]
+    assert not local, "links to one machine's files: " + ", ".join(local)
