@@ -19,6 +19,7 @@ pub mod composite;
 pub mod curves;
 pub mod display;
 pub mod e5_planar;
+pub mod e5_tokens;
 pub mod early_brep;
 pub mod errors;
 pub mod export;
