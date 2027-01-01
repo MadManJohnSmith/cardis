@@ -51,6 +51,7 @@ import dataclasses
 import functools
 import importlib.util
 import json
+import math
 import mmap
 import os
 import sys
@@ -71,6 +72,7 @@ from catpart.brep.exact_types import (
 from catpart.brep.facet_repair import join_facets, read_e5_surfaces, stored_pieces
 from catpart.brep.framed_solid import framed_solid_step
 from catpart.brep.framed_sweeps import stored_sweep_surfaces
+from catpart.brep.quadric_intersections import signed_distance
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
@@ -168,6 +170,47 @@ def _with_metadata(export: ExactStepExport, extra: dict[str, Any]) -> ExactStepE
     merged = dict(export.metadata)
     merged.update(extra)
     return dataclasses.replace(export, metadata=merged)
+
+
+#: How far from every face a vertex has to be before Rule 3 surely fails: its
+#: 1e-3 mm, plus the room the writer has to move a corner.
+OFF_SOLID_MM = 1e-3 + exact_solid.CORNER_REFIT_TOLERANCE_MM
+
+
+def _excluded_off_solid(
+    vertices: Sequence[Sequence[float]],
+    triangles: Sequence[Sequence[int]],
+    solids: Sequence[Any],
+    surfaces: dict[int, FaceSurface],
+) -> bool:
+    """Whether a vertex outside the emitted solids is surely off all their faces.
+
+    A lower bound, so "no" proves nothing.  A face stays within one edge length
+    of the box of its own vertices, and a plane face also stays on its plane.
+    """
+    shells = [shell for solid in solids for shell in (solid.outer, *solid.voids)]
+    emitted = {index for shell in shells for index in shell.vertex_indices}
+    loose = {index for triangle in triangles for index in triangle} - emitted
+    bounds = []
+    for face in (face for shell in shells for face in shell.faces):
+        points = [vertices[index] for triangle in face.triangles for index in triangle]
+        pad = max(
+            math.dist(points[i], points[i - i % 3 + (i + 1) % 3]) for i in range(len(points))
+        )
+        plane = surfaces[int(face.face_id)]
+        plane = plane if plane.entity == "PLANE" else None
+        off_plane = max(abs(signed_distance(plane, p)) for p in points) if plane else 0.0
+        low = [min(axis) - pad for axis in zip(*points)]
+        high = [max(axis) + pad for axis in zip(*points)]
+        bounds.append((low, high, plane, off_plane))
+
+    def off(point: Sequence[float], low: Any, high: Any, plane: Any, off_plane: float) -> bool:
+        box = [max(lo - x, 0.0, x - hi) for x, lo, hi in zip(point, low, high)]
+        if math.hypot(*box) > OFF_SOLID_MM:
+            return True
+        return plane is not None and abs(signed_distance(plane, point)) - off_plane > OFF_SOLID_MM
+
+    return any(all(off(vertices[index], *face) for face in bounds) for index in loose)
 
 
 # ---------------------------------------------------------------------------
@@ -807,6 +850,12 @@ def _emit_from_groups(
                         ),
                         capped_triangles,
                     )
+        if (
+            export.refusal is None
+            and extraction.excluded
+            and _excluded_off_solid(vertices, final_triangles, extraction.solids, surfaces)
+        ):
+            base["excluded_off_solid"] = True
         return _with_metadata(export, base), final_triangles
     raise AssertionError("unreachable: every cap attempt returns")
 
@@ -1064,15 +1113,25 @@ def emit_exact_step(
             triangle_list = again_triangles
         else:
             export = _with_metadata(export, {"facet_repair": again.refusal or error})
-    if framed and export.refusal is not None:
+    # A partial mesh export that surely fails Rule 3 is as good as a refusal,
+    # but it stays unless the file's own solids can be written (#1410).
+    partial = export.refusal is None and export.metadata.get("excluded_off_solid", False)
+    if framed and (export.refusal is not None or partial):
         name = header_name or "catpart_exact_solid"
         roads = {"framed_solids": lambda: framed_solid_step(framed, vertices, groups, name)}
         if store_records:
             read = functools.partial(stored_solid_step, None, vertices, groups, name, store_records)
             roads = {"stored_solids": read, **roads}
-        first_refusal = export.refusal
+        first_refusal = "partial-open-components" if partial else export.refusal
         for road, write in roads.items():
-            solid = write()
+            try:
+                solid = write()
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - a partial export is kept
+                if not partial:
+                    raise
+                continue
             if solid.refusal is None:
                 export = _with_metadata(solid, {"first_refusal": first_refusal, "road": road})
                 triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
