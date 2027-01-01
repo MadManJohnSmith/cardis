@@ -222,10 +222,17 @@ def profile_nearest(
 
 
 def profile_world_control_points(
-    profile: dict, origin: Point3, axis: Point3
+    profile: dict,
+    origin: Point3,
+    axis: Point3,
+    reference: Point3 | None = None,
 ) -> list[Point3]:
     """The profile curve's control points in world coordinates."""
-    reference = meridian_reference(axis)
+    if reference is None:
+        reference = meridian_reference(axis)
+    else:
+        projected = _sub(reference, _scale(axis, _dot(reference, axis)))
+        reference = _unit(projected) or meridian_reference(axis)
     kind = profile["kind"]
     if kind == "line":
         local = [

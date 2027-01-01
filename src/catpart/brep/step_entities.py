@@ -57,6 +57,7 @@ __all__ = [
 ]
 
 Point = tuple[float, float, float]
+Point2 = tuple[float, float]
 
 #: STEP ``surface_form`` enum names for the B-spline surface entity.
 _SURFACE_FORMS: dict[str, str] = {
@@ -78,6 +79,14 @@ _CURVE_FORMS: dict[str, str] = {
     "hyperbolic_arc": ".HYPERBOLIC_ARC.",
     "general": ".UNSPECIFIED.",
     "unspecified": ".UNSPECIFIED.",
+}
+
+
+#: STEP ``preferred_surface_curve_representation`` enum names.
+_MASTER_REPRESENTATIONS: dict[str, str] = {
+    "curve_3d": ".CURVE_3D.",
+    "pcurve_s1": ".PCURVE_S1.",
+    "pcurve_s2": ".PCURVE_S2.",
 }
 
 
@@ -124,6 +133,23 @@ def _point(value: Sequence[float]) -> Point:
     if not all(math.isfinite(component) for component in result):
         raise StepEntityError(f"expected finite coordinates, got {value!r}")
     return result
+
+
+def _point2(value: Sequence[float]) -> Point2:
+    if len(value) != 2:
+        raise StepEntityError(f"expected a 2-tuple, got {value!r}")
+    result = (float(value[0]), float(value[1]))
+    if not all(math.isfinite(component) for component in result):
+        raise StepEntityError(f"expected finite 2D coordinates, got {value!r}")
+    return result
+
+
+def _unit2(vector: Sequence[float]) -> Point2 | None:
+    u, v = _point2(vector)
+    length = math.hypot(u, v)
+    if length == 0.0 or not math.isfinite(length):
+        return None
+    return (u / length, v / length)
 
 
 def _name_real(value: float) -> str:
@@ -241,10 +267,22 @@ class StepEntityArena:
         coordinates = ",".join(_real(component) for component in point)
         return self._add(f"CARTESIAN_POINT('',({coordinates}))")
 
+    def cartesian_point_2d(self, uv: Sequence[float]) -> int:
+        point = _point2(uv)
+        coordinates = ",".join(_real(component) for component in point)
+        return self._add(f"CARTESIAN_POINT('',({coordinates}))")
+
     def direction(self, vector: Sequence[float]) -> int:
         unit = _unit(_point(vector))
         if unit is None:
             raise StepEntityError(f"direction is degenerate: {tuple(vector)!r}")
+        coordinates = ",".join(_real(component) for component in unit)
+        return self._add(f"DIRECTION('',({coordinates}))")
+
+    def direction_2d(self, vector: Sequence[float]) -> int:
+        unit = _unit2(vector)
+        if unit is None:
+            raise StepEntityError(f"2D direction is degenerate: {tuple(vector)!r}")
         coordinates = ",".join(_real(component) for component in unit)
         return self._add(f"DIRECTION('',({coordinates}))")
 
@@ -570,6 +608,123 @@ class StepEntityArena:
             f"B_SPLINE_CURVE_WITH_KNOTS('',{degree},({point_refs}),{form},"
             f"{'.T.' if closed else '.F.'},.F.,{mult_text},{knot_text},.UNSPECIFIED.)",
         )
+
+    def line_2d(
+        self,
+        origin: Sequence[float],
+        direction: Sequence[float],
+        magnitude: float = 1.0,
+    ) -> int:
+        point_ref = self.cartesian_point_2d(origin)
+        vector_ref = self.vector(self.direction_2d(direction), magnitude)
+        return self._add(f"LINE('',#{point_ref},#{vector_ref})")
+
+    def b_spline_curve_2d(
+        self,
+        degree: int,
+        control_points: Sequence[Sequence[float]],
+        multiplicities: Sequence[int],
+        knots: Sequence[float],
+        curve_form: str | None = None,
+        closed: bool = False,
+    ) -> int:
+        if isinstance(degree, bool) or not isinstance(degree, int) or degree < 1:
+            raise StepEntityError(f"degree must be an int >= 1, got {degree!r}")
+        points = [_point2(point) for point in control_points]
+        if not points:
+            raise StepEntityError("control_points must not be empty")
+        if len(points) < degree + 1:
+            raise StepEntityError(
+                f"need at least degree+1 control points ({degree + 1}), got {len(points)}"
+            )
+        mults = list(multiplicities)
+        knot_values = [float(value) for value in knots]
+        if len(mults) != len(knot_values):
+            raise StepEntityError(
+                f"{len(knot_values)} knots vs {len(mults)} multiplicities must match"
+            )
+        for mult in mults:
+            if isinstance(mult, bool) or not isinstance(mult, int) or mult < 1:
+                raise StepEntityError(f"multiplicities must be int >= 1, got {mult!r}")
+        if any(not math.isfinite(value) for value in knot_values):
+            raise StepEntityError(f"knots must be finite, got {knot_values!r}")
+        if any(b <= a for a, b in zip(knot_values, knot_values[1:])):
+            raise StepEntityError(f"knots must be strictly increasing, got {knot_values!r}")
+        total = sum(mults)
+        if total != len(points) + degree + 1:
+            raise StepEntityError(
+                f"sum(multiplicities)={total} must equal "
+                f"n_points({len(points)}) + degree({degree}) + 1"
+            )
+        point_refs = ",".join(f"#{self.cartesian_point_2d(point)}" for point in points)
+        mult_text = "(" + ",".join(str(mult) for mult in mults) + ")"
+        knot_text = "(" + ",".join(_real(value) for value in knot_values) + ")"
+        form = _enum(_CURVE_FORMS, curve_form, ".UNSPECIFIED.")
+        return self._add(
+            f"B_SPLINE_CURVE_WITH_KNOTS('',{degree},({point_refs}),{form},"
+            f"{'.T.' if closed else '.F.'},.F.,{mult_text},{knot_text},.UNSPECIFIED.)",
+        )
+
+    def parametric_representation_context_2d(self) -> int:
+        """Interned AP214 2D parametric representation context for pcurves."""
+        return self._add(
+            "( GEOMETRIC_REPRESENTATION_CONTEXT(2) "
+            "PARAMETRIC_REPRESENTATION_CONTEXT() "
+            "REPRESENTATION_CONTEXT('2D SPACE','') )",
+        )
+
+    def definitional_representation(
+        self,
+        items: Sequence[int],
+        context: int | None = None,
+    ) -> int:
+        item_list = list(items)
+        if not item_list:
+            raise StepEntityError("definitional_representation requires at least one item")
+        for ref in item_list:
+            if isinstance(ref, bool) or not isinstance(ref, int) or not 1 <= ref <= len(self._bodies):
+                raise StepEntityError(f"invalid entity reference #{ref!r}")
+        ctx = self.parametric_representation_context_2d() if context is None else context
+        if isinstance(ctx, bool) or not isinstance(ctx, int) or not 1 <= ctx <= len(self._bodies):
+            raise StepEntityError(f"invalid representation context #{ctx!r}")
+        item_refs = ",".join(f"#{ref}" for ref in item_list)
+        return self._add(f"DEFINITIONAL_REPRESENTATION('',({item_refs}),#{ctx})")
+
+    def pcurve(self, basis_surface: int, curve_2d: int) -> int:
+        """Emit a STEP AP214 ``PCURVE`` referencing ``basis_surface`` and ``curve_2d``."""
+        if (
+            isinstance(basis_surface, bool)
+            or not isinstance(basis_surface, int)
+            or not 1 <= basis_surface <= len(self._bodies)
+        ):
+            raise StepEntityError(f"invalid basis_surface reference #{basis_surface!r}")
+        representation = self.definitional_representation([curve_2d])
+        return self._add(f"PCURVE('',#{basis_surface},#{representation})")
+
+    def surface_curve(
+        self,
+        curve_3d: int,
+        associated_geometry: Sequence[int],
+        master_representation: str = "curve_3d",
+    ) -> int:
+        """Emit a STEP AP214 ``SURFACE_CURVE`` binding ``curve_3d`` to 1 or 2 pcurves."""
+        if (
+            isinstance(curve_3d, bool)
+            or not isinstance(curve_3d, int)
+            or not 1 <= curve_3d <= len(self._bodies)
+        ):
+            raise StepEntityError(f"invalid curve_3d reference #{curve_3d!r}")
+        assoc = list(associated_geometry)
+        if not 1 <= len(assoc) <= 2:
+            raise StepEntityError(
+                f"surface_curve requires 1 or 2 associated pcurves, got {len(assoc)}"
+            )
+        for ref in assoc:
+            if isinstance(ref, bool) or not isinstance(ref, int) or not 1 <= ref <= len(self._bodies):
+                raise StepEntityError(f"invalid associated_geometry reference #{ref!r}")
+        master = _enum(_MASTER_REPRESENTATIONS, master_representation, ".CURVE_3D.")
+        assoc_refs = ",".join(f"#{ref}" for ref in assoc)
+        return self._add(f"SURFACE_CURVE('',#{curve_3d},({assoc_refs}),{master})")
 
     # -- topology ----------------------------------------------------------
 

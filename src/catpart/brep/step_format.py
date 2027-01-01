@@ -65,6 +65,7 @@ class StepWriter:
         self.lines: list[str] = []
         self.counts: Counter[str] = Counter()
         self._next = 1
+        self._context_2d_ref: str | None = None
 
     def add(self, entity_type: str, body: str) -> str:
         reference = f"#{self._next}"
@@ -72,6 +73,16 @@ class StepWriter:
         self.lines.append(f"{reference}={body};")
         self.counts[entity_type] += 1
         return reference
+
+    def context_2d(self) -> str:
+        if self._context_2d_ref is None:
+            self._context_2d_ref = self.add(
+                "PARAMETRIC_REPRESENTATION_CONTEXT",
+                "( GEOMETRIC_REPRESENTATION_CONTEXT(2) "
+                "PARAMETRIC_REPRESENTATION_CONTEXT() "
+                "REPRESENTATION_CONTEXT('2D SPACE','') )",
+            )
+        return self._context_2d_ref
 
     def comment(self, text: str) -> None:
         self.lines.append(f"/* {text} */")

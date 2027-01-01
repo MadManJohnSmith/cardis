@@ -1418,11 +1418,29 @@ def _solve_banded(
 
 
 def _interpolate_spline(
-    points: Sequence[Point], degree: int
+    points: Sequence[Point],
+    degree: int,
+    *,
+    start_tangent: Point | None = None,
+    end_tangent: Point | None = None,
 ) -> tuple[tuple[Point, ...], tuple[float, ...]]:
-    """Clamped cubic B-spline interpolating ``points`` by chord length."""
+    """Clamped cubic B-spline interpolating ``points`` by chord length.
+
+    When ``start_tangent`` and/or ``end_tangent`` are supplied (for degree 3),
+    exact first-derivative constraints ``C'(0) = L * T_start`` and/or
+    ``C'(1) = L * T_end`` (where ``L`` is the total chord length) are enforced
+    via Piegl & Tiller §9.2.2 so near-tangent corners do not overshoot.
+    """
     count = len(points)
     parameters = _chord_parameters(points)
+    t_start = _unit(start_tangent) if start_tangent is not None and degree == 3 else None
+    t_end = _unit(end_tangent) if end_tangent is not None and degree == 3 else None
+    if t_start is not None or t_end is not None:
+        clamped = _interpolate_cubic_with_tangents(
+            points, parameters, t_start, t_end
+        )
+        if clamped is not None:
+            return clamped
     knots = _spline_knots(parameters, degree)
     rows: list[dict[int, float]] = []
     for index, parameter in enumerate(parameters):
@@ -1446,6 +1464,235 @@ def _interpolate_spline(
             "B-spline interpolation system is singular",
         )
     return tuple((row[0], row[1], row[2]) for row in solution), tuple(knots)
+
+
+def _interpolate_cubic_with_tangents(
+    points: Sequence[Point],
+    parameters: Sequence[float],
+    t_start: Point | None,
+    t_end: Point | None,
+) -> tuple[tuple[Point, ...], tuple[float, ...]] | None:
+    """Piegl & Tiller §9.2.2 cubic B-spline with one or two clamped end tangents."""
+    count = len(points)
+    if count < 2:
+        return None
+    total_chord = sum(_norm(_sub(b, a)) for a, b in zip(points, points[1:]))
+    if not math.isfinite(total_chord) or total_chord <= 0.0:
+        return None
+    d_start = _scale(t_start, total_chord) if t_start is not None else None
+    d_end = _scale(t_end, total_chord) if t_end is not None else None
+    if d_start is not None and d_end is not None:
+        if count == 2:
+            knots = (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0)
+            p0 = points[0]
+            p3 = points[1]
+            p1 = _add(p0, _scale(d_start, 1.0 / 3.0))
+            p2 = _sub(p3, _scale(d_end, 1.0 / 3.0))
+            return (p0, p1, p2, p3), knots
+        knots_list = [0.0] * 4 + list(parameters[1:-1]) + [1.0] * 4
+        pole_count = count + 2
+        p0 = points[0]
+        p1 = _add(p0, _scale(d_start, knots_list[4] / 3.0))
+        p_last = points[-1]
+        p_prev = _sub(p_last, _scale(d_end, (1.0 - knots_list[-5]) / 3.0))
+        inner = count - 2
+        rows: list[dict[int, float]] = []
+        rhs_x: list[float] = []
+        rhs_y: list[float] = []
+        rhs_z: list[float] = []
+        known = {0: p0, 1: p1, count: p_prev, count + 1: p_last}
+        for i in range(inner):
+            u = parameters[i + 1]
+            span = find_span(pole_count, 3, u, knots_list)
+            start, values = basis(span, u, 3, knots_list)
+            target = list(points[i + 1])
+            row: dict[int, float] = {}
+            for offset, value in enumerate(values):
+                if value == 0.0:
+                    continue
+                col = start + offset
+                if col in known:
+                    kp = known[col]
+                    target[0] -= value * kp[0]
+                    target[1] -= value * kp[1]
+                    target[2] -= value * kp[2]
+                else:
+                    row[col - 2] = value
+            rows.append(row)
+            rhs_x.append(target[0])
+            rhs_y.append(target[1])
+            rhs_z.append(target[2])
+        solution = _solve_banded(rows, [rhs_x, rhs_y, rhs_z], 3)
+        if solution is None:
+            return None
+        controls = (
+            p0,
+            p1,
+            *((row[0], row[1], row[2]) for row in solution),
+            p_prev,
+            p_last,
+        )
+        return controls, tuple(knots_list)
+    if count < 3:
+        return None
+    pole_count = count + 1
+    if d_start is not None:
+        knots_list = [0.0] * 4 + list(parameters[1:-2]) + [1.0] * 4
+        p0 = points[0]
+        p1 = _add(p0, _scale(d_start, knots_list[4] / 3.0))
+        known = {0: p0, 1: p1}
+        rows = []
+        rhs_x, rhs_y, rhs_z = [], [], []
+        for i in range(1, count):
+            u = parameters[i]
+            span = find_span(pole_count, 3, u, knots_list)
+            start, values = basis(span, u, 3, knots_list)
+            target = list(points[i])
+            row = {}
+            for offset, value in enumerate(values):
+                if value == 0.0:
+                    continue
+                col = start + offset
+                if col in known:
+                    kp = known[col]
+                    target[0] -= value * kp[0]
+                    target[1] -= value * kp[1]
+                    target[2] -= value * kp[2]
+                else:
+                    row[col - 2] = value
+            rows.append(row)
+            rhs_x.append(target[0])
+            rhs_y.append(target[1])
+            rhs_z.append(target[2])
+        solution = _solve_banded(rows, [rhs_x, rhs_y, rhs_z], 3)
+        if solution is None:
+            return None
+        controls = (p0, p1, *((row[0], row[1], row[2]) for row in solution))
+        return controls, tuple(knots_list)
+    assert d_end is not None
+    knots_list = [0.0] * 4 + list(parameters[2:-1]) + [1.0] * 4
+    p_last = points[-1]
+    p_prev = _sub(p_last, _scale(d_end, (1.0 - knots_list[-5]) / 3.0))
+    known = {count - 1: p_prev, count: p_last}
+    rows = []
+    rhs_x, rhs_y, rhs_z = [], [], []
+    for i in range(count - 1):
+        u = parameters[i]
+        span = find_span(pole_count, 3, u, knots_list)
+        start, values = basis(span, u, 3, knots_list)
+        target = list(points[i])
+        row = {}
+        for offset, value in enumerate(values):
+            if value == 0.0:
+                continue
+            col = start + offset
+            if col in known:
+                kp = known[col]
+                target[0] -= value * kp[0]
+                target[1] -= value * kp[1]
+                target[2] -= value * kp[2]
+            else:
+                row[col] = value
+        rows.append(row)
+        rhs_x.append(target[0])
+        rhs_y.append(target[1])
+        rhs_z.append(target[2])
+    solution = _solve_banded(rows, [rhs_x, rhs_y, rhs_z], 3)
+    if solution is None:
+        return None
+    controls = (*((row[0], row[1], row[2]) for row in solution), p_prev, p_last)
+    return controls, tuple(knots_list)
+
+
+def _endpoint_tangents(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+    adjacent_start_tangents: Sequence[Point] = (),
+    adjacent_end_tangents: Sequence[Point] = (),
+) -> tuple[Point | None, Point | None]:
+    """Compute exact unit endpoint tangents from ``n_a x n_b`` or adjacent analytic edges."""
+    if len(chain_points) < 2:
+        return None, None
+    start_chord = _unit(_sub(_point(chain_points[1]), v_start))
+    end_chord = _unit(_sub(v_end, _point(chain_points[-2])))
+
+    def resolve(
+        vertex: Point,
+        chord: Point | None,
+        adjacent: Sequence[Point],
+    ) -> Point | None:
+        if chord is None:
+            return None
+        _, n_a = _signed_distance_gradient(surface_a, vertex)
+        _, n_b = _signed_distance_gradient(surface_b, vertex)
+        cross = _cross(n_a, n_b)
+        if _norm(cross) > 0.1:
+            candidate = _unit(cross)
+            if candidate is not None:
+                if _dot(candidate, chord) < 0.0:
+                    candidate = _scale(candidate, -1.0)
+                if _dot(candidate, chord) >= 0.85:
+                    return candidate
+        # Near-tangent corner: pick an aligned adjacent analytic edge direction.
+        best: Point | None = None
+        best_align = 0.96
+        for raw_dir in adjacent:
+            unit_dir = _unit(raw_dir)
+            if unit_dir is None:
+                continue
+            align = _dot(unit_dir, chord)
+            if align < 0.0:
+                unit_dir = _scale(unit_dir, -1.0)
+                align = -align
+            if align > best_align:
+                best_align = align
+                best = unit_dir
+        return best
+
+    return (
+        resolve(v_start, start_chord, adjacent_start_tangents),
+        resolve(v_end, end_chord, adjacent_end_tangents),
+    )
+
+
+def _edge_analytic_tangent(
+    curve: EdgeCurveGeometry, point: Point
+) -> Point | None:
+    """Exact unit tangent of an analytic ``LINE``/``CIRCLE``/``ELLIPSE`` at ``point``."""
+    if curve.kind == "LINE":
+        return _unit(curve.direction) if curve.direction is not None else None
+    if curve.kind == "CIRCLE":
+        if curve.center is None or curve.axis is None:
+            return None
+        radial = _sub(point, curve.center)
+        return _unit(_cross(curve.axis, radial))
+    if curve.kind == "ELLIPSE":
+        if (
+            curve.center is None
+            or curve.axis is None
+            or curve.reference is None
+            or curve.semi_axis_1 is None
+            or curve.semi_axis_2 is None
+        ):
+            return None
+        theta = _angular_parameter(
+            point,
+            curve.center,
+            curve.axis,
+            curve.reference,
+            curve.semi_axis_1,
+            curve.semi_axis_2,
+        )
+        second = _cross(curve.axis, curve.reference)
+        tangent = _add(
+            _scale(curve.reference, -curve.semi_axis_1 * math.sin(theta)),
+            _scale(second, curve.semi_axis_2 * math.cos(theta)),
+        )
+        return _unit(tangent)
+    return None
 
 
 def _evaluate_spline(
@@ -1526,10 +1773,21 @@ def _interpolating_curve(
     chain_points: Sequence[Point],
     v_start: Point,
     v_end: Point,
+    *,
+    adjacent_start_tangents: Sequence[Point] = (),
+    adjacent_end_tangents: Sequence[Point] = (),
 ) -> EdgeCurveGeometry:
     """:func:`_chain_curve`, and once more with a dense chain when that fails."""
     try:
-        return _chain_curve(surface_a, surface_b, chain_points, v_start, v_end)
+        return _chain_curve(
+            surface_a,
+            surface_b,
+            chain_points,
+            v_start,
+            v_end,
+            adjacent_start_tangents=adjacent_start_tangents,
+            adjacent_end_tangents=adjacent_end_tangents,
+        )
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
             raise
@@ -1538,7 +1796,15 @@ def _interpolating_curve(
         )
         if chain is None:
             raise
-        return _chain_curve(surface_a, surface_b, chain, v_start, v_end)
+        return _chain_curve(
+            surface_a,
+            surface_b,
+            chain,
+            v_start,
+            v_end,
+            adjacent_start_tangents=adjacent_start_tangents,
+            adjacent_end_tangents=adjacent_end_tangents,
+        )
 
 
 #: Whether an edge between two tangent faces has to pass its vertices.
@@ -1606,6 +1872,9 @@ def _chain_curve(
     chain_points: Sequence[Point],
     v_start: Point,
     v_end: Point,
+    *,
+    adjacent_start_tangents: Sequence[Point] = (),
+    adjacent_end_tangents: Sequence[Point] = (),
 ) -> EdgeCurveGeometry:
     """Cubic interpolating B-spline projected onto ``S1 cap S2``.
 
@@ -1616,15 +1885,54 @@ def _chain_curve(
     tight = _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end))
     relaxed = _relaxed_spline_tolerance(surface_a, surface_b, tight)
     edge = (surface_a, surface_b, chain_points, v_start, v_end)
+    start_tangent: Point | None = None
+    end_tangent: Point | None = None
+    if adjacent_start_tangents or adjacent_end_tangents:
+        start_tangent, end_tangent = _endpoint_tangents(
+            surface_a,
+            surface_b,
+            chain_points,
+            v_start,
+            v_end,
+            adjacent_start_tangents=adjacent_start_tangents,
+            adjacent_end_tangents=adjacent_end_tangents,
+        )
     curve = None
     try:
-        curve = _interpolating_curve_impl(*edge, tolerance=tight)
+        curve = _interpolating_curve_impl(
+            *edge,
+            tolerance=tight,
+            start_tangent=start_tangent,
+            end_tangent=end_tangent,
+        )
         if not _KEEP_TANGENT_EDGES.get() or not _slides_off(
             curve, surface_a, surface_b, chain_points, tight
         ):
             return curve
     except ExactSolidError as error:
-        if error.refusal != "edge-spline-exceeded" or relaxed <= tight:
+        if error.refusal != "edge-spline-exceeded":
+            raise
+        if relaxed <= tight:
+            if start_tangent is None and end_tangent is None and len(chain_points) > 4:
+                start_tangent, end_tangent = _endpoint_tangents(
+                    surface_a,
+                    surface_b,
+                    chain_points,
+                    v_start,
+                    v_end,
+                )
+                if start_tangent is not None or end_tangent is not None:
+                    with contextlib.suppress(ExactSolidError):
+                        clamped_curve = _interpolating_curve_impl(
+                            *edge,
+                            tolerance=tight,
+                            start_tangent=start_tangent,
+                            end_tangent=end_tangent,
+                        )
+                        if not _KEEP_TANGENT_EDGES.get() or not _slides_off(
+                            clamped_curve, surface_a, surface_b, chain_points, tight
+                        ):
+                            return clamped_curve
             raise
     # A line of a patch that holds the tight bound is a better edge than
     # any curve that needs the relaxed one, and it costs far less.
@@ -1635,8 +1943,44 @@ def _chain_curve(
         surface_a, surface_b, chain_points[len(chain_points) // 2]
     ):
         with contextlib.suppress(ExactSolidError):
-            return _interpolating_curve_impl(*edge, tolerance=tight, hold=True)
-    return curve or _interpolating_curve_impl(*edge, tolerance=relaxed)
+            return _interpolating_curve_impl(
+                *edge,
+                tolerance=tight,
+                hold=True,
+                start_tangent=start_tangent,
+                end_tangent=end_tangent,
+            )
+    if curve is not None:
+        return curve
+    try:
+        return _interpolating_curve_impl(
+            *edge,
+            tolerance=relaxed,
+            start_tangent=start_tangent,
+            end_tangent=end_tangent,
+        )
+    except ExactSolidError as error:
+        if (
+            error.refusal == "edge-spline-exceeded"
+            and start_tangent is None
+            and end_tangent is None
+            and len(chain_points) > 4
+        ):
+            start_tangent, end_tangent = _endpoint_tangents(
+                surface_a,
+                surface_b,
+                chain_points,
+                v_start,
+                v_end,
+            )
+            if start_tangent is not None or end_tangent is not None:
+                return _interpolating_curve_impl(
+                    *edge,
+                    tolerance=relaxed,
+                    start_tangent=start_tangent,
+                    end_tangent=end_tangent,
+                )
+        raise
 
 
 def _are_tangent(
@@ -1796,11 +2140,36 @@ def _spline_segment_deviations(
     return deviations
 
 
+def _segment_curvature_weights(cleaned: Sequence[Point]) -> list[float]:
+    """Curvature weight per chord span from discrete turning angles."""
+    count = len(cleaned) - 1
+    if count <= 0:
+        return []
+    chords = [
+        _unit(_sub(cleaned[index + 1], cleaned[index]))
+        for index in range(count)
+    ]
+    weights: list[float] = []
+    for index in range(count):
+        turn = 0.0
+        current = chords[index]
+        if current is not None:
+            if index > 0 and chords[index - 1] is not None:
+                turn = max(turn, 1.0 - _dot(chords[index - 1], current))
+            if index + 1 < count and chords[index + 1] is not None:
+                turn = max(turn, 1.0 - _dot(current, chords[index + 1]))
+        weights.append(1.0 + 4.0 * max(0.0, turn))
+    return weights
+
+
 def _adaptive_interpolation_refit(
     surface_a: FaceSurface,
     surface_b: FaceSurface,
     cleaned: list[Point],
     tolerance: float,
+    *,
+    start_tangent: Point | None = None,
+    end_tangent: Point | None = None,
 ) -> tuple[tuple[Point, ...], tuple[float, ...], float] | None:
     """D2.1/D2.2/D2.5: worst-k, history and max-deviation insertion.
 
@@ -1811,9 +2180,14 @@ def _adaptive_interpolation_refit(
     error stops halving.  It never accepts a curve above ``tolerance``.
     """
     history: list[float] = []
-    for _pass in range(20):
+    for _pass in range(24):
         parameters = _chord_parameters(cleaned)
-        control, knots = _interpolate_spline(cleaned, 3)
+        control, knots = _interpolate_spline(
+            cleaned,
+            3,
+            start_tangent=start_tangent,
+            end_tangent=end_tangent,
+        )
         deviations = _spline_segment_deviations(
             control, knots, parameters, surface_a, surface_b
         )
@@ -1821,26 +2195,28 @@ def _adaptive_interpolation_refit(
         if worst <= tolerance:
             return control, knots, worst
         improved = len(history) < 1 or worst < history[-1]
-        stalled = len(history) >= 2 and worst > 0.5 * history[-2]
+        stalled = len(history) >= 3 and worst > 0.75 * history[-3]
         history.append(worst)
         if stalled and not improved:
             # The interpolation cannot make progress with more data;
             # hand over to the least-squares refit instead of spending
             # the remaining passes on the same oscillation.
             break
-        if len(cleaned) + 1 > _SPLINE_MAX_DATA_POINTS:
+        remaining = _SPLINE_MAX_DATA_POINTS - len(cleaned)
+        if remaining <= 0:
             break
+        weights = _segment_curvature_weights(cleaned)
         scored: list[tuple[float, int, float]] = []
         for segment, deviation, parameter in deviations:
             if deviation <= tolerance:
                 continue
             chord = _norm(_sub(cleaned[segment + 1], cleaned[segment]))
-            score = deviation / max(chord, 1e-12)
+            score = (deviation * weights[segment]) / max(chord, 1e-12)
             scored.append((score, segment, parameter))
         if not scored:
             break
         scored.sort(reverse=True)
-        budget = max(1, len(cleaned) // 8)
+        budget = min(remaining, max(1, len(cleaned) // 6))
         insertions: list[tuple[int, Point]] = []
         for _score, segment, parameter in scored[:budget]:
             raw = _evaluate_spline(control, 3, knots, parameter)
@@ -1878,6 +2254,7 @@ def _adaptive_interpolation_refit(
             insertions.append((segment + 1, refined))
         if not insertions:
             break
+        insertions.sort(key=lambda item: item[0])
         for position, point in reversed(insertions):
             cleaned.insert(position, point)
     return None
@@ -1888,6 +2265,9 @@ def _adaptive_projected_spline(
     surface_b: FaceSurface,
     points: Sequence[Point],
     tolerance: float,
+    *,
+    start_tangent: Point | None = None,
+    end_tangent: Point | None = None,
 ) -> tuple[tuple[Point, ...], tuple[float, ...], float] | None:
     """D2 adaptive fallback: worst-k interpolation, then oversampled LS.
 
@@ -1900,10 +2280,22 @@ def _adaptive_projected_spline(
     if len(cleaned) < 4:
         return None
     interpolated = _adaptive_interpolation_refit(
-        surface_a, surface_b, cleaned, tolerance
+        surface_a,
+        surface_b,
+        cleaned,
+        tolerance,
+        start_tangent=start_tangent,
+        end_tangent=end_tangent,
     )
     if interpolated is not None:
         return interpolated
+    if start_tangent is not None or end_tangent is not None:
+        # Also allow unconstrained adaptive interpolation if tangent clamping over-constrained.
+        unclamped = _adaptive_interpolation_refit(
+            surface_a, surface_b, list(points), tolerance
+        )
+        if unclamped is not None:
+            return unclamped
     if not 4 <= len(cleaned) <= _SPLINE_MAX_DATA_POINTS:
         return None
     parameters = _chord_parameters(cleaned)
@@ -1942,6 +2334,8 @@ def _interpolating_curve_impl(
     *,
     tolerance: float,
     hold: bool = False,
+    start_tangent: Point | None = None,
+    end_tangent: Point | None = None,
 ) -> EdgeCurveGeometry:
     """One projected-spline attempt at a fixed surface-distance bound.
 
@@ -2024,74 +2418,112 @@ def _interpolating_curve_impl(
     knots: tuple[float, ...] = ()
     worst = 0.0
     initial_cleaned = list(cleaned)
+    use_local_subdivision = len(initial_cleaned) > 4
+    max_passes = 12 if use_local_subdivision else 10
     try:
         parameters: list[float] = []
-        for _ in range(10):
+        for _ in range(max_passes):
             parameters = _chord_parameters(cleaned)
-            control, knots = _interpolate_spline(cleaned, 3)
+            control, knots = _interpolate_spline(
+                cleaned,
+                3,
+                start_tangent=start_tangent,
+                end_tangent=end_tangent,
+            )
             worst = 0.0
-            flagged: list[int] = []
+            flagged: list[tuple[int, float, float]] = []
             for segment in range(len(cleaned) - 1):
-                # One reading over the bound is enough to split the segment,
-                # so ``worst`` is the largest reading only when all pass.
                 segment_worst = 0.0
+                start_param = parameters[segment]
+                span = parameters[segment + 1] - start_param
+                worst_param = start_param + 0.5 * span
                 for fraction in (0.25, 0.5, 0.75):
-                    parameter = parameters[segment] + fraction * (
-                        parameters[segment + 1] - parameters[segment]
-                    )
+                    parameter = start_param + fraction * span
                     sample = _evaluate_spline(control, 3, knots, parameter)
-                    for surface in (surface_a, surface_b):
-                        segment_worst = max(
-                            segment_worst, _surface_distance(sample, surface)
-                        )
-                        if segment_worst > tolerance:
-                            break
-                    if segment_worst > tolerance:
-                        break
+                    deviation = max(
+                        _surface_distance(sample, surface_a),
+                        _surface_distance(sample, surface_b),
+                    )
+                    if deviation > segment_worst:
+                        segment_worst = deviation
+                        worst_param = parameter
                 worst = max(worst, segment_worst)
                 if segment_worst > tolerance:
-                    flagged.append(segment)
+                    flagged.append((segment, segment_worst, worst_param))
             if worst <= tolerance:
                 break
-            if (
-                not flagged
-                or len(cleaned) + len(flagged) > _SPLINE_MAX_DATA_POINTS
-            ):
+            remaining = _SPLINE_MAX_DATA_POINTS - len(cleaned)
+            if not flagged or remaining <= 0:
                 raise ExactSolidError(
                     "edge-spline-exceeded",
                     f"projected B-spline cannot reach {tolerance:g} mm "
                     f"(at least {worst:.6g} mm)",
                 )
+            weights = _segment_curvature_weights(cleaned)
+            if len(flagged) > remaining:
+                flagged.sort(
+                    key=lambda item: item[1] * weights[item[0]], reverse=True
+                )
+                selected = sorted(flagged[:remaining], key=lambda item: item[0])
+            else:
+                selected = flagged
+            extra_budget = remaining - len(selected)
             insertions: list[tuple[int, Point]] = []
-            for segment in flagged:
-                start = parameters[segment]
-                end = parameters[segment + 1]
-                raw = _evaluate_spline(control, 3, knots, 0.5 * (start + end))
+            for segment, segment_worst, worst_param in selected:
+                start_param = parameters[segment]
+                end_param = parameters[segment + 1]
                 segment_length = _norm(
                     _sub(cleaned[segment + 1], cleaned[segment])
                 )
-                try:
-                    refined = _project_to_intersection(
-                        raw, surface_a, surface_b, tolerance_mm=tolerance
-                    )
-                except ExactSolidError:
-                    refined = _project_to_intersection(
-                        raw,
-                        surface_a,
-                        surface_b,
-                        tolerance_mm=tolerance,
-                        trust_radius_mm=max(
-                            segment_length,
-                            surface_a.max_mm,
-                            surface_b.max_mm,
-                        ),
-                    )
                 minimum_gap = max(1e-7, 1e-6 * segment_length)
-                if _norm(_sub(refined, cleaned[segment])) <= minimum_gap or _norm(
-                    _sub(refined, cleaned[segment + 1])
-                ) <= minimum_gap:
-                    continue
-                insertions.append((segment + 1, refined))
+                # Local span subdivision: split high-curvature / high-error spans
+                # at two interior points when remaining budget allows.
+                if (
+                    use_local_subdivision
+                    and extra_budget > 0
+                    and weights[segment] > 1.2
+                    and segment_worst > 4.0 * tolerance
+                ):
+                    target_params = [
+                        start_param + (end_param - start_param) / 3.0,
+                        start_param + 2.0 * (end_param - start_param) / 3.0,
+                    ]
+                    extra_budget -= 1
+                elif use_local_subdivision:
+                    target_params = [worst_param]
+                else:
+                    target_params = [0.5 * (start_param + end_param)]
+                local_points: list[Point] = []
+                for target_param in target_params:
+                    raw = _evaluate_spline(control, 3, knots, target_param)
+                    try:
+                        refined = _project_to_intersection(
+                            raw, surface_a, surface_b, tolerance_mm=tolerance
+                        )
+                    except ExactSolidError:
+                        refined = _project_to_intersection(
+                            raw,
+                            surface_a,
+                            surface_b,
+                            tolerance_mm=tolerance,
+                            trust_radius_mm=max(
+                                segment_length,
+                                surface_a.max_mm,
+                                surface_b.max_mm,
+                            ),
+                        )
+                    if (
+                        _norm(_sub(refined, cleaned[segment])) <= minimum_gap
+                        or _norm(_sub(refined, cleaned[segment + 1])) <= minimum_gap
+                        or any(
+                            _norm(_sub(refined, existing)) <= minimum_gap
+                            for existing in local_points
+                        )
+                    ):
+                        continue
+                    local_points.append(refined)
+                for refined in local_points:
+                    insertions.append((segment + 1, refined))
             if not insertions:
                 raise ExactSolidError(
                     "edge-spline-exceeded",
@@ -2103,7 +2535,7 @@ def _interpolating_curve_impl(
             raise ExactSolidError(
                 "edge-spline-exceeded",
                 "projected B-spline refinement did not converge "
-                f"(at least {worst:.6g} mm after 10 passes)",
+                f"(at least {worst:.6g} mm after {max_passes} passes)",
             )
         if not control:
             raise ExactSolidError(
@@ -2113,8 +2545,15 @@ def _interpolating_curve_impl(
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
             raise
+        if not use_local_subdivision and start_tangent is None and end_tangent is None:
+            raise
         adaptive = _adaptive_projected_spline(
-            surface_a, surface_b, initial_cleaned, tolerance
+            surface_a,
+            surface_b,
+            initial_cleaned,
+            tolerance,
+            start_tangent=start_tangent,
+            end_tangent=end_tangent,
         )
         if adaptive is None:
             raise
@@ -2847,6 +3286,9 @@ def _build_edge_curve(
     v_start: Point,
     v_end: Point,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
+    *,
+    adjacent_start_tangents: Sequence[Point] = (),
+    adjacent_end_tangents: Sequence[Point] = (),
 ) -> EdgeCurveGeometry:
     """Build one edge curve, falling back to a decoded store circle.
 
@@ -2861,7 +3303,13 @@ def _build_edge_curve(
     try:
         return _with_closed_conic_sense(
             _build_edge_curve_ladder(
-                surface_a, surface_b, chain_points, v_start, v_end
+                surface_a,
+                surface_b,
+                chain_points,
+                v_start,
+                v_end,
+                adjacent_start_tangents=adjacent_start_tangents,
+                adjacent_end_tangents=adjacent_end_tangents,
             ),
             chain_points,
         )
@@ -3459,6 +3907,9 @@ def _build_edge_curve_ladder(
     chain_points: Sequence[Point],
     v_start: Point,
     v_end: Point,
+    *,
+    adjacent_start_tangents: Sequence[Point] = (),
+    adjacent_end_tangents: Sequence[Point] = (),
 ) -> EdgeCurveGeometry:
     """Build one edge curve anchored to its two ``VERTEX_POINT``s.
 
@@ -3473,7 +3924,13 @@ def _build_edge_curve_ladder(
     anchored edges, never turn an emitted part into a refusal.
     """
     curve = _build_edge_curve_analytic(
-        surface_a, surface_b, chain_points, v_start, v_end
+        surface_a,
+        surface_b,
+        chain_points,
+        v_start,
+        v_end,
+        adjacent_start_tangents=adjacent_start_tangents,
+        adjacent_end_tangents=adjacent_end_tangents,
     )
     if curve.kind not in {"CIRCLE", "ELLIPSE"} or curve.closed:
         return curve
@@ -3506,7 +3963,13 @@ def _build_edge_curve_ladder(
     points = tuple(_point(point) for point in chain_points)
     try:
         return _interpolating_curve(
-            surface_a, surface_b, points, v_start, v_end
+            surface_a,
+            surface_b,
+            points,
+            v_start,
+            v_end,
+            adjacent_start_tangents=adjacent_start_tangents,
+            adjacent_end_tangents=adjacent_end_tangents,
         )
     except ExactSolidError:
         return curve
@@ -3742,6 +4205,9 @@ def _build_edge_curve_analytic(
     chain_points: Sequence[Point],
     v_start: Point,
     v_end: Point,
+    *,
+    adjacent_start_tangents: Sequence[Point] = (),
+    adjacent_end_tangents: Sequence[Point] = (),
 ) -> EdgeCurveGeometry:
     """Build the analytic (or projected B-spline) geometry of one edge.
 
@@ -3869,7 +4335,13 @@ def _build_edge_curve_analytic(
                 covered = _arc_sense_and_cover(angles)
                 if covered is None:
                     return _interpolating_curve(
-                        surface_a, surface_b, points, v_start, v_end
+                        surface_a,
+                        surface_b,
+                        points,
+                        v_start,
+                        v_end,
+                        adjacent_start_tangents=adjacent_start_tangents,
+                        adjacent_end_tangents=adjacent_end_tangents,
                     )
                 same_sense = covered
             return EdgeCurveGeometry(
@@ -3999,7 +4471,13 @@ def _build_edge_curve_analytic(
         if line is not None:
             return line
     return _interpolating_curve(
-        surface_a, surface_b, points, v_start, v_end
+        surface_a,
+        surface_b,
+        points,
+        v_start,
+        v_end,
+        adjacent_start_tangents=adjacent_start_tangents,
+        adjacent_end_tangents=adjacent_end_tangents,
     )
 
 
@@ -5797,6 +6275,16 @@ def build_shell_topology(
 # ---------------------------------------------------------------------------
 
 
+@dataclasses.dataclass(frozen=True)
+class _SurfaceFrame:
+    """Emitted STEP placement frame ``(origin, axis, ref_dir, second)``."""
+
+    origin: Point
+    axis: Point
+    ref_dir: Point
+    second: Point
+
+
 def _emit_point(writer: _Writer, position: Point) -> str:
     coordinates = ",".join(_real(component) for component in position)
     return writer.add("CARTESIAN_POINT", f"CARTESIAN_POINT('',({coordinates}))")
@@ -5851,21 +6339,29 @@ def _emit_placement(
 
 
 def _emit_revolution_profile(
-    writer: _Writer, profile: Mapping[str, Any], origin: Point, axis: Point
+    writer: _Writer,
+    profile: Mapping[str, Any],
+    origin: Point,
+    axis: Point,
+    reference: Point | None = None,
 ) -> str:
     """Emit the meridian generatrix in world coordinates."""
-    reference = _ref_direction(axis)
+    if reference is None:
+        reference_unit = _ref_direction(axis)
+    else:
+        projected = _sub(reference, _scale(axis, _dot(reference, axis)))
+        reference_unit = _unit(projected) or _ref_direction(axis)
     kind = profile.get("kind")
     if kind == "line":
         local_origin = profile["origin"]
         local_direction = profile["direction"]
         start = _add(
             _add(origin, _scale(axis, float(local_origin[0]))),
-            _scale(reference, float(local_origin[1])),
+            _scale(reference_unit, float(local_origin[1])),
         )
         direction = _add(
             _scale(axis, float(local_direction[0])),
-            _scale(reference, float(local_direction[1])),
+            _scale(reference_unit, float(local_direction[1])),
         )
         length = _norm(direction)
         unit_direction = _unit(direction)
@@ -5885,20 +6381,22 @@ def _emit_revolution_profile(
         radius = float(profile["radius"])
         center = _add(
             _add(origin, _scale(axis, float(local_center[0]))),
-            _scale(reference, float(local_center[1])),
+            _scale(reference_unit, float(local_center[1])),
         )
-        normal = _unit(_cross(axis, reference))
+        normal = _unit(_cross(axis, reference_unit))
         if normal is None:
             raise ExactSolidError(
                 "revolution-profile-degenerate",
                 "revolution profile plane is degenerate",
             )
-        placement = _emit_placement(writer, center, normal, reference)
+        placement = _emit_placement(writer, center, normal, reference_unit)
         return writer.add(
             "CIRCLE", f"CIRCLE('',{placement},{_real(radius)})"
         )
     if kind == "bspline":
-        points = _profile_world_control_points(profile, origin, axis)
+        points = _profile_world_control_points(
+            profile, origin, axis, reference=reference_unit
+        )
         point_refs = [_emit_point(writer, point) for point in points]
         multiplicities = ",".join(
             str(int(value)) for value in profile["multiplicities"]
@@ -5939,47 +6437,223 @@ def _emit_axis1_placement(
     )
 
 
-def _seam_reference(face: FaceTopology, topology: ShellTopology) -> Point | None:
-    """The placement X axis that puts a cylinder's seam on a closed edge's vertex.
+def _largest_angular_gap(
+    intervals: Sequence[tuple[float, float]],
+) -> tuple[float, float]:
+    """Return ``(gap_width, gap_midpoint_rad)`` on ``[0, 2*pi)``."""
+    two_pi = 2.0 * math.pi
+    if not intervals:
+        return two_pi, 0.0
+    ordered = sorted(
+        (max(0.0, a), min(two_pi, b)) for a, b in intervals if b > a
+    )
+    if not ordered:
+        return two_pi, 0.0
+    merged: list[tuple[float, float]] = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_start, prev_end = merged[-1]
+        if start <= prev_end + 1e-12:
+            merged[-1] = (prev_start, max(prev_end, end))
+        else:
+            merged.append((start, end))
+    best_width = -1.0
+    best_mid = 0.0
+    for index in range(len(merged)):
+        cur_end = merged[index][1]
+        next_start = (
+            merged[index + 1][0]
+            if index + 1 < len(merged)
+            else merged[0][0] + two_pi
+        )
+        width = next_start - cur_end
+        if width > best_width:
+            best_width = width
+            best_mid = (cur_end + 0.5 * width) % two_pi
+    return max(0.0, best_width), best_mid
 
-    A closed edge already breaks at its vertex; a seam anywhere else makes
-    OCCT cut the full circle again, together with whatever arcs of the other
-    loops the seam crosses (N-454, #869).  With no closed edge the seam goes
-    to a vertex of a rim in two halves, the one farther from the vertices of
-    the other loops: a seam on a vertex of each loop made OCCT drop the rim
-    (#1282).  ``None`` keeps the default axis, also when the largest loop has
-    two edges: rims in halves read well as they are, and moving the seam lost
-    ``466dd6e51017`` on the vertex distance.
+
+def _angle_in_intervals(
+    angle: float,
+    intervals: Sequence[tuple[float, float]],
+    margin: float = 1e-4,
+) -> bool:
+    two_pi = 2.0 * math.pi
+    normalized = angle % two_pi
+    for start, end in intervals:
+        if start - margin <= normalized <= end + margin:
+            return True
+        if start - margin < 0.0 and normalized >= start - margin + two_pi:
+            return True
+        if end + margin > two_pi and normalized <= end + margin - two_pi:
+            return True
+    return False
+
+
+def _seam_reference(
+    face: FaceTopology,
+    topology: ShellTopology,
+    sphere_axis: Point | None = None,
+) -> Point | None:
+    """The placement X axis that aligns a periodic surface's seam safely.
+
+    For ``CYLINDRICAL_SURFACE``, preserves the N-454 / #1282 policy: a closed
+    edge's vertex takes the seam, a 2-edge rim with other loops puts the seam
+    farthest from the other loops, and a face whose largest loop has 2 edges
+    keeps the default axis.
+
+    For ``CONICAL_SURFACE``, ``TOROIDAL_SURFACE``, ``SPHERICAL_SURFACE``, and
+    ``SURFACE_OF_REVOLUTION``, chooses a radial X axis in the largest angular
+    gap that does not slice interior wire loops (or all loops when the face is
+    a partial angular sector).
     """
-    if (
-        face.surface.entity != "CYLINDRICAL_SURFACE"
-        or max(map(len, (loop.edge_uses for loop in face.loops)), default=0) == 2
-    ):
-        return None
-    origin, axis, _radius = _cylinder_equation(face.surface)
+    entity = face.surface.entity
+    if entity == "CYLINDRICAL_SURFACE":
+        if max(map(len, (loop.edge_uses for loop in face.loops)), default=0) == 2:
+            return None
+        origin, axis, _radius = _cylinder_equation(face.surface)
 
-    def radial(vertex: int) -> Point | None:
+        def radial(vertex: int) -> Point | None:
+            offset = _sub(topology.positions[vertex], origin)
+            return _unit(_sub(offset, _scale(axis, _dot(offset, axis))))
+
+        for loop in face.loops:
+            if len(loop.edge_uses) == 1:
+                return radial(topology.edges[loop.edge_uses[0][0]].vertices[0])
+        ring = next((loop for loop in face.loops if len(loop.edge_uses) == 2), None)
+        if ring is None or len(face.loops) == 1:
+            return None
+        ends = [topology.edges[index].start for index, _forward in ring.edge_uses]
+        ends += [topology.edges[index].end for index, _forward in ring.edge_uses]
+        others = [
+            radial(corner)
+            for loop in face.loops
+            if loop is not ring
+            for index, _forward in loop.edge_uses
+            for corner in (topology.edges[index].start, topology.edges[index].end)
+        ]
+        return max(
+            (radial(vertex) for vertex in dict.fromkeys(ends)),
+            key=lambda seam: min(_norm(_sub(seam, other)) for other in others),
+        )
+
+    if entity not in {
+        "CONICAL_SURFACE",
+        "TOROIDAL_SURFACE",
+        "SPHERICAL_SURFACE",
+        "SURFACE_OF_REVOLUTION",
+    } or not face.loops:
+        return None
+
+    if entity == "CONICAL_SURFACE":
+        origin, axis, _radius, _semi_angle = _cone_equation(face.surface)
+    elif entity == "TOROIDAL_SURFACE":
+        origin, axis, _major, _minor = _torus_equation(face.surface)
+    elif entity == "SPHERICAL_SURFACE":
+        origin, _radius = _sphere_equation(face.surface)
+        axis = sphere_axis if sphere_axis is not None else _sphere_axis(face, topology)
+    else:
+        params = face.surface.params
+        origin = tuple(float(value) for value in params["origin"])
+        axis_unit = _unit(tuple(float(value) for value in params["axis"]))
+        if axis_unit is None:
+            return None
+        axis = axis_unit
+
+    x_ref = _ref_direction(axis)
+    y_ref = _cross(axis, x_ref)
+    two_pi = 2.0 * math.pi
+
+    def vertex_angle(vertex: int) -> float | None:
         offset = _sub(topology.positions[vertex], origin)
-        return _unit(_sub(offset, _scale(axis, _dot(offset, axis))))
+        perp = _sub(offset, _scale(axis, _dot(offset, axis)))
+        if _norm(perp) <= 1e-9:
+            return None
+        return math.atan2(_dot(perp, y_ref), _dot(perp, x_ref)) % two_pi
+
+    all_intervals: list[tuple[float, float]] = []
+    interior_intervals: list[tuple[float, float]] = []
+    closed_loop_angles: list[float] = []
+    has_short_edge = False
+    has_axis_vertex = False
+    has_large_step = False
 
     for loop in face.loops:
+        target_lists = (
+            (all_intervals,) if loop.is_outer else (all_intervals, interior_intervals)
+        )
         if len(loop.edge_uses) == 1:
-            return radial(topology.edges[loop.edge_uses[0][0]].vertices[0])
-    ring = next((loop for loop in face.loops if len(loop.edge_uses) == 2), None)
-    if ring is None or len(face.loops) == 1:
+            first_vertex = topology.edges[loop.edge_uses[0][0]].vertices[0]
+            angle = vertex_angle(first_vertex)
+            if angle is not None:
+                closed_loop_angles.append(angle)
+        for edge_index, _forward in loop.edge_uses:
+            chain = topology.edges[edge_index].vertices
+            if len(chain) <= 2:
+                has_short_edge = True
+            prev_angle: float | None = None
+            for vertex in chain:
+                angle = vertex_angle(vertex)
+                if angle is None:
+                    has_axis_vertex = True
+                    prev_angle = None
+                    continue
+                if prev_angle is not None:
+                    diff = (angle - prev_angle + math.pi) % two_pi - math.pi
+                    if abs(diff) > 0.75 * math.pi:
+                        has_large_step = True
+                    a = prev_angle
+                    b = prev_angle + diff
+                    low, high = (a, b) if a <= b else (b, a)
+                    if low < 0.0:
+                        for bucket in target_lists:
+                            bucket.append((low + two_pi, two_pi))
+                            bucket.append((0.0, high))
+                    elif high > two_pi:
+                        for bucket in target_lists:
+                            bucket.append((low, two_pi))
+                            bucket.append((0.0, high - two_pi))
+                    else:
+                        for bucket in target_lists:
+                            bucket.append((low, high))
+                prev_angle = angle
+
+    gap_all, mid_all = _largest_angular_gap(all_intervals)
+    chosen: float | None = None
+    if interior_intervals:
+        if (
+            gap_all > 0.05
+            and not has_short_edge
+            and not has_axis_vertex
+            and not has_large_step
+        ):
+            if _angle_in_intervals(0.0, all_intervals, margin=1e-3):
+                chosen = mid_all
+        elif _angle_in_intervals(0.0, interior_intervals, margin=1e-3):
+            for angle in closed_loop_angles:
+                if not _angle_in_intervals(angle, interior_intervals, margin=1e-4):
+                    chosen = angle
+                    break
+            if chosen is None:
+                gap_inner, mid_inner = _largest_angular_gap(interior_intervals)
+                if gap_inner > 1e-4:
+                    chosen = mid_inner
+    elif (
+        not has_short_edge
+        and not has_axis_vertex
+        and not has_large_step
+        and not (len(face.loops) == 1 and len(face.loops[0].edge_uses) <= 2)
+    ):
+        if gap_all > 0.05 and _angle_in_intervals(0.0, all_intervals, margin=1e-3):
+            chosen = mid_all
+        elif closed_loop_angles and _angle_in_intervals(
+            0.0, all_intervals, margin=1e-3
+        ):
+            chosen = closed_loop_angles[0]
+
+    if chosen is None:
         return None
-    ends = [topology.edges[index].start for index, _forward in ring.edge_uses]
-    ends += [topology.edges[index].end for index, _forward in ring.edge_uses]
-    others = [
-        radial(corner)
-        for loop in face.loops
-        if loop is not ring
-        for index, _forward in loop.edge_uses
-        for corner in (topology.edges[index].start, topology.edges[index].end)
-    ]
-    return max(
-        (radial(vertex) for vertex in dict.fromkeys(ends)),
-        key=lambda seam: min(_norm(_sub(seam, other)) for other in others),
+    return _unit(
+        _add(_scale(x_ref, math.cos(chosen)), _scale(y_ref, math.sin(chosen)))
     )
 
 
@@ -6020,6 +6694,58 @@ def _sphere_axis(face: FaceTopology, topology: ShellTopology) -> Point:
     return max(SPHERE_AXES, key=clearance)
 
 
+def _surface_frame(
+    surface: FaceSurface,
+    seam: Point | None = None,
+    sphere_axis: Point = SPHERE_AXES[0],
+) -> _SurfaceFrame:
+    """Compute the exact ``(origin, axis, ref_dir, second)`` frame emitted by ``_emit_surface``."""
+
+    def make_frame(origin: Point, axis: Point, ref: Point | None) -> _SurfaceFrame:
+        axis_unit = _unit(axis) or (0.0, 0.0, 1.0)
+        if ref is None:
+            ref_unit = _ref_direction(axis_unit)
+        else:
+            projected = _sub(ref, _scale(axis_unit, _dot(axis_unit, ref)))
+            ref_unit = _unit(projected) or _ref_direction(axis_unit)
+        return _SurfaceFrame(
+            origin=origin,
+            axis=axis_unit,
+            ref_dir=ref_unit,
+            second=_cross(axis_unit, ref_unit),
+        )
+
+    if surface.entity == "PLANE":
+        normal, offset = _plane_equation(surface)
+        return make_frame(_scale(normal, offset), normal, None)
+    if surface.entity == "CYLINDRICAL_SURFACE":
+        origin, axis, _radius = _cylinder_equation(surface)
+        return make_frame(origin, axis, seam)
+    if surface.entity == "CONICAL_SURFACE":
+        origin, axis, radius, semi_angle = _cone_equation(surface)
+        if radius <= 0.0:
+            shift = 1.0 / math.tan(semi_angle)
+            origin = _add(origin, _scale(axis, shift))
+        return make_frame(origin, axis, seam)
+    if surface.entity == "SPHERICAL_SURFACE":
+        center, _radius = _sphere_equation(surface)
+        return make_frame(center, sphere_axis, seam)
+    if surface.entity == "TOROIDAL_SURFACE":
+        origin, axis, _major, _minor = _torus_equation(surface)
+        return make_frame(origin, axis, seam)
+    if surface.entity == "SURFACE_OF_REVOLUTION":
+        params = surface.params
+        origin = tuple(float(value) for value in params["origin"])
+        axis = tuple(float(value) for value in params["axis"])
+        return make_frame(origin, axis, seam)
+    return _SurfaceFrame(
+        origin=(0.0, 0.0, 0.0),
+        axis=(0.0, 0.0, 1.0),
+        ref_dir=(1.0, 0.0, 0.0),
+        second=(0.0, 1.0, 0.0),
+    )
+
+
 def _emit_surface(
     writer: _Writer,
     surface: FaceSurface,
@@ -6028,7 +6754,7 @@ def _emit_surface(
 ) -> str:
     """Emit the surface of one ``ADVANCED_FACE``.
 
-    ``seam`` is the placement X axis of a cylinder (``None``: the default).
+    ``seam`` is the placement X axis of a periodic surface (``None``: the default).
     """
     if surface.entity == "PLANE":
         normal, offset = _plane_equation(surface)
@@ -6055,7 +6781,7 @@ def _emit_surface(
             shift = 1.0 / math.tan(semi_angle)
             origin = _add(origin, _scale(axis, shift))
             radius = 1.0
-        placement = _emit_placement(writer, origin, axis)
+        placement = _emit_placement(writer, origin, axis, seam)
         return writer.add(
             "CONICAL_SURFACE",
             f"CONICAL_SURFACE('',{placement},{_real(radius)},"
@@ -6064,14 +6790,14 @@ def _emit_surface(
     if surface.entity == "SPHERICAL_SURFACE":
         center, radius = _sphere_equation(surface)
         # Any placement axis is a valid sphere parameterization.
-        placement = _emit_placement(writer, center, sphere_axis)
+        placement = _emit_placement(writer, center, sphere_axis, seam)
         return writer.add(
             "SPHERICAL_SURFACE",
             f"SPHERICAL_SURFACE('',{placement},{_real(radius)})",
         )
     if surface.entity == "TOROIDAL_SURFACE":
         origin, axis, major, minor = _torus_equation(surface)
-        placement = _emit_placement(writer, origin, axis)
+        placement = _emit_placement(writer, origin, axis, seam)
         return writer.add(
             "TOROIDAL_SURFACE",
             f"TOROIDAL_SURFACE('',{placement},{_real(major)},"
@@ -6083,7 +6809,9 @@ def _emit_surface(
         axis = tuple(float(value) for value in params["axis"])
         profile = params["profile"]
         placement = _emit_axis1_placement(writer, origin, axis)
-        curve = _emit_revolution_profile(writer, profile, origin, axis)
+        curve = _emit_revolution_profile(
+            writer, profile, origin, axis, reference=seam
+        )
         # Part 21 lists the inherited ``swept_curve`` before the
         # subtype's own ``axis_position`` (the order CATIA writes).
         return writer.add(
@@ -6219,13 +6947,865 @@ def _emit_curve_geometry(
     )
 
 
+def _surface_periods(
+    surface: FaceSurface,
+) -> tuple[float | None, float | None, float, float]:
+    """Return ``(u_period, v_period, u_min, v_min)`` for ``surface``."""
+    two_pi = 2.0 * math.pi
+    if surface.entity in {
+        "CYLINDRICAL_SURFACE",
+        "CONICAL_SURFACE",
+        "SPHERICAL_SURFACE",
+    }:
+        return two_pi, None, 0.0, 0.0
+    if surface.entity == "SURFACE_OF_REVOLUTION":
+        profile = surface.params.get("profile", {})
+        if isinstance(profile, Mapping) and profile.get("kind") == "circle":
+            return two_pi, two_pi, 0.0, 0.0
+        return two_pi, None, 0.0, 0.0
+    if surface.entity == "TOROIDAL_SURFACE":
+        return two_pi, two_pi, 0.0, 0.0
+    if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        params = surface.params
+        u_knots = params["u_knots"]
+        v_knots = params["v_knots"]
+        u_min = float(u_knots[0])
+        v_min = float(v_knots[0])
+        u_period = float(u_knots[-1]) - u_min if params.get("u_closed") else None
+        v_period = float(v_knots[-1]) - v_min if params.get("v_closed") else None
+        return u_period, v_period, u_min, v_min
+    return None, None, 0.0, 0.0
+
+
+def _bspline_has_unmarked_seam(params: Mapping[str, Any]) -> bool:
+    """True when a B-spline has coinciding opposite borders without closed flag."""
+    grid = params.get("control_points")
+    if not grid or len(grid) < 2 or len(grid[0]) < 2:
+        return False
+    nu = len(grid)
+    nv = len(grid[0])
+    if not params.get("u_closed"):
+        indices = (0, nv // 2, nv - 1)
+        if all(
+            _norm(
+                _sub(
+                    tuple(float(c) for c in grid[0][j]),
+                    tuple(float(c) for c in grid[-1][j]),
+                )
+            )
+            <= 1e-4
+            for j in indices
+        ):
+            return True
+    if not params.get("v_closed"):
+        indices = (0, nu // 2, nu - 1)
+        if all(
+            _norm(
+                _sub(
+                    tuple(float(c) for c in grid[i][0]),
+                    tuple(float(c) for c in grid[i][-1]),
+                )
+            )
+            <= 1e-4
+            for i in indices
+        ):
+            return True
+    return False
+
+
+def _surface_uv_bspline_warm(
+    params: dict[str, Any],
+    point: Point,
+    seed_uv: tuple[float, float] | None = None,
+    tol_mm: float = 1e-4,
+) -> tuple[float, float]:
+    """Fast warm-started Gauss-Newton UV projection onto a B-spline surface."""
+    u_knots = params["u_knots"]
+    v_knots = params["v_knots"]
+    u_lo, u_hi = float(u_knots[0]), float(u_knots[-1])
+    v_lo, v_hi = float(v_knots[0]), float(v_knots[-1])
+    accept_mm = max(1e-5, tol_mm)
+    if seed_uv is not None:
+        u = min(u_hi, max(u_lo, float(seed_uv[0])))
+        v = min(v_hi, max(v_lo, float(seed_uv[1])))
+        sample = _spline_surface_evaluate(params, u, v)
+        dist = _norm(_sub(sample, point))
+        damping = 1e-6
+        converged = dist <= 1e-9
+        for _ in range(8):
+            if dist <= 1e-9:
+                converged = True
+                break
+            su, sv = _spline_surface_derivatives(params, u, v)
+            delta = _sub(sample, point)
+            a = _dot(su, su) * (1.0 + damping)
+            b = _dot(su, sv)
+            c = _dot(sv, sv) * (1.0 + damping)
+            f1 = _dot(delta, su)
+            f2 = _dot(delta, sv)
+            det = a * c - b * b
+            if det <= 1e-30:
+                break
+            du = -(f1 * c - f2 * b) / det
+            dv = -(f2 * a - f1 * b) / det
+            u_next = min(u_hi, max(u_lo, u + du))
+            v_next = min(v_hi, max(v_lo, v + dv))
+            next_sample = _spline_surface_evaluate(params, u_next, v_next)
+            next_dist = _norm(_sub(next_sample, point))
+            if next_dist < dist:
+                step = abs(u_next - u) + abs(v_next - v)
+                u, v, sample, dist = u_next, v_next, next_sample, next_dist
+                damping = max(damping * 0.1, 1e-12)
+                if step <= 1e-9:
+                    converged = True
+                    break
+            else:
+                damping *= 10.0
+                if damping > 1e4:
+                    converged = True
+                    break
+        if dist <= accept_mm or (converged and dist <= 10.0 * accept_mm):
+            return u, v
+    u, v, _pt, dist = _spline_surface_nearest(params, point, span_seeds=False)
+    if dist > max(1e-4, tol_mm):
+        u, v = _spline_surface_nearest(params, point, span_seeds=True)[:2]
+    return float(u), float(v)
+
+
+def _surface_uv(
+    surface: FaceSurface,
+    frame: _SurfaceFrame,
+    point: Point,
+    *,
+    seed_uv: tuple[float, float] | None = None,
+    tol_mm: float = 1e-4,
+) -> tuple[float, float]:
+    """Inverse ISO-10303-42 / OCCT surface parameterization ``(u, v)`` of ``point``."""
+    two_pi = 2.0 * math.pi
+    delta = _sub(point, frame.origin)
+    x = _dot(delta, frame.ref_dir)
+    y = _dot(delta, frame.second)
+    z = _dot(delta, frame.axis)
+    if surface.entity == "PLANE":
+        return x, y
+    if surface.entity == "CYLINDRICAL_SURFACE":
+        return math.atan2(y, x) % two_pi, z
+    if surface.entity == "CONICAL_SURFACE":
+        _origin, _axis, _radius, semi_angle = _cone_equation(surface)
+        return math.atan2(y, x) % two_pi, z / math.cos(semi_angle)
+    if surface.entity == "SPHERICAL_SURFACE":
+        _center, radius = _sphere_equation(surface)
+        sine = max(-1.0, min(1.0, z / radius)) if radius > 0.0 else 0.0
+        return math.atan2(y, x) % two_pi, math.asin(sine)
+    if surface.entity == "TOROIDAL_SURFACE":
+        _origin, _axis, major, _minor = _torus_equation(surface)
+        u = math.atan2(y, x) % two_pi
+        rho = math.hypot(x, y)
+        v = math.atan2(z, rho - major) % two_pi
+        return u, v
+    if surface.entity == "SURFACE_OF_REVOLUTION":
+        from catpart.brep.revolution import profile_nearest as _profile_nearest
+
+        u = math.atan2(y, x) % two_pi
+        rho = math.hypot(x, y)
+        profile = surface.params["profile"]
+        if profile.get("kind") == "circle":
+            center = profile["center"]
+            delta_h = z - float(center[0])
+            delta_r = rho - float(center[1])
+            v = math.atan2(-delta_h, delta_r) % two_pi
+            return u, v
+        v, _pt, _tan, _dist = _profile_nearest(profile, z, rho)
+        return u, float(v)
+    if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        return _surface_uv_bspline_warm(
+            surface.params,
+            point,
+            seed_uv=seed_uv,
+            tol_mm=max(tol_mm, surface.max_mm),
+        )
+    return 0.0, 0.0
+
+
+def _surface_evaluate_uv(
+    surface: FaceSurface,
+    frame: _SurfaceFrame,
+    u: float,
+    v: float,
+) -> Point:
+    """Evaluate ISO-10303-42 / OCCT surface ``S(u, v)`` in world coordinates."""
+    if surface.entity == "PLANE":
+        return _add(
+            frame.origin,
+            _add(_scale(frame.ref_dir, u), _scale(frame.second, v)),
+        )
+    radial = _add(_scale(frame.ref_dir, math.cos(u)), _scale(frame.second, math.sin(u)))
+    if surface.entity == "CYLINDRICAL_SURFACE":
+        _origin, _axis, radius = _cylinder_equation(surface)
+        return _add(
+            frame.origin,
+            _add(_scale(radial, radius), _scale(frame.axis, v)),
+        )
+    if surface.entity == "CONICAL_SURFACE":
+        _origin, _axis, radius, semi_angle = _cone_equation(surface)
+        if radius <= 0.0:
+            radius = 1.0
+        r = radius + v * math.sin(semi_angle)
+        z = v * math.cos(semi_angle)
+        return _add(frame.origin, _add(_scale(radial, r), _scale(frame.axis, z)))
+    if surface.entity == "SPHERICAL_SURFACE":
+        _center, radius = _sphere_equation(surface)
+        return _add(
+            frame.origin,
+            _add(
+                _scale(radial, radius * math.cos(v)),
+                _scale(frame.axis, radius * math.sin(v)),
+            ),
+        )
+    if surface.entity == "TOROIDAL_SURFACE":
+        _origin, _axis, major, minor = _torus_equation(surface)
+        r = major + minor * math.cos(v)
+        z = minor * math.sin(v)
+        return _add(frame.origin, _add(_scale(radial, r), _scale(frame.axis, z)))
+    if surface.entity == "SURFACE_OF_REVOLUTION":
+        profile = surface.params["profile"]
+        kind = profile.get("kind")
+        if kind == "circle":
+            center = profile["center"]
+            radius = float(profile["radius"])
+            height = float(center[0]) - radius * math.sin(v)
+            rad = float(center[1]) + radius * math.cos(v)
+        elif kind == "line":
+            orig = profile["origin"]
+            direction = profile["direction"]
+            dh = float(direction[0])
+            dr = float(direction[1])
+            length = math.hypot(dh, dr)
+            if length > 1e-15:
+                height = float(orig[0]) + v * (dh / length)
+                rad = float(orig[1]) + v * (dr / length)
+            else:
+                height, rad = float(orig[0]), float(orig[1])
+        else:
+            height, rad = _profile_evaluate(profile, v)
+        return _add(
+            frame.origin,
+            _add(_scale(frame.axis, height), _scale(radial, rad)),
+        )
+    if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        return _spline_surface_evaluate(surface.params, u, v)
+    return frame.origin
+
+
+def _unwrap_uv_chain(
+    uv_points: Sequence[tuple[float, float]],
+    u_period: float | None = None,
+    v_period: float | None = None,
+    *,
+    u_min: float = 0.0,
+    v_min: float = 0.0,
+    anchor: tuple[float, float] | None = None,
+) -> list[tuple[float, float]]:
+    """Seam-aware 2D parameter unwrapper for periodic surfaces and closed B-splines."""
+    if not uv_points:
+        return []
+    result: list[tuple[float, float]] = [(float(uv_points[0][0]), float(uv_points[0][1]))]
+    for raw_u, raw_v in uv_points[1:]:
+        u = float(raw_u)
+        v = float(raw_v)
+        prev_u, prev_v = result[-1]
+        if u_period is not None and u_period > 0.0:
+            u += round((prev_u - u) / u_period) * u_period
+        if v_period is not None and v_period > 0.0:
+            v += round((prev_v - v) / v_period) * v_period
+        result.append((u, v))
+    u_shift = 0.0
+    v_shift = 0.0
+    if u_period is not None and u_period > 0.0:
+        if anchor is not None:
+            u_shift = round((anchor[0] - result[0][0]) / u_period) * u_period
+        else:
+            mid_u = 0.5 * (min(p[0] for p in result) + max(p[0] for p in result))
+            u_shift = -math.floor((mid_u - u_min) / u_period) * u_period
+    if v_period is not None and v_period > 0.0:
+        if anchor is not None:
+            v_shift = round((anchor[1] - result[0][1]) / v_period) * v_period
+        else:
+            mid_v = 0.5 * (min(p[1] for p in result) + max(p[1] for p in result))
+            v_shift = -math.floor((mid_v - v_min) / v_period) * v_period
+    if u_shift != 0.0 or v_shift != 0.0:
+        result = [(u + u_shift, v + v_shift) for u, v in result]
+    return result
+
+
+def _curve_parameter_domain(
+    curve: EdgeCurveGeometry,
+) -> tuple[float, float, Any]:
+    """Return ``(t_first, t_last, eval_3d)`` matching the emitted STEP 3D curve."""
+    if curve.kind == "LINE":
+        delta = _sub(curve.end, curve.start)
+        length = _norm(delta)
+        direction = (
+            _unit(curve.direction)
+            if curve.direction is not None
+            else (_unit(delta) or (1.0, 0.0, 0.0))
+        )
+        if direction is None:
+            direction = (1.0, 0.0, 0.0)
+        if _dot(direction, delta) < 0.0:
+            return (
+                -length,
+                0.0,
+                lambda t: _add(curve.start, _scale(direction, t)),
+            )
+        return (
+            0.0,
+            length,
+            lambda t: _add(curve.start, _scale(direction, t)),
+        )
+    if curve.kind in {"CIRCLE", "ELLIPSE"}:
+        assert curve.center is not None
+        assert curve.axis is not None
+        assert curve.reference is not None
+        assert curve.semi_axis_1 is not None
+        a = curve.semi_axis_1
+        b = curve.semi_axis_2 if curve.semi_axis_2 is not None else a
+        center = curve.center
+        ref = curve.reference
+        second = _cross(curve.axis, ref)
+        two_pi = 2.0 * math.pi
+
+        def snap_angle(point: Point) -> float:
+            angle = (
+                _angular_parameter(
+                    point,
+                    center,
+                    curve.axis,
+                    ref,
+                    a if curve.kind == "ELLIPSE" else None,
+                    b if curve.kind == "ELLIPSE" else None,
+                )
+                % two_pi
+            )
+            if angle >= two_pi - 1e-12 or angle < 0.0:
+                return 0.0
+            return angle
+
+        if curve.closed:
+            t_v = snap_angle(curve.start)
+            t_first, t_last = t_v, t_v + two_pi
+        else:
+            t_a = snap_angle(curve.start)
+            t_b = snap_angle(curve.end)
+            if curve.same_sense:
+                t_first = t_a
+                t_last = t_b + (two_pi if t_b <= t_a else 0.0)
+            else:
+                t_first = t_b
+                t_last = t_a + (two_pi if t_a <= t_b else 0.0)
+        return (
+            t_first,
+            t_last,
+            lambda t: _add(
+                center,
+                _add(_scale(ref, a * math.cos(t)), _scale(second, b * math.sin(t))),
+            ),
+        )
+    if curve.kind == "B_SPLINE":
+        expanded = expand_knots(curve.knots, curve.multiplicities)
+        t_first = float(curve.knots[0])
+        t_last = float(curve.knots[-1])
+        return (
+            t_first,
+            t_last,
+            lambda t: _evaluate_spline(
+                curve.control_points, curve.degree, expanded, t
+            ),
+        )
+    raise ExactSolidError(
+        "edge-spline-exceeded", f"{curve.kind}: unsupported pcurve domain"
+    )
+
+
+def _needs_pcurves(
+    curve: EdgeCurveGeometry,
+    surface_a: FaceSurface,
+    frame_a: _SurfaceFrame,
+    surface_b: FaceSurface,
+    frame_b: _SurfaceFrame,
+) -> bool:
+    """Selective policy: emit PCURVEs on seams, B-spline/torus/sphere, and cylinder ellipses."""
+    if curve.closed and curve.kind == "CIRCLE":
+        return False
+    for surface in (surface_a, surface_b):
+        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS" and _bspline_has_unmarked_seam(
+            surface.params
+        ):
+            return False
+    always_pcurve = {
+        "B_SPLINE_SURFACE_WITH_KNOTS",
+        "TOROIDAL_SURFACE",
+        "SPHERICAL_SURFACE",
+    }
+    if surface_a.entity in always_pcurve or surface_b.entity in always_pcurve:
+        return True
+    if curve.kind == "ELLIPSE" and (
+        surface_a.entity == "CYLINDRICAL_SURFACE"
+        or surface_b.entity == "CYLINDRICAL_SURFACE"
+    ):
+        return True
+    for surface, frame in ((surface_a, frame_a), (surface_b, frame_b)):
+        u_period, v_period, u_min, v_min = _surface_periods(surface)
+        if u_period is None and v_period is None:
+            continue
+        t0, t1, eval_3d = _curve_parameter_domain(curve)
+        samples = [eval_3d(t0 + (t1 - t0) * i / 8.0) for i in range(9)]
+        raw_uvs = [_surface_uv(surface, frame, point) for point in samples]
+        unwrapped = _unwrap_uv_chain(
+            raw_uvs, u_period, v_period, u_min=u_min, v_min=v_min
+        )
+        if u_period is not None and u_period > 0.0:
+            us = [p[0] for p in unwrapped]
+            on_seam = all(
+                min(abs(u - u_min), abs(u - (u_min + u_period))) <= 1e-4
+                for u in us
+            )
+            crosses_seam = math.floor((min(us) - u_min) / u_period) != math.floor(
+                (max(us) - u_min) / u_period
+            )
+            if on_seam or crosses_seam:
+                return True
+        if v_period is not None and v_period > 0.0:
+            vs = [p[1] for p in unwrapped]
+            on_seam = all(
+                min(abs(v - v_min), abs(v - (v_min + v_period))) <= 1e-4
+                for v in vs
+            )
+            crosses_seam = math.floor((min(vs) - v_min) / v_period) != math.floor(
+                (max(vs) - v_min) / v_period
+            )
+            if on_seam or crosses_seam:
+                return True
+    return False
+
+
+def _interpolate_spline_2d(
+    uv_points: Sequence[tuple[float, float]],
+    parameters: Sequence[float],
+    degree: int = 3,
+) -> tuple[tuple[tuple[float, float], ...], tuple[float, ...], tuple[int, ...]] | None:
+    """Clamped 2D B-spline interpolating ``uv_points`` at exact ``parameters``."""
+    count = len(uv_points)
+    if count < degree + 1:
+        return None
+    t_min = float(parameters[0])
+    t_max = float(parameters[-1])
+    if not math.isfinite(t_min) or not math.isfinite(t_max) or t_max <= t_min:
+        return None
+    knots = [t_min] * (degree + 1)
+    for index in range(1, count - degree):
+        knots.append(sum(parameters[index : index + degree]) / float(degree))
+    knots.extend([t_max] * (degree + 1))
+    rows: list[dict[int, float]] = []
+    for parameter in parameters:
+        span = find_span(count, degree, parameter, knots)
+        start, values = basis(span, parameter, degree, knots)
+        row: dict[int, float] = {}
+        for offset, value in enumerate(values):
+            if value != 0.0:
+                row[start + offset] = value
+        rows.append(row)
+    solution = _solve_banded(
+        rows,
+        [
+            [point[0] for point in uv_points],
+            [point[1] for point in uv_points],
+            [0.0] * count,
+        ],
+        degree,
+    )
+    if solution is None:
+        return None
+    controls = tuple((row[0], row[1]) for row in solution)
+    distinct: list[float] = []
+    mults: list[int] = []
+    for value in knots:
+        if distinct and abs(value - distinct[-1]) <= 1e-12:
+            mults[-1] += 1
+        else:
+            distinct.append(value)
+            mults.append(1)
+    return controls, tuple(distinct), tuple(mults)
+
+
+def _emit_point_2d(writer: _Writer, uv: tuple[float, float]) -> str:
+    return writer.add(
+        "CARTESIAN_POINT",
+        f"CARTESIAN_POINT('',({_real(uv[0])},{_real(uv[1])}))",
+    )
+
+
+_PcurveFit = tuple[
+    tuple[tuple[float, float], ...],
+    tuple[float, ...],
+    tuple[int, ...],
+]
+
+
+def _fit_pcurve_2d(
+    curve: EdgeCurveGeometry,
+    surface: FaceSurface,
+    frame: _SurfaceFrame,
+    anchor: tuple[float, float] | None = None,
+) -> _PcurveFit | None:
+    """Fit a validated 2D B-spline pcurve on ``(surface, frame)`` or return ``None``."""
+    is_bspline_surf = surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+    if is_bspline_surf and _bspline_has_unmarked_seam(surface.params):
+        return None
+    t0, t1, eval_3d = _curve_parameter_domain(curve)
+    span = t1 - t0
+    if not math.isfinite(span) or span <= 1e-15:
+        return None
+    u_period, v_period, u_min, v_min = _surface_periods(surface)
+    base_count = (
+        max(17, min(33, len(curve.control_points) + 1))
+        if curve.kind == "B_SPLINE"
+        else 17
+    )
+    base_err = max(surface.max_mm, curve.max_deviation_mm)
+    if base_err < RELAXED_SPLINE_TOLERANCE_MM:
+        tolerance = min(RELAXED_SPLINE_TOLERANCE_MM, max(2e-4, 2.0 * base_err))
+    else:
+        tolerance = max(RELAXED_SPLINE_TOLERANCE_MM, base_err)
+    target_tolerance = min(tolerance, max(2e-4, base_err))
+
+    if is_bspline_surf:
+        u_knots = surface.params["u_knots"]
+        v_knots = surface.params["v_knots"]
+        bs_u_lo, bs_u_hi = float(u_knots[0]), float(u_knots[-1])
+        bs_v_lo, bs_v_hi = float(v_knots[0]), float(v_knots[-1])
+        bs_u_closed = bool(surface.params.get("u_closed"))
+        bs_v_closed = bool(surface.params.get("v_closed"))
+        bs_u_span = max(bs_u_hi - bs_u_lo, 1e-9)
+        bs_v_span = max(bs_v_hi - bs_v_lo, 1e-9)
+    else:
+        bs_u_lo = bs_u_hi = bs_v_lo = bs_v_hi = 0.0
+        bs_u_closed = bs_v_closed = True
+        bs_u_span = bs_v_span = 1.0
+
+    def uv_out_of_bounds(u: float, v: float) -> bool:
+        if not math.isfinite(u) or not math.isfinite(v):
+            return True
+        if is_bspline_surf:
+            if not bs_u_closed and (u < bs_u_lo - 1e-6 or u > bs_u_hi + 1e-6):
+                return True
+            if not bs_v_closed and (v < bs_v_lo - 1e-6 or v > bs_v_hi + 1e-6):
+                return True
+        return False
+
+    def has_singularity(raw_uvs: Sequence[tuple[float, float]]) -> bool:
+        if surface.entity == "SPHERICAL_SURFACE":
+            half_pi = 0.5 * math.pi
+            return any(abs(abs(v) - half_pi) <= 1e-4 for _u, v in raw_uvs)
+        if surface.entity == "CONICAL_SURFACE":
+            _origin, _axis, radius, semi_angle = _cone_equation(surface)
+            if radius <= 0.0:
+                radius = 1.0
+            sin_a = math.sin(semi_angle)
+            return any(radius + v * sin_a <= 1e-4 for _u, v in raw_uvs)
+        if surface.entity == "TOROIDAL_SURFACE":
+            _origin, _axis, major, minor = _torus_equation(surface)
+            if major <= minor + 1e-4:
+                return True
+            return any(major + minor * math.cos(v) <= 1e-4 for _u, v in raw_uvs)
+        return False
+
+    def has_uv_jump(unwrapped: Sequence[tuple[float, float]]) -> bool:
+        if not is_bspline_surf or len(unwrapped) < 2:
+            return False
+        for (u0, v0), (u1, v1) in zip(unwrapped, unwrapped[1:]):
+            if not bs_u_closed and abs(u1 - u0) > 0.35 * bs_u_span:
+                return True
+            if not bs_v_closed and abs(v1 - v0) > 0.35 * bs_v_span:
+                return True
+        return False
+
+    def sample_initial(
+        count: int,
+    ) -> tuple[list[float], list[Point], list[tuple[float, float]], list[tuple[float, float]]] | None:
+        params = [t0 + span * i / float(count - 1) for i in range(count)]
+        points_3d = [eval_3d(t) for t in params]
+        raw_uvs: list[tuple[float, float]] = []
+        for idx, point in enumerate(points_3d):
+            if is_bspline_surf and idx > 0:
+                if idx >= 2:
+                    seed = (
+                        2.0 * raw_uvs[-1][0] - raw_uvs[-2][0],
+                        2.0 * raw_uvs[-1][1] - raw_uvs[-2][1],
+                    )
+                else:
+                    seed = raw_uvs[-1]
+                raw_uvs.append(
+                    _surface_uv(surface, frame, point, seed_uv=seed, tol_mm=tolerance)
+                )
+            else:
+                raw_uvs.append(
+                    _surface_uv(surface, frame, point, tol_mm=tolerance)
+                )
+        if has_singularity(raw_uvs):
+            return None
+        unwrapped = _unwrap_uv_chain(
+            raw_uvs,
+            u_period,
+            v_period,
+            u_min=u_min,
+            v_min=v_min,
+            anchor=anchor,
+        )
+        if any(uv_out_of_bounds(u, v) for u, v in unwrapped) or has_uv_jump(unwrapped):
+            return None
+        return params, points_3d, raw_uvs, unwrapped
+
+    def refine_samples(
+        old_params: list[float],
+        old_points: list[Point],
+        old_raw: list[tuple[float, float]],
+    ) -> tuple[list[float], list[Point], list[tuple[float, float]], list[tuple[float, float]]] | None:
+        new_params: list[float] = []
+        new_points: list[Point] = []
+        new_raw: list[tuple[float, float]] = []
+        for i in range(len(old_params) - 1):
+            new_params.append(old_params[i])
+            new_points.append(old_points[i])
+            new_raw.append(old_raw[i])
+            t_mid = 0.5 * (old_params[i] + old_params[i + 1])
+            pt_mid = eval_3d(t_mid)
+            seed_mid = (
+                (
+                    0.5 * (old_raw[i][0] + old_raw[i + 1][0]),
+                    0.5 * (old_raw[i][1] + old_raw[i + 1][1]),
+                )
+                if is_bspline_surf
+                else None
+            )
+            uv_mid = _surface_uv(
+                surface, frame, pt_mid, seed_uv=seed_mid, tol_mm=tolerance
+            )
+            new_params.append(t_mid)
+            new_points.append(pt_mid)
+            new_raw.append(uv_mid)
+        new_params.append(old_params[-1])
+        new_points.append(old_points[-1])
+        new_raw.append(old_raw[-1])
+        if has_singularity(new_raw):
+            return None
+        unwrapped = _unwrap_uv_chain(
+            new_raw,
+            u_period,
+            v_period,
+            u_min=u_min,
+            v_min=v_min,
+            anchor=anchor,
+        )
+        if any(uv_out_of_bounds(u, v) for u, v in unwrapped) or has_uv_jump(unwrapped):
+            return None
+        return new_params, new_points, new_raw, unwrapped
+
+    sampled = sample_initial(base_count)
+    if sampled is None:
+        return None
+    params, points_3d, raw_uvs, uvs = sampled
+
+    # Check for exact linear UV path (e.g. plane lines, cylinder circles/generatrices).
+    du = uvs[-1][0] - uvs[0][0]
+    dv = uvs[-1][1] - uvs[0][1]
+    dist_uv = math.hypot(du, dv)
+    if dist_uv > 1e-12:
+        linear_err = max(
+            math.hypot(
+                uvs[i][0] - (uvs[0][0] + du * (params[i] - t0) / span),
+                uvs[i][1] - (uvs[0][1] + dv * (params[i] - t0) / span),
+            )
+            for i in range(len(params))
+        )
+        if linear_err <= 1e-9:
+            worst_lin = 0.0
+            lin_ok = True
+            for i in range(len(params)):
+                p_surf = _surface_evaluate_uv(surface, frame, uvs[i][0], uvs[i][1])
+                worst_lin = max(worst_lin, _norm(_sub(p_surf, points_3d[i])))
+                if worst_lin > tolerance:
+                    lin_ok = False
+                    break
+            if lin_ok:
+                for i in range(len(params) - 1):
+                    t_mid = 0.5 * (params[i] + params[i + 1])
+                    frac = (t_mid - t0) / span
+                    u_mid = uvs[0][0] + du * frac
+                    v_mid = uvs[0][1] + dv * frac
+                    if uv_out_of_bounds(u_mid, v_mid):
+                        lin_ok = False
+                        break
+                    p_surf = _surface_evaluate_uv(surface, frame, u_mid, v_mid)
+                    worst_lin = max(worst_lin, _norm(_sub(p_surf, eval_3d(t_mid))))
+                    if worst_lin > tolerance:
+                        lin_ok = False
+                        break
+            if lin_ok and worst_lin <= tolerance:
+                p0 = uvs[0]
+                p1 = (uvs[0][0] + du / 3.0, uvs[0][1] + dv / 3.0)
+                p2 = (uvs[0][0] + 2.0 * du / 3.0, uvs[0][1] + 2.0 * dv / 3.0)
+                p3 = uvs[-1]
+                return (p0, p1, p2, p3), (t0, t1), (4, 4)
+
+    # General case: clamped 2D cubic B-spline parameterized on exact [t0, t1].
+    fitted: _PcurveFit | None = None
+    worst_3d = math.inf
+    for _attempt in range(3):
+        candidate = _interpolate_spline_2d(uvs, params, degree=3)
+        if candidate is None:
+            return None
+        controls, distinct_knots, mults = candidate
+        u_vals = [pt[0] for pt in uvs]
+        v_vals = [pt[1] for pt in uvs]
+        u_margin = 0.25 * max(max(u_vals) - min(u_vals), 1e-3) + 1e-2
+        v_margin = 0.25 * max(max(v_vals) - min(v_vals), 1e-3) + 1e-2
+        u_lo_box, u_hi_box = min(u_vals) - u_margin, max(u_vals) + u_margin
+        v_lo_box, v_hi_box = min(v_vals) - v_margin, max(v_vals) + v_margin
+        controls_ok = all(
+            not uv_out_of_bounds(cu, cv)
+            and u_lo_box <= cu <= u_hi_box
+            and v_lo_box <= cv <= v_hi_box
+            for cu, cv in controls
+        )
+        expanded = expand_knots(distinct_knots, mults)
+        worst_3d = 0.0
+        if controls_ok:
+            for i in range(len(params)):
+                p_surf = _surface_evaluate_uv(surface, frame, uvs[i][0], uvs[i][1])
+                worst_3d = max(worst_3d, _norm(_sub(p_surf, points_3d[i])))
+            if worst_3d > tolerance:
+                # Data points themselves do not lie on the surface within tolerance;
+                # subdividing further cannot improve the surface residual.
+                return None
+            for i in range(len(params) - 1):
+                t_mid = 0.5 * (params[i] + params[i + 1])
+                span_idx = find_span(len(controls), 3, t_mid, expanded)
+                start_idx, basis_vals = basis(span_idx, t_mid, 3, expanded)
+                u_mid = sum(
+                    controls[start_idx + off][0] * val
+                    for off, val in enumerate(basis_vals)
+                )
+                v_mid = sum(
+                    controls[start_idx + off][1] * val
+                    for off, val in enumerate(basis_vals)
+                )
+                if uv_out_of_bounds(u_mid, v_mid):
+                    controls_ok = False
+                    worst_3d = math.inf
+                    break
+                p_surf = _surface_evaluate_uv(surface, frame, u_mid, v_mid)
+                worst_3d = max(worst_3d, _norm(_sub(p_surf, eval_3d(t_mid))))
+                if worst_3d > tolerance and len(params) >= 65:
+                    break
+        else:
+            worst_3d = math.inf
+        fitted = candidate if controls_ok else None
+        if controls_ok and worst_3d <= target_tolerance:
+            break
+        if len(params) >= 65 or _attempt >= 2:
+            break
+        resampled = refine_samples(params, points_3d, raw_uvs)
+        if resampled is None:
+            return None
+        params, points_3d, raw_uvs, uvs = resampled
+
+    if fitted is None or worst_3d > tolerance:
+        return None
+    return fitted
+
+
+def _write_pcurve_2d_curve(writer: _Writer, fitted: _PcurveFit) -> str:
+    controls, distinct_knots, mults = fitted
+    point_refs = [_emit_point_2d(writer, pt) for pt in controls]
+    mult_text = ",".join(str(int(value)) for value in mults)
+    knot_text = ",".join(_real(value) for value in distinct_knots)
+    return writer.add(
+        "B_SPLINE_CURVE_WITH_KNOTS",
+        f"B_SPLINE_CURVE_WITH_KNOTS('',3,({','.join(point_refs)}),"
+        f".UNSPECIFIED.,.F.,.F.,({mult_text}),({knot_text}),.UNSPECIFIED.)",
+    )
+
+
+def _emit_pcurve_2d_curve(
+    writer: _Writer,
+    curve: EdgeCurveGeometry,
+    surface: FaceSurface,
+    frame: _SurfaceFrame,
+    anchor: tuple[float, float] | None = None,
+) -> str | None:
+    """Fit and emit the 2D curve of a ``PCURVE`` on ``(surface, frame)``."""
+    fitted = _fit_pcurve_2d(curve, surface, frame, anchor)
+    if fitted is None:
+        return None
+    return _write_pcurve_2d_curve(writer, fitted)
+
+
+def _emit_pcurve(
+    writer: _Writer,
+    surface_ref: str,
+    curve_2d_ref: str,
+) -> str:
+    context_ref = writer.context_2d()
+    def_repr = writer.add(
+        "DEFINITIONAL_REPRESENTATION",
+        f"DEFINITIONAL_REPRESENTATION('',({curve_2d_ref}),{context_ref})",
+    )
+    return writer.add("PCURVE", f"PCURVE('',{surface_ref},{def_repr})")
+
+
 def _emit_edge_curve(
     writer: _Writer,
     edge: EdgeTopology,
     curve: EdgeCurveGeometry,
     vertex_refs: Mapping[int, str],
+    *,
+    surface_pair: tuple[
+        tuple[str, FaceSurface, _SurfaceFrame, tuple[float, float] | None],
+        tuple[str, FaceSurface, _SurfaceFrame, tuple[float, float] | None],
+    ]
+    | None = None,
+    prefitted_pcurves: tuple[_PcurveFit, _PcurveFit] | None = None,
+    allow_pcurves: bool = True,
 ) -> str:
     geometry_ref = _emit_curve_geometry(writer, curve)
+    if (
+        allow_pcurves
+        and surface_pair is not None
+        and edge.faces[0] != edge.faces[1]
+    ):
+        (ref_a, surf_a, frame_a, anchor_a), (ref_b, surf_b, frame_b, anchor_b) = (
+            surface_pair
+        )
+        fit_pair = prefitted_pcurves
+        if fit_pair is None and _needs_pcurves(curve, surf_a, frame_a, surf_b, frame_b):
+            fit_a = _fit_pcurve_2d(curve, surf_a, frame_a, anchor_a)
+            fit_b = (
+                _fit_pcurve_2d(curve, surf_b, frame_b, anchor_b)
+                if fit_a is not None
+                else None
+            )
+            if fit_a is not None and fit_b is not None:
+                fit_pair = (fit_a, fit_b)
+        if fit_pair is not None:
+            c2d_a = _write_pcurve_2d_curve(writer, fit_pair[0])
+            c2d_b = _write_pcurve_2d_curve(writer, fit_pair[1])
+            pcurve_a = _emit_pcurve(writer, ref_a, c2d_a)
+            pcurve_b = _emit_pcurve(writer, ref_b, c2d_b)
+            geometry_ref = writer.add(
+                "SURFACE_CURVE",
+                f"SURFACE_CURVE('',{geometry_ref},({pcurve_a},{pcurve_b}),.CURVE_3D.)",
+            )
     sense = ".T." if curve.same_sense else ".F."
     return writer.add(
         "EDGE_CURVE",
@@ -6351,22 +7931,386 @@ def _emit_shell(
 ) -> str:
     _audit_shell_wires(topology)
     face_by_index = {face.index: face for face in topology.faces}
-    curves: list[EdgeCurveGeometry] = []
+
+    # First pass: collect analytic edge tangents at corners so near-tangent
+    # B-spline edges can clamp to adjacent analytic circle/line/ellipse tangents.
+    corner_tangents: dict[int, list[Point]] = defaultdict(list)
+    initial_curves: list[EdgeCurveGeometry] = []
     for edge in topology.edges:
         surfaces = [face_by_index[index].surface for index in edge.faces]
         chain_points = [topology.positions[vertex] for vertex in edge.vertices]
-        curves.append(
-            _build_edge_curve(
-                surfaces[0],
-                surfaces[1],
-                chain_points,
-                topology.positions[edge.start],
-                topology.positions[edge.end],
-                store_circles,
-            )
+        curve = _build_edge_curve(
+            surfaces[0],
+            surfaces[1],
+            chain_points,
+            topology.positions[edge.start],
+            topology.positions[edge.end],
+            store_circles,
         )
+        initial_curves.append(curve)
+        if curve.kind in {"LINE", "CIRCLE", "ELLIPSE"}:
+            for corner in (edge.start, edge.end):
+                tangent = _edge_analytic_tangent(curve, topology.positions[corner])
+                if tangent is not None:
+                    corner_tangents[corner].append(tangent)
+
+    curves: list[EdgeCurveGeometry] = []
+    for edge, curve in zip(topology.edges, initial_curves):
+        if curve.kind == "B_SPLINE" and (
+            corner_tangents.get(edge.start) or corner_tangents.get(edge.end)
+        ):
+            surfaces = [face_by_index[index].surface for index in edge.faces]
+            chain_points = [topology.positions[vertex] for vertex in edge.vertices]
+            v_start = topology.positions[edge.start]
+            v_end = topology.positions[edge.end]
+            if _are_tangent(surfaces[0], surfaces[1], v_start) or _are_tangent(
+                surfaces[0], surfaces[1], v_end
+            ):
+                adj_start = corner_tangents.get(edge.start, ())
+                adj_end = corner_tangents.get(edge.end, ())
+                t_s, t_e = _endpoint_tangents(
+                    surfaces[0],
+                    surfaces[1],
+                    chain_points,
+                    v_start,
+                    v_end,
+                    adjacent_start_tangents=adj_start,
+                    adjacent_end_tangents=adj_end,
+                )
+                if t_s is not None or t_e is not None:
+                    with contextlib.suppress(ExactSolidError):
+                        candidate = _build_edge_curve(
+                            surfaces[0],
+                            surfaces[1],
+                            chain_points,
+                            v_start,
+                            v_end,
+                            store_circles,
+                            adjacent_start_tangents=adj_start,
+                            adjacent_end_tangents=adj_end,
+                        )
+                        if candidate.kind != "B_SPLINE":
+                            curve = candidate
+                        elif candidate.max_deviation_mm <= curve.max_deviation_mm + 1e-6:
+                            orig_len = sum(
+                                _norm(_sub(b, a))
+                                for a, b in zip(
+                                    curve.control_points, curve.control_points[1:]
+                                )
+                            )
+                            cand_len = sum(
+                                _norm(_sub(b, a))
+                                for a, b in zip(
+                                    candidate.control_points,
+                                    candidate.control_points[1:],
+                                )
+                            )
+                            if orig_len <= 0.0 or cand_len <= 1.05 * orig_len:
+                                _, _, eval_orig = _curve_parameter_domain(curve)
+                                _, _, eval_cand = _curve_parameter_domain(candidate)
+                                orig_t0, orig_t1 = float(curve.knots[0]), float(curve.knots[-1])
+                                cand_t0, cand_t1 = float(candidate.knots[0]), float(candidate.knots[-1])
+                                max_shift = max(
+                                    _norm(
+                                        _sub(
+                                            eval_cand(cand_t0 + (cand_t1 - cand_t0) * frac),
+                                            eval_orig(orig_t0 + (orig_t1 - orig_t0) * frac),
+                                        )
+                                    )
+                                    for frac in (0.125, 0.25, 0.5, 0.75, 0.875)
+                                )
+                                if max_shift <= max(5e-4, 2.0 * curve.max_deviation_mm):
+                                    curve = candidate
+        curves.append(curve)
 
     curves = _rims_through_touching_vertices(topology, curves)
+
+    # Emit surfaces first so PCURVEs can reference each face's basis surface
+    # and use the exact emitted placement frame.
+    surface_refs: dict[int, str] = {}
+    surface_frames: dict[int, _SurfaceFrame] = {}
+    for face in topology.faces:
+        sphere_axis = _sphere_axis(face, topology)
+        seam = _seam_reference(face, topology, sphere_axis=sphere_axis)
+        surface_frames[face.index] = _surface_frame(
+            face.surface, seam, sphere_axis
+        )
+        surface_refs[face.index] = _emit_surface(
+            writer,
+            face.surface,
+            seam,
+            sphere_axis,
+        )
+
+    # Pre-screen candidate pcurve edges so we only compute UV anchors on
+    # periodic faces that actually have at least one edge needing pcurves.
+    candidate_pcurve_edges: set[int] = set()
+    faces_with_pcurves: set[int] = set()
+    for edge_index, (edge, curve) in enumerate(zip(topology.edges, curves)):
+        face_a_idx, face_b_idx = edge.faces[0], edge.faces[1]
+        if face_a_idx == face_b_idx:
+            continue
+        face_a = face_by_index[face_a_idx]
+        face_b = face_by_index[face_b_idx]
+        if _needs_pcurves(
+            curve,
+            face_a.surface,
+            surface_frames[face_a_idx],
+            face_b.surface,
+            surface_frames[face_b_idx],
+        ):
+            candidate_pcurve_edges.add(edge_index)
+            faces_with_pcurves.add(face_a_idx)
+            faces_with_pcurves.add(face_b_idx)
+
+    # Compute per-(face, edge) UV anchors along each loop so consecutive
+    # pcurve endpoints agree in UV space on periodic faces.
+    pcurve_anchors: dict[tuple[int, int], tuple[float, float]] = {}
+    blocked_pcurve_edges: set[int] = set()
+    for face in topology.faces:
+        if face.index not in faces_with_pcurves:
+            continue
+        u_period, v_period, u_min, v_min = _surface_periods(face.surface)
+        if u_period is None and v_period is None:
+            continue
+        frame = surface_frames[face.index]
+        is_bs = face.surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+        face_ref_uv: tuple[float, float] | None = None
+        for loop in face.loops:
+            loop_uv: tuple[float, float] | None = None
+            loop_start_uv: tuple[float, float] | None = None
+            loop_entries: list[tuple[int, tuple[float, float]]] = []
+            for edge_index, forward in loop.edge_uses:
+                curve = curves[edge_index]
+                t0, t1, eval_3d = _curve_parameter_domain(curve)
+                raw_pts: list[tuple[float, float]] = []
+                for i in range(9):
+                    pt = eval_3d(t0 + (t1 - t0) * i / 8.0)
+                    seed = raw_pts[-1] if (is_bs and raw_pts) else None
+                    raw_pts.append(_surface_uv(face.surface, frame, pt, seed_uv=seed))
+                raw_start = raw_pts[0]
+                raw_end = raw_pts[-1]
+                step_uvs = _unwrap_uv_chain(
+                    raw_pts,
+                    u_period,
+                    v_period,
+                    u_min=u_min,
+                    v_min=v_min,
+                    anchor=face_ref_uv if loop_uv is None else None,
+                )
+                delta_u = step_uvs[-1][0] - step_uvs[0][0]
+                delta_v = step_uvs[-1][1] - step_uvs[0][1]
+                along_t = forward == curve.same_sense
+                if loop_uv is None:
+                    start_t0 = step_uvs[0]
+                    loop_start_uv = step_uvs[0] if along_t else step_uvs[-1]
+                    loop_uv = step_uvs[-1] if along_t else step_uvs[0]
+                    if face_ref_uv is None:
+                        face_ref_uv = loop_start_uv
+                else:
+                    if along_t:
+                        aligned = _unwrap_uv_chain(
+                            [raw_start],
+                            u_period,
+                            v_period,
+                            u_min=u_min,
+                            v_min=v_min,
+                            anchor=loop_uv,
+                        )[0]
+                        start_t0 = aligned
+                        loop_uv = (aligned[0] + delta_u, aligned[1] + delta_v)
+                    else:
+                        aligned_end = _unwrap_uv_chain(
+                            [raw_end],
+                            u_period,
+                            v_period,
+                            u_min=u_min,
+                            v_min=v_min,
+                            anchor=loop_uv,
+                        )[0]
+                        start_t0 = (
+                            aligned_end[0] - delta_u,
+                            aligned_end[1] - delta_v,
+                        )
+                        loop_uv = start_t0
+                loop_entries.append((edge_index, start_t0))
+            # Verify loop UV closure (allowing exact +/- period wrap for full-circle loops).
+            loop_valid = True
+            if loop_start_uv is not None and loop_uv is not None:
+                err_u = abs(loop_uv[0] - loop_start_uv[0])
+                err_v = abs(loop_uv[1] - loop_start_uv[1])
+                if u_period is not None and u_period > 0.0:
+                    rem_u = abs(err_u - round(err_u / u_period) * u_period)
+                    if rem_u > 1e-2:
+                        loop_valid = False
+                elif err_u > 1e-2:
+                    loop_valid = False
+                if v_period is not None and v_period > 0.0:
+                    rem_v = abs(err_v - round(err_v / v_period) * v_period)
+                    if rem_v > 1e-2:
+                        loop_valid = False
+                elif err_v > 1e-2:
+                    loop_valid = False
+            if loop_valid:
+                for edge_index, start_t0 in loop_entries:
+                    pcurve_anchors.setdefault((face.index, edge_index), start_t0)
+            else:
+                for edge_index, _start_t0 in loop_entries:
+                    blocked_pcurve_edges.add(edge_index)
+
+    # Pre-fit candidate pcurves and enforce periodic loop UV continuity/coherence.
+    prefitted_edge_pcurves: dict[int, tuple[_PcurveFit, _PcurveFit]] = {}
+    for edge_index in candidate_pcurve_edges:
+        if edge_index in blocked_pcurve_edges:
+            continue
+        edge = topology.edges[edge_index]
+        curve = curves[edge_index]
+        face_a_idx, face_b_idx = edge.faces[0], edge.faces[1]
+        face_a = face_by_index[face_a_idx]
+        face_b = face_by_index[face_b_idx]
+        frame_a = surface_frames[face_a_idx]
+        frame_b = surface_frames[face_b_idx]
+        fit_a = _fit_pcurve_2d(
+            curve, face_a.surface, frame_a, pcurve_anchors.get((face_a_idx, edge_index))
+        )
+        fit_b = (
+            _fit_pcurve_2d(
+                curve,
+                face_b.surface,
+                frame_b,
+                pcurve_anchors.get((face_b_idx, edge_index)),
+            )
+            if fit_a is not None
+            else None
+        )
+        if fit_a is not None and fit_b is not None:
+            prefitted_edge_pcurves[edge_index] = (fit_a, fit_b)
+
+    # Fixed-point pass: ensure no periodic loop has mixed seam-touching/shifted
+    # pcurves or discontinuous 2D UV endpoints between consecutive fitted edges.
+    changed = True
+    while changed and prefitted_edge_pcurves:
+        changed = False
+        for face in topology.faces:
+            u_period, v_period, u_min, v_min = _surface_periods(face.surface)
+            if u_period is None and v_period is None:
+                continue
+            for loop in face.loops:
+                edge_indices = [ei for ei, _fwd in loop.edge_uses]
+                if len(edge_indices) <= 1:
+                    continue
+                present = [ei for ei in edge_indices if ei in prefitted_edge_pcurves]
+                if not present:
+                    continue
+                missing = [ei for ei in edge_indices if ei not in prefitted_edge_pcurves]
+                if missing:
+                    near_or_past_seam = False
+                    for ei in present:
+                        fit_pair = prefitted_edge_pcurves[ei]
+                        edge = topology.edges[ei]
+                        fit = fit_pair[0] if edge.faces[0] == face.index else fit_pair[1]
+                        for cu, cv in fit[0]:
+                            if u_period is not None and (
+                                cu <= u_min + 1e-2
+                                or cu >= u_min + u_period - 1e-2
+                            ):
+                                near_or_past_seam = True
+                                break
+                            if v_period is not None and (
+                                cv <= v_min + 1e-2
+                                or cv >= v_min + v_period - 1e-2
+                            ):
+                                near_or_past_seam = True
+                                break
+                        if near_or_past_seam:
+                            break
+                    if near_or_past_seam:
+                        extra_fits: dict[int, tuple[_PcurveFit, _PcurveFit]] = {}
+                        all_filled = True
+                        for ei in missing:
+                            if ei in blocked_pcurve_edges:
+                                all_filled = False
+                                break
+                            edge = topology.edges[ei]
+                            fa_idx, fb_idx = edge.faces[0], edge.faces[1]
+                            if fa_idx == fb_idx:
+                                all_filled = False
+                                break
+                            fa = face_by_index[fa_idx]
+                            fb = face_by_index[fb_idx]
+                            f_a = _fit_pcurve_2d(
+                                curves[ei],
+                                fa.surface,
+                                surface_frames[fa_idx],
+                                pcurve_anchors.get((fa_idx, ei)),
+                            )
+                            f_b = (
+                                _fit_pcurve_2d(
+                                    curves[ei],
+                                    fb.surface,
+                                    surface_frames[fb_idx],
+                                    pcurve_anchors.get((fb_idx, ei)),
+                                )
+                                if f_a is not None
+                                else None
+                            )
+                            if f_a is None or f_b is None:
+                                all_filled = False
+                                break
+                            extra_fits[ei] = (f_a, f_b)
+                        if all_filled:
+                            prefitted_edge_pcurves.update(extra_fits)
+                            missing = []
+                            changed = True
+                        else:
+                            for ei in present:
+                                prefitted_edge_pcurves.pop(ei, None)
+                                blocked_pcurve_edges.add(ei)
+                            changed = True
+                            continue
+                # Verify consecutive fitted pcurve endpoints meet cleanly in UV space.
+                if not missing:
+                    uv_continuous = True
+                    prev_end_uv: tuple[float, float] | None = None
+                    first_start_uv: tuple[float, float] | None = None
+                    for ei, fwd in loop.edge_uses:
+                        fit_pair = prefitted_edge_pcurves[ei]
+                        edge = topology.edges[ei]
+                        controls = (
+                            fit_pair[0][0]
+                            if edge.faces[0] == face.index
+                            else fit_pair[1][0]
+                        )
+                        along_t = fwd == curves[ei].same_sense
+                        s_uv = controls[0] if along_t else controls[-1]
+                        e_uv = controls[-1] if along_t else controls[0]
+                        if first_start_uv is None:
+                            first_start_uv = s_uv
+                        elif prev_end_uv is not None:
+                            du = abs(s_uv[0] - prev_end_uv[0])
+                            dv = abs(s_uv[1] - prev_end_uv[1])
+                            if du > 1e-2 or dv > 1e-2:
+                                uv_continuous = False
+                                break
+                        prev_end_uv = e_uv
+                    if uv_continuous and first_start_uv is not None and prev_end_uv is not None:
+                        err_u = abs(prev_end_uv[0] - first_start_uv[0])
+                        err_v = abs(prev_end_uv[1] - first_start_uv[1])
+                        if u_period is not None and u_period > 0.0:
+                            if abs(err_u - round(err_u / u_period) * u_period) > 1e-2:
+                                uv_continuous = False
+                        elif err_u > 1e-2:
+                            uv_continuous = False
+                        if v_period is not None and v_period > 0.0:
+                            if abs(err_v - round(err_v / v_period) * v_period) > 1e-2:
+                                uv_continuous = False
+                        elif err_v > 1e-2:
+                            uv_continuous = False
+                    if not uv_continuous:
+                        for ei in edge_indices:
+                            prefitted_edge_pcurves.pop(ei, None)
+                            blocked_pcurve_edges.add(ei)
+                        changed = True
 
     vertex_refs: dict[int, str] = {}
     for corner in sorted(topology.positions):
@@ -6377,19 +8321,39 @@ def _emit_shell(
             "VERTEX_POINT", f"VERTEX_POINT('',{point_ref})"
         )
     edge_refs: list[str] = []
-    for edge, curve in zip(topology.edges, curves):
+    for edge_index, (edge, curve) in enumerate(zip(topology.edges, curves)):
+        face_a_idx, face_b_idx = edge.faces[0], edge.faces[1]
+        face_a = face_by_index[face_a_idx]
+        face_b = face_by_index[face_b_idx]
+        prefit = prefitted_edge_pcurves.get(edge_index)
         edge_refs.append(
-            _emit_edge_curve(writer, edge, curve, vertex_refs)
+            _emit_edge_curve(
+                writer,
+                edge,
+                curve,
+                vertex_refs,
+                surface_pair=(
+                    (
+                        surface_refs[face_a_idx],
+                        face_a.surface,
+                        surface_frames[face_a_idx],
+                        pcurve_anchors.get((face_a_idx, edge_index)),
+                    ),
+                    (
+                        surface_refs[face_b_idx],
+                        face_b.surface,
+                        surface_frames[face_b_idx],
+                        pcurve_anchors.get((face_b_idx, edge_index)),
+                    ),
+                ),
+                prefitted_pcurves=prefit,
+                allow_pcurves=prefit is not None,
+            )
         )
 
     face_refs: list[str] = []
     for face in topology.faces:
-        surface_ref = _emit_surface(
-            writer,
-            face.surface,
-            _seam_reference(face, topology),
-            _sphere_axis(face, topology),
-        )
+        surface_ref = surface_refs[face.index]
         bounds: list[str] = []
         if not face.loops and face.surface.entity == "SPHERICAL_SURFACE":
             bounds.append(_emit_sphere_seam_bound(writer, face.surface))
