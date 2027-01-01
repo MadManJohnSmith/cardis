@@ -76,9 +76,11 @@ evidencia: [Resultados completos](docs/results.md).</sub>
 | `cardis assembly` | El grafo del ensamble de un `.CATProduct`: nodos, transformaciones, restricciones y piezas sin resolver |
 
 Los cinco subcomandos también funcionan con `python -m catpart <subcomando>`.
-Los comandos anteriores `cardis-*` y `catpart-*` (`cardis-inspect`,
-`catpart-inspect`, etc.) siguen instalados como alias de compatibilidad. El
-paquete de Python es `cardis` y el código lo importa como `catpart`.
+Los alias de compatibilidad `cardis-*` y `catpart-*` siguen instalados para los
+cuatro comandos anteriores a la unificación (`inspect`, `export`, `describe`,
+`diff`); `cardis assembly` está disponible mediante la CLI unificada `cardis` y
+`python -m catpart`. El paquete de Python es `cardis` y el código lo importa
+como `catpart`.
 
 Cómo encajan las piezas: [Cómo está hecho](docs/architecture.md). Referencia completa de banderas y API: [Referencia de CLI y API de Python](docs/cli-and-python.md).
 
