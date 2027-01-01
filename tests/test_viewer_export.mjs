@@ -26,10 +26,8 @@ import {
 } from "../site/viewer/assembly_scene.js";
 import {
   collectExportScene,
-  extractIndexedMeshData,
   serializeStlBinary,
   serializeObj,
-  serializeGltfDocument,
   serializeGlb,
   serializeGltfJson,
   exportSceneToBytes,

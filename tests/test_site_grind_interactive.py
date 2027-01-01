@@ -52,6 +52,7 @@ process.stdout.write(JSON.stringify({{ html: chartEl.innerHTML }}));
     rendered = json.loads(done.stdout)["html"]
     assert "scripts/publish_fitness.py" not in rendered
     assert "not loaded in this preview" in rendered
+    assert "chart-scroll" not in rendered
 
 
 def test_chart_ticks_badges_and_focusable_points_across_widths() -> None:
@@ -105,14 +106,29 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
         for a, b in zip(xs, xs[1:], strict=False):
             assert b - a >= min_gap - 0.5, f"Ticks too close ({b - a}) at width={width}"
 
-        # All 38 L2 runs are keyboard-focusable buttons with Dev + Held-out aria-labels.
+        # Chart SVG uses role="group" inside .chart-scroll with min-width >= 980px
+        # and marks decorative layers aria-hidden="true".
+        assert '<div class="chart-scroll">' in svg
+        assert 'role="group"' in svg
+        assert 'role="img"' not in svg
+        min_w = re.search(r'<svg[^>]*style="min-width:(\d+)px"', svg)
+        assert min_w is not None and int(min_w.group(1)) >= 980
+        assert '<g class="chart-decor" aria-hidden="true">' in svg
+        assert '<g class="chart-x-ticks" id="chart-x-ticks" aria-hidden="true">' in svg
+
+        # All 38 L2 runs use roving tabindex (1 tabindex="0", 37 tabindex="-1")
+        # and r="11" hit targets with Dev + Held-out aria-labels.
         pts = re.findall(
-            r'<g class="chart-pt" tabindex="0" role="button" data-index="(\d+)" aria-label="([^"]+)">',
+            r'<g class="chart-pt" tabindex="(0|-1)" role="button" data-index="(\d+)" aria-label="([^"]+)">'
+            r'<circle class="chart-pt-hit"[^>]*r="11"/>',
             svg,
         )
         assert len(pts) == 38
-        assert "1,297 of 1,381 (93.92%)" in pts[-1][1]
-        assert "61 of 61 (100.00%)" in pts[-1][1]
+        assert sum(1 for tab, _, _ in pts if tab == "0") == 1
+        assert sum(1 for tab, _, _ in pts if tab == "-1") == 37
+        assert pts[0][0] == "0"
+        assert "1,297 of 1,381 (93.92%)" in pts[-1][2]
+        assert "61 of 61 (100.00%)" in pts[-1][2]
 
         # Both pill badges exist and do not collide with Dev or Held-out paths/dots.
         badges = re.findall(
@@ -152,7 +168,7 @@ function makeEl() {{
     value: "",
     hidden: false,
     setAttribute: (k, v) => {{ attrs[k] = String(v); }},
-    getAttribute: (k) => attrs[k],
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
     addEventListener: (ev, fn) => {{ (listeners[ev] = listeners[ev] || []).push(fn); }},
     trigger: (ev, payload) => {{ (listeners[ev] || []).forEach((fn) => fn(payload || {{}})); }},
     focus: () => {{}},
@@ -165,6 +181,7 @@ const els = {{
   "tl-search-clear": makeEl(),
   "tl-sort": makeEl(),
   "tl-sort-label": makeEl(),
+  "tl-sort-status": makeEl(),
   "tl-summary": makeEl(),
   "tl-more-wrap": makeEl(),
   "tl-more": makeEl(),
@@ -179,6 +196,9 @@ global.document = {{ getElementById: (id) => els[id] || null }};
 const initial = {{
   summary: els["tl-summary"].textContent,
   sortLabel: els["tl-sort-label"].textContent,
+  sortAriaLabel: els["tl-sort"].getAttribute("aria-label"),
+  sortAriaPressed: els["tl-sort"].getAttribute("aria-pressed"),
+  sortStatus: els["tl-sort-status"].textContent,
   chips: els["tl-chips"].innerHTML,
   tl: els.tl.innerHTML,
   moreHidden: els["tl-more-wrap"].hidden,
@@ -205,6 +225,9 @@ const afterCensus = {{
 els["tl-sort"].trigger("click");
 const afterOldest = {{
   sortLabel: els["tl-sort-label"].textContent,
+  sortAriaLabel: els["tl-sort"].getAttribute("aria-label"),
+  sortAriaPressed: els["tl-sort"].getAttribute("aria-pressed"),
+  sortStatus: els["tl-sort-status"].textContent,
   firstDate: (els.tl.innerHTML.match(/<time class="tl-date">([^<]+)<\\/time>/) || [])[1],
 }};
 
@@ -235,8 +258,13 @@ process.stdout.write(JSON.stringify({{
     assert done.returncode == 0, done.stderr
     res = json.loads(done.stdout)
 
+    assert 'id="tl-sort" type="button" aria-label="Sort order: Newest first"' in html
+    assert 'id="tl-sort" type="button" aria-pressed' not in html
     assert res["initial"]["summary"] == "Showing 12 of 60 entries"
     assert res["initial"]["sortLabel"] == "Newest first"
+    assert res["initial"]["sortAriaLabel"] == "Sort order: Newest first"
+    assert res["initial"]["sortAriaPressed"] is None
+    assert res["initial"]["sortStatus"] == ""
     assert not res["initial"]["moreHidden"]
     assert "All (60)" in res["initial"]["chips"]
     assert "Measurement accepted (26)" in res["initial"]["chips"]
@@ -255,10 +283,182 @@ process.stdout.write(JSON.stringify({{
         "moreHidden": True,
         "count": 9,
     }
-    assert res["afterOldest"] == {"sortLabel": "Oldest first", "firstDate": "2026-11-12"}
+    assert res["afterOldest"] == {
+        "sortLabel": "Oldest first",
+        "sortAriaLabel": "Sort order: Oldest first",
+        "sortAriaPressed": None,
+        "sortStatus": "Working log sorted: Oldest first",
+        "firstDate": "2026-11-12",
+    }
     assert res["afterNoMatch"] == {
         "summary": "Showing 0 of 0 entries",
         "hasEmpty": True,
         "hasReset": True,
     }
     assert res["afterReset"] == {"summary": "Showing 12 of 60 entries", "searchVal": ""}
+
+
+def test_chart_roving_tabindex_escape_and_tooltip_hover_persistence() -> None:
+    html = GRIND_HTML.read_text(encoding="utf-8")
+    chart_js = _extract_scripts(html)[2]
+    history_json = _published_history_json()
+
+    harness = f"""
+function makeClassList() {{
+  const set = new Set();
+  return {{
+    add: (c) => set.add(c),
+    remove: (c) => set.delete(c),
+    toggle: (c, force) => (force ? set.add(c) : set.delete(c)),
+    contains: (c) => set.has(c),
+  }};
+}}
+function makeNode(extra) {{
+  const listeners = {{}};
+  const attrs = {{}};
+  return Object.assign({{
+    innerHTML: "",
+    style: {{}},
+    classList: makeClassList(),
+    setAttribute: (k, v) => {{ attrs[k] = String(v); }},
+    getAttribute: (k) => attrs[k],
+    addEventListener: (ev, fn) => {{ (listeners[ev] = listeners[ev] || []).push(fn); }},
+    trigger: (ev, payload) => {{ (listeners[ev] || []).forEach((fn) => fn(payload || {{}})); }},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  }}, extra || {{}});
+}}
+
+const ptNodes = Array.from({{ length: 38 }}, (_, i) => {{
+  const node = makeNode({{
+    focused: 0,
+    scrolled: 0,
+    focus() {{ this.focused += 1; }},
+    scrollIntoView() {{ this.scrolled += 1; }},
+  }});
+  node.setAttribute("tabindex", i === 0 ? "0" : "-1");
+  return node;
+}});
+
+const wrapEl = makeNode({{
+  getBoundingClientRect: () => ({{ width: 320, height: 320 }}),
+  contains: () => false,
+}});
+const scrollEl = makeNode({{ scrollLeft: 200 }});
+const svgEl = makeNode({{
+  getBoundingClientRect: () => ({{ left: 0, width: 980, height: 348 }}),
+}});
+const ticksGroup = makeNode();
+const crosshair = makeNode();
+const halo = makeNode();
+const tooltip = makeNode({{ offsetWidth: 215, offsetHeight: 72 }});
+const docListeners = {{}};
+
+const chartEl = {{
+  innerHTML: "",
+  querySelector: (sel) => {{
+    if (sel === ".chart-wrap") return wrapEl;
+    if (sel === ".chart-scroll") return scrollEl;
+    if (sel === "svg") return svgEl;
+    if (sel === "#chart-x-ticks") return ticksGroup;
+    if (sel === "#chart-crosshair") return crosshair;
+    if (sel === "#chart-halo") return halo;
+    if (sel === "#chart-tooltip") return tooltip;
+    return null;
+  }},
+  querySelectorAll: (sel) => (sel === ".chart-pt" ? ptNodes : []),
+}};
+
+let nextTimerId = 1;
+const timers = new Map();
+global.setTimeout = (fn) => {{
+  const id = nextTimerId++;
+  timers.set(id, fn);
+  return id;
+}};
+global.clearTimeout = (id) => {{ timers.delete(id); }};
+global.window = {{ FITNESS_HISTORY: {history_json}, addEventListener: () => {{}} }};
+global.document = {{
+  activeElement: null,
+  getElementById: (id) => (id === "chart" ? chartEl : null),
+  addEventListener: (ev, fn) => {{ (docListeners[ev] = docListeners[ev] || []).push(fn); }},
+}};
+
+{chart_js}
+
+function fireDoc(ev, payload) {{
+  (docListeners[ev] || []).forEach((fn) => fn(payload || {{}}));
+}}
+function flushTimers() {{
+  const pending = Array.from(timers.values());
+  timers.clear();
+  pending.forEach((fn) => fn());
+}}
+
+// 1. Roving tabindex: ArrowRight -> End -> Home -> ArrowLeft
+ptNodes[0].trigger("keydown", {{ key: "ArrowRight", preventDefault: () => {{}} }});
+const afterRight = {{
+  t0: ptNodes[0].getAttribute("tabindex"),
+  t1: ptNodes[1].getAttribute("tabindex"),
+  f1: ptNodes[1].focused,
+  s1: ptNodes[1].scrolled,
+  tipVisible: tooltip.classList.contains("is-visible"),
+}};
+
+ptNodes[1].trigger("keydown", {{ key: "End", preventDefault: () => {{}} }});
+const afterEnd = {{
+  t1: ptNodes[1].getAttribute("tabindex"),
+  t37: ptNodes[37].getAttribute("tabindex"),
+  f37: ptNodes[37].focused,
+  s37: ptNodes[37].scrolled,
+  leftPx: parseInt(tooltip.style.left, 10),
+}};
+
+ptNodes[37].trigger("keydown", {{ key: "Home", preventDefault: () => {{}} }});
+const afterHome = {{
+  t0: ptNodes[0].getAttribute("tabindex"),
+  t37: ptNodes[37].getAttribute("tabindex"),
+}};
+
+// 2. Document-level Escape dismisses tooltip when activeIndex >= 0
+fireDoc("keydown", {{ key: "Escape" }});
+const afterDocEsc = {{ tipVisible: tooltip.classList.contains("is-visible") }};
+
+// 3. Tooltip hover persistence: hover point -> leave SVG -> enter tooltip -> flush timers -> still visible
+ptNodes[5].trigger("pointerenter");
+svgEl.trigger("pointerleave");
+tooltip.trigger("pointerenter");
+flushTimers();
+const whileOverTooltip = {{ tipVisible: tooltip.classList.contains("is-visible") }};
+
+// Leave tooltip -> flush timers -> hides
+tooltip.trigger("pointerleave");
+flushTimers();
+const afterLeaveTooltip = {{ tipVisible: tooltip.classList.contains("is-visible") }};
+
+process.stdout.write(JSON.stringify({{
+  afterRight, afterEnd, afterHome, afterDocEsc, whileOverTooltip, afterLeaveTooltip,
+}}));
+"""
+    done = subprocess.run(
+        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    res = json.loads(done.stdout)
+
+    assert res["afterRight"] == {
+        "t0": "-1",
+        "t1": "0",
+        "f1": 1,
+        "s1": 1,
+        "tipVisible": True,
+    }
+    assert res["afterEnd"]["t1"] == "-1"
+    assert res["afterEnd"]["t37"] == "0"
+    assert res["afterEnd"]["f37"] == 1
+    assert res["afterEnd"]["s37"] == 1
+    assert 8 <= res["afterEnd"]["leftPx"] <= 320 - 215 - 8
+    assert res["afterHome"] == {"t0": "0", "t37": "-1"}
+    assert res["afterDocEsc"] == {"tipVisible": False}
+    assert res["whileOverTooltip"] == {"tipVisible": True}
+    assert res["afterLeaveTooltip"] == {"tipVisible": False}
