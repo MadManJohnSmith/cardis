@@ -1470,4 +1470,82 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Stale-generation decode failures & loadAssembly/resolveIncrementalParts parity verified");
 }
 
-console.log("\nAll 15/15 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 16: computeInstanceBoundingBox (CATIA, World, Exploded, Missing) ---
+
+{
+  console.log("  Testing computeInstanceBoundingBox (catia/world/exploded/missing)...");
+
+  const assembly = new AssemblyScene(null, { applyRootBasis: true });
+  assembly.setEdges(false);
+
+  // Unit box centered at origin: [-1, 1] x [-2, 2] x [-3, 3]
+  const boxGeom = new THREE.BoxGeometry(2, 4, 6);
+  assembly.registerGeometry("BlockPart", boxGeom);
+
+  assembly.addInstance({
+    instance_name: "Block.1",
+    part_number: "BlockPart",
+    placement_status: STATUS_PLACED,
+    transform: [10, 20, 30, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "Block.2",
+    part_number: "BlockPart",
+    placement_status: STATUS_PLACED,
+    transform: [30, 20, 30, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "Missing.1",
+    part_number: "NoSuchPart",
+    placement_status: STATUS_UNRESOLVED,
+  });
+
+  // 1. CATIA space bounds for Block.1: [9, 11] x [18, 22] x [27, 33]
+  const catiaBox = assembly.computeInstanceBoundingBox("Block.1", "catia");
+  assert.equal(catiaBox.isEmpty(), false, "Block.1 CATIA box is non-empty");
+  assertVector3Close(catiaBox.min, new THREE.Vector3(9, 18, 27), "Block.1 CATIA min");
+  assertVector3Close(catiaBox.max, new THREE.Vector3(11, 22, 33), "Block.1 CATIA max");
+
+  // 2. World space bounds (R_X(-pi/2): (x, y, z) -> (x, z, -y))
+  //    x: [9, 11], y_world = z_catia: [27, 33], z_world = -y_catia: [-22, -18]
+  const worldBox = assembly.computeInstanceBoundingBox("Block.1", "world");
+  assert.equal(worldBox.isEmpty(), false, "Block.1 world box is non-empty");
+  assertVector3Close(worldBox.min, new THREE.Vector3(9, 27, -22), "Block.1 world min");
+  assertVector3Close(worldBox.max, new THREE.Vector3(11, 33, -18), "Block.1 world max");
+
+  // Default space parameter is "world"
+  const defaultWorldBox = assembly.computeInstanceBoundingBox("Block.1");
+  assertVector3Close(defaultWorldBox.min, worldBox.min, "Default space matches world min");
+  assertVector3Close(defaultWorldBox.max, worldBox.max, "Default space matches world max");
+
+  // Consistent with frameInstance bounding sphere
+  const framedSphere = assembly.frameInstance("Block.1", null, null);
+  const expectedSphere = worldBox.getBoundingSphere(new THREE.Sphere());
+  assert(framedSphere !== null, "frameInstance returns sphere for Block.1");
+  assertVector3Close(framedSphere.center, expectedSphere.center, "frameInstance center matches world box");
+  assertClose(framedSphere.radius, expectedSphere.radius, "frameInstance radius matches world box");
+
+  // 3. Exploded view shifts instance bounds accordingly
+  //    Base positions: Block.1 at (10,20,30), Block.2 at (30,20,30) -> centroid (20,20,30)
+  //    At lambda=1.0: Block.1 moves to (0, 20, 30) -> CATIA X is [-1, 1]
+  assembly._recomputeBoundsAndCentroid();
+  assembly.setExplodedScale(1.0);
+  const explodedCatiaBox = assembly.computeInstanceBoundingBox("Block.1", "catia");
+  assertVector3Close(explodedCatiaBox.min, new THREE.Vector3(-1, 18, 27), "Exploded CATIA min");
+  assertVector3Close(explodedCatiaBox.max, new THREE.Vector3(1, 22, 33), "Exploded CATIA max");
+
+  const explodedWorldBox = assembly.computeInstanceBoundingBox("Block.1", "world");
+  assertVector3Close(explodedWorldBox.min, new THREE.Vector3(-1, 27, -22), "Exploded world min");
+  assertVector3Close(explodedWorldBox.max, new THREE.Vector3(1, 33, -18), "Exploded world max");
+
+  // 4. Missing and unresolved instance IDs return empty Box3
+  assert.equal(assembly.computeInstanceBoundingBox("DoesNotExist", "catia").isEmpty(), true, "Missing ID returns empty CATIA box");
+  assert.equal(assembly.computeInstanceBoundingBox("DoesNotExist", "world").isEmpty(), true, "Missing ID returns empty world box");
+  assert.equal(assembly.computeInstanceBoundingBox("Missing.1", "catia").isEmpty(), true, "Unresolved instance returns empty CATIA box");
+  assert.equal(assembly.computeInstanceBoundingBox("Missing.1", "world").isEmpty(), true, "Unresolved instance returns empty world box");
+
+  assembly.dispose();
+  console.log("  ✓ computeInstanceBoundingBox (CATIA, world, exploded, missing) verified");
+}
+
+console.log("\nAll 16/16 Assembly Scene Graph & Placement tests passed successfully!");

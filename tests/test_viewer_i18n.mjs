@@ -397,3 +397,24 @@ test("i18n.js translates mass-properties notices, inspector rows, and assembly r
     "Excluidas de volumen/masa: 2 sin resolver, 1 sin decodificar, 3 cáscara abierta, 4 sin datos de masa",
   );
 });
+
+test("i18n.js translates dynamic bounding box readout labels for parts and assembly instances", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+
+  const partMm = createElement("span", { id: "bbox-readout" }, ["Bounding box: 120 × 45 × 30 mm"]);
+  const partCm = createElement("span", {}, ["Bounding box: 12 × 4.5 × 3 cm"]);
+  const instIn = createElement("span", {}, ["Bounding box (Arm.1): 4.724 × 1.772 × 1.181 in"]);
+
+  root.appendChild(partMm);
+  root.appendChild(partCm);
+  root.appendChild(instIn);
+  runI18n();
+
+  assert.equal(partMm.firstChild.nodeValue, "Caja envolvente: 120 × 45 × 30 mm");
+  assert.equal(partCm.firstChild.nodeValue, "Caja envolvente: 12 × 4.5 × 3 cm");
+  assert.equal(instIn.firstChild.nodeValue, "Caja envolvente (Arm.1): 4.724 × 1.772 × 1.181 in");
+
+  // Dynamic text update (e.g., switching units or selecting another instance)
+  partMm.firstChild.nodeValue = "Bounding box (Bracket.2): 25.4 × 12.7 × 6.35 mm";
+  assert.equal(partMm.firstChild.nodeValue, "Caja envolvente (Bracket.2): 25.4 × 12.7 × 6.35 mm");
+});

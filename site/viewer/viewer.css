@@ -1535,6 +1535,7 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .error-panel .error-docs-link { color: var(--ink-dim); font-weight: 500; }
 .error-panel .error-docs-link:hover { color: var(--ink); }
 .size-readout { font-variant-numeric: tabular-nums; }
+.bbox-readout[hidden] { display: none; }
 
 /* Viewer tools (find, section, keys, full screen). */
 .assembly-search { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
