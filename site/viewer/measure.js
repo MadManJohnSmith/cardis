@@ -444,13 +444,13 @@ export function formatMeasurementsCsv(entries, unit = "mm") {
 export function measurePrompt(mode, step) {
   if (mode === "angle") {
     return step === 0
-      ? "Face angle: click a first face on the model"
-      : "Face angle: now click a second face";
+      ? "Face angle: click or press Enter/Space on the 3D view for a first face"
+      : "Face angle: click or press Enter/Space for a second face (Esc cancels)";
   }
   if (mode === "parallel") {
     return step === 0
-      ? "Parallel faces: click a first face on the model"
-      : "Parallel faces: now click a second parallel face";
+      ? "Parallel faces: click or press Enter/Space on the 3D view for a first face"
+      : "Parallel faces: click or press Enter/Space for a second parallel face (Esc cancels)";
   }
   if (mode === "radius") {
     if (step === 0) return "Radius / arc: click point 1 of 3 on the arc or hole rim";
@@ -466,6 +466,76 @@ export function measurePrompt(mode, step) {
     return "Hole center distance: click point 3 of 3 on the second hole rim";
   }
   return step === 0
-    ? "Distance: click a first point on the model"
-    : "Distance: now click a second point";
+    ? "Distance: click or press Enter/Space on the 3D view for a first point"
+    : "Distance: click or press Enter/Space for a second point (Esc cancels)";
+}
+
+export const RETICLE_STEP_COARSE = 0.05;
+export const RETICLE_STEP_FINE = 0.01;
+export const RETICLE_NDC_LIMIT = 0.98;
+
+/**
+ * Compute the next clamped reticle NDC position for an Arrow key press,
+ * or null if the key is not an Arrow key.
+ */
+export function nudgeReticleNdc(ndc, key, fine = false) {
+  const step = fine ? RETICLE_STEP_FINE : RETICLE_STEP_COARSE;
+  let dx = 0;
+  let dy = 0;
+  switch (key) {
+    case "ArrowLeft":
+      dx = -step;
+      break;
+    case "ArrowRight":
+      dx = step;
+      break;
+    case "ArrowUp":
+      dy = step;
+      break;
+    case "ArrowDown":
+      dy = -step;
+      break;
+    default:
+      return null;
+  }
+  const clamp = (v) => Math.max(-RETICLE_NDC_LIMIT, Math.min(RETICLE_NDC_LIMIT, v));
+  return {
+    x: clamp((ndc?.x ?? 0) + dx),
+    y: clamp((ndc?.y ?? 0) + dy),
+  };
+}
+
+/**
+ * Format a concise live-region status message describing what is under
+ * the keyboard reticle (part name and coordinates on hit, or miss).
+ */
+export function formatReticleStatus(hitInfo, unit = "mm") {
+  if (!hitInfo || !hitInfo.point) {
+    return "Reticle off model";
+  }
+  const u = normalizeUnit(unit);
+  const x = formatNumber(convertLength(hitInfo.point.x, u), 4);
+  const y = formatNumber(convertLength(hitInfo.point.y, u), 4);
+  const z = formatNumber(convertLength(hitInfo.point.z, u), 4);
+  const label = hitInfo.partName ? `Reticle on ${hitInfo.partName}` : "Reticle on model";
+  return `${label} (${x}, ${y}, ${z} ${u})`;
+}
+
+/**
+ * Build a unique accessible label for a measurement row's remove button.
+ */
+export function formatRemoveMeasurementLabel(index, summary) {
+  return `Remove measurement ${index}: ${summary}`;
+}
+
+/**
+ * Determine where focus should move after removing a measurement row at
+ * `removedIndex` from `entries` (after the item has been spliced out).
+ */
+export function nextMeasureFocusTarget(entries, removedIndex) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return { type: "toggle" };
+  }
+  const targetIdx = Math.min(Math.max(removedIndex, 0), entries.length - 1);
+  return { type: "select", id: entries[targetIdx].id };
 }

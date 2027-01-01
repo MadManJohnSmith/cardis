@@ -570,14 +570,14 @@ for (const lang of ["en", "es"]) {
 
     // 4. setMeasureStatus
     h.announced.length = 0;
-    h.api.setMeasureStatus("Distance: click a first point on the model", false);
+    h.api.setMeasureStatus("Distance: click or press Enter/Space on the 3D view for a first point", false);
     assert.equal(h.measureReadout.hidden, false);
     assert.equal(h.announced.length, 1);
     assert.equal(
       h.announced[0].msg,
       isEs
-        ? "Distancia: haz clic en un primer punto del modelo"
-        : "Distance: click a first point on the model",
+        ? "Distancia: haz clic o pulsa Enter/Espacio en la vista 3D para un primer punto"
+        : "Distance: click or press Enter/Space on the 3D view for a first point",
     );
     h.api.setMeasureStatus("", false);
     assert.equal(h.measureReadout.hidden, true);

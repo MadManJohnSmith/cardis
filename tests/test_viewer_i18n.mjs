@@ -418,3 +418,59 @@ test("i18n.js translates dynamic bounding box readout labels for parts and assem
   partMm.firstChild.nodeValue = "Bounding box (Bracket.2): 25.4 × 12.7 × 6.35 mm";
   assert.equal(partMm.firstChild.nodeValue, "Caja envolvente (Bracket.2): 25.4 × 12.7 × 6.35 mm");
 });
+
+test("i18n.js translates keyboard measurement prompts, reticle status, and indexed remove labels", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+
+  const prompt0 = createElement("span", {}, [
+    "Distance: click or press Enter/Space on the 3D view for a first point",
+  ]);
+  const prompt1 = createElement("span", {}, [
+    "Face angle: click or press Enter/Space for a second face (Esc cancels)",
+  ]);
+  const reticleHit = createElement("span", {}, [
+    "Reticle on model (10, 20, 30 mm)",
+  ]);
+  const reticlePart = createElement("span", {}, [
+    "Reticle on Bracket.1 (10, 20, 30 mm)",
+  ]);
+  const reticleMiss = createElement("span", {}, ["Reticle off model"]);
+  const removeDist = createElement("button", {
+    "aria-label": "Remove measurement 1: Distance · 40 mm (dx 40 × dy 0 × dz 0)",
+  });
+  const removeAngle = createElement("button", {
+    "aria-label": "Remove measurement 2: Face angle · 90.0° (2 faces)",
+  });
+  const removeParallel = createElement("button", {
+    "aria-label": "Remove measurement 3: Parallel faces · 12 mm (clearance)",
+  });
+
+  for (const el of [prompt0, prompt1, reticleHit, reticlePart, reticleMiss, removeDist, removeAngle, removeParallel]) {
+    root.appendChild(el);
+  }
+  runI18n();
+
+  assert.equal(
+    prompt0.firstChild.nodeValue,
+    "Distancia: haz clic o pulsa Enter/Espacio en la vista 3D para un primer punto",
+  );
+  assert.equal(
+    prompt1.firstChild.nodeValue,
+    "Ángulo entre caras: haz clic o pulsa Enter/Espacio para una segunda cara (Esc cancela)",
+  );
+  assert.equal(reticleHit.firstChild.nodeValue, "Retícula sobre el modelo (10, 20, 30 mm)");
+  assert.equal(reticlePart.firstChild.nodeValue, "Retícula sobre Bracket.1 (10, 20, 30 mm)");
+  assert.equal(reticleMiss.firstChild.nodeValue, "Retícula fuera del modelo");
+  assert.equal(
+    removeDist.getAttribute("aria-label"),
+    "Quitar medición 1: Distancia · 40 mm (dx 40 × dy 0 × dz 0)",
+  );
+  assert.equal(
+    removeAngle.getAttribute("aria-label"),
+    "Quitar medición 2: Ángulo entre caras · 90.0° (2 caras)",
+  );
+  assert.equal(
+    removeParallel.getAttribute("aria-label"),
+    "Quitar medición 3: Caras paralelas · 12 mm (separación)",
+  );
+});
