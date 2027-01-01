@@ -1004,4 +1004,177 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Stale worldBoundingSphere reset verified");
 }
 
-console.log("\nAll 13/13 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 14: Cached Visible Pickable Meshes & Non-Recursive Raycast Parity --
+
+{
+  console.log("  Testing getPickableMeshes() cache, overlay exclusion, and raycast parity...");
+
+  const assembly = new AssemblyScene(null, { edgeSliceBudgetMs: 100 });
+  const boxGeomA = new THREE.BoxGeometry(10, 10, 10);
+  const boxGeomB = new THREE.BoxGeometry(10, 10, 10);
+  const curvesGroup = buildCurvesGroup([new Float32Array([0, 0, 0, 10, 0, 0])]);
+
+  // Register geometries (including edges and curves overlays)
+  assembly.registerGeometry("PartA", boxGeomA, curvesGroup);
+  assembly.registerGeometry("PartB", boxGeomB, null);
+  assembly.geometryPool.get("PartA").edges = new THREE.EdgesGeometry(boxGeomA, 25);
+  assembly.geometryPool.get("PartB").edges = new THREE.EdgesGeometry(boxGeomB, 25);
+
+  assert.deepEqual(assembly.getPickableMeshes(), [], "Empty assembly has no pickable meshes");
+
+  // Add two placed instances along CATIA +X, plus unresolved, undecodable, and geometry-less instances
+  const instA = assembly.addInstance({
+    instance_name: "PartA.1",
+    part_number: "PartA",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  });
+  const instB = assembly.addInstance({
+    instance_name: "PartB.1",
+    part_number: "PartB",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 20, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "PartUnres.1",
+    part_number: "PartA",
+    placement_status: STATUS_UNRESOLVED,
+    transform: null,
+  });
+  assembly.addInstance({
+    instance_name: "PartUndec.1",
+    part_number: "PartA",
+    placement_status: STATUS_UNDECODABLE,
+    transform: null,
+  });
+  assembly.addInstance({
+    instance_name: "PartNoGeom.1",
+    part_number: "MissingPart",
+    placement_status: STATUS_PLACED,
+    transform: [50, 0, 0, 1, 0, 0, 0],
+  });
+
+  // Verify __edges and __curves children exist on instA but are excluded from getPickableMeshes()
+  assert(instA.children.some((c) => c.name === "PartA.1__edges"), "instA has __edges LineSegments");
+  assert(instA.children.some((c) => c.name === "PartA.1__curves"), "instA has __curves overlay");
+
+  const initialPickable = assembly.getPickableMeshes();
+  assert.deepEqual(
+    initialPickable.map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "getPickableMeshes returns only visible placed instance meshes"
+  );
+  assert(initialPickable.every((m) => m.isMesh), "All pickable items are THREE.Mesh");
+  assert.equal(
+    assembly.getPickableMeshes(),
+    initialPickable,
+    "Repeated getPickableMeshes() returns cached array reference when clean"
+  );
+
+  // Hidden root returns empty array without losing cache when restored
+  assembly.root.visible = false;
+  assert.deepEqual(assembly.getPickableMeshes(), [], "Hidden root returns []");
+  assembly.root.visible = true;
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "Restoring root.visible restores pickable meshes"
+  );
+
+  // Helper to compare non-recursive cached raycast vs recursive scene.root raycast
+  assembly.root.updateMatrixWorld(true);
+  const raycaster = new THREE.Raycaster();
+  // Ray from above in Three.js Y-up space shooting down (-Y) through both boxes at (0, 20, 0) and (0, 0, 0)
+  // (CATIA Z=+20 maps to Three.js Y=+20)
+  raycaster.set(new THREE.Vector3(0, 50, 0), new THREE.Vector3(0, -1, 0));
+
+  function assertRaycastParity(label, clipPlanes = null) {
+    const recursiveHit = firstVisibleHit(
+      raycaster.intersectObject(assembly.root, true),
+      clipPlanes
+    );
+    const cachedHit = firstVisibleHit(
+      raycaster.intersectObjects(assembly.getPickableMeshes(), false),
+      clipPlanes
+    );
+    if (!recursiveHit) {
+      assert.equal(cachedHit, undefined, `${label}: both should miss`);
+    } else {
+      assert(cachedHit, `${label}: cached raycast should hit`);
+      assert.equal(cachedHit.object, recursiveHit.object, `${label}: hit mesh matches`);
+      assertClose(cachedHit.distance, recursiveHit.distance, `${label}: hit distance matches`, 1e-5);
+      assertVector3Close(cachedHit.point, recursiveHit.point, `${label}: hit point matches`, 1e-5);
+    }
+    return cachedHit;
+  }
+
+  // All visible: hits upper box PartB.1 first
+  const hitAll = assertRaycastParity("all visible");
+  assert.equal(hitAll.object.name, "PartB.1__mesh", "All visible hits PartB.1 first");
+
+  // With section clipping plane cutting off Y > 10 (keeps Y <= 10): hits PartA.1
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 10);
+  const hitClipped = assertRaycastParity("section clipped", [clipPlane]);
+  assert.equal(hitClipped.object.name, "PartA.1__mesh", "Clipped raycast hits PartA.1");
+
+  // setInstanceVisibility hides PartB.1 -> hits PartA.1
+  assembly.setInstanceVisibility("PartB.1", false);
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh"],
+    "setInstanceVisibility(false) removes hidden mesh"
+  );
+  const hitAfterHide = assertRaycastParity("after setInstanceVisibility(PartB.1, false)");
+  assert.equal(hitAfterHide.object.name, "PartA.1__mesh");
+
+  // toggleInstanceVisibility restores PartB.1
+  assembly.toggleInstanceVisibility("PartB.1");
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "toggleInstanceVisibility restores mesh"
+  );
+  assertRaycastParity("after toggleInstanceVisibility(PartB.1)");
+
+  // isolateInstance keeps only PartA.1
+  assembly.isolateInstance("PartA.1", true);
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh"],
+    "isolateInstance keeps only isolated mesh"
+  );
+  const hitIsolated = assertRaycastParity("isolated PartA.1");
+  assert.equal(hitIsolated.object.name, "PartA.1__mesh");
+
+  // clearIsolation restores both spatial instances (still excluding unresolved/undecodable)
+  assembly.clearIsolation();
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "clearIsolation restores spatial meshes"
+  );
+  assertRaycastParity("after clearIsolation");
+
+  // setAllVisibility(false) empties pickable meshes; setAllVisibility(true) restores spatial meshes
+  assembly.setAllVisibility(false);
+  assert.deepEqual(assembly.getPickableMeshes(), [], "setAllVisibility(false) empties pickable meshes");
+  assertRaycastParity("after setAllVisibility(false)");
+
+  assembly.setAllVisibility(true);
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "setAllVisibility(true) restores spatial meshes only"
+  );
+  assertRaycastParity("after setAllVisibility(true)");
+
+  // clear() and dispose() empty pickable meshes
+  assembly.clear();
+  assert.deepEqual(assembly.getPickableMeshes(), [], "clear() empties pickable meshes");
+  assembly.dispose();
+  assert.deepEqual(assembly.getPickableMeshes(), [], "dispose() empties pickable meshes");
+
+  console.log("  ✓ getPickableMeshes() cache, overlay exclusion, and raycast parity verified");
+}
+
+console.log("\nAll 14/14 Assembly Scene Graph & Placement tests passed successfully!");

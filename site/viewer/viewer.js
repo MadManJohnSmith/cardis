@@ -3711,6 +3711,8 @@ if (searchInput) {
     if (ev.button !== 0 || ev.shiftKey) return;
     if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
+    const pickableMeshes = assemblyScene.getPickableMeshes();
+    if (pickableMeshes.length === 0) return;
     const rect = els.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((ev.clientX - rect.left) / rect.width) * 2 - 1,
@@ -3722,7 +3724,7 @@ if (searchInput) {
     }
     const hit = firstVisibleHit(
       raycaster
-        .intersectObject(assemblyScene.root, true)
+        .intersectObjects(pickableMeshes, false)
         .filter((h) => /__mesh$/.test(h.object.name || "")),
       renderer.clippingPlanes,
     );
@@ -4654,8 +4656,13 @@ function hideHoverReticle() {
 }
 
 function raycastMeasureTarget(ev) {
-  const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
-  if (!target) return null;
+  const isAssembly = viewerState.mode === "assembly";
+  const pickableMeshes = isAssembly ? assemblyScene.getPickableMeshes() : null;
+  if (isAssembly) {
+    if (!pickableMeshes || pickableMeshes.length === 0) return null;
+  } else if (!meshObject) {
+    return null;
+  }
   const rect = els.canvas.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
   measureNdc.set(
@@ -4666,7 +4673,10 @@ function raycastMeasureTarget(ev) {
   if (camera.isOrthographicCamera) {
     measureRaycaster.ray.origin.set(measureNdc.x, measureNdc.y, -1).unproject(camera);
   }
-  return firstVisibleHit(measureRaycaster.intersectObject(target, true), renderer.clippingPlanes) || null;
+  const hits = isAssembly
+    ? measureRaycaster.intersectObjects(pickableMeshes, false)
+    : measureRaycaster.intersectObject(meshObject, true);
+  return firstVisibleHit(hits, renderer.clippingPlanes) || null;
 }
 
 function updateHoverReticle(ev) {
