@@ -38,7 +38,7 @@ import functools
 import itertools
 import struct
 
-from catpart.geometry import grid
+from catpart.geometry import e5_tokens, grid
 from catpart.stream_pieces import in_one_piece
 
 BODY = 0x1F4
@@ -100,43 +100,21 @@ class Body:
     lumps: tuple[Lump, ...]
 
 
-def compact(payload: bytes, offset: int) -> tuple[int, int] | None:
+def compact(payload: bytes | memoryview, offset: int) -> tuple[int, int] | None:
     """A compact unsigned number and the offset after it.
 
     One byte from 0x80 on is the number itself.  Below, bits 3 to 6 say which
     of its four bytes follow, the low one first; the others are zero.
     """
-    if offset >= len(payload):
-        return None
-    tag = payload[offset]
-    offset += 1
-    if tag >= 0x80:
-        return tag - 0x80, offset
-    if tag & 0x07 or not tag:
-        return None
-    value = 0
-    for index in range(4):
-        if tag >> (3 + index) & 1:
-            if offset >= len(payload):
-                return None
-            value |= payload[offset] << (8 * index)
-            offset += 1
-    return value, offset
+    return e5_tokens.compact(payload, offset, mode=e5_tokens.TagMode.ALL)
 
 
-def references(payload: bytes) -> tuple[tuple[int, ...], int] | None:
+def references(payload: bytes | memoryview) -> tuple[tuple[int, ...], int] | None:
     """The list of ids that opens a record, and the offset after it."""
-    head = compact(payload, 0)
-    if head is None:
+    parsed = e5_tokens.references(payload, mode=e5_tokens.TagMode.ALL)
+    if parsed is None:
         return None
-    count, offset = head
-    ids = []
-    for _ in range(count):
-        item = compact(payload, offset)
-        if item is None:
-            return None
-        value, offset = item
-        ids.append(value)
+    ids, offset = parsed
     return tuple(ids), offset
 
 
