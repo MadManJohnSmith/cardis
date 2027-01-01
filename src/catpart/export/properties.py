@@ -818,10 +818,6 @@ def compute_mass_properties_from_flags(
     omega_terms: list[float] = []
 
     for i, comp_i in enumerate(comp_data):
-        probe_points = comp_i["probe_points"]
-        if not probe_points:
-            continue
-        p = probe_points[0]
         for j, comp_j in enumerate(comp_data):
             if i == j or not _aabb_contained_in(
                 comp_i["min"],
@@ -830,18 +826,27 @@ def compute_mass_properties_from_flags(
                 comp_j["max"],
             ):
                 continue
-            cls = _classify_point_in_component(
-                p,
-                vertices,
-                triangles,
-                comp_j["tri_indices"],
-                comp_j["min"],
-                comp_j["max"],
-                omega_terms,
-            )
-            if cls == "boundary":
-                return _invalid_mass_properties(surface_area, "ambiguous-shells")
-            if cls == "inside":
+            saw_inside = False
+            saw_outside = False
+            for p in comp_i["probe_points"]:
+                cls = _classify_point_in_component(
+                    p,
+                    vertices,
+                    triangles,
+                    comp_j["tri_indices"],
+                    comp_j["min"],
+                    comp_j["max"],
+                    omega_terms,
+                )
+                if cls == "inside":
+                    saw_inside = True
+                elif cls == "outside":
+                    saw_outside = True
+                else:
+                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
+                if saw_inside and saw_outside:
+                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
+            if saw_inside:
                 # A volume sum that lost its precision cannot order the shells.
                 if comp_i["abs_vol"] >= comp_j["abs_vol"]:
                     return _invalid_mass_properties(surface_area, "ambiguous-shells")

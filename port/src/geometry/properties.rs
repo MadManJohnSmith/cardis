@@ -894,9 +894,6 @@ pub fn compute_mass_properties_from_flags(
     let mut omega_terms: Vec<f64> = Vec::with_capacity(max_comp_tris);
 
     for i in 0..k {
-        let Some(&p) = comp_data[i].probe_points.first() else {
-            continue;
-        };
         for j in 0..k {
             if i == j
                 || !aabb_contained_in(
@@ -908,26 +905,32 @@ pub fn compute_mass_properties_from_flags(
             {
                 continue;
             }
-            // Surfaces are already proven disjoint by components_intersect above,
-            // so the first definitive Inside/Outside probe classifies the shell.
-            match classify_point_in_component(
-                p,
-                vertices,
-                triangles,
-                &comp_data[j],
-                &mut omega_terms,
-            ) {
-                PointClass::Inside => {
-                    // A volume sum that lost its precision cannot order the shells.
-                    if comp_data[i].abs_vol >= comp_data[j].abs_vol {
+            let mut saw_inside = false;
+            let mut saw_outside = false;
+            for &p in &comp_data[i].probe_points {
+                match classify_point_in_component(
+                    p,
+                    vertices,
+                    triangles,
+                    &comp_data[j],
+                    &mut omega_terms,
+                ) {
+                    PointClass::Inside => saw_inside = true,
+                    PointClass::Outside => saw_outside = true,
+                    PointClass::Boundary => {
                         return invalid_mass_properties(surface_area, "ambiguous-shells");
                     }
-                    depth[i] += 1;
                 }
-                PointClass::Outside => {}
-                PointClass::Boundary => {
+                if saw_inside && saw_outside {
                     return invalid_mass_properties(surface_area, "ambiguous-shells");
                 }
+            }
+            if saw_inside {
+                // A volume sum that lost its precision cannot order the shells.
+                if comp_data[i].abs_vol >= comp_data[j].abs_vol {
+                    return invalid_mass_properties(surface_area, "ambiguous-shells");
+                }
+                depth[i] += 1;
             }
         }
     }
@@ -1712,5 +1715,37 @@ mod tests {
         assert!((c[0] - expected_c).abs() < 1e-9);
         assert!((c[1] - expected_c).abs() < 1e-9);
         assert!((c[2] - expected_c).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_probe_point_must_agree_on_a_thin_wall() {
+        // The first probe alone calls this void "inside" and would accept 14 times
+        // the true wall volume; a later probe lands on the container's boundary.
+        let (x, y, z) = (1.0e5, 1.0e5, -1.0e5);
+        let (near, far) = (1e-6, 1e-9);
+        let outer = box_mesh(x, y, z, x + 1000.0, y + 1.0, z + 0.2);
+        let void = box_mesh(
+            x + near,
+            y + near,
+            z + near,
+            x + 1000.0 - near,
+            y + 1.0 - near,
+            z + 0.2 - far,
+        );
+        let (v, t) = combine_meshes(&[outer, void]);
+        let v: Vec<(f64, f64, f64)> = v
+            .into_iter()
+            .map(|(px, py, pz)| (px * 0.6 - py * 0.8, px * 0.8 + py * 0.6, pz))
+            .collect();
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(!props.volume_valid);
+        assert_eq!(props.volume, None);
+        assert_eq!(
+            props.volume_invalid_reason.as_deref(),
+            Some("ambiguous-shells")
+        );
     }
 }
