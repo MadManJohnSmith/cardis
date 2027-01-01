@@ -4154,6 +4154,15 @@ if (displayToggle && displayPopover) {
     element: displayPopover,
     trigger: displayToggle,
   });
+  // From #1557: tabbing out of the Display control closes the popover.
+  const displayControl = typeof displayToggle.closest === "function"
+    ? displayToggle.closest(".display-control")
+    : null;
+  if (displayControl) {
+    displayControl.addEventListener("focusout", (ev) => {
+      if (ev.relatedTarget && !displayControl.contains(ev.relatedTarget)) closeDisplayPopover();
+    });
+  }
   if (typeof displayPopover.querySelectorAll === "function") {
     displayPopover.querySelectorAll("[data-bg-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
