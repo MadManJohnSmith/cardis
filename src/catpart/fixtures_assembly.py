@@ -39,6 +39,9 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from catpart.identity import parse_document_name
+from catpart.version import detect_version
+
 # --- Binary Framing Constants & Signatures -----------------------------------
 
 MAGIC = b"V5_CFV2\x00"
@@ -1894,6 +1897,7 @@ def _bind_framed_instances(
         if mode is not None:
             pass
         elif position_recs:
+            mode = "undecodable"
             n_explicit = sum(1 for r in position_recs if r["kind"] == "explicit")
             n_identity = len(position_recs) - n_explicit
             for inst in instances:
@@ -1906,16 +1910,11 @@ def _bind_framed_instances(
                     f"position layer count mismatch: {n_explicit} explicit + "
                     f"{n_identity} identity records for {n_pos} positioned instances"
                 )
-        else:
-            _bind_legacy_129b(instances, raw_recs, pool_has_position)
-    elif pool_has_position:
-        for inst in instances:
-            if not inst["has_position_attr"]:
-                inst["placement_status"] = "identity"
-                inst["transform"] = list(IDENTITY_TRANSFORM)
-                inst["classification_detail"] = (
-                    "instance lacks _Position attribute (identity at origin)"
-                )
+        elif _bind_legacy_129b(instances, raw_recs, pool_has_position) == "undecodable":
+            mode = "undecodable"
+    else:
+        # No override records: Rust `bind_instances` with an empty slice.
+        _bind_legacy_129b(instances, [], pool_has_position)
     return mode, position_recs
 
 
@@ -1935,10 +1934,8 @@ def read_product_structure(
     if len(data) < 32:
         raise ValueError(f"buffer too short for CATIA container header: {len(data)} bytes")
 
-    detected_version = "Unknown"
-    match = re.search(rb"(?:V5|V6)R\d{1,2}(?:SP\d{1,2})?(?:HF\d{1,2})?", data[:0x8000])
-    if match:
-        detected_version = match.group(0).decode("ascii", "replace")
+    # Same version law as `inspect` and the Rust port, never a first-match scan.
+    detected_version = detect_version(data)
 
     if cache is not None and cache_key is not None:
         pool_cand = cache.pool_for(cache_key, data)
@@ -1956,13 +1953,17 @@ def read_product_structure(
         pool_form = "unframed"
         texts = []
 
-    product_name = "Product"
+    product_name = ""
     for i, t in enumerate(texts):
         if t == "ASMPRODUCT" and i + 1 < len(texts):
             next_t = texts[i + 1]
             if not is_token(next_t) and not is_class_token(next_t) and next_t != BINARY_SENTINEL:
                 product_name = next_t
                 break
+    if not product_name:
+        product_name = parse_document_name(data)
+        if product_name is None:
+            product_name = "Product"
 
     instances: list[dict[str, Any]] = []
     warnings: list[dict[str, str]] = []
@@ -2085,6 +2086,15 @@ def read_product_structure(
                         f"({len(position_recs)} records; 129-byte layer not used)"
                     ),
                 })
+            elif mode == "undecodable":
+                warnings.append({
+                    "class": "undecodable-placement",
+                    "detail": (
+                        "constraint mesh override or unresolvable transform records "
+                        f"({len(parse_129b_transform_records(data))} records for "
+                        f"{len(instances)} instances)"
+                    ),
+                })
 
     elif pool_form == "r15-ref":
         warnings.append({
@@ -2110,12 +2120,18 @@ def read_product_structure(
                 "has_position_attr": True,
                 "placement_status": "undecodable",
                 "transform": None,
+                "classification_detail": "r15-legacy-reference-form",
             })
     else:
         warnings.append({
             "class": "unframed-pool",
             "detail": "no framed structure pool or R15 reference entries found",
         })
+
+    # One record shape with the Rust port: both keys on every instance.
+    for inst in instances:
+        inst.setdefault("object_tag", None)
+        inst.setdefault("classification_detail", None)
 
     placed_count = sum(1 for i in instances if i["placement_status"] == "placed")
     identity_count = sum(1 for i in instances if i["placement_status"] == "identity")

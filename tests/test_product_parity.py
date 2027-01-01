@@ -48,6 +48,7 @@ from catpart.fixtures_assembly import (
     read_product_structure,
     resolve_owned_assembly,
 )
+from catpart.version import detect_version
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PORT_DIR = REPO_ROOT / "port"
@@ -614,3 +615,27 @@ def test_python_shipped_wasm_product_parity(tmp_path: Path) -> None:
         if outcome != "match":
             mismatches[path.stem] = (outcome, py, wa)
     assert not mismatches, f"Python vs Shipped WASM mismatches: {json.dumps(mismatches, indent=2)}"
+
+
+def test_product_name_and_version_follow_the_shared_laws() -> None:
+    """No `ASMPRODUCT` successor: the identity block names the product, as in Rust."""
+    data = build_catfile(identity_name2="Root.CATProduct")
+    data = data.replace(b"NOTHING-", b"V5R99SP9-", 1)
+    document = read_product_structure(data)
+    assert document["product_name"] == "Root.CATProduct"
+    assert document["detected_version"] == detect_version(data) != "V5R99SP9"
+
+
+def test_zero_override_records_place_instances_at_the_identity_as_in_rust() -> None:
+    items = b"".join(
+        encode_short_item(text)
+        for text in ("ASMPRODUCT", "Product1", "Part001", "_InstanceName", "Part001.1", "_Position")
+    )
+    data = build_catfile(payload=encode_structure_pool_record(items + encode_short_item("PRDREP")))
+    (instance,) = read_product_structure(data)["instances"]
+    assert instance["placement_status"] == "placed"
+    assert instance["transform"] == [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    assert instance["classification_detail"] == (
+        "CATIA default identity placement (no override records declared)"
+    )
+    assert instance["object_tag"] is None
