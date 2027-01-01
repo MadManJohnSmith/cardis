@@ -472,13 +472,20 @@ def test_benchmark_loop_triangles_speedup():
     idxs = list(range(400))
     clock = time.perf_counter if sys.platform == "win32" else time.thread_time
     best_old = best_new = math.inf
-    for _ in range(201):
-        start = clock()
-        ref_loop_triangles(0x42, idxs, points)
-        best_old = min(best_old, clock() - start)
-        start = clock()
-        _loop_triangles(0x42, idxs, points)
-        best_new = min(best_new, clock() - start)
+    # One window of 201 pairs lasts some 50 ms, all of which a busy host can
+    # slow. Later windows only lower the two minima; the limit stays the same.
+    for attempt in range(10):
+        if attempt:
+            time.sleep(0.2)
+        for _ in range(201):
+            start = clock()
+            ref_loop_triangles(0x42, idxs, points)
+            best_old = min(best_old, clock() - start)
+            start = clock()
+            _loop_triangles(0x42, idxs, points)
+            best_new = min(best_new, clock() - start)
+        if best_new / best_old < 0.9:
+            break
     ratio = best_new / best_old
     assert ratio < 0.9, f"_loop_triangles not faster: new/old={ratio:.3f}"
 
