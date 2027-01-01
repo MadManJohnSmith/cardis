@@ -53,9 +53,12 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
 # stored-solid roads, that joins the faces of one stored cylinder. Rules and
 # tolerances are unchanged.
+# Re-pinned for #1436 (2026-12-31): after every road of main the emitter tries an
+# adaptive re-split, with stored curves offered to stalled edges. Rules and
+# tolerances are unchanged.
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
-    "scripts/triage/exact_step_emitter.py": "5b6bb77dcd6ce76d0fc6a97004b1c3c9bdde4753a9ae03bf534a3eb94548c700",
+    "scripts/triage/exact_step_emitter.py": "d207bb96037de4a5000e71b1575c641529829aeb8766fe5bf3c8b2547edd8d14",
     "scripts/triage/exact_step_validate.py": "93837da9af9ebe69db0b76d2b46dc6b574af0be3d23bed1d16afd4fd34545bb9",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }
