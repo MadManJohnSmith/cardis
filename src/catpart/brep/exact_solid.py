@@ -6485,7 +6485,7 @@ def _validate_surface_fit(
     points: Sequence[Point],
     face: ShellFaceGroup,
     surface: FaceSurface,
-) -> None:
+) -> tuple[float, dict[int, float] | None]:
     """Refuse a curved surface that does not contain its decoded vertices.
 
     Runs the entity-specific equation pre-check before measuring the worst
@@ -6494,6 +6494,10 @@ def _validate_surface_fit(
     so vertices on the axis do not trip ``corner-refit-degenerate``, and
     decoded B-splines use span-seeded projection when
     ``BSPLINE_NEAREST_SPAN_SEEDS`` is enabled (N-476).
+
+    Returns ``(worst_distance_mm, per_vertex_distances_or_none)`` so
+    :func:`_shell_max_vertex_distance` can reuse the exact curved-surface
+    distances without repeating expensive projections (especially B-splines).
     """
     entity = surface.entity
     cylinder_eq: tuple[Point, Point, float] | None = None
@@ -6512,6 +6516,7 @@ def _validate_surface_fit(
         and entity == "B_SPLINE_SURFACE_WITH_KNOTS"
     )
     worst = 0.0
+    per_vertex: dict[int, float] | None = {} if POST_BUILD_VERTEX_DIST_CHECK else None
     # Triangles share their vertices: measure each one once, in mesh order.
     for vertex in dict.fromkeys(v for triangle in face.triangles for v in triangle):
         point = points[vertex]
@@ -6527,6 +6532,8 @@ def _validate_surface_fit(
             distance = abs(signed_distance)
         else:
             distance = _surface_distance(point, surface)
+        if per_vertex is not None:
+            per_vertex[vertex] = distance
         worst = max(worst, distance)
     if worst > tolerance:
         raise ExactSolidError(
@@ -6535,6 +6542,9 @@ def _validate_surface_fit(
             f"its decoded vertices (max residual {worst:.6g} mm, "
             f"tolerance {tolerance:.6g} mm)",
         )
+    if worst <= POST_BUILD_MAX_VERTEX_DIST_MM:
+        return worst, None
+    return worst, per_vertex
 
 
 _validate_curved_fit = _validate_surface_fit
@@ -7147,12 +7157,15 @@ def _shell_max_vertex_distance(
     points: Sequence[Point],
     groups: Sequence[ShellFaceGroup],
     surfaces: Mapping[int, FaceSurface],
+    validated_curved: Mapping[int, tuple[float, dict[int, float] | None]] | None = None,
 ) -> tuple[float, int | None, int | None]:
     """Worst mesh-vertex distance (mm) to the nearest incident emitted face.
 
     Matches Rule 3's vertex-to-faces semantics (min distance over faces per
     vertex, max over vertices) without counting refitted corner displacement,
     which is governed separately by ``CORNER_REFIT_TOLERANCE_MM`` (ADR-0007).
+    When ``validated_curved`` is provided from :func:`_validate_surface_fit`,
+    curved-surface distances are reused without repeating projections.
     """
     best_by_vertex: dict[int, tuple[float, int]] = {}
     for group in groups:
@@ -7160,11 +7173,44 @@ def _shell_max_vertex_distance(
         surface = surfaces.get(face_id)
         if surface is None:
             continue
+        cached = (
+            validated_curved.get(id(group))
+            if validated_curved is not None
+            else None
+        )
+        if cached is not None:
+            face_worst, per_vertex = cached
+            if per_vertex is None:
+                for triangle in group.triangles:
+                    for vertex_index in triangle:
+                        previous = best_by_vertex.get(vertex_index)
+                        if previous is None or face_worst < previous[0]:
+                            best_by_vertex[vertex_index] = (face_worst, face_id)
+            else:
+                for vertex_index, dist in per_vertex.items():
+                    previous = best_by_vertex.get(vertex_index)
+                    if previous is None or dist < previous[0]:
+                        best_by_vertex[vertex_index] = (dist, face_id)
+            continue
+        if surface.entity == "PLANE":
+            (nx, ny, nz), plane_offset = _plane_equation(surface)
+            seen: set[int] = set()
+            for triangle in group.triangles:
+                for vertex_index in triangle:
+                    if vertex_index in seen:
+                        continue
+                    seen.add(vertex_index)
+                    px, py, pz = points[vertex_index]
+                    dist = abs(px * nx + py * ny + pz * nz - plane_offset)
+                    previous = best_by_vertex.get(vertex_index)
+                    if previous is None or dist < previous[0]:
+                        best_by_vertex[vertex_index] = (dist, face_id)
+            continue
         span_seeded = (
             BSPLINE_NEAREST_SPAN_SEEDS
             and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
         )
-        seen: set[int] = set()
+        seen = set()
         for triangle in group.triangles:
             for vertex_index in triangle:
                 if vertex_index in seen:
@@ -7208,6 +7254,7 @@ def _render_data(
     has_torus = False
     has_revolution = False
     has_bspline = False
+    validated_curved: dict[int, tuple[float, dict[int, float] | None]] = {}
     for solid in solids:
         for shell in (solid.outer, *solid.voids):
             for face in shell.faces:
@@ -7215,22 +7262,34 @@ def _render_data(
                 if surface is None:
                     continue
                 if surface.entity == "CYLINDRICAL_SURFACE":
-                    _validate_surface_fit(points, face, surface)
+                    validated_curved[id(face)] = _validate_surface_fit(
+                        points, face, surface
+                    )
                 elif surface.entity == "CONICAL_SURFACE":
                     has_cone = True
-                    _validate_surface_fit(points, face, surface)
+                    validated_curved[id(face)] = _validate_surface_fit(
+                        points, face, surface
+                    )
                 elif surface.entity == "SPHERICAL_SURFACE":
                     has_sphere = True
-                    _validate_surface_fit(points, face, surface)
+                    validated_curved[id(face)] = _validate_surface_fit(
+                        points, face, surface
+                    )
                 elif surface.entity == "TOROIDAL_SURFACE":
                     has_torus = True
-                    _validate_surface_fit(points, face, surface)
+                    validated_curved[id(face)] = _validate_surface_fit(
+                        points, face, surface
+                    )
                 elif surface.entity == "SURFACE_OF_REVOLUTION":
                     has_revolution = True
-                    _validate_surface_fit(points, face, surface)
+                    validated_curved[id(face)] = _validate_surface_fit(
+                        points, face, surface
+                    )
                 elif surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
                     has_bspline = True
-                    _validate_surface_fit(points, face, surface)
+                    validated_curved[id(face)] = _validate_surface_fit(
+                        points, face, surface
+                    )
     chord_tol = _chord_volume_tolerance(solids, points, surface_map)
     has_curved = chord_tol > 1e-6
     writer = _Writer()
@@ -7324,7 +7383,7 @@ def _render_data(
         shell_refs = [_emit_shell(writer, outer_topology, store_circles)]
         if POST_BUILD_VERTEX_DIST_CHECK:
             max_dist, worst_vertex, worst_face = _shell_max_vertex_distance(
-                points, outer_groups, outer_surfaces
+                points, outer_groups, outer_surfaces, validated_curved
             )
             if max_dist > POST_BUILD_MAX_VERTEX_DIST_MM:
                 return _refused(
@@ -7355,7 +7414,7 @@ def _render_data(
             shell_refs.append(_emit_shell(writer, void_topology, store_circles))
             if POST_BUILD_VERTEX_DIST_CHECK:
                 max_dist, worst_vertex, worst_face = _shell_max_vertex_distance(
-                    points, void_groups, void_surfaces
+                    points, void_groups, void_surfaces, validated_curved
                 )
                 if max_dist > POST_BUILD_MAX_VERTEX_DIST_MM:
                     return _refused(

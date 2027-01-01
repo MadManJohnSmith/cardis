@@ -64,12 +64,16 @@ def _small_face_with_dense_micro_feature(
     ]
     triangles: list[Triangle] = [(0, 1, 2), (0, 2, 3)]
 
-    # Dense micro-feature patch at z = inward_shift (area = 1e-4 mm^2, 36 vertices).
+    # Dense micro-feature patch centered on the outer face at z = inward_shift
+    # (area = 1e-4 mm^2, 36 vertices).
     base = len(vertices)
     step = micro_size / micro_grid
+    offset_xy = 0.5 * (outer_size - micro_size)
     for iy in range(micro_grid + 1):
         for ix in range(micro_grid + 1):
-            vertices.append((0.5 + ix * step, 0.5 + iy * step, inward_shift))
+            vertices.append(
+                (offset_xy + ix * step, offset_xy + iy * step, inward_shift)
+            )
     stride = micro_grid + 1
     for iy in range(micro_grid):
         for ix in range(micro_grid):
@@ -262,26 +266,87 @@ def test_area_weighted_plane_offset_preserves_outer_plane(monkeypatch) -> None:
     assert decoded_uw.params["origin"][2] < -5e-5
 
 
-def test_plane_geometry_zero_area_falls_back_to_unweighted_mean(monkeypatch) -> None:
+def test_plane_geometry_invariant_to_area_weighted_switch(monkeypatch) -> None:
+    """_plane_geometry keeps main's exact PCA normal and flatness residual."""
+    vertices, group = _small_face_with_dense_micro_feature(inward_shift=-8e-4)
+    triangles, _refs = surface_fit._group_triangles(vertices, group)
+    points = surface_fit._unique_points(triangles)
+
+    monkeypatch.setattr(surface_fit, "PLANE_AREA_WEIGHTED_OFFSET", False)
+    geom_off = surface_fit._plane_geometry(points, triangles)
     monkeypatch.setattr(surface_fit, "PLANE_AREA_WEIGHTED_OFFSET", True)
-    # Non-collinear unique points, but degenerate zero-area triangles.
+    geom_on = surface_fit._plane_geometry(points, triangles)
+    assert geom_off is not None and geom_on == geom_off
+
+
+def test_fit_plane_group_zero_area_and_budget_fallback(monkeypatch) -> None:
+    monkeypatch.setattr(surface_fit, "PLANE_AREA_WEIGHTED_OFFSET", True)
+    # 1. Zero-area triangles fall back to unweighted vertex mean.
     points: list[Point] = [
         (0.0, 0.0, 1.0),
         (2.0, 0.0, 1.0),
         (0.0, 2.0, 1.0),
         (1.0, 1.0, 1.0004),
     ]
-    zero_area_triangles = [
-        (points[0], points[0], points[1]),
-        (points[2], points[2], points[3]),
-    ]
-    geometry = surface_fit._plane_geometry(points, zero_area_triangles)
-    assert geometry is not None
-    normal, origin, _rms, _max = geometry
+    zero_area_group = FaceGroup(
+        face_id=0,
+        component_id=0,
+        triangles=((0, 0, 1), (2, 2, 3)),
+        provenance="record",
+    )
+    surface = surface_fit.fit_plane_group(points, zero_area_group)
+    assert surface is not None
     # Expected unweighted mean z = (1.0 + 1.0 + 1.0 + 1.0004) / 4 = 1.0001
-    z_offset = abs(origin[2])
-    assert z_offset == pytest.approx(1.0001, abs=1e-6)
-    assert abs(abs(normal[2]) - 1.0) < 1e-3
+    assert abs(surface.params["origin"][2]) == pytest.approx(1.0001, abs=1e-6)
+
+    # 2. When area-weighted offset would exceed tol_mm (1e-3) while unweighted
+    #    stays within tol_mm, fit_plane_group falls back to unweighted instead
+    #    of rejecting the plane.
+    bal_verts: list[Point] = [
+        (0.0, 0.0, 0.0),
+        (10.0, 0.0, 0.0),
+        (10.0, 10.0, 0.0),
+        (0.0, 10.0, 0.0),
+        (4.995, 4.995, -1.2e-3),
+        (5.005, 4.995, -1.2e-3),
+        (5.005, 5.005, -1.2e-3),
+        (4.995, 5.005, -1.2e-3),
+    ]
+    bal_group = FaceGroup(
+        face_id=1,
+        component_id=0,
+        triangles=((0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7)),
+        provenance="record",
+        stored_normal=(0.0, 0.0, 1.0),
+    )
+    fitted_bal = surface_fit.fit_plane_group(bal_verts, bal_group, tol_mm=1e-3)
+    assert fitted_bal is not None
+    assert fitted_bal.max_mm == pytest.approx(6e-4, abs=1e-6)
+    assert fitted_bal.params["origin"][2] == pytest.approx(-6e-4, abs=1e-6)
+
+    # 3. Same fallback preserves provenance="decoded" when area-weighted offset
+    #    would exceed STORED_NORMAL_ABS (1e-4) while unweighted stays within it.
+    dec_verts: list[Point] = [
+        (0.0, 0.0, 0.0),
+        (10.0, 0.0, 0.0),
+        (10.0, 10.0, 0.0),
+        (0.0, 10.0, 0.0),
+        (4.995, 4.995, -1.5e-4),
+        (5.005, 4.995, -1.5e-4),
+        (5.005, 5.005, -1.5e-4),
+        (4.995, 5.005, -1.5e-4),
+    ]
+    dec_group = FaceGroup(
+        face_id=2,
+        component_id=0,
+        triangles=((0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7)),
+        provenance="record",
+        stored_normal=(0.0, 0.0, 1.0),
+    )
+    decoded_bal = surface_fit.fit_plane_group(dec_verts, dec_group, tol_mm=1e-3)
+    assert decoded_bal is not None
+    assert decoded_bal.provenance == "decoded"
+    assert decoded_bal.max_mm == pytest.approx(7.5e-5, abs=1e-7)
 
 
 # ---------------------------------------------------------------------------
@@ -314,10 +379,19 @@ def test_plane_merge_guard_keeps_1um_parallel_planes_separate(monkeypatch) -> No
         rms_mm=0.0,
         max_mm=1e-6,
     )
+    plane_coplanar_noisy = FaceSurface(
+        entity="PLANE",
+        params={"origin": (0.0, 0.0, 1e-6), "normal": (0.0, 0.0, 1.0)},
+        same_sense=True,
+        provenance="fitted",
+        rms_mm=2e-4,
+        max_mm=7e-4,
+    )
 
     monkeypatch.setattr(surface_fit, "PLANE_MERGE_GUARD", True)
     assert surface_fit._merge_compatible(plane_a, plane_b) is False
     assert surface_fit._merge_compatible(plane_a, plane_coplanar) is True
+    assert surface_fit._merge_compatible(plane_a, plane_coplanar_noisy) is True
 
     monkeypatch.setattr(surface_fit, "PLANE_MERGE_GUARD", False)
     assert surface_fit._merge_compatible(plane_a, plane_b) is True
@@ -440,6 +514,68 @@ def test_post_build_vertex_distance_check_allows_clean_box(monkeypatch) -> None:
     export = exact_solid.render_exact_solid_step(vertices, groups, surfaces)
     assert export.refusal is None
     assert export.step_text
+
+
+def test_shell_max_vertex_distance_reuses_validated_curved_cache(monkeypatch) -> None:
+    """_shell_max_vertex_distance reuses _validate_surface_fit curved results."""
+    points = [
+        (0.0, 0.0, 0.0),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+    ]
+    curved_group = exact_solid.ShellFaceGroup(
+        group=0,
+        face_id=0,
+        provenance="decoded",
+        triangles=((0, 1, 2),),
+    )
+    bspline_surface = FaceSurface(
+        entity="B_SPLINE_SURFACE_WITH_KNOTS",
+        params={
+            "u_degree": 1,
+            "v_degree": 1,
+            "u_knots": (0.0, 1.0),
+            "v_knots": (0.0, 1.0),
+            "u_multiplicities": (2, 2),
+            "v_multiplicities": (2, 2),
+            "control_points": (
+                ((0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                ((1.0, 0.0, 0.0), (1.0, 1.0, 0.0)),
+            ),
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("should not recompute cached curved-surface distances")
+
+    monkeypatch.setattr(exact_solid, "_bspline_signed_distance_gradient", _boom)
+    monkeypatch.setattr(exact_solid, "_surface_distance", _boom)
+
+    # Case 1: worst <= limit -> per_vertex is None, cache satisfies every vertex.
+    max_ok, worst_v_ok, worst_f_ok = exact_solid._shell_max_vertex_distance(
+        points,
+        [curved_group],
+        {0: bspline_surface},
+        validated_curved={id(curved_group): (2.5e-4, None)},
+    )
+    assert max_ok == pytest.approx(2.5e-4)
+    assert worst_v_ok == 0
+    assert worst_f_ok == 0
+
+    # Case 2: worst > limit -> per_vertex exact map is reused without recomputing.
+    max_bad, worst_v_bad, worst_f_bad = exact_solid._shell_max_vertex_distance(
+        points,
+        [curved_group],
+        {0: bspline_surface},
+        validated_curved={id(curved_group): (1.3e-3, {0: 1e-4, 1: 1.3e-3, 2: 2e-4})},
+    )
+    assert max_bad == pytest.approx(1.3e-3)
+    assert worst_v_bad == 1
+    assert worst_f_bad == 0
 
 
 # ---------------------------------------------------------------------------

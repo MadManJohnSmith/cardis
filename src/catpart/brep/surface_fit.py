@@ -250,8 +250,6 @@ _UNIQUE_POINTS_CACHE: tuple[object, list] | None = None
 _IMPLICIT_CACHE: tuple[object, dict] | None = None
 #: One-entry (points, triangles, geometry) cache for _plane_geometry.
 _PLANE_GEOMETRY_CACHE: tuple[object, object, object] | None = None
-#: Tracks the PLANE_AREA_WEIGHTED_OFFSET state used for _PLANE_GEOMETRY_CACHE.
-_PLANE_GEOMETRY_CACHE_AREA_WEIGHTED: bool | None = None
 
 #: A quadric must halve the RMS of any simpler entity that fits the group.
 QUADRIC_RMS_RATIO = 0.5
@@ -814,28 +812,6 @@ def _joint_axis_score(
 # --------------------------------------------------------------------------
 
 
-def _area_weighted_centroid(
-    points: list[Point3], triangles: list[tuple[Point3, Point3, Point3]]
-) -> tuple[Point3, float]:
-    """Triangle-area-weighted centroid and total area, with unweighted fallback."""
-    wx = wy = wz = 0.0
-    area_sum = 0.0
-    for triangle in triangles:
-        area = 0.5 * _norm(_triangle_cross(triangle))
-        if area <= 0.0:
-            continue
-        cx = (triangle[0][0] + triangle[1][0] + triangle[2][0]) / 3.0
-        cy = (triangle[0][1] + triangle[1][1] + triangle[2][1]) / 3.0
-        cz = (triangle[0][2] + triangle[1][2] + triangle[2][2]) / 3.0
-        wx += area * cx
-        wy += area * cy
-        wz += area * cz
-        area_sum += area
-    if area_sum > 0.0:
-        return (wx / area_sum, wy / area_sum, wz / area_sum), area_sum
-    return _centroid(points), 0.0
-
-
 def _plane_mean_offset(
     triangles: list[tuple[Point3, Point3, Point3]],
     centroid: Point3,
@@ -850,21 +826,20 @@ def _plane_mean_offset(
     if not offsets:
         return 0.0
     if PLANE_AREA_WEIGHTED_OFFSET:
-        weighted_offset = 0.0
+        wx = wy = wz = 0.0
         area_sum = 0.0
-        for triangle in triangles:
-            area = 0.5 * _norm(_triangle_cross(triangle))
+        for a, b, c in triangles:
+            area = 0.5 * _norm(_triangle_cross((a, b, c)))
             if area <= 0.0:
                 continue
-            tri_offset = (
-                _dot(_sub(triangle[0], centroid), normal)
-                + _dot(_sub(triangle[1], centroid), normal)
-                + _dot(_sub(triangle[2], centroid), normal)
-            ) / 3.0
-            weighted_offset += area * tri_offset
+            wx += area * (a[0] + b[0] + c[0])
+            wy += area * (a[1] + b[1] + c[1])
+            wz += area * (a[2] + b[2] + c[2])
             area_sum += area
         if area_sum > 0.0:
-            return weighted_offset / area_sum
+            inv = 1.0 / (3.0 * area_sum)
+            area_centroid = (wx * inv, wy * inv, wz * inv)
+            return _dot(_sub(area_centroid, centroid), normal)
     return sum(offsets) / len(offsets)
 
 
@@ -873,21 +848,13 @@ def _plane_geometry(
 ) -> tuple[Point3, Point3, float, float] | None:
     """PCA plane through the centroid: ``(normal, origin, rms, max)``."""
 
-    global _PLANE_GEOMETRY_CACHE, _PLANE_GEOMETRY_CACHE_AREA_WEIGHTED
+    global _PLANE_GEOMETRY_CACHE
     cached = _PLANE_GEOMETRY_CACHE
-    if (
-        cached is not None
-        and cached[0] is points
-        and cached[1] is triangles
-        and _PLANE_GEOMETRY_CACHE_AREA_WEIGHTED is PLANE_AREA_WEIGHTED_OFFSET
-    ):
+    if cached is not None and cached[0] is points and cached[1] is triangles:
         return cached[2]  # type: ignore[return-value]
     if len(points) < 3:
         return None
-    if PLANE_AREA_WEIGHTED_OFFSET:
-        centroid, _area_sum = _area_weighted_centroid(points, triangles)
-    else:
-        centroid = _centroid(points)
+    centroid = _centroid(points)
     covariance = [[0.0, 0.0, 0.0] for _ in range(3)]
     weight_sum = 0.0
     for triangle in triangles:
@@ -924,12 +891,11 @@ def _plane_geometry(
         normal = _scale(normal, -1.0)
 
     offsets = [_dot(_sub(point, centroid), normal) for point in points]
-    mean_offset = _plane_mean_offset(triangles, centroid, normal, offsets)
+    mean_offset = sum(offsets) / len(offsets)
     origin = _add(centroid, _scale(normal, mean_offset))
     residuals = [offset - mean_offset for offset in offsets]
     geometry = (normal, origin, _rms(residuals), _max_abs(residuals))
     _PLANE_GEOMETRY_CACHE = (points, triangles, geometry)
-    _PLANE_GEOMETRY_CACHE_AREA_WEIGHTED = PLANE_AREA_WEIGHTED_OFFSET
     return geometry
 
 
@@ -969,16 +935,26 @@ def fit_plane_group(
             if angle <= STORED_NORMAL_ANGLE:
                 stored = _align_normal(stored, normal)
                 offsets = [_dot(_sub(point, centroid), stored) for point in points]
-                mean_offset = _plane_mean_offset(triangles, centroid, stored, offsets)
-                stored_origin = _add(centroid, _scale(stored, mean_offset))
-                residuals = [offset - mean_offset for offset in offsets]
-                stored_max = _max_abs(residuals)
                 magnitude = _coord_magnitude(points)
                 budget = min(
                     tol_mm,
                     max(STORED_NORMAL_ABS, STORED_NORMAL_REL * magnitude),
                 )
+                mean_offset = _plane_mean_offset(triangles, centroid, stored, offsets)
+                residuals = [offset - mean_offset for offset in offsets]
+                stored_max = _max_abs(residuals)
+                if PLANE_AREA_WEIGHTED_OFFSET and stored_max > budget:
+                    unweighted_offset = sum(offsets) / len(offsets)
+                    unweighted_residuals = [
+                        offset - unweighted_offset for offset in offsets
+                    ]
+                    unweighted_max = _max_abs(unweighted_residuals)
+                    if unweighted_max <= budget:
+                        mean_offset = unweighted_offset
+                        residuals = unweighted_residuals
+                        stored_max = unweighted_max
                 if stored_max <= budget:
+                    stored_origin = _add(centroid, _scale(stored, mean_offset))
                     return FaceSurface(
                         entity="PLANE",
                         params={"origin": stored_origin, "normal": stored},
@@ -989,13 +965,25 @@ def fit_plane_group(
                     )
 
     if max_mm <= tol_mm:
+        fitted_origin = origin
+        fitted_rms = rms_mm
+        fitted_max = max_mm
+        if PLANE_AREA_WEIGHTED_OFFSET:
+            offsets = [_dot(_sub(point, centroid), normal) for point in points]
+            area_offset = _plane_mean_offset(triangles, centroid, normal, offsets)
+            area_residuals = [offset - area_offset for offset in offsets]
+            area_max = _max_abs(area_residuals)
+            if area_max <= tol_mm:
+                fitted_origin = _add(centroid, _scale(normal, area_offset))
+                fitted_rms = _rms(area_residuals)
+                fitted_max = area_max
         return FaceSurface(
             entity="PLANE",
-            params={"origin": origin, "normal": normal},
+            params={"origin": fitted_origin, "normal": normal},
             same_sense=True,
             provenance="fitted",
-            rms_mm=rms_mm,
-            max_mm=max_mm,
+            rms_mm=fitted_rms,
+            max_mm=fitted_max,
         )
     return None
 
@@ -5690,9 +5678,7 @@ def _merge_compatible(left: FaceSurface, right: FaceSurface) -> bool:
         right_offset = _dot(_point(right.params["origin"]), left_normal)
         gap = abs(left_offset - right_offset)
         if PLANE_MERGE_GUARD:
-            if gap > PLANE_MERGE_OFFSET_MM:
-                return False
-            return gap + max(left.max_mm, right.max_mm) <= PLANE_MERGE_MAX_RESIDUAL_MM
+            return gap <= PLANE_MERGE_OFFSET_MM
         return gap <= MERGE_OFFSET_MM
     if left.entity == "CYLINDRICAL_SURFACE":
         left_axis = _coerce_axis(left)
@@ -6098,7 +6084,12 @@ def _merge_groups(
                 if (
                     PLANE_MERGE_GUARD
                     and left_surface.entity == "PLANE"
-                    and merged_surface.max_mm > PLANE_MERGE_MAX_RESIDUAL_MM
+                    and merged_surface.max_mm
+                    > max(
+                        PLANE_MERGE_MAX_RESIDUAL_MM,
+                        left_surface.max_mm,
+                        right_surface.max_mm,
+                    )
                 ):
                     continue
                 groups[left] = merged_group
