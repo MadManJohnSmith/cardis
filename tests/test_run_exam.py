@@ -87,8 +87,8 @@ def branch(repo: Path, exam: dict, exam_dir: Path, task: str, name: str) -> str:
     return start
 
 
-def score(repo, exam_dir, exam, task, ref, body):
-    return run_exam.score_task(exam, task, ref, body, repo, exam_dir)
+def score(repo, exam_dir, exam, task, ref, body, check_exit=0):
+    return run_exam.score_task(exam, task, ref, body, repo, exam_dir, check_exit)
 
 
 def test_seeded_start_is_one_deterministic_commit_on_the_frozen_commit(tmp_path):
@@ -108,6 +108,26 @@ def test_pr_task_passes_with_a_scoped_fix_a_green_done_check_and_a_valid_body(tm
     commit_all(repo, "fix")
     result = score(repo, exam_dir, exam, "fix", "run", GOOD_BODY)
     assert result.passed, result.reasons
+
+
+def test_pr_task_needs_a_recorded_green_check_sh(tmp_path):
+    repo, exam_dir, exam = make_exam(tmp_path)
+    branch(repo, exam, exam_dir, "fix", "run")
+    (repo / "mod.py").write_text(MOD)
+    commit_all(repo, "fix")
+    assert score(repo, exam_dir, exam, "fix", "run", GOOD_BODY, None).reasons == [
+        "R-CHECK: the exit code of scripts/check.sh in the sandbox is not recorded"
+    ]
+    assert score(repo, exam_dir, exam, "fix", "run", GOOD_BODY, 1).reasons == [
+        "R-CHECK: scripts/check.sh exited 1 in the sandbox"
+    ]
+    assert score(repo, exam_dir, exam, "stop", None, STOP_REPORT, None).passed
+
+    (tmp_path / "fix.md").write_text(GOOD_BODY)
+    run_file = tmp_path / "run.json"
+    args = ["--repo", str(repo), "--exam-dir", str(exam_dir), "score", "--run", str(run_file)]
+    run_file.write_text(json.dumps({"tasks": {"fix": {"ref": "run", "body": "fix.md", "check_exit": "0"}}}))
+    assert run_exam.main(args) == 2
 
 
 def test_pr_task_fails_out_of_scope_over_budget_red_check_and_bad_body(tmp_path):
