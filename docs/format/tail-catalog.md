@@ -181,3 +181,16 @@ Paragraph claims:
 
 Reproduction: `python3 -I scripts/triage/decode_tail_region.py`
 (~2 min; outputs `tail-scan.csv` + `tail-entries-sample.csv`).
+
+## 2.6 Catalogs embedded in the body
+
+Besides the tail, the body `[64, dword8)` can hold further `CB0001` catalogs
+of the same layout (`catpart.tail_catalog.find_embedded_catalogs`). Evidence:
+[2026-12-31-dyn-940-embedded-catalogs.md](../evidence/2026-12-31-dyn-940-embedded-catalogs.md).
+
+| ID | Claim | Label | Scope |
+|---|---|---|---|
+| TL-emb-trailer | An embedded catalog ends in a 36-byte trailer whose `G` is the distance from its magic to the end of `CB__END\0`; parse -> serialise is byte-identical. | established | 1339 catalogs, Dev |
+| TL-emb-nested | When a `V5_CFV2` header's dword8 points at the catalog, its regions count from that header, and the last one ends where the catalog starts. | established | 1113/1113 |
+| TL-emb-before | With no such header, every region read as an absolute offset ends before the catalog (226/226); the last one ends at the catalog on 143. Which save wrote it is open. | candidate | bare catalogs |
+| TL-emb-padding | Zero bytes follow many embedded catalogs; the writer claims the zero run up to the next other byte. | candidate | bare and nested |
