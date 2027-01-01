@@ -2498,6 +2498,72 @@ test("A11y: Assembly mass rollup toggles excluded note in place and resets clean
   assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
 });
 
+test("A11y: Mass rollup restores keyboard focus by control selector after external container replacement", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const massRollupContainer = doc.createElement("div");
+  doc.body.appendChild(treeContainer);
+  doc.body.appendChild(inspectorContainer);
+  doc.body.appendChild(massRollupContainer);
+
+  const pool = {
+    get(partNumber) {
+      if (partNumber === "PartA") {
+        return {
+          summary: {
+            bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+            mass_properties: {
+              surface_area: 18400,
+              volume: 120000,
+              centroid: [10, 50, 30],
+              volume_valid: true,
+              volume_invalid_reason: null,
+            },
+          },
+        };
+      }
+      return null;
+    },
+  };
+
+  const ui = new AssemblyUI({
+    document: doc,
+    scene: { geometryPool: pool },
+    treeContainer,
+    inspectorContainer,
+    massRollupContainer,
+  });
+
+  ui.setAssembly({
+    product_name: "FocusAsm.CATProduct",
+    instances: [
+      {
+        instance_name: "PartA.1",
+        part_number: "PartA",
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+    ],
+  });
+  ui.selectInstance("PartA.1");
+
+  const staleStrip = doc.createElement("div");
+  staleStrip.className = "assembly-mass-rollup";
+  const staleBtn = doc.createElement("button");
+  staleBtn.className = "unit-btn active";
+  staleBtn.setAttribute("data-unit", "in");
+  staleStrip.appendChild(staleBtn);
+  massRollupContainer.replaceChildren(staleStrip);
+  staleBtn.focus();
+  assert.equal(doc.activeElement, staleBtn);
+
+  ui.renderMassRollup();
+  const restoredBtn = massRollupContainer.querySelector('.unit-btn[data-unit="in"]');
+  assert.ok(restoredBtn && restoredBtn !== staleBtn, "Fresh rollup must be mounted when container was replaced");
+  assert.equal(doc.activeElement, restoredBtn, "Focus must be restored to matching .unit-btn selector");
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
