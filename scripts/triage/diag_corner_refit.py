@@ -188,10 +188,9 @@ class LegacyRefit:
 
 
 def legacy_refit(
-    surfaces: Sequence[es.FaceSurface], seed: Point, corner: int
+    surfaces: Sequence[es.FaceSurface], seed: Point
 ) -> LegacyRefit:
     """Faithful copy of the cp-07c damped Gauss-Newton corner refit."""
-    del corner
     seed_values = [
         abs(es._signed_distance_gradient(surface, seed)[0])
         for surface in surfaces
@@ -347,12 +346,11 @@ def _classify_corner(
 def _dyn18_policy(
     surfaces: Sequence[es.FaceSurface],
     seed: Point,
-    corner: int,
     solver: Any,
 ) -> tuple[str, float, float, str | None]:
     """Run the dyn-18 truncated-SVD solve + acceptance on one corner."""
-    solved = solver(surfaces, seed, corner)
-    shift_limit = es._corner_shift_limit(seed)
+    solved = solver(surfaces, seed)
+    shift_limit = es._corner_shift_limit()
     residual_limit = es._corner_residual_limit(surfaces, seed)
     _point, refusal, action = es._accept_corner_refit(
         solved, seed, shift_limit, residual_limit
@@ -403,14 +401,24 @@ def diagnose_part(
 
     original_solve = es._solve_corner
     original_planes = es._least_squares_planes
+    vertex_index_by_seed: dict[Point, int] = {}
+    for index, vertex in enumerate(vertices):
+        point = (float(vertex[0]), float(vertex[1]), float(vertex[2]))
+        vertex_index_by_seed.setdefault(point, index)
+    fallback_corner = 0
 
     def legacy_wrapper(
-        corner_surfaces: Sequence[es.FaceSurface], seed: Point, corner: int
+        corner_surfaces: Sequence[es.FaceSurface], seed: Point
     ) -> es._CornerSolve:
-        legacy = legacy_refit(corner_surfaces, seed, corner)
+        nonlocal fallback_corner
+        corner = vertex_index_by_seed.get(seed)
+        if corner is None:
+            corner = fallback_corner
+            fallback_corner += 1
+        legacy = legacy_refit(corner_surfaces, seed)
         seed_values, rank, condition = _seed_state(corner_surfaces, seed)
         action, dyn_shift, dyn_residual, dyn_refusal = _dyn18_policy(
-            corner_surfaces, seed, corner, original_solve
+            corner_surfaces, seed, original_solve
         )
         records.append(
             CornerRecord(
@@ -534,7 +542,7 @@ def _planar_record_from_error(
         legacy.gate = "shift"
     else:
         legacy.gate = None
-    action = "refused" if shift > es._corner_shift_limit(seed) else "candidate"
+    action = "refused" if shift > es._corner_shift_limit() else "candidate"
     return CornerRecord(
         corner=vertex,
         stage="planar-corner",
@@ -561,7 +569,7 @@ def _planar_record_from_error(
 def classify(diagnosis: PartDiagnosis) -> PartDiagnosis:
     for record in diagnosis.records:
         residual_limit = es._corner_residual_limit(record.surfaces, record.seed)
-        shift_limit = es._corner_shift_limit(record.seed)
+        shift_limit = es._corner_shift_limit()
         envelopes = [surface.max_mm for surface in record.surfaces]
         record.corner_class = _classify_corner(
             record, residual_limit, shift_limit, envelopes
@@ -599,7 +607,7 @@ def rows_for(diagnosis: PartDiagnosis) -> Iterable[dict[str, Any]]:
         magnitude = max(abs(component) for component in record.seed)
         ulp = _f32_ulp(magnitude)
         residual_limit = es._corner_residual_limit(record.surfaces, record.seed)
-        shift_limit = es._corner_shift_limit(record.seed)
+        shift_limit = es._corner_shift_limit()
         entities = [surface.entity for surface in record.surfaces]
         provenances = [surface.provenance for surface in record.surfaces]
         row = {
@@ -897,7 +905,7 @@ def _selftest() -> int:
     ]
     for case, expected in cases:
         residual_limit = es._corner_residual_limit(case.surfaces, case.seed)
-        shift_limit = es._corner_shift_limit(case.seed)
+        shift_limit = es._corner_shift_limit()
         envelopes = [surface.max_mm for surface in case.surfaces]
         found = _classify_corner(case, residual_limit, shift_limit, envelopes)
         if found != expected:

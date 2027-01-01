@@ -906,6 +906,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn941_no_closed_shell_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_framed_brep_census.py"
 args = ["--check"]
 corpus_free = true
@@ -1551,6 +1558,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/dyn939_nested_solids.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn942_no_mesh_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
