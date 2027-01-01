@@ -53,6 +53,20 @@ def occ_available() -> bool:
 requires_occt = pytest.mark.skipif(not occ_available(), reason="OCCT venv not installed")
 
 
+def passing_decode(vertices=None, triangles=None, groups=None):
+    """A ``_decode_part_buffer`` fake returning a passing L2 summary and mesh."""
+    from test_fitness_l2 import pass_summary
+
+    verts = (
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+        if vertices is None
+        else vertices
+    )
+    tris = [[0, 1, 2]] if triangles is None else triangles
+    grps = [] if groups is None else groups
+    return lambda _path, _data, *, with_faces=False: (pass_summary(), verts, tris, grps)
+
+
 def passing_l2() -> dict:
     """An L2-pass record with a non-null mesh (the exact-STEP eligibility gate)."""
     return {
@@ -169,17 +183,10 @@ def test_synthetic_batch_populates_the_block(
     write_mini_corpus(tmp_path, build_catpart)
     occ, script = fake_tools(tmp_path)
 
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", passing_decode())
     monkeypatch.setattr(
-        "catpart.fitness.runner._measure_l2",
-        lambda file_path, out_path: passing_l2(),
-    )
-    monkeypatch.setattr(
-        "catpart.fitness.runner._exact_step_export",
-        lambda file_path: (
-            ExactStepExport("<STEP/>"),
-            [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-            [[0, 1, 2]],
-        ),
+        "catpart.fitness.runner._emit_exact_step_from_mesh",
+        lambda vertices, groups: ExactStepExport("<STEP/>"),
     )
     commands: list[list[str]] = []
 
@@ -256,19 +263,58 @@ def test_exact_step_is_never_a_gate(
     tmp_path: Path, build_catpart, monkeypatch
 ) -> None:
     write_mini_corpus(tmp_path, build_catpart)
-    sequence = iter([5, 0, 5, None])
+    occ, script = fake_tools(tmp_path)
+    sequence = iter([5, 0, 5])
 
-    def fake_block(results, corpus_root, *, occ_python, validator_script, include_exact_step):
-        value = next(sequence)
-        return None if value is None else full_block(value)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", passing_decode())
+    monkeypatch.setattr(
+        "catpart.fitness.runner._emit_exact_step_from_mesh",
+        lambda vertices, groups: ExactStepExport("<STEP/>"),
+    )
 
-    monkeypatch.setattr("catpart.fitness.runner._exact_step_block", fake_block)
+    def fake_run(command, **kwargs):
+        exact_count = next(sequence)
+        batch = Path(command[command.index("--batch-jsonl") + 1])
+        out = Path(command[command.index("--out-jsonl") + 1])
+        ids = [json.loads(line)["id"] for line in batch.read_text().splitlines()]
+        out_rows = []
+        for position, item_id in enumerate(ids):
+            if position < exact_count:
+                out_rows.append(
+                    {
+                        "id": item_id,
+                        "ok": True,
+                        "n_solids": 1,
+                        "by_surface": {"PLANE": 6},
+                        "by_provenance": {"decoded": 6},
+                        "refusal": None,
+                    }
+                )
+            else:
+                out_rows.append(
+                    {
+                        "id": item_id,
+                        "ok": False,
+                        "n_solids": 0,
+                        "by_surface": {},
+                        "by_provenance": {},
+                        "refusal": "rule2: solids=0 valid=False",
+                    }
+                )
+        out.write_text("\n".join(json.dumps(row) for row in out_rows) + "\n", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, "", "")
 
-    rows = [
-        run_fitness(tmp_path / "manifests" / "corpus-manifest.csv")
-        for _ in range(4)
+    monkeypatch.setattr("catpart.fitness.runner.subprocess.run", fake_run)
+
+    run_kwargs = [
+        {"occ_python": occ, "validator_script": script},
+        {"occ_python": occ, "validator_script": script},
+        {"occ_python": occ, "validator_script": script},
+        {"include_exact_step": False, "occ_python": occ, "validator_script": script},
     ]
-    blocks = [full_block(v) if v is not None else None for v in (5, 0, 5, None)]
+    rows_and_reports = [run_and_read_report(tmp_path, **kw) for kw in run_kwargs]
+    rows = [row for row, _ in rows_and_reports]
+    blocks = [report["exact_step"] for _, report in rows_and_reports]
 
     # The gate decisions are those of a flat L1/L2/L3 corpus: baseline
     # accepted, every later run rejected for "dev did not rise", no matter
@@ -285,7 +331,10 @@ def test_exact_step_is_never_a_gate(
     assert rows[1]["no_regret"] == rows[2]["no_regret"]
     assert rows[1]["scalars"] == rows[2]["scalars"]
     assert rows[3]["no_regret"] == rows[1]["no_regret"]
+    assert blocks[0] is not None and blocks[0]["parts_exact"] == 5
     assert blocks[1] is not None and blocks[1]["parts_exact"] == 0
+    assert blocks[2] is not None and blocks[2]["parts_exact"] == 5
+    assert blocks[3] is None
 
 
 # --- (e) resilience: emitter exceptions and validator failures --------------
@@ -297,15 +346,12 @@ def test_emitter_exception_becomes_a_refusal(
     write_mini_corpus(tmp_path, build_catpart)
     occ, script = fake_tools(tmp_path)
 
-    monkeypatch.setattr(
-        "catpart.fitness.runner._measure_l2",
-        lambda file_path, out_path: passing_l2(),
-    )
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", passing_decode())
 
-    def broken_export(file_path):
+    def broken_emit(vertices, groups):
         raise RuntimeError("emitter exploded")
 
-    monkeypatch.setattr("catpart.fitness.runner._exact_step_export", broken_export)
+    monkeypatch.setattr("catpart.fitness.runner._emit_exact_step_from_mesh", broken_emit)
 
     def forbidden(*args, **kwargs):  # pragma: no cover - no item survives
         raise AssertionError("no subprocess may run when every emission failed")
@@ -328,13 +374,10 @@ def test_validator_crash_and_malformed_output_become_refusals(
     write_mini_corpus(tmp_path, build_catpart)
     occ, script = fake_tools(tmp_path)
 
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", passing_decode([], []))
     monkeypatch.setattr(
-        "catpart.fitness.runner._measure_l2",
-        lambda file_path, out_path: passing_l2(),
-    )
-    monkeypatch.setattr(
-        "catpart.fitness.runner._exact_step_export",
-        lambda file_path: (ExactStepExport("<STEP/>"), [], []),
+        "catpart.fitness.runner._emit_exact_step_from_mesh",
+        lambda vertices, groups: ExactStepExport("<STEP/>"),
     )
 
     def crashing_run(command, **kwargs):
@@ -376,16 +419,15 @@ def test_real_occt_validates_an_exact_planar_step(
         tmp_path, [manifest_row(name, split, data) for name, split, data in entries]
     )
 
+    vertices, triangles = cube_mesh()
     monkeypatch.setattr(
-        "catpart.fitness.runner._measure_l2",
-        lambda file_path, out_path: passing_l2(),
+        "catpart.fitness.runner._decode_part_buffer",
+        passing_decode(vertices, triangles),
     )
-
-    def exact_export(file_path):
-        vertices, triangles = cube_mesh()
-        return ExactStepExport(cube_step()), vertices, triangles
-
-    monkeypatch.setattr("catpart.fitness.runner._exact_step_export", exact_export)
+    monkeypatch.setattr(
+        "catpart.fitness.runner._emit_exact_step_from_mesh",
+        lambda _vertices, _groups: ExactStepExport(cube_step()),
+    )
 
     row = run_fitness(manifest_path, occ_python=occ_python(), validator_script=VALIDATOR)
     report = json.loads((tmp_path / "fitness" / row["report"]).read_text(encoding="utf-8"))
