@@ -151,38 +151,8 @@ pub(crate) fn slice_clamped(data: &[u8], start: usize, end: usize) -> &[u8] {
 /// The twin's ``bytes.find``: the first ``needle`` occurrence in
 /// ``data[start:end]``, with the end bound clamped to the buffer
 /// (Python's ``find`` accepts an ``end`` past the buffer) and ``None``
-/// where Python returns -1. Boyer-Moore-Horspool with a full byte
-/// shift table (no runtime dependency; the corpus's largest file is
-/// ~120 MB and ``valid_blocks`` scans it whole).
-pub(crate) fn find(data: &[u8], needle: &[u8], start: usize, end: usize) -> Option<usize> {
-    let end = end.min(data.len());
-    if start >= end {
-        return None;
-    }
-    let n = needle.len();
-    if n == 0 {
-        return Some(start);
-    }
-    if end - start < n {
-        return None;
-    }
-    let mut shift = [n; 256];
-    for (i, &byte) in needle[..n - 1].iter().enumerate() {
-        shift[byte as usize] = n - 1 - i;
-    }
-    let mut pos = start + n - 1; // the window's last byte position
-    loop {
-        let window = pos + 1 - n;
-        if &data[window..window + n] == needle {
-            return Some(window);
-        }
-        let step = shift[data[pos] as usize];
-        if pos + step >= end {
-            return None;
-        }
-        pos += step;
-    }
-}
+/// where Python returns -1.
+pub(crate) use crate::bytes::find;
 
 /// Every occurrence of ``needle`` in ``data[start:end]``, in order —
 /// overlapping occurrences included, exactly the twin's
@@ -216,9 +186,8 @@ pub fn block_name(data: &[u8], blk: usize) -> (String, bool) {
         Some(bi) => bi,
         None => return (String::new(), false),
     };
-    let name_start = match bi.checked_add(24) {
-        Some(end) if end <= data.len() => end,
-        _ => return (String::new(), false),
+    let Some(name_start) = bi.checked_add(24).filter(|&end| end <= data.len()) else {
+        return (String::new(), false);
     };
     if slice_clamped(data, bi + 16, bi + 22) != [0xa0, 0x02, 0x00, 0x00, 0x00, 0x00]
         || data[bi + 22] != 0x34
@@ -226,7 +195,10 @@ pub fn block_name(data: &[u8], blk: usize) -> (String, bool) {
         return (String::new(), false);
     }
     let ln = data[bi + 23] as usize;
-    let name = slice_clamped(data, name_start, name_start.saturating_add(ln));
+    let Some(name_end) = bi.checked_add(24 + ln) else {
+        return (String::new(), false);
+    };
+    let name = slice_clamped(data, name_start, name_end);
     if name.len() != ln {
         return (String::new(), false);
     }
@@ -782,5 +754,25 @@ mod tests {
         let (blk, name) = &blocks[0];
         assert_eq!(name, "CATStdCont");
         assert_eq!(data[*blk..*blk + 2], BLOCK_TAG[..]);
+    }
+
+    #[test]
+    fn block_name_rejects_truncated_header_at_22_and_23() {
+        let mut trunc72 = Vec::new();
+        trunc72.extend_from_slice(b"V5_CFV2\x00");
+        trunc72.extend_from_slice(&[0u8; 24]);
+        trunc72.extend_from_slice(b"CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00");
+        assert_eq!(trunc72.len(), 72);
+
+        let mut trunc73 = trunc72.clone();
+        trunc73.push(0x34);
+        assert_eq!(trunc73.len(), 73);
+
+        for payload in [&trunc72, &trunc73] {
+            assert_eq!(block_name(payload, 32), (String::new(), false));
+            assert!(valid_blocks(payload).is_empty());
+            let err = crate::geometry::export::export_data(payload).unwrap_err();
+            assert_eq!(err.error_class, "missing-geometry-store");
+        }
     }
 }
