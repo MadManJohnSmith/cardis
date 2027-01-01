@@ -329,8 +329,9 @@ export function createFlatAssemblyCatalog({
           const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
             ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
             : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
-          for (const index of triangles) {
-            if (index >= record.vertex_count) {
+          const vertexCount = record.vertex_count;
+          for (let i = 0, len = triangles.length; i < len; i += 1) {
+            if (triangles[i] >= vertexCount) {
               throw flatAssemblyError(`predecoded mesh index out of range for ${record.part_number}`);
             }
           }
@@ -347,5 +348,6 @@ export function createFlatAssemblyCatalog({
     catalog: { resolvePart: (name) => entries.get(name) || null },
     dispose: meshPackReader.dispose,
     meshPackReader,
+    meshPackConsumers,
   };
 }
