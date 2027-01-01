@@ -23,8 +23,9 @@ import {
   AssemblyUI,
   createAssemblyMassRollupElement,
   createInspectorElement,
-  createMinimalDocument,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./helpers/mock_dom.mjs";
+import { t } from "../site/viewer/i18n_helper.js";
 
 test("unit conversions and material mass formatting", () => {
   const bbox = { min: [0, 0, 0], max: [20, 100, 60] };
@@ -179,6 +180,7 @@ function collectText(node) {
 }
 
 test("createInspectorElement renders per-instance properties and anti-masking notice", () => {
+  const doc = createMinimalDocument();
   const solidEl = createInspectorElement(
     {
       instance_name: "Block.1",
@@ -200,6 +202,7 @@ test("createInspectorElement renders per-instance properties and anti-masking no
       unit: "mm",
       densityGcm3: 2.7,
     },
+    doc,
   );
   const solidText = collectText(solidEl);
   assert.match(solidText, /Geometric & mass properties/);
@@ -231,6 +234,7 @@ test("createInspectorElement renders per-instance properties and anti-masking no
       unit: "mm",
       densityGcm3: 2.7,
     },
+    doc,
   );
   const openText = collectText(openEl);
   assert.match(openText, /100\.0 mm²/);
@@ -262,7 +266,8 @@ test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusio
     pool,
     2.7,
   );
-  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
+  const doc = createMinimalDocument();
+  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 }, doc);
   const text = collectText(el);
   assert.match(text, /Assembly mass rollup/);
   assert.match(text, /18,400\.0 mm²/);
@@ -271,7 +276,7 @@ test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusio
   assert.match(text, /1 unresolved/);
 
   // Integration through AssemblyUI
-  const ui = new AssemblyUI({ scene: { geometryPool: pool } });
+  const ui = new AssemblyUI({ scene: { geometryPool: pool }, document: doc });
   ui.setAssembly({
     product_name: "DemoAsm",
     instances: [
@@ -305,7 +310,8 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   assert.equal(rollup.excludedUnavailable, 1);
   assert.equal(rollup.excludedTotal, 1);
 
-  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
+  const doc = createMinimalDocument();
+  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 }, doc);
   const text = collectText(el);
   assert.doesNotMatch(text, /unresolved/);
   assert.match(text, /1 without mass data/);
@@ -321,6 +327,7 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   const ui = new AssemblyUI({
     scene: { geometryPool: pool },
     massRollupContainer: rollupHost,
+    document: doc,
   });
   ui.setAssembly({
     product_name: "S42 Submarine",
@@ -449,9 +456,10 @@ function mountMassCopyJsonHarness({
       },
     },
     viewerState: { fileName: "Box.CATPart" },
-    massUnit: "mm",
+    displayUnit: "mm",
     massMaterialId: "aluminum-6061",
     massDensityGcm3: 2.7,
+    massDensityValid: true,
     buildMassPropertiesSnapshot,
     document: { documentElement: { lang } },
     window: withAnnouncer
@@ -478,6 +486,7 @@ function mountMassCopyJsonHarness({
     },
   };
 
+  sandbox.isSpanish = () => sandbox.document.documentElement.lang === "es";
   vm.runInNewContext(extractMassCopyJsonBlock(), sandbox);
   return {
     btn,
@@ -569,4 +578,85 @@ test("#mass-copy-json succeeds safely without throwing when window.CARDIS.announ
   assert.equal(noClip.btn.textContent, "Copy failed");
   noClip.flushTimers();
   assert.equal(noClip.btn.textContent, "Copy JSON");
+});
+
+test("viewer HTML sets aria-invalid on #mass-density and omits duplicated static Technical details", () => {
+  for (const rel of ["site/viewer/viewer.html", "site/es/viewer.html"]) {
+    const html = fs.readFileSync(path.resolve(rel), "utf8");
+    assert.match(
+      html,
+      /<input[^>]+id="mass-density"[^>]+aria-invalid="false"/,
+      `${rel} must initialize #mass-density with aria-invalid="false"`,
+    );
+    for (const panelId of ["gate-panel", "feature-panel", "meta-panel"]) {
+      const m = html.match(new RegExp(`<section id="${panelId}"[\\s\\S]*?<\\/section>`));
+      assert.ok(m, `${rel} must contain #${panelId}`);
+      assert.equal(
+        (m[0].match(/<details class="tech-details">/g) || []).length,
+        0,
+        `${rel} #${panelId} must not include a duplicated static Technical details block`,
+      );
+    }
+  }
+});
+
+test("AssemblyUI.setMassUnit and onUnitChange sync units across panels without recursion", () => {
+  const pool = new GeometryPool();
+  pool.set("Box", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [25.4, 25.4, 25.4] },
+      mass_properties: {
+        surface_area: 3870.96,
+        volume: 16387.064,
+        centroid: [12.7, 12.7, 12.7],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+  const doc = createMinimalDocument();
+  const massRollupContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const observedUnits = [];
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer: doc.createElement("div"),
+    massRollupContainer,
+    inspectorContainer,
+    scene: { geometryPool: pool },
+    onUnitChange: (u) => {
+      observedUnits.push(u);
+      // Simulate external controller calling setMassUnit back
+      ui.setMassUnit(u);
+    },
+  });
+  ui.setAssembly({
+    product_name: "SyncTest.CATProduct",
+    instances: [
+      { instance_name: "Box.1", part_number: "Box", placement_status: "identity", transform: null },
+    ],
+  });
+  ui.selectInstance("Box.1");
+
+  // External unit change updates both rollup and inspector without firing onUnitChange
+  ui.setMassUnit("in");
+  assert.equal(ui.massUnit, "in");
+  assert.equal(observedUnits.length, 0);
+  assert.match(collectText(massRollupContainer), /in²/);
+  assert.match(collectText(inspectorContainer), /1\.00 × 1\.00 × 1\.00 in/);
+
+  // Clicking cm button inside assembly rollup fires onUnitChange once and updates both
+  const cmBtn = massRollupContainer.querySelector?.('button[data-unit="cm"]');
+  if (cmBtn) {
+    cmBtn.dispatchEvent({ type: "click" });
+    assert.deepEqual(observedUnits, ["cm"]);
+    assert.equal(ui.massUnit, "cm");
+    assert.match(collectText(inspectorContainer), /2\.54 × 2\.54 × 2\.54 cm/);
+  }
+});
+
+test("mass.invalidDensity localization exists in EN and ES", () => {
+  assert.match(t("mass.invalidDensity", {}, { lang: "en" }), /positive density/i);
+  assert.match(t("mass.invalidDensity", {}, { lang: "es" }), /densidad positiva/i);
 });

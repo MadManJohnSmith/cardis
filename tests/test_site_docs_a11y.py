@@ -96,6 +96,27 @@ def test_results_pages_adopt_sticky_toc_drawer(
     assert "window.MD.setActiveLink(" in results_js
 
 
+@pytest.mark.parametrize("page_path", [RESULTS_HTML, RESULTS_ES_HTML])
+def test_results_pages_wrap_toc_in_sticky_drawer(page_path: Path) -> None:
+    html = page_path.read_text(encoding="utf-8")
+    assert 'class="toc-wrap"' in html
+    assert 'class="toc-drawer" id="toc-drawer"' in html
+    assert 'id="toc-current"' in html
+
+
+def test_docs_page_has_outline_rail_pager_and_hidden_guard() -> None:
+    docs_html = DOCS_HTML.read_text(encoding="utf-8")
+    assert 'id="doc-outline-wrap"' in docs_html
+    assert 'id="doc-outline"' in docs_html
+    assert 'class="doc-pager"' in docs_html
+    assert "IntersectionObserver" in docs_html
+    assert "window.MD.stripMarkdown(" in docs_html
+
+    css = STYLE_CSS.read_text(encoding="utf-8")
+    assert ".outline-wrap[hidden]" in css
+    assert ".md .md-codebox" in css
+
+
 def test_docs_portal_and_markdown_router_register_user_guide_as_default() -> None:
     docs_html = DOCS_HTML.read_text(encoding="utf-8")
     markdown_js = (REPO_ROOT / "site" / "markdown.js").read_text(encoding="utf-8")

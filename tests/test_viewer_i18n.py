@@ -50,8 +50,8 @@ def test_compact_drop_zone_uses_localized_dom_labels_not_css_content() -> None:
     assert ".drop.compact .drop-inner::before" not in css
     assert "Load another .CATPart" not in css
     assert ".drop.compact .drop-compact-label" in css
-    assert '<span class="drop-compact-label">Load another .CATPart — click or drop here.</span>' in en_html
-    assert '<span class="drop-compact-label">Cargar otro .CATPart — haz clic o suelta aquí.</span>' in es_html
+    assert '<span class="drop-compact-label">Load another .CATPart, .CATProduct, or .zip — click or drop here.</span>' in en_html
+    assert '<span class="drop-compact-label">Cargar otro .CATPart, .CATProduct o .zip — haz clic o suelta aquí.</span>' in es_html
 
 
 def test_viewer_i18n_translates_attributes_and_dynamic_mutations() -> None:
@@ -180,3 +180,19 @@ console.log(JSON.stringify({ ok: true }));
     )
     assert proc.returncode == 0, f"Node i18n test failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
     assert json.loads(proc.stdout)["ok"] is True
+
+
+def test_shared_i18n_helper_prefetched_and_used_without_adhoc_lang_checks() -> None:
+    common_js = (SITE / "common.js").read_text(encoding="utf-8")
+    viewer_js = (SITE / "viewer" / "viewer.js").read_text(encoding="utf-8")
+    assembly_ui_js = (SITE / "viewer" / "assembly_ui.js").read_text(encoding="utf-8")
+    helper_js = (SITE / "viewer" / "i18n_helper.js").read_text(encoding="utf-8")
+
+    assert '"i18n_helper.js"' in common_js
+    assert 'from "./i18n_helper.js"' in viewer_js
+    assert 'from "./i18n_helper.js"' in assembly_ui_js
+    assert 'document.documentElement.lang === "es"' not in viewer_js
+    assert "export function t(" in helper_js
+    assert "export function isSpanish(" in helper_js
+    assert "setEnglishLang(els.errorDetail" in viewer_js
+    assert "enLangAttr()" in viewer_js
