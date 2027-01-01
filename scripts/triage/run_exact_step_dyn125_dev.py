@@ -44,16 +44,20 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # with the closed shells of the mesh only; loose open sheets are counted in the
 # row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
 # and the emitter are unchanged.
+# Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
+# stored-solid roads, that joins the faces of one stored cylinder. Rules and
+# tolerances are unchanged.
 # Re-pinned for PR #1374 (ADR-0006 validator hardening & per-solid cap metadata,
 # merged with main / PR #1421 emitter retry cache, PR #1416 BVH/timeout split,
-# itertools.pairwise cleanup, and owner decision D2 loose-sheet Rule 3 volume):
+# itertools.pairwise cleanup, owner decision D2 loose-sheet Rule 3 volume, and
+# #846 stored-cylinder join retry):
 # - exact_types.py: add MAX_CHORD_VOLUME_TOL_REL = 0.25 and reject chord_vol_tol_rel >= 1.0 / non-finite.
 # - exact_step_validate.py & exact_step_corpus_run.py: fail Rule 2 on BRepCheck_UnorientableShape and
 #   enforce fail-closed Rule 3 ceiling MAX_CHORD_VOLUME_TOL_REL = 0.25.
-# - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata.
+# - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata (merged with #846).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
-    "scripts/triage/exact_step_emitter.py": "7155f144dc15cde479d61734e91ba42ce3133a6613052b10ac357e11247a5123",
+    "scripts/triage/exact_step_emitter.py": "ed2a5d55e75f997ad7c2025b6ccab48d36dd7a8c54f6ddc0f2120db515ac5524",
     "scripts/triage/exact_step_validate.py": "e0a685d59587a516195841540a576eda2b0c30e18200d558c304fe188929ba63",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }

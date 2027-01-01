@@ -88,6 +88,8 @@ CORNER_TOL_MM = 2e-2
 RULE_3_MM = 1e-3
 #: Two points closer than this are one, in mm.
 SAME_POINT_MM = 1e-4
+#: Edge ends closer than this to their middle leave the vertex at the middle.
+ROUNDED_END_MM = 1e-7
 #: How many triangles of a patch are measured.
 PATCH_SAMPLES = 16
 #: A gap of this part of its triangle is searched for again from the start.
@@ -1045,6 +1047,75 @@ def _circle(edge: Edge) -> Circle | None:
     return Circle(centre, axis, tuple(p - c for p, c in zip(start, centre)), radius)
 
 
+def _flat_crossing(first: Circle, other: Circle | Point3, near: Point3) -> Point3 | None:
+    """Where ``first`` crosses ``other`` in its own plane, the one nearest ``near``.
+
+    ``other`` is a circle, or a second point of a line through ``near``.
+    ``None`` when the two are not in one plane, touch, or are the same circle.
+    """
+    axis = first.axis
+
+    def flat(point: Point3) -> bool:
+        return abs(_dot(axis, tuple(p - c for p, c in zip(point, first.centre)))) <= CURVE_TOL_MM
+
+    if not flat(near):
+        return None
+    if isinstance(other, Circle):
+        if math.dist(_cross(axis, other.axis), (0.0, 0.0, 0.0)) > 1e-9 or not flat(other.centre):
+            return None
+        between = tuple(b - a for a, b in zip(first.centre, other.centre))
+        apart = math.sqrt(_dot(between, between))
+        if apart <= CURVE_TOL_MM:
+            return None
+        along = tuple(x / apart for x in between)
+        at = (first.radius**2 - other.radius**2 + apart**2) / (2.0 * apart)
+        foot = _along(first.centre, (at, along))
+        across = _cross(axis, along)
+        half = first.radius**2 - at**2
+    else:
+        line = tuple(b - a for a, b in zip(near, other))
+        length = math.sqrt(_dot(line, line))
+        if length <= CURVE_TOL_MM or not flat(other):
+            return None
+        across = tuple(x / length for x in line)
+        to_centre = tuple(c - a for a, c in zip(near, first.centre))
+        foot = _along(near, (_dot(to_centre, across), across))
+        half = first.radius**2 - math.dist(foot, first.centre) ** 2
+    # Curves that touch have no crossing that rounding leaves in place.
+    if half <= (1e-2 * first.radius) ** 2:
+        return None
+    half = math.sqrt(half)
+    return min((_along(foot, (side * half, across)) for side in (-1.0, 1.0)), key=lambda p: math.dist(p, near))
+
+
+def _corner(middle: Point3, ends: Sequence[tuple[Edge, int]]) -> Point3:
+    """The vertex of edges whose stored ends disagree by their rounding.
+
+    Two arcs of one face that cross at a slant do so away from the middle of
+    their ends, and OCCT reads a wire that crosses itself.  The crossing is
+    taken only when it is no further from the middle than the ends are, and
+    when it does not contradict another crossing at the same vertex.
+    """
+    spread = max(math.dist(middle, edge.ends[side]) for edge, side in ends)
+    if spread <= ROUNDED_END_MM:
+        return middle
+    circles, lines = [], []
+    for edge, side in ends:
+        if _straight(edge):
+            lines.append(edge.ends[1 - side])
+        elif (circle := _circle(edge)) is not None:
+            circles.append(circle)
+    found = []
+    for index, first in enumerate(circles):
+        for other in (*circles[index + 1 :], *lines):
+            point = _flat_crossing(first, other, middle)
+            if point is not None and math.dist(point, middle) <= 4.0 * spread:
+                found.append(point)
+    if not found or any(math.dist(found[0], p) > CURVE_TOL_MM for p in found[1:]):
+        return middle
+    return found[0]
+
+
 def _straight(edge: Edge) -> bool:
     if edge.form.kind == LINE_FORM and edge.surface.kind == PLANE:
         return True
@@ -1242,7 +1313,9 @@ class _Writer:
                 points = [ends[i][2] for i in group]
                 middle = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
                 _need(all(math.dist(middle, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
-                self.points[vertex, number] = middle
+                self.points[vertex, number] = _corner(
+                    middle, [(self.store.edge(ends[i][0]), ends[i][1]) for i in group]
+                )
                 placed.update({ends[i][:2]: (vertex, number) for i in group})
         for edge_id in edge_ids:
             self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
