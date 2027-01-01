@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DEFAULT_REMOTE_FETCH_CONCURRENCY,
   REMOTE_FETCH_LIMITS,
   RemoteFetchError,
   buildDirectLink,
@@ -192,6 +193,212 @@ test("fetchRemoteModels enforces per-file and total size limits and aborts overs
     }),
     (err) => err instanceof RemoteFetchError && err.error_class === "remote-size-limit",
   );
+});
+
+test("fetchRemoteModels bounds in-flight concurrency, preserves file order under staggered delays, and reports monotonic progress", async () => {
+  assert.equal(DEFAULT_REMOTE_FETCH_CONCURRENCY, 4);
+
+  const inputUrls = Array.from({ length: 10 }, (_, i) => `https://example.com/part-${i}.CATPart`);
+  // Earlier files take longer so responses complete out of order.
+  const delaysMs = [50, 5, 40, 10, 35, 5, 30, 10, 20, 5];
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const progressEvents = [];
+
+  const mockFetch = async (url) => {
+    inFlight += 1;
+    if (inFlight > maxInFlight) maxInFlight = inFlight;
+    const idx = Number(/part-(\d+)\.CATPart/.exec(url)[1]);
+    await new Promise((resolve) => setTimeout(resolve, delaysMs[idx]));
+    inFlight -= 1;
+    return new Response(new Uint8Array([idx, idx + 1, idx + 2]), {
+      status: 200,
+      headers: { "content-type": "application/octet-stream", "content-length": "3" },
+    });
+  };
+
+  const { files, urls } = await fetchRemoteModels(inputUrls, {
+    concurrency: 3,
+    fetchImpl: mockFetch,
+    onProgress: (info) => progressEvents.push(info),
+  });
+
+  assert.equal(maxInFlight, 3);
+  assert.deepEqual(urls, inputUrls);
+  assert.equal(files.length, inputUrls.length);
+  for (let i = 0; i < inputUrls.length; i++) {
+    assert.equal(files[i].name, `part-${i}.CATPart`);
+    const content = new Uint8Array(await files[i].arrayBuffer());
+    assert.deepEqual(Array.from(content), [i, i + 1, i + 2]);
+  }
+
+  assert.equal(progressEvents.length, inputUrls.length);
+  assert.deepEqual(
+    progressEvents.map((e) => e.index),
+    Array.from({ length: inputUrls.length }, (_, i) => i + 1),
+  );
+  assert.ok(progressEvents.every((e) => e.total === inputUrls.length));
+
+  // Invalid concurrency values fall back to DEFAULT_REMOTE_FETCH_CONCURRENCY (4)
+  for (const invalid of [0, -2, NaN, Infinity, "2", 0.5, null]) {
+    let active = 0;
+    let peak = 0;
+    await fetchRemoteModels(inputUrls.slice(0, 6), {
+      concurrency: invalid,
+      fetchImpl: async () => {
+        active += 1;
+        if (active > peak) peak = active;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return new Response(new Uint8Array([1]), { status: 200 });
+      },
+    });
+    assert.equal(peak, DEFAULT_REMOTE_FETCH_CONCURRENCY, `expected default concurrency for ${String(invalid)}`);
+  }
+});
+
+test("fetchRemoteModels aborts in-flight siblings on HTTP error and preserves the first RemoteFetchError", async () => {
+  const inputUrls = Array.from({ length: 8 }, (_, i) => `https://example.com/item-${i}.CATPart`);
+  const requested = [];
+  const aborted = [];
+
+  const mockFetch = (url, init) => new Promise((resolve, reject) => {
+    const idx = Number(/item-(\d+)\.CATPart/.exec(url)[1]);
+    requested.push(idx);
+    if (idx === 1) {
+      setTimeout(() => {
+        resolve(new Response("not found", { status: 404, statusText: "Not Found" }));
+      }, 10);
+      return;
+    }
+    const timer = setTimeout(() => {
+      resolve(new Response(new Uint8Array([idx]), { status: 200 }));
+    }, 500);
+    init.signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      aborted.push(idx);
+      const abortErr = new Error("The operation was aborted");
+      abortErr.name = "AbortError";
+      reject(abortErr);
+    }, { once: true });
+  });
+
+  await assert.rejects(
+    () => fetchRemoteModels(inputUrls, { concurrency: 4, fetchImpl: mockFetch }),
+    (err) => err instanceof RemoteFetchError && err.error_class === "remote-http-error" && err.status === 404,
+  );
+
+  // Only the initial batch of 4 should have been claimed; siblings 0, 2, 3 must be aborted.
+  assert.deepEqual(requested.slice().sort((a, b) => a - b), [0, 1, 2, 3]);
+  assert.deepEqual(aborted.slice().sort((a, b) => a - b), [0, 2, 3]);
+});
+
+test("fetchRemoteModels enforces shared maxTotalBytes across concurrent workers and aborts siblings", async () => {
+  // Streaming path
+  const streamUrls = Array.from({ length: 6 }, (_, i) => `https://example.com/stream-${i}.CATPart`);
+  const streamRequested = [];
+  const streamAborted = [];
+
+  const mockStreamFetch = (url, init) => new Promise((resolve, reject) => {
+    const idx = Number(/stream-(\d+)\.CATPart/.exec(url)[1]);
+    streamRequested.push(idx);
+    if (idx === 2) {
+      const timer = setTimeout(() => {
+        resolve(new Response(new Uint8Array(10), { status: 200 }));
+      }, 500);
+      init.signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        streamAborted.push(idx);
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        reject(abortErr);
+      }, { once: true });
+      return;
+    }
+    setTimeout(() => {
+      let holdTimer = null;
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(90));
+          if (idx === 0) {
+            // Keep stream 0 open so worker 0 stays in-flight while stream 1 breaches maxTotalBytes.
+            holdTimer = setTimeout(() => {
+              try { controller.close(); } catch { /* ignore */ }
+            }, 500);
+            init.signal.addEventListener("abort", () => {
+              clearTimeout(holdTimer);
+              streamAborted.push(idx);
+              try { controller.error(new Error("Aborted")); } catch { /* ignore */ }
+            }, { once: true });
+          } else {
+            controller.close();
+          }
+        },
+        cancel() {
+          clearTimeout(holdTimer);
+        },
+      });
+      resolve(new Response(stream, { status: 200 }));
+    }, idx === 0 ? 5 : 20);
+  });
+
+  await assert.rejects(
+    () => fetchRemoteModels(streamUrls, {
+      concurrency: 3,
+      maxFileBytes: 100,
+      maxTotalBytes: 150,
+      fetchImpl: mockStreamFetch,
+    }),
+    (err) => err instanceof RemoteFetchError && err.error_class === "remote-size-limit",
+  );
+  assert.deepEqual(streamRequested.slice().sort((a, b) => a - b), [0, 1, 2]);
+  assert.deepEqual(streamAborted.slice().sort((a, b) => a - b), [0, 2]);
+
+  // Fallback arrayBuffer() path (responses without response.body.getReader)
+  const fallbackUrls = Array.from({ length: 4 }, (_, i) => `https://example.com/buf-${i}.CATPart`);
+  const fallbackAborted = [];
+
+  const mockFallbackFetch = (url, init) => new Promise((resolve, reject) => {
+    const idx = Number(/buf-(\d+)\.CATPart/.exec(url)[1]);
+    if (idx === 2) {
+      const timer = setTimeout(() => {
+        resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          arrayBuffer: async () => new Uint8Array(10).buffer,
+        });
+      }, 500);
+      init.signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        fallbackAborted.push(idx);
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        reject(abortErr);
+      }, { once: true });
+      return;
+    }
+    setTimeout(() => {
+      resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        arrayBuffer: async () => new Uint8Array(90).buffer,
+      });
+    }, idx === 0 ? 5 : 15);
+  });
+
+  await assert.rejects(
+    () => fetchRemoteModels(fallbackUrls, {
+      concurrency: 3,
+      maxFileBytes: 100,
+      maxTotalBytes: 150,
+      fetchImpl: mockFallbackFetch,
+    }),
+    (err) => err instanceof RemoteFetchError && err.error_class === "remote-size-limit",
+  );
+  assert.deepEqual(fallbackAborted, [2]);
 });
 
 test("parseViewerHash and buildViewerHash round-trip multi-file models, view, and cut", () => {

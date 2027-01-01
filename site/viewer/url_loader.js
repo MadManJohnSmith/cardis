@@ -19,6 +19,8 @@ import {
   encodeSectionCut,
 } from "./section.js";
 
+export const DEFAULT_REMOTE_FETCH_CONCURRENCY = 4;
+
 export const REMOTE_FETCH_LIMITS = Object.freeze({
   maxFileBytes: 128 * 1024 * 1024, // 128 MiB per file
   maxTotalBytes: 512 * 1024 * 1024, // 512 MiB total across a multi-file batch
@@ -196,6 +198,7 @@ function formatMiB(bytes) {
  *   fetchImpl?: typeof fetch,
  *   maxFileBytes?: number,
  *   maxTotalBytes?: number,
+ *   concurrency?: number,
  *   onProgress?: (info: { index: number, total: number, url: string }) => void,
  * }} [options]
  * @returns {Promise<{ files: File[], urls: string[] }>}
@@ -209,138 +212,215 @@ export async function fetchRemoteModels(urls, options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const maxFileBytes = options.maxFileBytes ?? REMOTE_FETCH_LIMITS.maxFileBytes;
   const maxTotalBytes = options.maxTotalBytes ?? REMOTE_FETCH_LIMITS.maxTotalBytes;
+  const rawConcurrency = options.concurrency;
+  const concurrency =
+    typeof rawConcurrency === "number" && Number.isFinite(rawConcurrency) && rawConcurrency >= 1
+      ? Math.floor(rawConcurrency)
+      : DEFAULT_REMOTE_FETCH_CONCURRENCY;
   const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
 
   let totalBytes = 0;
-  const files = [];
+  let nextIndex = 0;
+  let progressCount = 0;
+  let firstError = null;
+  const files = new Array(validated.length);
+  const activeControllers = new Set();
 
-  for (let i = 0; i < validated.length; i++) {
-    const parsedUrl = validated[i];
-    const href = parsedUrl.href;
-    if (onProgress) onProgress({ index: i + 1, total: validated.length, url: href });
-
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
-    let response;
-    try {
-      response = await fetchImpl(href, {
-        mode: "cors",
-        credentials: "omit",
-        ...(controller ? { signal: controller.signal } : {}),
-      });
-    } catch (err) {
-      if (err instanceof RemoteFetchError) throw err;
-      throw new RemoteFetchError(
-        "remote-cors-error",
-        `Could not fetch ${href}: the request was blocked by CORS or a network error (${err && err.message ? err.message : String(err)}).`,
-        { url: href, cause: err },
-      );
+  const fail = (err) => {
+    if (!firstError) {
+      firstError = err;
     }
-
-    if (!response || !response.ok) {
-      const status = response ? response.status : 0;
-      const statusText = response && response.statusText ? ` ${response.statusText}` : "";
-      throw new RemoteFetchError(
-        "remote-http-error",
-        `Remote server returned HTTP ${status}${statusText} for ${href}.`,
-        { url: href, status },
-      );
-    }
-
-    // Check Content-Length header upfront before reading the body.
-    const contentLengthHeader = response.headers?.get?.("content-length");
-    if (contentLengthHeader !== null && contentLengthHeader !== undefined && contentLengthHeader !== "") {
-      const declared = Number(contentLengthHeader);
-      if (Number.isFinite(declared) && declared >= 0) {
-        if (declared > maxFileBytes) {
-          controller?.abort();
-          throw new RemoteFetchError(
-            "remote-size-limit",
-            `Remote file ${href} (${formatMiB(declared)}) exceeds the ${formatMiB(maxFileBytes)} per-file limit.`,
-            { url: href },
-          );
-        }
-        if (totalBytes + declared > maxTotalBytes) {
-          controller?.abort();
-          throw new RemoteFetchError(
-            "remote-size-limit",
-            `Remote download exceeds the ${formatMiB(maxTotalBytes)} total size limit.`,
-            { url: href },
-          );
-        }
+    for (const ctrl of activeControllers) {
+      try {
+        ctrl.abort();
+      } catch {
+        // Ignore abort errors on already-settled controllers.
       }
     }
+    activeControllers.clear();
+    return firstError;
+  };
 
-    // Stream response body to enforce byte limits even without Content-Length.
-    let bytes;
-    if (response.body && typeof response.body.getReader === "function") {
-      const reader = response.body.getReader();
-      const chunks = [];
-      let fileBytes = 0;
+  const worker = async () => {
+    while (!firstError) {
+      const i = nextIndex++;
+      if (i >= validated.length) break;
+
+      const parsedUrl = validated[i];
+      const href = parsedUrl.href;
+      if (onProgress) {
+        progressCount += 1;
+        onProgress({ index: progressCount, total: validated.length, url: href });
+      }
+
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      if (controller) activeControllers.add(controller);
+
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (!value || value.byteLength === 0) continue;
-          fileBytes += value.byteLength;
-          totalBytes += value.byteLength;
+        let response;
+        try {
+          response = await fetchImpl(href, {
+            mode: "cors",
+            credentials: "omit",
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+        } catch (err) {
+          if (firstError) return;
+          if (err instanceof RemoteFetchError) throw err;
+          throw new RemoteFetchError(
+            "remote-cors-error",
+            `Could not fetch ${href}: the request was blocked by CORS or a network error (${err && err.message ? err.message : String(err)}).`,
+            { url: href, cause: err },
+          );
+        }
+
+        if (firstError) return;
+
+        if (!response || !response.ok) {
+          const status = response ? response.status : 0;
+          const statusText = response && response.statusText ? ` ${response.statusText}` : "";
+          throw new RemoteFetchError(
+            "remote-http-error",
+            `Remote server returned HTTP ${status}${statusText} for ${href}.`,
+            { url: href, status },
+          );
+        }
+
+        // Check Content-Length header upfront before reading the body.
+        const contentLengthHeader = response.headers?.get?.("content-length");
+        if (contentLengthHeader !== null && contentLengthHeader !== undefined && contentLengthHeader !== "") {
+          const declared = Number(contentLengthHeader);
+          if (Number.isFinite(declared) && declared >= 0) {
+            if (declared > maxFileBytes) {
+              controller?.abort();
+              throw new RemoteFetchError(
+                "remote-size-limit",
+                `Remote file ${href} (${formatMiB(declared)}) exceeds the ${formatMiB(maxFileBytes)} per-file limit.`,
+                { url: href },
+              );
+            }
+            if (totalBytes + declared > maxTotalBytes) {
+              controller?.abort();
+              throw new RemoteFetchError(
+                "remote-size-limit",
+                `Remote download exceeds the ${formatMiB(maxTotalBytes)} total size limit.`,
+                { url: href },
+              );
+            }
+          }
+        }
+
+        // Stream response body to enforce byte limits even without Content-Length.
+        let bytes;
+        if (response.body && typeof response.body.getReader === "function") {
+          const reader = response.body.getReader();
+          const chunks = [];
+          let fileBytes = 0;
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (firstError) {
+                try { await reader.cancel(); } catch { /* ignore */ }
+                return;
+              }
+              if (done) break;
+              if (!value || value.byteLength === 0) continue;
+              fileBytes += value.byteLength;
+              totalBytes += value.byteLength;
+              if (fileBytes > maxFileBytes) {
+                controller?.abort();
+                try { await reader.cancel(); } catch { /* ignore */ }
+                throw new RemoteFetchError(
+                  "remote-size-limit",
+                  `Remote file ${href} exceeded the ${formatMiB(maxFileBytes)} per-file limit.`,
+                  { url: href },
+                );
+              }
+              if (totalBytes > maxTotalBytes) {
+                controller?.abort();
+                try { await reader.cancel(); } catch { /* ignore */ }
+                throw new RemoteFetchError(
+                  "remote-size-limit",
+                  `Remote download exceeded the ${formatMiB(maxTotalBytes)} total size limit.`,
+                  { url: href },
+                );
+              }
+              chunks.push(value);
+            }
+          } catch (err) {
+            if (firstError) return;
+            if (err instanceof RemoteFetchError) throw err;
+            throw new RemoteFetchError(
+              "remote-cors-error",
+              `Interrupted while downloading ${href}: ${err && err.message ? err.message : String(err)}.`,
+              { url: href, cause: err },
+            );
+          }
+          bytes = new Uint8Array(fileBytes);
+          let offset = 0;
+          for (const chunk of chunks) {
+            bytes.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+        } else {
+          let buf;
+          try {
+            buf = await response.arrayBuffer();
+          } catch (err) {
+            if (firstError) return;
+            if (err instanceof RemoteFetchError) throw err;
+            throw new RemoteFetchError(
+              "remote-cors-error",
+              `Interrupted while downloading ${href}: ${err && err.message ? err.message : String(err)}.`,
+              { url: href, cause: err },
+            );
+          }
+          if (firstError) return;
+          const fileBytes = buf.byteLength;
+          totalBytes += fileBytes;
           if (fileBytes > maxFileBytes) {
             controller?.abort();
-            try { await reader.cancel(); } catch { /* ignore */ }
             throw new RemoteFetchError(
               "remote-size-limit",
-              `Remote file ${href} exceeded the ${formatMiB(maxFileBytes)} per-file limit.`,
+              `Remote file ${href} (${formatMiB(fileBytes)}) exceeds the ${formatMiB(maxFileBytes)} per-file limit.`,
               { url: href },
             );
           }
           if (totalBytes > maxTotalBytes) {
             controller?.abort();
-            try { await reader.cancel(); } catch { /* ignore */ }
             throw new RemoteFetchError(
               "remote-size-limit",
-              `Remote download exceeded the ${formatMiB(maxTotalBytes)} total size limit.`,
+              `Remote download exceeds the ${formatMiB(maxTotalBytes)} total size limit.`,
               { url: href },
             );
           }
-          chunks.push(value);
+          bytes = new Uint8Array(buf);
         }
-      } catch (err) {
-        if (err instanceof RemoteFetchError) throw err;
-        throw new RemoteFetchError(
-          "remote-cors-error",
-          `Interrupted while downloading ${href}: ${err && err.message ? err.message : String(err)}.`,
-          { url: href, cause: err },
-        );
-      }
-      bytes = new Uint8Array(fileBytes);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-    } else {
-      const buf = await response.arrayBuffer();
-      const fileBytes = buf.byteLength;
-      totalBytes += fileBytes;
-      if (fileBytes > maxFileBytes) {
-        throw new RemoteFetchError(
-          "remote-size-limit",
-          `Remote file ${href} (${formatMiB(fileBytes)}) exceeds the ${formatMiB(maxFileBytes)} per-file limit.`,
-          { url: href },
-        );
-      }
-      if (totalBytes > maxTotalBytes) {
-        throw new RemoteFetchError(
-          "remote-size-limit",
-          `Remote download exceeds the ${formatMiB(maxTotalBytes)} total size limit.`,
-          { url: href },
-        );
-      }
-      bytes = new Uint8Array(buf);
-    }
 
-    const name = filenameFromResponse(parsedUrl, response, i);
-    const contentType = response.headers?.get?.("content-type") || "application/octet-stream";
-    files.push(new File([bytes], name, { type: contentType.split(";")[0].trim() }));
+        if (firstError) return;
+        const name = filenameFromResponse(parsedUrl, response, i);
+        const contentType = response.headers?.get?.("content-type") || "application/octet-stream";
+        files[i] = new File([bytes], name, { type: contentType.split(";")[0].trim() });
+      } catch (err) {
+        if (!firstError) {
+          fail(err);
+        }
+        return;
+      } finally {
+        if (controller) activeControllers.delete(controller);
+      }
+    }
+  };
+
+  const workerCount = Math.min(concurrency, validated.length);
+  const workers = [];
+  for (let w = 0; w < workerCount; w++) {
+    workers.push(worker());
+  }
+  await Promise.all(workers);
+
+  if (firstError) {
+    throw firstError;
   }
 
   return { files, urls: validated.map((u) => u.href) };
