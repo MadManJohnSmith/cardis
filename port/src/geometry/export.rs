@@ -81,6 +81,7 @@
 #![allow(clippy::suboptimal_flops)]
 
 use crate::bytes::outer_dword8;
+use crate::sort::SharedSort;
 use serde::Serialize;
 
 use std::collections::BTreeMap;
@@ -1236,7 +1237,7 @@ fn seebody_export(
     );
 
     let mut distinct_colors = scan.tri_colors.clone();
-    distinct_colors.sort_unstable();
+    distinct_colors.shared_sort();
     distinct_colors.dedup();
     let (bbox_min, bbox_max) = mesh::bounding_box(&vertices)
         .expect("the see-body fallback always carries at least one triangle's vertices");

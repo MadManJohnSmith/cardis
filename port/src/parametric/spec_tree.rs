@@ -37,6 +37,7 @@
 //! below are its serde mirror (field declaration order = the Python dict
 //! construction order, the port's convention).
 
+use crate::sort::SharedSort;
 use serde::{Deserialize, Serialize};
 
 /// The name charset of the framing law (identifiers only: feature types,
@@ -730,13 +731,13 @@ pub fn scan_spec_tree(data: &[u8]) -> SpecTree {
     if !extended.is_empty() {
         let mut starts: Vec<usize> = names.iter().map(|frame| frame.0).collect();
         starts.extend(extended.iter().map(|frame| frame.0));
-        starts.sort_unstable();
+        starts.shared_sort();
         for (offset, _length, run, text) in extended {
             let position = starts.partition_point(|&value| value <= offset);
             let next_offset = starts.get(position).copied().unwrap_or(data.len());
             items.push(item(data, offset, run, text, next_offset));
         }
-        items.sort_by_key(|entry| entry.offset);
+        items.shared_sort_by_key(|entry| entry.offset);
     }
     SpecTree { items }
 }

@@ -34,6 +34,7 @@
 //! the ``vector_norm`` emulation, where CPython itself uses ``fma``.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::sort::SharedSort;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::f64::consts::PI;
@@ -2603,7 +2604,7 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
         .iter()
         .flat_map(|(_, _, v0, v1, _)| [*v0, *v1])
         .collect();
-    unique_vertices.sort_unstable();
+    unique_vertices.shared_sort();
     unique_vertices.dedup();
     if unique_vertices.len() != 4 {
         return None;
@@ -4059,7 +4060,7 @@ fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
     // The remaining vertices by u, to look up those an ear can reach.
     let by_u_order = |&i: &usize, &j: &usize| points[i][0].total_cmp(&points[j][0]).then(i.cmp(&j));
     let mut by_u = order.clone();
-    by_u.sort_by(by_u_order);
+    by_u.shared_sort_by(by_u_order);
     let mut heap: BinaryHeap<NarrowEar> = BinaryHeap::with_capacity(n);
     for &v in &order {
         let a = points[prev_idx[v]];
@@ -4321,7 +4322,7 @@ fn triangulate_cylinder_multiloop(
         projected.push((keys, points, area));
     }
 
-    projected.sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
+    projected.shared_sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
     let outer_points = &projected[0].1;
     let outer_min_u = outer_points
         .iter()
@@ -5277,7 +5278,7 @@ type Polygon = (Vec<Key>, Vec<V2>, f64);
 /// Triangulate one face: the largest loop is the outer boundary, every
 /// other loop a convex hole strictly inside it (bridged, ear clipped).
 fn triangulate_loops(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
-    polygons.sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
+    polygons.shared_sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
     let (mut outer_ids, mut outer_points, outer_area) = polygons.first()?.clone();
     let holes = &polygons[1..];
     if holes.iter().any(|hole| hole.2 >= outer_area) {
@@ -5415,7 +5416,7 @@ fn triangulate_loops_visible(polygons: &[Polygon]) -> Option<Vec<[Key; 3]>> {
             + 0.0
     };
     let mut remaining: Vec<&Polygon> = polygons[1..].iter().collect();
-    remaining.sort_by(|a, b| rightmost(b).total_cmp(&rightmost(a)));
+    remaining.shared_sort_by(|a, b| rightmost(b).total_cmp(&rightmost(a)));
     let hole_points_list: Vec<&[V2]> = remaining.iter().map(|hole| hole.1.as_slice()).collect();
     let mut merged_ids = outer_ids;
     let mut merged_points = outer_points.clone();
@@ -5469,7 +5470,7 @@ fn bridge_hole_visible(
     let mut rotated_points = hole_points.to_vec();
     rotated_points.rotate_left(hole_start);
     let mut candidates: Vec<usize> = (0..merged_points.len()).collect();
-    candidates.sort_by(|a, b| {
+    candidates.shared_sort_by(|a, b| {
         py_dist2(&merged_points[*a], &hole_point)
             .total_cmp(&py_dist2(&merged_points[*b], &hole_point))
     });
@@ -5549,7 +5550,7 @@ fn bridge_hole(
         .map(|point| py_dist2(point, &hole_point))
         .collect();
     let mut candidates: Vec<usize> = (0..merged_points.len()).collect();
-    candidates.sort_by(|a, b| distances[*a].total_cmp(&distances[*b]));
+    candidates.shared_sort_by(|a, b| distances[*a].total_cmp(&distances[*b]));
     for bridge_index in candidates {
         let bridge_point = merged_points[bridge_index];
         if bridge_point[0] == hole_point[0] && bridge_point[1] == hole_point[1] {

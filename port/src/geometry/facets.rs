@@ -92,6 +92,7 @@
 //! deliberately NOT used).
 #![allow(clippy::suboptimal_flops)]
 
+use crate::sort::SharedSort;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::geometry::composite::ExtendedFacetRecord;
@@ -497,7 +498,7 @@ pub fn scan_facets(data: &[u8], body_lo: usize, body_hi: usize, clean_store: boo
 /// break.
 pub fn lex_rank_map(pool: &[(f64, f64, f64)]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..pool.len()).collect();
-    order.sort_by(|&a, &b| {
+    order.shared_sort_by(|&a, &b| {
         let axis = |p: usize, q: usize, which: usize| -> std::cmp::Ordering {
             let value = if which == 0 {
                 pool[p].0.partial_cmp(&pool[q].0)

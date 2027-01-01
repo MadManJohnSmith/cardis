@@ -34,6 +34,7 @@
 #![allow(clippy::suboptimal_flops)]
 
 /// The ``unknown`` bucket (twin: :data:`catpart.version.UNKNOWN`).
+use crate::sort::SharedSort;
 pub const UNKNOWN: &str = "unknown";
 /// Primary window (twin: :data:`catpart.version.PRIMARY_WINDOW`) —
 /// 1402/1818 corpus files.
@@ -165,7 +166,7 @@ pub fn prer15_candidates(view: &[u8]) -> Vec<(usize, u32)> {
             cands.push((at, release));
         }
     }
-    cands.sort_unstable();
+    cands.shared_sort();
     cands
 }
 

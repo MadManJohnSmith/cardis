@@ -17,6 +17,7 @@
 //! Rust IEEE-754 rounding matches Python bit-for-bit.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::sort::SharedSort;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
@@ -480,7 +481,7 @@ fn build_bvh_node(
     };
     // Median split: a midpoint split recurses once per triangle on graded spacing.
     tris[start..end]
-        .sort_by(|a, b| (a.min[axis] + a.max[axis]).total_cmp(&(b.min[axis] + b.max[axis])));
+        .shared_sort_by(|a, b| (a.min[axis] + a.max[axis]).total_cmp(&(b.min[axis] + b.max[axis])));
     let mid = start + count / 2;
 
     nodes.push(BvhNode {

@@ -51,6 +51,7 @@
 //! slice, and the decoded fields are cross-checked against the raw
 //! record before a claim is made.
 
+use crate::sort::SharedSort;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 
@@ -773,7 +774,7 @@ fn claim_spec_tree(data: &[u8], builder: &mut ClaimBuilder) {
     }
     // String pools: contiguous runs of framed names (small gaps between
     // them).
-    name_spans.sort_unstable();
+    name_spans.shared_sort();
     let mut cluster: Option<(usize, usize)> = None;
     for (start, end) in name_spans {
         cluster = match cluster {
@@ -1102,7 +1103,7 @@ fn partition(size: usize, mut claims: Vec<Claim>) -> Vec<ByteSpan> {
         points.insert(claim.span.end);
     }
     let ordered_points: Vec<usize> = points.into_iter().collect();
-    claims.sort_by(|left, right| {
+    claims.shared_sort_by(|left, right| {
         left.span
             .start
             .cmp(&right.span.start)
