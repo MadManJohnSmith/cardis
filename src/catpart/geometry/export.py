@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import dataclasses
 import mmap
+import os
 
 from catpart.brep.exact_types import FaceGroup
 
@@ -251,6 +252,9 @@ def build_export_with_faces(path, out_path):
     """
     try:
         with open(path, "rb") as fh:
+            # mmap refuses an empty file with ValueError, not OSError.
+            if os.fstat(fh.fileno()).st_size == 0:
+                raise ExportError("missing-geometry-store", f"empty file (0 bytes): {path}")
             data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
     except OSError as exc:
         raise ExportError("unreadable-file", str(exc)) from exc
@@ -279,6 +283,9 @@ def build_export(path, out_path) -> dict:
     """
     try:
         with open(path, "rb") as fh:
+            # mmap refuses an empty file with ValueError, not OSError.
+            if os.fstat(fh.fileno()).st_size == 0:
+                raise ExportError("missing-geometry-store", f"empty file (0 bytes): {path}")
             data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
     except OSError as exc:
         raise ExportError("unreadable-file", str(exc)) from exc
