@@ -780,8 +780,45 @@ function syncCogMarker(centroid) {
   requestRender();
 }
 
+let lastAnnouncedMassNotice = "";
+const sceneLoaderAnnounceState = {
+  active: false,
+  lastMilestone: -1,
+  total: 0,
+  title: "",
+};
+
+function translateViewerText(text) {
+  const raw = text == null ? "" : String(text).trim();
+  if (!raw) return "";
+  if (
+    typeof document !== "undefined" &&
+    document.documentElement &&
+    document.documentElement.lang === "es" &&
+    typeof window !== "undefined" &&
+    window.CARDIS &&
+    typeof window.CARDIS.translateViewerText === "function"
+  ) {
+    return window.CARDIS.translateViewerText(raw);
+  }
+  return raw;
+}
+
+function announceViewerStatus(message, options) {
+  if (
+    typeof window !== "undefined" &&
+    window.CARDIS &&
+    typeof window.CARDIS.announceStatus === "function"
+  ) {
+    const text = translateViewerText(message);
+    if (!text) return;
+    window.CARDIS.announceStatus(text, options);
+  }
+}
+
 function clearMassProperties() {
   currentMassSummary = null;
+  lastAnnouncedMassNotice = "";
   disposeCogMarker();
   if (els.massPanel) els.massPanel.hidden = true;
   if (els.massExtents) els.massExtents.textContent = "—";
@@ -821,11 +858,17 @@ function renderMassProperties(summary) {
 
   if (els.massNotice) {
     if (!valid) {
-      els.massNotice.textContent = formatInvalidVolumeNotice(mp.volume_invalid_reason);
+      const notice = formatInvalidVolumeNotice(mp.volume_invalid_reason);
+      els.massNotice.textContent = notice;
       els.massNotice.hidden = false;
+      if (notice && notice !== lastAnnouncedMassNotice) {
+        lastAnnouncedMassNotice = notice;
+        announceViewerStatus(notice);
+      }
     } else {
       els.massNotice.hidden = true;
       els.massNotice.textContent = "";
+      lastAnnouncedMassNotice = "";
     }
   }
 
@@ -857,11 +900,11 @@ function showSceneLoader(completed, total, title) {
   const safeTotal = Math.max(Number(total) || 0, 0);
   const safeDone = Math.max(0, Math.min(Number(completed) || 0, safeTotal || 0));
   const pct = safeTotal > 0 ? Math.floor((safeDone / safeTotal) * 100) : 0;
+  const isEs = document.documentElement.lang === "es";
   if (els.sceneLoaderTitle && title) els.sceneLoaderTitle.textContent = title;
   if (els.sceneLoaderFill) els.sceneLoaderFill.style.width = `${pct}%`;
   if (els.sceneLoaderBar) els.sceneLoaderBar.setAttribute("aria-valuenow", String(pct));
   if (els.sceneLoaderCount) {
-    const isEs = document.documentElement.lang === "es";
     els.sceneLoaderCount.textContent = isEs
       ? `${safeDone} / ${safeTotal} piezas`
       : `${safeDone} / ${safeTotal} parts`;
@@ -878,9 +921,56 @@ function showSceneLoader(completed, total, title) {
     els.canvas.setAttribute("tabindex", "-1");
   }
   els.sceneLoader.hidden = false;
+
+  const effectiveTitle = translateViewerText(
+    title ||
+      (els.sceneLoaderTitle ? els.sceneLoaderTitle.textContent : "") ||
+      (isEs ? "Cargando la escena 3D…" : "Loading 3D scene…"),
+  );
+  const milestone = Math.floor(pct / 25) * 25;
+  sceneLoaderAnnounceState.total = safeTotal;
+  sceneLoaderAnnounceState.title = effectiveTitle;
+
+  if (!sceneLoaderAnnounceState.active) {
+    sceneLoaderAnnounceState.active = true;
+    sceneLoaderAnnounceState.lastMilestone = milestone;
+    if (safeTotal > 0 && pct >= 100) {
+      announceViewerStatus(
+        isEs
+          ? `Carga completa: ${safeDone} / ${safeTotal} piezas (100%).`
+          : `Loading complete: ${safeDone} / ${safeTotal} parts (100%).`,
+      );
+    } else if (safeTotal > 0) {
+      announceViewerStatus(
+        isEs
+          ? `${effectiveTitle} (${safeDone} / ${safeTotal} piezas, ${pct}%).`
+          : `${effectiveTitle} (${safeDone} / ${safeTotal} parts, ${pct}%).`,
+      );
+    } else {
+      announceViewerStatus(effectiveTitle);
+    }
+    return;
+  }
+
+  if (milestone >= 25 && milestone > sceneLoaderAnnounceState.lastMilestone) {
+    sceneLoaderAnnounceState.lastMilestone = milestone;
+    if (milestone >= 100) {
+      announceViewerStatus(
+        isEs
+          ? `Carga completa: ${safeDone} / ${safeTotal} piezas (100%).`
+          : `Loading complete: ${safeDone} / ${safeTotal} parts (100%).`,
+      );
+    } else {
+      announceViewerStatus(
+        isEs
+          ? `Progreso de carga: ${pct}% (${safeDone} / ${safeTotal} piezas).`
+          : `Loading progress: ${pct}% (${safeDone} / ${safeTotal} parts).`,
+      );
+    }
+  }
 }
 
-function hideSceneLoader() {
+function hideSceneLoader({ announceComplete = false } = {}) {
   if (!els.sceneLoader) return;
   els.sceneLoader.hidden = true;
   const shouldRestoreFocus = restoreCanvasFocusAfterLoader;
@@ -892,6 +982,27 @@ function hideSceneLoader() {
       els.canvas.focus();
     }
   }
+  if (
+    announceComplete &&
+    sceneLoaderAnnounceState.active &&
+    sceneLoaderAnnounceState.lastMilestone < 100
+  ) {
+    const isEs = document.documentElement.lang === "es";
+    const total = sceneLoaderAnnounceState.total;
+    announceViewerStatus(
+      total > 0
+        ? isEs
+          ? `Carga completa: ${total} / ${total} piezas (100%).`
+          : `Loading complete: ${total} / ${total} parts (100%).`
+        : isEs
+          ? "Carga completa."
+          : "Loading complete.",
+    );
+  }
+  sceneLoaderAnnounceState.active = false;
+  sceneLoaderAnnounceState.lastMilestone = -1;
+  sceneLoaderAnnounceState.total = 0;
+  sceneLoaderAnnounceState.title = "";
 }
 
 function setModelControlsEnabled(enabled) {
@@ -1497,6 +1608,7 @@ const exportDialog = createExportDialog({
   modal: els.exportModal,
   triggerBtn: els.exportBtn,
   collectScene: collectCurrentExport,
+  announceStatus: announceViewerStatus,
 });
 
 function setExport(next) {
@@ -1617,10 +1729,16 @@ function renderQualityBadge(summary) {
   if (!els.qualityBadge) return;
   const badges = summary ? qualityBadges(summary.quality) : [];
   els.qualityBadge.hidden = badges.length === 0;
+  const note = "Mesh is viewable, but some surfaces were skipped or estimated.";
   els.qualityBadge.innerHTML = badges.length
     ? badges.map((b) => `<span class="q ${b.kind}" title="${esc(b.title)}">${esc(b.text)}</span>`).join("") +
-      `<span class="q-note">Mesh is viewable, but some surfaces were skipped or estimated.</span>`
+      `<span class="q-note">${note}</span>`
     : "";
+  if (badges.length) {
+    const parts = badges.map((b) => translateViewerText(b.text));
+    parts.push(translateViewerText(note));
+    announceViewerStatus(parts.join(". "));
+  }
 }
 
 function clearGate() {
@@ -1804,13 +1922,11 @@ function onFeatureRowClick(button) {
       </details>
     `;
   }
-  if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
-    const isEs = document.documentElement.lang === "es";
-    const summary = isEs
-      ? `${type}: ${count} registro(s) de operación en esta pieza — primero en el byte ${offset} (${hexOffset}).`
-      : `${type}: ${count} feature record(s) in this part — first at byte ${offset} (${hexOffset}).`;
-    window.CARDIS.announceStatus(summary);
-  }
+  const isEs = document.documentElement.lang === "es";
+  const summary = isEs
+    ? `${type}: ${count} registro(s) de operación en esta pieza — primero en el byte ${offset} (${hexOffset}).`
+    : `${type}: ${count} feature record(s) in this part — first at byte ${offset} (${hexOffset}).`;
+  announceViewerStatus(summary);
 }
 
 function clearFeatureTree() {
@@ -2205,6 +2321,7 @@ async function loadFlatAssemblyFromQuery() {
     els.drop.classList.add("compact");
     showSceneLoader(0, S42_RENDERED_PART_COUNT);
   }
+  let loadCompleted = false;
   try {
   const loaded = await loadFlatAssemblyManifest({
     manifestPath,
@@ -2318,9 +2435,10 @@ async function loadFlatAssemblyFromQuery() {
   if (typeof applySection === "function") applySection();
   publishState();
   resize();
+  loadCompleted = true;
   return true;
   } finally {
-    if (!isStaleLoad(epoch)) hideSceneLoader();
+    if (!isStaleLoad(epoch)) hideSceneLoader({ announceComplete: loadCompleted });
   }
 }
 
@@ -4660,6 +4778,7 @@ function setMeasureStatus(text, isWarn = false) {
   measureReadout.textContent = text;
   measureReadout.classList.toggle("warn", Boolean(isWarn));
   measureReadout.hidden = !text;
+  if (text) announceViewerStatus(text);
 }
 
 function clearPendingPick() {
@@ -5196,6 +5315,7 @@ function sayShare(text, { autoDismiss = true } = {}) {
   }
   els.shareMsg.textContent = text;
   els.shareMsg.hidden = false;
+  if (text) announceViewerStatus(text);
   if (autoDismiss) {
     shareMsgTimer = setTimeout(() => {
       shareMsgTimer = null;
@@ -5316,10 +5436,12 @@ async function copyFieldText(inputEl, statusText) {
       copied = false;
     }
   }
+  const message = copied ? statusText : "Select and copy the text above.";
   if (shareModalStatus) {
-    shareModalStatus.textContent = copied ? statusText : "Select and copy the text above.";
+    shareModalStatus.textContent = message;
     shareModalStatus.hidden = false;
   }
+  if (message) announceViewerStatus(message);
 }
 
 function applySharedView() {

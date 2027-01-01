@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html a52d9d0c549da18b">
+<meta name="cardis:translation-of" content="viewer/viewer.html 52fa696de1588876">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -87,7 +87,7 @@
           <button type="button" class="gizmo-face-btn" data-gizmo-face="right">Vista derecha</button>
           <button type="button" class="gizmo-face-btn" data-gizmo-face="left">Vista izquierda</button>
         </div>
-        <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
+        <div id="scene-loader" class="scene-loader" hidden>
           <div class="scene-loader-card">
             <div id="scene-loader-title" class="scene-loader-title">Cargando la vista previa del submarino S42…</div>
             <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-labelledby="scene-loader-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -104,7 +104,7 @@
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">solo puntos y curvas, sin superficie 3D</span>
       </div>
-      <div id="quality-badge" class="quality-badge" role="status" hidden></div>
+      <div id="quality-badge" class="quality-badge" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">cargando el decodificador…</div>
       <div id="ingest-warning" class="ingest-warning" role="alert" hidden>
         <p id="ingest-warning-text" class="ingest-warning-text"></p>
@@ -195,8 +195,8 @@
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Teclas</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="bbox-readout" class="dim size-readout bbox-readout" aria-live="polite" hidden></span>
-          <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
-          <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
+          <span id="measure-readout" class="measure-readout" hidden></span>
+          <span id="share-msg" class="measure-readout" hidden></span>
           <span id="scene-hint" class="dim hint">arrastra o usa las flechas para girar · clic derecho/central/Mayús+arrastre para desplazar · rueda, pellizco o +/- para acercar (Mayús para pasos finos)</span>
       </div>
       <section id="section-panel" class="section-panel" aria-labelledby="section-panel-title" hidden>
@@ -470,7 +470,7 @@
               <dd id="mass-weight">—</dd>
             </div>
           </dl>
-          <div id="mass-notice" class="mass-notice" role="status" hidden></div>
+          <div id="mass-notice" class="mass-notice" hidden></div>
           <div class="mass-actions">
             <button id="cog-toggle" type="button" class="mass-action-btn" aria-pressed="false" disabled>Mostrar marcador de CdG</button>
             <button id="mass-copy-json" type="button" class="mass-action-btn">Copiar JSON</button>
@@ -579,7 +579,7 @@
           <span id="export-summary" class="export-summary-val" aria-live="polite">0 triángulos</span>
         </div>
         <p id="export-error" class="export-error" role="alert" hidden></p>
-        <p id="export-status" class="export-status dim" role="status" aria-live="polite" hidden></p>
+        <p id="export-status" class="export-status dim" hidden></p>
         <div class="export-dialog-actions">
           <button id="export-cancel" type="button">Cancelar</button>
           <button id="export-confirm" type="button" class="export-primary-btn">Descargar</button>
@@ -648,7 +648,7 @@
             <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button" aria-label="Copiar código iframe para insertar">Copiar</button>
           </div>
         </div>
-        <p id="share-modal-status" class="modal-status" role="status" aria-live="polite" hidden></p>
+        <p id="share-modal-status" class="modal-status" hidden></p>
         <p class="modal-foot">Los archivos locales se quedan en tu equipo y nunca se suben.</p>
       </div>
       <div id="share-modal-local" class="share-local-notice" hidden>

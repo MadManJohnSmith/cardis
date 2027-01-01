@@ -48,12 +48,14 @@ export function formatScopeSummary(scene) {
  * @param {HTMLElement|null} opts.triggerBtn
  * @param {(scope: "entire"|"visible") => ReturnType<import("./export.js").collectExportScene>|null} opts.collectScene
  * @param {(blob: Blob, filename: string) => void} [opts.triggerDownload]
+ * @param {(message: string, options?: Object) => void} [opts.announceStatus]
  */
 export function createExportDialog({
   modal,
   triggerBtn,
   collectScene,
   triggerDownload = defaultTriggerDownload,
+  announceStatus = defaultAnnounceStatus,
 }) {
   if (!modal) {
     return {
@@ -98,9 +100,14 @@ export function createExportDialog({
   }
 
   function setStatusText(msg) {
-    if (!statusEl) return;
-    statusEl.textContent = msg || "";
-    statusEl.hidden = !msg;
+    const text = msg == null ? "" : String(msg).trim();
+    if (statusEl) {
+      statusEl.textContent = msg || "";
+      statusEl.hidden = !msg;
+    }
+    if (text && typeof announceStatus === "function") {
+      announceStatus(text);
+    }
   }
 
   function setBusy(nextBusy) {
@@ -247,6 +254,16 @@ export function createExportDialog({
   });
 
   return { isOpen, open, close, refresh };
+}
+
+function defaultAnnounceStatus(message, options) {
+  if (
+    typeof window !== "undefined" &&
+    window.CARDIS &&
+    typeof window.CARDIS.announceStatus === "function"
+  ) {
+    window.CARDIS.announceStatus(message, options);
+  }
 }
 
 function defaultTriggerDownload(blob, filename) {

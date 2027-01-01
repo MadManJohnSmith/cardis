@@ -85,7 +85,7 @@
           <button type="button" class="gizmo-face-btn" data-gizmo-face="right">Right view</button>
           <button type="button" class="gizmo-face-btn" data-gizmo-face="left">Left view</button>
         </div>
-        <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
+        <div id="scene-loader" class="scene-loader" hidden>
           <div class="scene-loader-card">
             <div id="scene-loader-title" class="scene-loader-title">Loading S42 submarine mesh preview…</div>
             <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-labelledby="scene-loader-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -102,7 +102,7 @@
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">points and curves only — no 3D surface</span>
       </div>
-      <div id="quality-badge" class="quality-badge" role="status" hidden></div>
+      <div id="quality-badge" class="quality-badge" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
       <div id="ingest-warning" class="ingest-warning" role="alert" hidden>
         <p id="ingest-warning-text" class="ingest-warning-text"></p>
@@ -193,8 +193,8 @@
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="bbox-readout" class="dim size-readout bbox-readout" aria-live="polite" hidden></span>
-          <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
-          <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
+          <span id="measure-readout" class="measure-readout" hidden></span>
+          <span id="share-msg" class="measure-readout" hidden></span>
           <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)</span>
       </div>
       <section id="section-panel" class="section-panel" aria-labelledby="section-panel-title" hidden>
@@ -468,7 +468,7 @@
               <dd id="mass-weight">—</dd>
             </div>
           </dl>
-          <div id="mass-notice" class="mass-notice" role="status" hidden></div>
+          <div id="mass-notice" class="mass-notice" hidden></div>
           <div class="mass-actions">
             <button id="cog-toggle" type="button" class="mass-action-btn" aria-pressed="false" disabled>Show CoG marker</button>
             <button id="mass-copy-json" type="button" class="mass-action-btn">Copy JSON</button>
@@ -577,7 +577,7 @@
           <span id="export-summary" class="export-summary-val" aria-live="polite">0 triangles</span>
         </div>
         <p id="export-error" class="export-error" role="alert" hidden></p>
-        <p id="export-status" class="export-status dim" role="status" aria-live="polite" hidden></p>
+        <p id="export-status" class="export-status dim" hidden></p>
         <div class="export-dialog-actions">
           <button id="export-cancel" type="button">Cancel</button>
           <button id="export-confirm" type="button" class="export-primary-btn">Download</button>
@@ -646,7 +646,7 @@
             <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button" aria-label="Copy embed iframe snippet">Copy</button>
           </div>
         </div>
-        <p id="share-modal-status" class="modal-status" role="status" aria-live="polite" hidden></p>
+        <p id="share-modal-status" class="modal-status" hidden></p>
         <p class="modal-foot">Local files stay on your device and are never uploaded.</p>
       </div>
       <div id="share-modal-local" class="share-local-notice" hidden>

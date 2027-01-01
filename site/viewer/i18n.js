@@ -287,6 +287,10 @@
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
   }
+  if (typeof window !== "undefined") {
+    window.CARDIS = window.CARDIS || {};
+    window.CARDIS.translateViewerText = tr;
+  }
   function trAttrs(el) {
     if (el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE") return;
     for (var i = 0; i < ATTRS.length; i++) {

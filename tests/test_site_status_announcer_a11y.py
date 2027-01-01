@@ -71,3 +71,39 @@ def test_static_markup_live_region_contracts() -> None:
     vjs = VIEWER_JS.read_text(encoding="utf-8")
     assert 'typeof window.CARDIS.announceStatus === "function"' in vjs
     assert 'document.documentElement.lang === "es"' in vjs
+
+
+def test_viewer_hidden_status_containers_routed_through_announcer() -> None:
+    hidden_status_ids = (
+        "scene-loader",
+        "quality-badge",
+        "measure-readout",
+        "share-msg",
+        "mass-notice",
+        "export-status",
+        "share-modal-status",
+    )
+    for path in (VIEWER_HTML, ES_VIEWER_HTML):
+        html = path.read_text(encoding="utf-8")
+        for elem_id in hidden_status_ids:
+            match = re.search(rf'<[a-z]+\b[^>]*\bid="{re.escape(elem_id)}"[^>]*>', html)
+            assert match, f"#{elem_id} not found in {path}"
+            tag = match.group(0)
+            assert re.search(r"\bhidden\b", tag), f"#{elem_id} must keep hidden attribute in {path}"
+            assert 'role="status"' not in tag, f"#{elem_id} must not combine role=status with hidden in {path}"
+            assert "aria-live" not in tag, f"#{elem_id} must not combine aria-live with hidden in {path}"
+
+        bar_match = re.search(r'<div\b[^>]*\bid="scene-loader-bar"[^>]*>', html)
+        assert bar_match, f"#scene-loader-bar not found in {path}"
+        bar_tag = bar_match.group(0)
+        assert 'role="progressbar"' in bar_tag
+        assert 'aria-valuenow="0"' in bar_tag
+
+    vjs = VIEWER_JS.read_text(encoding="utf-8")
+    assert "function announceViewerStatus(" in vjs
+    assert "announceStatus: announceViewerStatus" in vjs
+
+    export_dialog_js = (SITE / "viewer" / "export_dialog.js").read_text(encoding="utf-8")
+    assert "announceStatus = defaultAnnounceStatus" in export_dialog_js
+    assert 'typeof window.CARDIS.announceStatus === "function"' in export_dialog_js
+
