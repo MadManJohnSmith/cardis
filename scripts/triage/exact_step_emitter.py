@@ -488,6 +488,7 @@ def _emit_from_groups(
         tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int],
     ]
     | None = None,
+    store_fits: dict[Any, Any] | None = None,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -528,6 +529,9 @@ def _emit_from_groups(
     ``e5_surfaces`` (#1217) are the curved surfaces and the planes of the E5
     records.  The metadata says how many regions of the part are facets on one
     of them (``facet_pieces``), and ``repair_facets`` makes one face of each.
+
+    ``store_fits`` is the ``known`` of :func:`fit_unfitted_from_store`, one for
+    all the tries of a part.
     """
     decoded = tuple(decoded_surfaces)
     budget = (
@@ -739,7 +743,12 @@ def _emit_from_groups(
             # coaxial store-circle pairs, at the unchanged ``tol_mm`` gate.
             try:
                 fitted, store_stats = fit_unfitted_from_store(
-                    vertices, refined, fitted, store_circle_index, tol_mm=tol_mm
+                    vertices,
+                    refined,
+                    fitted,
+                    store_circle_index,
+                    tol_mm=tol_mm,
+                    known=store_fits,
                 )
             except TimeoutError:
                 raise
@@ -837,6 +846,7 @@ def _emit_from_groups(
                         stored_curves=stored_curves,
                         join_cylinders=join_cylinders,
                         adaptive_resplit=adaptive_resplit,
+                        store_fits=store_fits,
                     )
                     if bridged.refusal is None and bridged.shell_count == b_closure.get(
                         "shell_closure_closed_after"
@@ -941,6 +951,7 @@ def _emit_from_groups(
                     patches_first=patches_first,
                     join_cylinders=join_cylinders,
                     adaptive_resplit=adaptive_resplit,
+                    store_fits=store_fits,
                 )
                 if capped.refusal is None:
                     return (
@@ -1157,6 +1168,7 @@ def emit_exact_step(
         closure_cache=closure_cache,
         fit_cache=fit_cache,
         refine_cache=refine_cache,
+        store_fits={} if use_retry_cache else None,
     )
     retry_budget = (
         RETRY_BUDGET_TRIANGLES

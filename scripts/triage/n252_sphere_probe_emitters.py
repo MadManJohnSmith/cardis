@@ -186,8 +186,10 @@ def emit_store_seeds(path: Path, **kwargs):
     refine = emitter.refine_face_groups
     fallback = emitter.fit_unfitted_from_store
 
-    def after_fallback(vertices, groups, fitted, circles, *, tol_mm):
-        out, stats = fallback(vertices, groups, fitted, circles, tol_mm=tol_mm)
+    def after_fallback(vertices, groups, fitted, circles, *, tol_mm, **options):
+        out, stats = fallback(
+            vertices, groups, fitted, circles, tol_mm=tol_mm, **options
+        )
         out, classes[:] = _fill(vertices, groups, out, records, tol_mm)
         return out, stats
 

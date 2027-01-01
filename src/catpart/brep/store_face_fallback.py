@@ -24,6 +24,7 @@ relaxes a tolerance.  The OCCT validator stays the final gate.
 
 from __future__ import annotations
 
+import heapq
 import math
 from collections.abc import Sequence
 from typing import Any
@@ -52,25 +53,62 @@ def _radial(
     return h, math.sqrt(max(0.0, dx * dx + dy * dy + dz * dz - h * h))
 
 
-def cylinder_residual(points, origin: Point3, axis: Point3, radius: float) -> float:
-    """Largest ``| |radial| - radius |`` over ``points``."""
+def cylinder_residual(
+    points, origin: Point3, axis: Point3, radius: float, bound: float = math.inf
+) -> float:
+    """Largest ``| |radial| - radius |`` over ``points``.
+
+    The scan stops at the first point past ``bound``, and then returns a value
+    above ``bound`` that need not be the largest.
+    """
+    ox, oy, oz = origin
+    ax, ay, az = axis
+    sqrt = math.sqrt
     worst = 0.0
     for point in points:
-        _h, r = _radial(point, origin, axis)
-        worst = max(worst, abs(r - radius))
+        dx = point[0] - ox
+        dy = point[1] - oy
+        dz = point[2] - oz
+        h = dx * ax + dy * ay + dz * az
+        squared = dx * dx + dy * dy + dz * dz - h * h
+        off = abs((sqrt(squared) if squared > 0.0 else 0.0) - radius)
+        if off > worst:
+            worst = off
+            if worst > bound:
+                break
     return worst
 
 
 def cone_residual(
-    points, origin: Point3, axis: Point3, radius: float, semi_angle: float
+    points,
+    origin: Point3,
+    axis: Point3,
+    radius: float,
+    semi_angle: float,
+    bound: float = math.inf,
 ) -> float:
-    """Largest perpendicular distance to the cone ``r(h) = radius + h tan(a)``."""
+    """Largest perpendicular distance to the cone ``r(h) = radius + h tan(a)``.
+
+    ``bound`` works as in :func:`cylinder_residual`.
+    """
     tan_a = math.tan(semi_angle)
     cos_a = math.cos(semi_angle)
+    ox, oy, oz = origin
+    ax, ay, az = axis
+    sqrt = math.sqrt
     worst = 0.0
     for point in points:
-        h, r = _radial(point, origin, axis)
-        worst = max(worst, abs((r - (radius + h * tan_a)) * cos_a))
+        dx = point[0] - ox
+        dy = point[1] - oy
+        dz = point[2] - oz
+        h = dx * ax + dy * ay + dz * az
+        squared = dx * dx + dy * dy + dz * dz - h * h
+        r = sqrt(squared) if squared > 0.0 else 0.0
+        off = abs((r - (radius + h * tan_a)) * cos_a)
+        if off > worst:
+            worst = off
+            if worst > bound:
+                break
     return worst
 
 
@@ -123,37 +161,45 @@ def _exact_surface(
     """The best exact pair surface within ``tol_mm``, and the ranked seed axes."""
     subset = _rank_subset(points)
     ranked: list[tuple[float, int, str, Any]] = []
+    # A pair is of use when it is one of the ``SEED_TOP`` closest (an axis seed)
+    # or within ``tol_mm`` (a candidate), so its scan can stop past both.
+    closest: list[float] = []  # max-heap, negated, of the SEED_TOP residuals
+    bound = math.inf
+
+    def rank(residual: float, order: int, kind: str, seed: Any) -> float:
+        if residual > bound:
+            return bound
+        ranked.append((residual, order, kind, seed))
+        if len(closest) < SEED_TOP:
+            heapq.heappush(closest, -residual)
+        elif residual < -closest[0]:
+            heapq.heapreplace(closest, -residual)
+        return max(tol_mm, -closest[0]) if len(closest) == SEED_TOP else math.inf
+
     for order, seed in enumerate(cylinders):
-        ranked.append(
-            (
-                cylinder_residual(subset, seed.origin, seed.axis, seed.radius),
-                order,
-                "cyl",
-                seed,
-            )
+        residual = cylinder_residual(
+            subset, seed.origin, seed.axis, seed.radius, bound
         )
-    for order, seed in enumerate(cones):
-        ranked.append(
-            (
-                cone_residual(
-                    subset, seed.origin, seed.axis, seed.radius, seed.semi_angle
-                ),
-                len(cylinders) + order,
-                "cone",
-                seed,
-            )
+        bound = rank(residual, order, "cyl", seed)
+    for order, seed in enumerate(cones, len(cylinders)):
+        residual = cone_residual(
+            subset, seed.origin, seed.axis, seed.radius, seed.semi_angle, bound
         )
+        bound = rank(residual, order, "cone", seed)
     ranked.sort(key=lambda item: (item[0], item[1]))
     axes = [item[3].axis for item in ranked[:SEED_TOP]]
     best: tuple[float, int, str, Any] | None = None
     for residual, order, kind, seed in ranked:
         if residual > tol_mm:
             break
+        limit = tol_mm if best is None else min(tol_mm, best[0])
         if kind == "cyl":
-            full = cylinder_residual(points, seed.origin, seed.axis, seed.radius)
+            full = cylinder_residual(
+                points, seed.origin, seed.axis, seed.radius, limit
+            )
         else:
             full = cone_residual(
-                points, seed.origin, seed.axis, seed.radius, seed.semi_angle
+                points, seed.origin, seed.axis, seed.radius, seed.semi_angle, limit
             )
         if full <= tol_mm and (best is None or (full, order) < (best[0], best[1])):
             best = (full, order, kind, seed)
@@ -201,8 +247,13 @@ def fit_unfitted_from_store(
     circles: Sequence[IndexedCircle],
     *,
     tol_mm: float,
+    known: dict[Any, Any] | None = None,
 ) -> tuple[dict[Any, FaceSurface | None], dict[str, int]]:
     """Fill unfitted groups from store-circle seeds; fitted groups are kept.
+
+    A caller that runs one part more than once gives the same ``known`` dict
+    each time, with the same ``circles`` and ``tol_mm``: what a group took, or
+    that it took nothing, is then worked out once for each set of seeds.
 
     Returns the new ``fitted`` mapping (a copy) and counters:
     ``unfitted`` groups seen, ``exact_pair`` and ``seeded_fit`` groups
@@ -218,7 +269,10 @@ def fit_unfitted_from_store(
     stats["unfitted"] = len(missing)
     if not missing or len(circles) < 2:
         return out, stats
-    cylinders, cones = infer_coaxial_pairs(circles, max_seeds=MAX_PAIRS)
+    known = {} if known is None else known
+    if "pairs" not in known:
+        known["pairs"] = infer_coaxial_pairs(circles, max_seeds=MAX_PAIRS)
+    cylinders, cones = known["pairs"]
     if not cylinders and not cones:
         return out, stats
     groups = list(groups)
@@ -231,28 +285,36 @@ def fit_unfitted_from_store(
         points = sf._unique_points(triangles)
         if len(points) < 3:
             continue
-        surface, axes = _exact_surface(points, triangles, cylinders, cones, tol_mm)
+        # The place of the corners too: a closed shell can have moved them.
+        face = (group.triangles, tuple(triangles))
+        if face not in known:
+            known[face] = _exact_surface(points, triangles, cylinders, cones, tol_mm)
+        surface, axes = known[face]
         if surface is not None:
             out[(group.face_id, group.component_id)] = surface
             stats["exact_pair"] += 1
             continue
         seeds = list(sf._neighbor_axes(adjacency.get(index, set()), side)) + axes
-        surface = sf.fit_cylinder_group(
-            vertices,
-            group,
-            neighbor_axes=seeds,
-            circles=circle_records,
-            tol_mm=tol_mm,
-            expand_neighbor_crosses=False,
-        )
-        if surface is None:
-            surface = sf.fit_cone_group(
+        seeded = (*face, tuple(seeds))
+        if seeded not in known:
+            surface = sf.fit_cylinder_group(
                 vertices,
                 group,
                 neighbor_axes=seeds,
+                circles=circle_records,
                 tol_mm=tol_mm,
                 expand_neighbor_crosses=False,
             )
+            if surface is None:
+                surface = sf.fit_cone_group(
+                    vertices,
+                    group,
+                    neighbor_axes=seeds,
+                    tol_mm=tol_mm,
+                    expand_neighbor_crosses=False,
+                )
+            known[seeded] = surface
+        surface = known[seeded]
         if surface is not None:
             out[(group.face_id, group.component_id)] = surface
             stats["seeded_fit"] += 1

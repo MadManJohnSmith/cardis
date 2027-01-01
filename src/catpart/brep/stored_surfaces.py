@@ -61,10 +61,13 @@ class StoredSurface:
 
     def _place(self, point: Sequence[float]) -> tuple[float, float, list[float]]:
         """Height along the axis, distance to it, and the vector from it."""
-        offset = [point[i] - self.origin[i] for i in range(3)]
-        height = sum(offset[i] * self.axis[i] for i in range(3))
-        across = [offset[i] - height * self.axis[i] for i in range(3)]
-        return height, math.sqrt(sum(value * value for value in across)), across
+        # ``sum`` of floats is compensated: keep it, the last bits depend on it.
+        ox, oy, oz = self.origin
+        ax, ay, az = self.axis
+        dx, dy, dz = point[0] - ox, point[1] - oy, point[2] - oz
+        height = sum((dx * ax, dy * ay, dz * az))
+        cx, cy, cz = dx - height * ax, dy - height * ay, dz - height * az
+        return height, math.sqrt(sum((cx * cx, cy * cy, cz * cz))), [cx, cy, cz]
 
     def distance(self, point: Sequence[float]) -> float:
         """Distance from a point to the unbounded surface."""
