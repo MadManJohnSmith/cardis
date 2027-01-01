@@ -53,13 +53,18 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
 # stored-solid roads, that joins the faces of one stored cylinder. Rules and
 # tolerances are unchanged.
+# Re-pinned for #1436 (2026-12-31): after every road of main the emitter tries an
+# adaptive re-split, with stored curves offered to stalled edges. Rules and
+# tolerances are unchanged.
+# Re-pinned for D1 (2026-12-26): the vertex distance skips vertices already within
+# the running maximum (docs/evidence/2027-01-01-vertex-upper-bound.md).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
     # Re-pinned per #837: split empty-mesh-no-surface / open-sheet-not-solid
     # refusals, closure_diagnostics, midpoint seam bridging as a side attempt
     # that never changes the planar-cap retry.
-    "scripts/triage/exact_step_emitter.py": "f9a6c2a03fca45120325f3616d0eb6563a7a85229fd1bb2355cfaff6a2afa2a9",
-    "scripts/triage/exact_step_validate.py": "93837da9af9ebe69db0b76d2b46dc6b574af0be3d23bed1d16afd4fd34545bb9",
+    "scripts/triage/exact_step_emitter.py": "9f8ea8744f0825abc551380d9fe5ca440953bcdff46ca0078ff0fb512c0de00d",
+    "scripts/triage/exact_step_validate.py": "e28af9855d955585ee68ede3a2cf783e6e35c3ec6c459a9c58c19d5eebe1b724",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }
 EXPECTED_PARTS = 1381
