@@ -826,6 +826,7 @@ id,family,note,issue,date,collision
 956,dyn-956-letter-walls,docs/evidence/2027-01-01-dyn-956-letter-walls.md,798,2027-01-01,
 957,dyn-957-mesh-export-speed,docs/evidence/2027-01-01-dyn-957-mesh-export-speed.md,798,2027-01-01,
 958,dyn-958-n461-per-design-speed,docs/evidence/2027-01-01-dyn-958-n461-per-design-speed.md,872,2027-01-01,
+959,dyn-959-rule3-face-order,docs/evidence/2027-01-01-dyn-959-rule3-face-order.md,798,2027-01-01,
 961,dyn-961-edge-spline-close,docs/evidence/2027-01-01-dyn-961-edge-spline-close.md,798,2027-01-01,
 962,dyn-962-srf05-torus-whole,docs/evidence/2027-01-01-dyn-962-srf05-torus-whole.md,829,2027-01-01,
 963,dyn-963-cylinder-walls,docs/evidence/2027-01-01-dyn-963-cylinder-walls.md,806,2027-01-01,

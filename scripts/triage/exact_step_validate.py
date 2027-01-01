@@ -898,11 +898,18 @@ def _bvh_best_first_distance(
     lower bound, terminating as soon as the next lower bound reaches the
     current best distance or ``best <= stop_at``.  Pure Python so unit
     tests can verify pruning without OCCT.
+
+    Every lower bound up to ``stop_at`` sorts as ``stop_at``, so the items that
+    can end the search are tried cheapest first.  Pruning still uses the bound
+    itself, so a result above ``stop_at`` is the exact minimum.
     """
     root_lb = _point_to_aabb_lower_bound(point, root.box) - safety_mm
     if root_lb < 0.0:
         root_lb = 0.0
-    heap: list[tuple[float, int, int, Any]] = [(root_lb, 0, 0, root)]
+    # (key, is_item, cost, lower bound, payload); counters keep node ties ordered.
+    heap: list[tuple[float, int, int, float, Any]] = [
+        (max(root_lb, stop_at), 0, 0, root_lb, root)
+    ]
     counter = 1
     best = math.inf
     visited: set[int] = set()
@@ -910,9 +917,11 @@ def _bvh_best_first_distance(
     heappush = heapq.heappush
 
     while heap:
-        lb, is_item, _, payload = heappop(heap)
-        if lb >= best:
+        key, is_item, _, lb, payload = heappop(heap)
+        if key >= best:
             break
+        if lb >= best:
+            continue
         if is_item:
             if payload in visited:
                 continue
@@ -937,7 +946,7 @@ def _bvh_best_first_distance(
                         plb = 0.0
                 if plb < best:
                     cost = item_cost(idx) if item_cost is not None else 0
-                    heappush(heap, (plb, 1, cost, idx))
+                    heappush(heap, (max(plb, stop_at), 1, cost, plb, idx))
         else:
             left = node.left
             if left is not None:
@@ -945,7 +954,7 @@ def _bvh_best_first_distance(
                 if llb < 0.0:
                     llb = 0.0
                 if llb < best:
-                    heappush(heap, (llb, 0, counter, left))
+                    heappush(heap, (max(llb, stop_at), 0, counter, llb, left))
                     counter += 1
             right = node.right
             if right is not None:
@@ -953,7 +962,7 @@ def _bvh_best_first_distance(
                 if rlb < 0.0:
                     rlb = 0.0
                 if rlb < best:
-                    heappush(heap, (rlb, 0, counter, right))
+                    heappush(heap, (max(rlb, stop_at), 0, counter, rlb, right))
                     counter += 1
     return best
 
@@ -1480,12 +1489,14 @@ def _max_vertex_face_distance(
                 lower_bounds = [probe.lower_bound(coord) for probe in probes]
                 order = sorted(
                     range(len(probes)),
-                    key=lambda index: (lower_bounds[index], probes[index].cost),
+                    key=lambda index: (max(lower_bounds[index], worst), probes[index].cost),
                 )
                 best = math.inf
                 for index in order:
-                    if lower_bounds[index] >= best:
+                    if max(lower_bounds[index], worst) >= best:
                         break
+                    if lower_bounds[index] >= best:
+                        continue
                     value = probes[index].face_distance(vertex, coord, best)
                     if value < best:
                         best = value

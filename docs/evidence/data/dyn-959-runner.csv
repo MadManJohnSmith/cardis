@@ -1,0 +1,8 @@
+sha256_12,base_status,base_validate_ms,new_status,new_validate_ms
+802a6207a709,exact_ok,54487,exact_ok,20804
+86205bfb91f1,exact_ok,57031,exact_ok,20232
+ac9483aa1f30,validation_failed,61841,exact_ok,20585
+b00df314a597,exact_ok,29978,exact_ok,13710
+b1699b0938d0,exact_ok,115717,exact_ok,30326
+b5e5546d27e6,exact_ok,26395,exact_ok,10874
+ea0022868986,validation_failed,60152,validation_failed,6630
