@@ -522,6 +522,7 @@ table.ev tbody td.ev-empty-cell {
 
 /* --- grind --- */
 .chart-wrap { position: relative; margin-top: 14px; }
+.chart-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: manipulation; }
 .chart-grid-line { stroke: var(--card-edge); stroke-width: 1; }
 .chart-axis-line { stroke: var(--control-edge); stroke-width: 1.1; opacity: .55; }
@@ -552,7 +553,7 @@ table.ev tbody td.ev-empty-cell {
   font-family: var(--mono); font-size: 11.5px; line-height: 1.55; color: var(--ink);
   opacity: 0; visibility: hidden; transition: opacity .12s ease;
 }
-.chart-tooltip.is-visible { opacity: 1; visibility: visible; }
+.chart-tooltip.is-visible { opacity: 1; visibility: visible; pointer-events: auto; }
 .chart-tooltip-date { font-weight: 700; color: var(--ink); margin-bottom: 4px; }
 .chart-tooltip-row { display: flex; align-items: center; gap: 7px; color: var(--ink-dim); white-space: nowrap; }
 .chart-tooltip-row strong { color: var(--ink); font-weight: 600; }
