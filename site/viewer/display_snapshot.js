@@ -32,12 +32,23 @@ export const SNAPSHOT_PRESETS = Object.freeze({
   custom: null,
 });
 
+export const RENDER_MODES = Object.freeze({
+  shaded: "shaded",
+  hlr: "hlr",
+});
+
+export const HLR_DARK_BG_EDGE_FALLBACK = "#e2e6ee";
+
 export const DEFAULT_DISPLAY_SETTINGS = Object.freeze({
   backgroundPreset: "theme",
   customBackground: "#111214",
   lightingPreset: "default",
   edgeColor: "#1c1d20",
   creaseAngleDeg: 28,
+  showGrid: false,
+  xrayEnabled: false,
+  xrayOpacity: 30,
+  renderMode: "shaded",
 });
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -116,6 +127,72 @@ export function clampCreaseAngle(value, fallback = DEFAULT_DISPLAY_SETTINGS.crea
 }
 
 /**
+ * Clamps an X-ray opacity percentage to the integer range [10, 90].
+ *
+ * @param {unknown} value
+ * @param {number} [fallback=30]
+ * @returns {number}
+ */
+export function clampXrayOpacity(value, fallback = DEFAULT_DISPLAY_SETTINGS.xrayOpacity) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(10, Math.min(90, Math.round(n)));
+}
+
+/**
+ * Computes crease-edge line opacity so outlines stay legible in X-ray mode.
+ *
+ * @param {boolean} xrayEnabled
+ * @param {number} opacity01 - Surface opacity in [0.1, 1.0]
+ * @returns {number}
+ */
+export function computeXrayEdgeOpacity(xrayEnabled, opacity01) {
+  if (!xrayEnabled || !Number.isFinite(opacity01) || opacity01 >= 1) {
+    return 0.85;
+  }
+  const clamped = Math.max(0.1, Math.min(0.9, opacity01));
+  return Math.round((0.25 + clamped * 0.6) * 100) / 100;
+}
+
+/**
+ * Returns true when a 6-digit hex color has low relative luminance (dark background).
+ *
+ * @param {unknown} hex
+ * @returns {boolean}
+ */
+export function isDarkHexColor(hex) {
+  const clean = sanitizeHexColor(hex, "");
+  if (!clean) return false;
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance < 100;
+}
+
+/**
+ * Resolves the effective crease-edge color. When Hidden Line Removed mode is
+ * active on a dark background with the unmodified default dark edge color,
+ * returns a light contrast fallback so technical lines stay legible.
+ *
+ * @param {unknown} edgeColor
+ * @param {unknown} backgroundHex
+ * @param {string} [renderMode="shaded"]
+ * @returns {string}
+ */
+export function resolveEffectiveEdgeColor(edgeColor, backgroundHex, renderMode = "shaded") {
+  const sanitizedEdge = sanitizeHexColor(edgeColor, DEFAULT_DISPLAY_SETTINGS.edgeColor);
+  if (
+    renderMode === RENDER_MODES.hlr &&
+    sanitizedEdge === DEFAULT_DISPLAY_SETTINGS.edgeColor &&
+    isDarkHexColor(backgroundHex)
+  ) {
+    return HLR_DARK_BG_EDGE_FALLBACK;
+  }
+  return sanitizedEdge;
+}
+
+/**
  * Validates and fills missing fields in a persisted display settings object.
  *
  * @param {unknown} raw
@@ -125,6 +202,10 @@ export function clampCreaseAngle(value, fallback = DEFAULT_DISPLAY_SETTINGS.crea
  *   lightingPreset: string,
  *   edgeColor: string,
  *   creaseAngleDeg: number,
+ *   showGrid: boolean,
+ *   xrayEnabled: boolean,
+ *   xrayOpacity: number,
+ *   renderMode: string,
  * }}
  */
 export function normalizeDisplaySettings(raw) {
@@ -135,13 +216,36 @@ export function normalizeDisplaySettings(raw) {
   const lightingPreset = Object.prototype.hasOwnProperty.call(LIGHTING_PRESETS, src.lightingPreset)
     ? src.lightingPreset
     : DEFAULT_DISPLAY_SETTINGS.lightingPreset;
+  const renderMode = Object.prototype.hasOwnProperty.call(RENDER_MODES, src.renderMode)
+    ? src.renderMode
+    : DEFAULT_DISPLAY_SETTINGS.renderMode;
   return {
     backgroundPreset,
     customBackground: sanitizeHexColor(src.customBackground, DEFAULT_DISPLAY_SETTINGS.customBackground),
     lightingPreset,
     edgeColor: sanitizeHexColor(src.edgeColor, DEFAULT_DISPLAY_SETTINGS.edgeColor),
     creaseAngleDeg: clampCreaseAngle(src.creaseAngleDeg, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg),
+    showGrid: typeof src.showGrid === "boolean" ? src.showGrid : DEFAULT_DISPLAY_SETTINGS.showGrid,
+    xrayEnabled: Boolean(src.xrayEnabled),
+    xrayOpacity: clampXrayOpacity(src.xrayOpacity, DEFAULT_DISPLAY_SETTINGS.xrayOpacity),
+    renderMode,
   };
+}
+
+/**
+ * True when every setting the Display popover edits is at its default. The
+ * grid is a toolbar toggle, and the remembered X-ray opacity is invisible
+ * while X-ray is off, so neither counts.
+ *
+ * @param {unknown} settings
+ * @returns {boolean}
+ */
+export function isDefaultDisplaySettings(settings) {
+  const norm = normalizeDisplaySettings(settings);
+  return (
+    ["backgroundPreset", "customBackground", "lightingPreset", "edgeColor", "creaseAngleDeg", "xrayEnabled", "renderMode"]
+      .every((key) => norm[key] === DEFAULT_DISPLAY_SETTINGS[key])
+  );
 }
 
 /**
