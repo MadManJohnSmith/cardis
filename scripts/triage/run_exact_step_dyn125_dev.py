@@ -46,13 +46,17 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # cone/B-spline lower bounds, regex Rule 1 parsing, and distinct worker_timeout/
 # worker_crash reporting (ADR-0006 tolerances and Rules 1-3 unchanged);
 # exact_step_corpus_run.py adds --validator-timeout-s and timeout/crash cause split.
+# Re-pinned for owner decision D2 (2026-12-26): Rule 3 compares the STEP volume
+# with the closed shells of the mesh only; loose open sheets are counted in the
+# row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
+# and the emitter are unchanged.
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
+    "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
     # Re-pinned per #837: PR #1379 splits empty-mesh-no-surface / open-sheet-not-solid
     # refusals, records closure_diagnostics, and enables midpoint seam bridging in retry.
     "scripts/triage/exact_step_emitter.py": "685d6ac065800af0991482f27da44516c6f6f1227985e87533a0839f5bb16d59",
-    "scripts/triage/exact_step_validate.py": "cc939977bc5d81a1b125229bd2579d8d26ff8533d0f90f9fcc4b22a8ba5da1bf",
-    "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
+    "scripts/triage/exact_step_validate.py": "93837da9af9ebe69db0b76d2b46dc6b574af0be3d23bed1d16afd4fd34545bb9",
+    "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }
 EXPECTED_PARTS = 1381
 EXPECTED_EMITTER = "exact_step_emitter:emit_exact_step"

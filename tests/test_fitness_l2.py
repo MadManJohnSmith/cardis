@@ -317,20 +317,20 @@ def pass_summary(**overrides) -> dict:
     return summary
 
 
-def all_pass(_path, _out_path) -> dict:
-    """An export seam fake where every part passes the whole gate."""
-    return pass_summary()
+def all_pass(_path, _data, *, with_faces=False) -> tuple:
+    """A decode seam fake where every part passes the whole gate."""
+    return pass_summary(), None, None, None
 
 
 def export_map(outcomes: dict[str, object], default) -> Callable:
-    """An export seam fake keyed by the fixture file's stem: a summary dict
+    """A decode seam fake keyed by the fixture file's stem: a summary dict
     means success, an ExportError is raised as the real seam would."""
 
-    def fake(path, _out_path):
+    def fake(path, _data, *, with_faces=False):
         outcome = outcomes.get(Path(path).stem, default)
         if isinstance(outcome, Exception):
             raise outcome
-        return outcome
+        return outcome, None, None, None
 
     return fake
 
@@ -351,7 +351,7 @@ def run_mini_corpus_with_all_pass(tmp_path, build_catpart, capsys, monkeypatch) 
     from test_fitness_runner import write_mini_corpus
 
     write_mini_corpus(tmp_path, build_catpart)
-    monkeypatch.setattr("catpart.fitness.runner.build_export", all_pass)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", all_pass)
     code, out, err = run_fitness_cli(tmp_path, capsys)
     assert code == 0, err
     return json.loads(out)
@@ -381,7 +381,7 @@ def test_l2_population_is_parts_with_products_excluded(
             manifest_row("ho-a", "held-out", files["ho-a"][1]),
         ],
     )
-    monkeypatch.setattr("catpart.fitness.runner.build_export", all_pass)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", all_pass)
 
     code, out, err = run_fitness_cli(tmp_path, capsys)
     assert code == 0, err
@@ -453,7 +453,7 @@ def test_l2_component_signals_are_reported_not_collapsed(
     write_fixture_files(tmp_path, files)
     write_manifest(tmp_path, [manifest_row(n, s, d) for n, (s, d) in files.items()])
     monkeypatch.setattr(
-        "catpart.fitness.runner.build_export",
+        "catpart.fitness.runner._decode_part_buffer",
         export_map(
             {
                 "dev-a": pass_summary(
@@ -513,7 +513,7 @@ def test_l2_held_out_fall_rejects_the_run(
     # Second run, same files: one held-out part's export now fails, so the
     # L2 held-out rate falls (2/2 -> 1/2) while L1 and L2-Dev stay flat.
     monkeypatch.setattr(
-        "catpart.fitness.runner.build_export",
+        "catpart.fitness.runner._decode_part_buffer",
         export_map(
             {"ho-a": ExportError("undecoded-variant", "composite index space present")},
             pass_summary(),
@@ -542,7 +542,7 @@ def test_l2_rise_with_flat_l1_is_accepted(
 
     write_mini_corpus(tmp_path, build_catpart)
     monkeypatch.setattr(
-        "catpart.fitness.runner.build_export",
+        "catpart.fitness.runner._decode_part_buffer",
         export_map({"dev-a": ExportError("undecoded-variant", "boom")}, pass_summary()),
     )
     _, out1, _ = run_fitness_cli(tmp_path, capsys)
@@ -557,7 +557,7 @@ def test_l2_rise_with_flat_l1_is_accepted(
     # Run 3: the part exports; the L2 dev rate rises (2/3 -> 3/3) against
     # the last ACCEPTED baseline (run 1) while L1 stays flat — accepted as
     # the L2-only improvement, with the reason recorded.
-    monkeypatch.setattr("catpart.fitness.runner.build_export", all_pass)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", all_pass)
     _, out3, _ = run_fitness_cli(tmp_path, capsys)
     third = json.loads(out3)
     assert third["accepted"] is True
@@ -577,7 +577,7 @@ def test_l2_failure_classification_flows_into_the_run_report(
 ) -> None:
     run_mini_corpus_with_all_pass(tmp_path, build_catpart, capsys, monkeypatch)
     monkeypatch.setattr(
-        "catpart.fitness.runner.build_export",
+        "catpart.fitness.runner._decode_part_buffer",
         export_map(
             {
                 "dev-a": ExportError(
@@ -615,10 +615,10 @@ def test_export_crash_outside_the_exporterror_contract_is_classified(
 ) -> None:
     run_mini_corpus_with_all_pass(tmp_path, build_catpart, capsys, monkeypatch)
 
-    def boom(_path, _out_path):
+    def boom(_path, _data, *, with_faces=False):
         raise RuntimeError("exploded")
 
-    monkeypatch.setattr("catpart.fitness.runner.build_export", boom)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", boom)
     code, out, err = run_fitness_cli(tmp_path, capsys)
     # One broken export never aborts the run: classified and recorded.
     assert code == 0, err
@@ -658,7 +658,8 @@ def test_l2_sanity_gate_failures(
 ) -> None:
     run_mini_corpus_with_all_pass(tmp_path, build_catpart, capsys, monkeypatch)
     monkeypatch.setattr(
-        "catpart.fitness.runner.build_export", lambda _p, _o: pass_summary(**overrides)
+        "catpart.fitness.runner._decode_part_buffer",
+        lambda _p, _d, *, with_faces=False: (pass_summary(**overrides), None, None, None),
     )
     code, out, _err = run_fitness_cli(tmp_path, capsys)
     assert code == 0
@@ -678,9 +679,14 @@ def test_nonfinite_bounding_box_is_not_published(
     # implausible bbox is recorded as null while the check is named.
     run_mini_corpus_with_all_pass(tmp_path, build_catpart, capsys, monkeypatch)
     monkeypatch.setattr(
-        "catpart.fitness.runner.build_export",
-        lambda _p, _o: pass_summary(
-            bounding_box={"min": [float("nan"), 0.0, 0.0], "max": [1.0, 1.0, 1.0]}
+        "catpart.fitness.runner._decode_part_buffer",
+        lambda _p, _d, *, with_faces=False: (
+            pass_summary(
+                bounding_box={"min": [float("nan"), 0.0, 0.0], "max": [1.0, 1.0, 1.0]}
+            ),
+            None,
+            None,
+            None,
         ),
     )
     code, out, _err = run_fitness_cli(tmp_path, capsys)
@@ -698,7 +704,7 @@ def test_unavailable_part_counts_against_the_l2_rate(
 ) -> None:
     run_mini_corpus_with_all_pass(tmp_path, build_catpart, capsys, monkeypatch)
     (tmp_path / "corpus" / "fixture" / "parts" / "dev-a.CATPart").unlink()
-    monkeypatch.setattr("catpart.fitness.runner.build_export", all_pass)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", all_pass)
 
     code, out, _err = run_fitness_cli(tmp_path, capsys)
     assert code == 0
@@ -762,7 +768,7 @@ def test_baseline_without_l2_scalar_is_accepted_as_the_new_baseline(
     from test_fitness_runner import write_mini_corpus
 
     manifest_path, _files = write_mini_corpus(tmp_path, build_catpart)
-    monkeypatch.setattr("catpart.fitness.runner.build_export", all_pass)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", all_pass)
     pre_g5 = {
         **VALID_ROW,
         "run_id": "20261107T120000Z-abc123",
@@ -803,7 +809,7 @@ def test_baseline_transition_rejects_an_l1_regression(
     from test_fitness_runner import write_mini_corpus
 
     manifest_path, _files = write_mini_corpus(tmp_path, build_catpart)
-    monkeypatch.setattr("catpart.fitness.runner.build_export", all_pass)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", all_pass)
     pre_g5 = {
         **VALID_ROW,
         "run_id": "20261107T120000Z-abc123",
