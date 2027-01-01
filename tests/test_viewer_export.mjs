@@ -34,7 +34,7 @@ import {
   serializeGltfJson,
   exportSceneToBytes,
 } from "../site/viewer/export.js";
-import { formatScopeSummary } from "../site/viewer/export_dialog.js";
+import { createExportDialog, formatScopeSummary } from "../site/viewer/export_dialog.js";
 
 function makeTriangleGeometry(offsetX = 0, triColors = null) {
   const vertices = new Float32Array([
@@ -370,6 +370,130 @@ function decodeDataUri(uri) {
   validateGltf2(parsedJson, decodedBin);
   assert.equal(parsedJson.nodes.length, 2);
   assert.equal(parsedJson.meshes.length, 1, "Both visible Bolt_M8 instances share 1 mesh");
+}
+
+// --- Test 4: createExportDialog routes status updates through announceStatus ---
+{
+  function makeMockButton() {
+    const listeners = {};
+    return {
+      disabled: false,
+      hidden: false,
+      offsetParent: {},
+      addEventListener(type, fn) {
+        if (!listeners[type]) listeners[type] = [];
+        listeners[type].push(fn);
+      },
+      async click() {
+        for (const fn of listeners.click || []) await fn();
+      },
+      focus() {},
+    };
+  }
+
+  function makeMockModal() {
+    const statusEl = { textContent: "", hidden: true };
+    const errorEl = { textContent: "", hidden: true };
+    const summaryEl = { textContent: "" };
+    const closeBtn = makeMockButton();
+    const cancelBtn = makeMockButton();
+    const confirmBtn = makeMockButton();
+    const glbRadio = { value: "glb", checked: true, disabled: false, addEventListener() {}, focus() {} };
+    const entireRadio = { value: "entire", checked: true, disabled: false, addEventListener() {} };
+    const bySelector = {
+      ".export-dialog-card": { querySelectorAll: () => [], contains: () => true },
+      "#export-close": closeBtn,
+      "#export-cancel": cancelBtn,
+      "#export-confirm": confirmBtn,
+      "#export-summary": summaryEl,
+      "#export-error": errorEl,
+      "#export-status": statusEl,
+    };
+    const modal = {
+      hidden: true,
+      attrs: new Map(),
+      setAttribute(k, v) { this.attrs.set(k, String(v)); },
+      getAttribute(k) { return this.attrs.get(k) ?? null; },
+      removeAttribute(k) { this.attrs.delete(k); },
+      querySelector: (sel) => bySelector[sel] || null,
+      querySelectorAll: (sel) => {
+        if (sel.includes("export-format")) return [glbRadio];
+        if (sel.includes("export-scope")) return [entireRadio];
+        return [];
+      },
+      addEventListener() {},
+    };
+    return { modal, statusEl, errorEl, confirmBtn };
+  }
+
+  const geom = makeTriangleGeometry(0, null);
+  const meshGroup = new THREE.Group();
+  meshGroup.add(new THREE.Mesh(geom, new THREE.MeshStandardMaterial()));
+  const sampleScene = collectExportScene({
+    mode: "part",
+    modelName: "Bracket.CATPart",
+    meshObject: meshGroup,
+    scope: "entire",
+  });
+
+  // 4a: Works in Node without global window.CARDIS and calls custom announceStatus
+  const { modal, statusEl, confirmBtn } = makeMockModal();
+  const announced = [];
+  const downloads = [];
+  const dialog = createExportDialog({
+    modal,
+    triggerBtn: { focus() {} },
+    collectScene: () => sampleScene,
+    triggerDownload: (blob, filename) => downloads.push({ size: blob.size, filename }),
+    announceStatus: (msg) => announced.push(msg),
+  });
+
+  dialog.open();
+  assert.deepEqual(announced, [], "opening dialog clears status without announcing empty string");
+  assert.equal(statusEl.hidden, true);
+
+  await confirmBtn.click();
+  assert.deepEqual(announced, ["Exporting…"]);
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].filename, "Bracket.glb");
+  assert.equal(dialog.isOpen(), false);
+  assert.equal(statusEl.hidden, true);
+
+  // 4b: Default announcer is a safe no-op without window.CARDIS
+  const noWin = makeMockModal();
+  const dialogNoWin = createExportDialog({
+    modal: noWin.modal,
+    triggerBtn: null,
+    collectScene: () => sampleScene,
+    triggerDownload: () => {},
+  });
+  dialogNoWin.open();
+  await noWin.confirmBtn.click();
+  assert.equal(dialogNoWin.isOpen(), false);
+
+  // 4c: Default announcer forwards to window.CARDIS.announceStatus when present
+  const withWin = makeMockModal();
+  const winAnnounced = [];
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    CARDIS: {
+      announceStatus: (msg) => winAnnounced.push(msg),
+    },
+  };
+  try {
+    const dialogWithWin = createExportDialog({
+      modal: withWin.modal,
+      triggerBtn: null,
+      collectScene: () => sampleScene,
+      triggerDownload: () => {},
+    });
+    dialogWithWin.open();
+    await withWin.confirmBtn.click();
+    assert.deepEqual(winAnnounced, ["Exporting…"]);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 }
 
 console.log("ALL VIEWER EXPORT TESTS PASSED");
