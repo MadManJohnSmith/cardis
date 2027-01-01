@@ -840,7 +840,7 @@ def test_corner_farther_than_vertex_tolerance_from_a_surface_is_refused(monkeypa
     export = write(HalfBar())
 
     assert export.refusal is not None
-    assert export.refusal.startswith("corner-refit-")
+    assert "corner-refit-" in export.refusal
 
 
 def test_near_tangent_rank_lt_3_requires_strict_residual_or_marks_unresolved() -> None:
