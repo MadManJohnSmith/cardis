@@ -20,6 +20,13 @@ Entry point for agents: `docs/agents/START.md`.
   - Strict geometry parity: `GEOMETRY_PARITY_REQUIRE=1 python -m pytest -v tests/test_geometry_parity.py`
   - Strict Rust byte-map parity: `BYTE_MAP_PARITY_REQUIRE=1 python -m pytest -v tests/test_byte_map_rust_parity.py`
 
+## Python 3.11 compatibility
+
+- CI runs `pytest` on both boundary versions (`3.11` and `3.14`) while keeping `lint`, `evidence`, and `binary-guard` on Python 3.14.
+- To verify Python 3.11 compatibility locally before pushing:
+  - With a local Python 3.11 interpreter: `python3.11 -m venv .venv311 && .venv311/bin/pip install -e '.[test]' && .venv311/bin/python -m pytest -q`
+  - Or with `uv`: `uv venv --python 3.11 .venv311 && uv pip install --python .venv311/bin/python -e '.[test]' && .venv311/bin/python -m pytest -q`
+
 ## Evidence recounts
 
 - **Do not write recount notes.** A recount of a committed evidence note moves no metric. Owner decision N-701 (#916), option (b): one nightly CI job that runs every corpus-free `--check` script in `scripts/triage/checks.toml` replaces recount tickets. That job is `.github/workflows/evidence-nightly.yml` (N-703, #918); it reports a failure as a comment on #915. `python scripts/triage/checks_registry.py run` runs the same checks by hand.
