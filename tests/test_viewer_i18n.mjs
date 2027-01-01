@@ -397,3 +397,37 @@ test("i18n.js translates mass-properties notices, inspector rows, and assembly r
     "Excluidas de volumen/masa: 2 sin resolver, 1 sin decodificar, 3 cáscara abierta, 4 sin datos de masa",
   );
 });
+
+test("i18n.js translates Saved views metadata, tooltips, and status messages", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+
+  const meta1 = createElement("span", {}, ["Perspective"]);
+  const meta2 = createElement("span", {}, ["Ortho · X cut · Exploded 1.4x · 3 hidden"]);
+  const renameBtn = createElement("button", {
+    title: "Rename view",
+    "aria-label": "Rename Bow section cut",
+  });
+  const deleteBtn = createElement("button", {
+    title: "Delete view",
+    "aria-label": "Delete Bow section cut",
+  });
+  const statusEl = createElement("p", {}, ['Restored view "Bow section cut" (2 unknown parts ignored).']);
+  const errEl = createElement("p", {}, ["Invalid JSON syntax."]);
+
+  for (const el of [meta1, meta2, renameBtn, deleteBtn, statusEl, errEl]) {
+    root.appendChild(el);
+  }
+  runI18n();
+
+  assert.equal(meta1.firstChild.nodeValue, "Perspectiva");
+  assert.equal(meta2.firstChild.nodeValue, "Orto · corte X · Explosionada 1.4x · 3 ocultas");
+  assert.equal(renameBtn.getAttribute("title"), "Renombrar vista");
+  assert.equal(renameBtn.getAttribute("aria-label"), "Renombrar Bow section cut");
+  assert.equal(deleteBtn.getAttribute("title"), "Eliminar vista");
+  assert.equal(deleteBtn.getAttribute("aria-label"), "Eliminar Bow section cut");
+  assert.equal(
+    statusEl.firstChild.nodeValue,
+    'Vista "Bow section cut" restaurada (se ignoraron 2 piezas desconocidas).',
+  );
+  assert.equal(errEl.firstChild.nodeValue, "Sintaxis JSON no válida.");
+});

@@ -61,6 +61,8 @@ const KEY_TO_ACTION = {
   S: "section-toggle",
   m: "measure-toggle",
   M: "measure-toggle",
+  b: "saved-views-toggle",
+  B: "saved-views-toggle",
   "?": "keys-help",
 };
 
@@ -90,6 +92,7 @@ const CODE_TO_ACTION = {
   KeyA: "axes-toggle",
   KeyS: "section-toggle",
   KeyM: "measure-toggle",
+  KeyB: "saved-views-toggle",
   Slash: "keys-help",
 };
 

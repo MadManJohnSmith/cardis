@@ -63,6 +63,8 @@ import {
     ["A", "axes-toggle"],
     ["s", "section-toggle"],
     ["m", "measure-toggle"],
+    ["b", "saved-views-toggle"],
+    ["B", "saved-views-toggle"],
     ["?", "keys-help"],
   ];
 
@@ -106,6 +108,8 @@ import {
     [{ key: "A", altKey: true, shiftKey: true }, "axes-toggle"],
     [{ key: "S", altKey: true, shiftKey: true }, "section-toggle"],
     [{ key: "M", altKey: true, shiftKey: true }, "measure-toggle"],
+    [{ key: "B", altKey: true, shiftKey: true }, "saved-views-toggle"],
+    [{ key: "ı", code: "KeyB", altKey: true, shiftKey: true }, "saved-views-toggle"],
     [{ key: "?", altKey: true, shiftKey: true }, "keys-help"],
     [{ key: "/", code: "Slash", altKey: true, shiftKey: true }, "keys-help"],
   ];
