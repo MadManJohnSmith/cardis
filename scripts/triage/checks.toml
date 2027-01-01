@@ -1053,6 +1053,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn971_timeout_reasons.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn972_published_metrics.py"
 args = ["--check"]
 corpus_free = true
@@ -1103,6 +1110,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/build_dyn984_format_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn985_format_claims.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.5
@@ -4380,6 +4394,13 @@ script = "scripts/triage/scan_dyn984_format_claims.py"
 args = ["--check"]
 corpus_free = false
 seconds = 100.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = false
+seconds = 120.0
 status = "green"
 
 [[check]]

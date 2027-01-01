@@ -836,6 +836,7 @@ id,family,note,issue,date,collision
 967,dyn-967-n480-recheck,docs/evidence/2027-01-01-dyn-967-n480-recheck.md,881,2027-01-01,
 969,dyn-969-rust-export-memory,docs/evidence/2027-01-01-dyn-969-rust-export-memory.md,798,2027-01-01,
 970,dyn-970-cli-cost,docs/evidence/2027-01-01-dyn-970-cli-cost.md,798,2027-01-01,
+971,dyn-971-timeout-reasons,docs/evidence/2027-01-01-dyn-971-timeout-reasons.md,871,2027-01-01,
 972,dyn-972-published-metrics,docs/evidence/2027-01-01-dyn-972-published-metrics.md,,2027-01-01,
 973,dyn-973-srf05-l3-claims,docs/evidence/2027-01-01-dyn-973-srf05-l3-claims.md,829,2027-01-01,
 974,dyn-974-l2-quality-reasons,docs/evidence/2027-01-01-dyn-974-l2-quality-reasons.md,798,2027-01-01,
@@ -846,3 +847,4 @@ id,family,note,issue,date,collision
 982,dyn-982-long-edge-load,docs/evidence/2027-01-01-dyn-982-long-edge-load.md,798,2027-01-01,
 983,dyn-983-l2-no-face-rescan,docs/evidence/2027-01-01-dyn-983-l2-no-face-rescan.md,798,2027-01-01,
 984,dyn-984-format-claims,docs/evidence/2027-01-01-dyn-984-format-claims.md,798,2027-01-01,
+985,dyn-985-claims-left-unmeasured,docs/evidence/2027-01-01-dyn-985-claims-left-unmeasured.md,798,2027-01-01,
