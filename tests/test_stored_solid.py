@@ -623,23 +623,23 @@ def test_project_corner_enforces_adr0007_shift_and_residual_gates() -> None:
     p_z = ss._face_surface(ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 1, 0))), True)
 
     # Inside 2e-3 mm shift budget -> projected to exact origin.
-    projected = ss._project_corner((p_x, p_y, p_z), (0.001, 0.001, 0.001), 1)
+    projected = ss._project_corner((p_x, p_y, p_z), (0.001, 0.001, 0.001))
     assert projected == pytest.approx((0.0, 0.0, 0.0), abs=1e-12)
 
     # Exceeding fixed 2e-3 mm shift budget -> refused with corner-refit-shift-exceeded.
     with pytest.raises(ss.Unread, match="corner-refit-shift-exceeded"):
-        ss._project_corner((p_x, p_y, p_z), (0.003, 0.0, 0.0), 1)
+        ss._project_corner((p_x, p_y, p_z), (0.003, 0.0, 0.0))
 
     # 1e-4 mm face mismatch 100 mm from the origin (within RULE_3_MM) -> accepted, not refused.
     p_x_100 = ss._face_surface(ss._plane(plane((100, 0, 0), (0, 1, 0), (0, 0, 1))), True)
     p_z_mismatch = ss._face_surface(ss._plane(plane((100, 0, 1e-4), (1, 0, 0), (0, 1, 0))), True)
-    reconciled = ss._project_corner((p_x_100, p_y, p_z, p_z_mismatch), (100.0, 0.0, 0.0), 1)
+    reconciled = ss._project_corner((p_x_100, p_y, p_z, p_z_mismatch), (100.0, 0.0, 0.0))
     assert reconciled == pytest.approx((100.0, 0.0, 0.0), abs=1e-4)
 
     # Inconsistent parallel planes 0.003 mm apart (min residual 1.5e-3 > RULE_3_MM) -> refused.
     p_z_hi = ss._face_surface(ss._plane(plane((0, 0, 0.003), (1, 0, 0), (0, 1, 0))), True)
     with pytest.raises(ss.Unread, match="corner-refit-residual-exceeded"):
-        ss._project_corner((p_x, p_y, p_z, p_z_hi), (0.0, 0.0, 0.0015), 1)
+        ss._project_corner((p_x, p_y, p_z, p_z_hi), (0.0, 0.0, 0.0015))
 
 
 def test_degenerate_fillet_edge_corners_tangent_and_singular() -> None:
@@ -655,23 +655,23 @@ def test_degenerate_fillet_edge_corners_tangent_and_singular() -> None:
 
     # Seed slightly off the tangency line (within 2e-3 mm): _solve_tangent_corner snaps it
     # to the exact tangency point (0, 0, 0) without sliding.
-    snapped = ss._project_corner(surfaces, (0.0005, 0.0002, 0.0003), 7)
+    snapped = ss._project_corner(surfaces, (0.0005, 0.0002, 0.0003))
     assert snapped == pytest.approx((0.0, 0.0, 0.0), abs=1e-9)
 
     # Degenerate corner on the cylinder axis -> fails closed with a corner-refit-* refusal.
     with pytest.raises(ss.Unread, match="corner-refit-"):
-        ss._project_corner((ss._face_surface(cyl, True), ss._face_surface(cap, True)), (0.0, 2.0, 0.0), 8)
+        ss._project_corner((ss._face_surface(cyl, True), ss._face_surface(cap, True)), (0.0, 2.0, 0.0))
 
     # Zero-radius fillet tip: exact tip is accepted, while a >2e-3 mm drifted seed fails closed.
     from tests.test_framed_solid import fillet as make_fillet
 
     tapered = ss._swept(ss.FILLET, make_fillet((0.0, 4.0), 1.6))
     tapered_surfaces = (ss._face_surface(tapered, True), ss._face_surface(flat, True))
-    assert ss._project_corner(tapered_surfaces, (0.0, 0.0, 0.0), 9) == pytest.approx(
+    assert ss._project_corner(tapered_surfaces, (0.0, 0.0, 0.0)) == pytest.approx(
         (0.0, 0.0, 0.0), abs=1e-9
     )
     with pytest.raises(ss.Unread, match="corner-refit-"):
-        ss._project_corner(tapered_surfaces, (0.0, -0.005, 0.0), 9)
+        ss._project_corner(tapered_surfaces, (0.0, -0.005, 0.0))
 
 
 def test_tightened_vertex_and_corner_tolerances_reject_drift() -> None:
@@ -750,11 +750,11 @@ def test_stored_solid_recovers_pcurve_outlier_corner_mesh_gap_and_cone_apex() ->
     assert cone is not None
     cap = ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 1, 0)))
     cone_surfaces = (ss._face_surface(cone, True), ss._face_surface(cap, True))
-    assert ss._project_corner(cone_surfaces, (0.0, 0.0, 0.0), 10) == pytest.approx(
+    assert ss._project_corner(cone_surfaces, (0.0, 0.0, 0.0)) == pytest.approx(
         (0.0, 0.0, 0.0), abs=1e-12
     )
     with pytest.raises(ss.Unread, match="corner-refit-"):
-        ss._project_corner(cone_surfaces, (0.0, 0.0, -0.005), 10)
+        ss._project_corner(cone_surfaces, (0.0, 0.0, -0.005))
 
 
 def test_edge_curve_writers_match_projected_endpoints_within_curve_tol() -> None:
@@ -872,10 +872,10 @@ def test_near_tangent_rank_lt_3_requires_strict_residual_or_marks_unresolved() -
     surfaces = (cyl, pl_y, pl_z)
 
     # Exact tangent corner and sub-2e-3 mm drift resolve cleanly to (0, 0, 0).
-    assert ss._project_corner(surfaces, (0.0, 0.0, 0.0), 1) == pytest.approx(
+    assert ss._project_corner(surfaces, (0.0, 0.0, 0.0)) == pytest.approx(
         (0.0, 0.0, 0.0), abs=1e-12
     )
-    assert ss._project_corner(surfaces, (0.001, 0.0, 0.0), 1) == pytest.approx(
+    assert ss._project_corner(surfaces, (0.001, 0.0, 0.0)) == pytest.approx(
         (0.0, 0.0, 0.0), abs=1e-12
     )
 
@@ -883,7 +883,7 @@ def test_near_tangent_rank_lt_3_requires_strict_residual_or_marks_unresolved() -
     # by _project_corner rather than accepted under the RULE_3_MM residual floor.
     for drift in (0.005, 0.010, 0.030, 0.060):
         with pytest.raises(ss.Unread, match="corner-refit-"):
-            ss._project_corner(surfaces, (drift, 0.0, 0.0), 1)
+            ss._project_corner(surfaces, (drift, 0.0, 0.0))
 
 
 def test_stored_solid_recovers_spindle_torus_catia_vertex_tol_and_nurbs_search_slack() -> None:
@@ -906,10 +906,10 @@ def test_stored_solid_recovers_spindle_torus_catia_vertex_tol_and_nurbs_search_s
     plane_z = ss._face_surface(ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 1, 0))), True)
     plane_y = ss._face_surface(ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 0, 1))), True)
     # Point (4.5, 0, 0) lies on spindle_torus (major+minor=4.5), plane_z (z=0), and plane_y (y=0).
-    snapped = ss._project_corner((spindle_torus, plane_z, plane_y), (4.5, 0.0008, -0.0006), 11)
+    snapped = ss._project_corner((spindle_torus, plane_z, plane_y), (4.5, 0.0008, -0.0006))
     assert snapped == pytest.approx((4.5, 0.0, 0.0), abs=1e-9)
     with pytest.raises(ss.Unread, match="corner-refit-"):
-        ss._project_corner((spindle_torus, plane_z, plane_y), (4.505, 0.0, 0.0), 11)
+        ss._project_corner((spindle_torus, plane_z, plane_y), (4.505, 0.0, 0.0))
 
     # 2. CATIA V4/V5 vertex with 0.003 mm inter-edge spread (> 2e-3 mm shift, <= 5e-2 mm
     # VERTEX_TOL_MM) keeps ``seed`` in place_vertices rather than failing with unfitted-faces.

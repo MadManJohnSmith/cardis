@@ -1314,7 +1314,7 @@ def _is_spindle_torus(surface: FaceSurface) -> bool:
 
 
 def _project_corner(
-    surfaces: Sequence[FaceSurface], seed: Point3, vertex: int
+    surfaces: Sequence[FaceSurface], seed: Point3
 ) -> Point3:
     """Project ``seed`` onto the exact intersection of ``surfaces`` under ADR-0007.
 
@@ -1331,7 +1331,7 @@ def _project_corner(
     """
     if not surfaces:
         return seed
-    shift_limit = exact_solid._corner_shift_limit(seed)
+    shift_limit = exact_solid._corner_shift_limit()
     strict_residual_limit = exact_solid._corner_residual_limit(surfaces, seed)
     residual_limit = max(strict_residual_limit, RULE_3_MM)
     spindle_tori = tuple(s for s in surfaces if _is_spindle_torus(s))
@@ -1341,10 +1341,9 @@ def _project_corner(
     solved: exact_solid._CornerSolve | None = None
     if solvable:
         solved = exact_solid._solve_tangent_corner(
-            exact_solid._solve_corner(solvable, seed, vertex),
+            exact_solid._solve_corner(solvable, seed),
             solvable,
             seed,
-            vertex,
             shift_limit,
             residual_limit,
         )
@@ -1479,7 +1478,7 @@ class _Writer:
                 group_edges = [ends[i][0] for i in group]
                 surfaces = self._group_surfaces(group_edges, edge_surfaces, seed)
                 try:
-                    projected = _project_corner(surfaces, seed, vertex)
+                    projected = _project_corner(surfaces, seed)
                 except Unread:
                     projected = None
                     if len(points) > 1 and surfaces:
@@ -1487,7 +1486,7 @@ class _Writer:
                             points, key=lambda p: max(_surface_gap(s, p) for s in surfaces)
                         )
                         try:
-                            projected = _project_corner(surfaces, best_end, vertex)
+                            projected = _project_corner(surfaces, best_end)
                         except Unread:
                             projected = None
                     if projected is None:
