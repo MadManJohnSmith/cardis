@@ -211,15 +211,15 @@ def test_runner_reports_the_field_through_the_real_export_seam(
 
 
 def fake_seam(scale: float | None):
-    """An all-pass export seam that writes a one-triangle PLY of area
-    ``scale``**2 / 2 inside a fixed 0..10 envelope (``None``: no PLY)."""
+    """An all-pass decode seam returning a one-triangle mesh of area
+    ``scale``**2 / 2 inside a fixed 0..10 envelope (``None``: no mesh)."""
     from test_fitness_l2 import pass_summary
 
-    def fake(_path, out_path):
+    def fake(_path, _data, *, with_faces=False):
         if scale is not None:
             pool = [(0.0, 0.0, 0.0), (scale, 0.0, 0.0), (0.0, scale, 0.0), (10.0, 10.0, 10.0)]
-            write_ply(Path(out_path), pool, [(0, 1, 2)])
-        return pass_summary()
+            return pass_summary(), pool, [(0, 1, 2)], None
+        return pass_summary(), None, None, None
 
     return fake
 
@@ -231,9 +231,9 @@ def test_coverage_never_gates(tmp_path: Path, build_catpart, monkeypatch, second
     # control, so no gate can be reading the field.
     def two_runs(root: Path, second_scale: float | None) -> tuple[dict, dict]:
         write_mini_corpus(root, build_catpart)
-        monkeypatch.setattr("catpart.fitness.runner.build_export", fake_seam(4.0))
+        monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", fake_seam(4.0))
         run(root)
-        monkeypatch.setattr("catpart.fitness.runner.build_export", fake_seam(second_scale))
+        monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", fake_seam(second_scale))
         return run(root)
 
     row, report = two_runs(tmp_path / "variant", second)
@@ -254,11 +254,11 @@ def test_coverage_never_gates(tmp_path: Path, build_catpart, monkeypatch, second
 def test_failed_export_has_a_null_field(tmp_path: Path, build_catpart, monkeypatch) -> None:
     from catpart.geometry.errors import ExportError
 
-    def failing(_path, _out_path):
+    def failing(_path, _data, *, with_faces=False):
         raise ExportError("missing-geometry-store", "no store")
 
     write_mini_corpus(tmp_path, build_catpart)
-    monkeypatch.setattr("catpart.fitness.runner.build_export", failing)
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", failing)
     _row, report = run(tmp_path)
     parts = [record for record in report["files"] if record["l2"] is not None]
     assert parts and all(record["l2"]["coverage"] is None for record in parts)
@@ -267,7 +267,7 @@ def test_failed_export_has_a_null_field(tmp_path: Path, build_catpart, monkeypat
 
 def test_report_head_mentions_no_coverage_outside_l2(tmp_path: Path, build_catpart, monkeypatch) -> None:
     write_mini_corpus(tmp_path, build_catpart)
-    monkeypatch.setattr("catpart.fitness.runner.build_export", fake_seam(4.0))
+    monkeypatch.setattr("catpart.fitness.runner._decode_part_buffer", fake_seam(4.0))
     row, report = run(tmp_path)
     head = {key: value for key, value in report.items() if key not in ("splits", "files")}
     assert "coverage" not in json.dumps(head)

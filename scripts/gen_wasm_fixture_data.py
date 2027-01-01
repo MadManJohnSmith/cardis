@@ -25,8 +25,14 @@ Stdlib-only (the ``publish_fitness.py`` convention for local tools).
 from __future__ import annotations
 
 import argparse
-import importlib.util
+import sys
 from pathlib import Path
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from _viewer_harness import load_fixtures_gen  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = REPO_ROOT / "port" / "tests" / "fixtures" / "mod.rs"
@@ -119,17 +125,6 @@ HEADER = """\
 //! pin (this is generated data, not the §2.2 decode arithmetic the
 //! skip policy guards).
 """
-
-
-def load_fixtures_gen():
-    """Import ``tests/fixtures_gen.py`` by file path (standalone
-    module — the ``fidelity_run.py`` loader convention)."""
-    path = REPO_ROOT / "tests" / "fixtures_gen.py"
-    spec = importlib.util.spec_from_file_location("fidelity_fixtures_gen", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def const_block(name: str, variant: str | None, note: str, data: bytes) -> str:

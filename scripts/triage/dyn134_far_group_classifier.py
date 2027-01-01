@@ -831,7 +831,7 @@ def _bspline_ladder(
     folded = surface_fit._projection_fold_count(points, triangles, geometry[0])
     if folded and folded * 4 <= len(triangles):
         normals.extend(
-            surface_fit._unfolded_projection_normals(points, triangles, geometry[0])
+            surface_fit._unfolded_projection_normals(triangles, geometry[0])
         )
     best: dict[int, tuple[float, float]] = {}
     for normal in normals:
