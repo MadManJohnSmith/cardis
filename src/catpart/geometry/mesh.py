@@ -121,24 +121,107 @@ class EdgeGuard:
         guard.fold(triangles)
         return guard
 
+    def _rollback_sequence(
+        self,
+        tris: Sequence[tuple[int, int, int]],
+        tri_idx: int,
+        partial_edges: tuple[tuple[int, int], ...],
+    ) -> None:
+        uses = self.uses
+        for edge in partial_edges:
+            remaining = uses[edge] - 1
+            if remaining:
+                uses[edge] = remaining
+            else:
+                del uses[edge]
+        for i in range(tri_idx):
+            a, b, c = tris[i]
+            for edge in (
+                (a, b) if a <= b else (b, a),
+                (b, c) if b <= c else (c, b),
+                (c, a) if c <= a else (a, c),
+            ):
+                remaining = uses[edge] - 1
+                if remaining:
+                    uses[edge] = remaining
+                else:
+                    del uses[edge]
+
+    def _admit_iterable(self, tris) -> bool:
+        uses = self.uses
+        applied: list[tuple[int, int]] = []
+        for a, b, c in tris:
+            for edge in (
+                (a, b) if a <= b else (b, a),
+                (b, c) if b <= c else (c, b),
+                (c, a) if c <= a else (a, c),
+            ):
+                count = uses.get(edge, 0)
+                if count >= 2:
+                    for prev in applied:
+                        remaining = uses[prev] - 1
+                        if remaining:
+                            uses[prev] = remaining
+                        else:
+                            del uses[prev]
+                    return False
+                uses[edge] = count + 1
+                applied.append(edge)
+        return True
+
     def admit(self, tris) -> bool:
-        candidate = edge_uses(tris)
-        if any(self.uses.get(edge, 0) + n > 2 for edge, n in candidate.items()):
-            return False
-        for edge, n in candidate.items():
-            self.uses[edge] = self.uses.get(edge, 0) + n
+        if not isinstance(tris, (list, tuple)):
+            return self._admit_iterable(tris)
+        uses = self.uses
+        for tri_idx, (a, b, c) in enumerate(tris):
+            e0 = (a, b) if a <= b else (b, a)
+            c0 = uses.get(e0, 0)
+            if c0 >= 2:
+                self._rollback_sequence(tris, tri_idx, ())
+                return False
+            uses[e0] = c0 + 1
+
+            e1 = (b, c) if b <= c else (c, b)
+            c1 = uses.get(e1, 0)
+            if c1 >= 2:
+                self._rollback_sequence(tris, tri_idx, (e0,))
+                return False
+            uses[e1] = c1 + 1
+
+            e2 = (c, a) if c <= a else (a, c)
+            c2 = uses.get(e2, 0)
+            if c2 >= 2:
+                self._rollback_sequence(tris, tri_idx, (e0, e1))
+                return False
+            uses[e2] = c2 + 1
         return True
 
     def fold(self, tris) -> None:
         """Fold one unit's edge uses into the histogram (the accept arm
         of :meth:`admit`; the seam's keep arm)."""
-        for edge, n in edge_uses(tris).items():
-            self.uses[edge] = self.uses.get(edge, 0) + n
+        uses = self.uses
+        for a, b, c in tris:
+            e0 = (a, b) if a <= b else (b, a)
+            uses[e0] = uses.get(e0, 0) + 1
+            e1 = (b, c) if b <= c else (c, b)
+            uses[e1] = uses.get(e1, 0) + 1
+            e2 = (c, a) if c <= a else (a, c)
+            uses[e2] = uses.get(e2, 0) + 1
 
     def unfold(self, tris) -> None:
         """Take one unit's edge uses out again."""
-        for edge, n in edge_uses(tris).items():
-            self.uses[edge] -= n
+        uses = self.uses
+        for a, b, c in tris:
+            for edge in (
+                (a, b) if a <= b else (b, a),
+                (b, c) if b <= c else (c, b),
+                (c, a) if c <= a else (a, c),
+            ):
+                remaining = uses[edge] - 1
+                if remaining:
+                    uses[edge] = remaining
+                else:
+                    del uses[edge]
 
 
 def edge_key(a: int, b: int) -> tuple[int, int]:

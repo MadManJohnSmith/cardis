@@ -343,6 +343,29 @@ def test_129b_bad_frame_is_rejected():
         )
 
 
+@pytest.mark.parametrize(
+    "bad_translation",
+    [(2e7, 2.0, 3.0), (1.0, -2e7, 3.0), (1.0, 2.0, 1e7 + 1.0)],
+)
+def test_129b_translation_bound_is_enforced(bad_translation):
+    # #1301.10: 129b transform edits must enforce TRANSLATION_BOUND like 8d81.
+    record = record_129b((1.0, 2.0, 3.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+    data = document(record)
+    slot = slots_of(data, patch.KIND_TRANSFORM_129B)[0]
+    with pytest.raises(patch.PatchError, match="bound"):
+        patch.apply_patches(
+            data,
+            [
+                patch.PatchEdit(
+                    slot.slot_id,
+                    {"translation": bad_translation,
+                     "row_a": (1.0, 0.0, 0.0),
+                     "row_b": (0.0, 1.0, 0.0)},
+                )
+            ],
+        )
+
+
 # ---------------------------------------------------------------------------
 # fail-closed rejections
 

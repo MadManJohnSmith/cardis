@@ -291,7 +291,7 @@ def classify_loop_skips(loop, elements, pins, cset, tol=CURVE_TOL):
     return out
 
 
-def verify_loop(mk, normal, loop, elements, pins, cset, tol=CURVE_TOL):
+def verify_loop(normal, loop, elements, pins, cset, tol=CURVE_TOL):
     """One dropped loop's oracle verdict.
 
     The battery class it would face is computed alongside for the
@@ -345,7 +345,7 @@ def verify_reps(reps, cset, tol=CURVE_TOL):
     loop_rows = []
     slot_map: dict[int, dict[str, int]] = {}
     for mk, normal, loop, elements, pins in reps:
-        row = verify_loop(mk, normal, loop, elements, pins, cset, tol)
+        row = verify_loop(normal, loop, elements, pins, cset, tol)
         row["mk"] = mk
         row["normal"] = normal
         loop_rows.append(row)
@@ -377,7 +377,7 @@ def slot_classes(slot_map):
     return classes
 
 
-def selftest(tol=CURVE_TOL):
+def selftest():
     """The committed synthetic negatives for the discriminating edges.
 
     Builds raw ``33 3X`` records (the canonical 7-B header layout),
@@ -516,7 +516,7 @@ def selftest(tol=CURVE_TOL):
     # score it.
     els_un = [(1, None), (0, (10.0, 0.0, 0.0)), (0, (0.0, 10.0, 0.0))]
     pins_u, _ = curves.pin_skips(els_un)
-    row = verify_loop(0x42, None, [0, 1, 2], els_un, pins_u, cset)
+    row = verify_loop(None, [0, 1, 2], els_un, pins_u, cset)
     _check("unpinnable loop", row["verdict"], UNPINNABLE)
 
     return failures

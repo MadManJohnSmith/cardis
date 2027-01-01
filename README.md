@@ -65,7 +65,7 @@ building the parser; the third row uses files it had never seen.
 | Read the file's structure and details | **1,745/1,751** files (99.66%) |
 | Turn a part into a 3D mesh | **1,297/1,381** parts (93.92%) |
 | The same, on parts it had never seen | **292/319 (91.54%)** |
-| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a check of `main` on 2026-12-25 found 1,381/1,381 Dev parts equal ([rows](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). The viewer on the site is that build |
+| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a check of `main` (`b22f1561`) on 2026-12-25 found 1,381/1,381 Dev parts equal ([rows](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). The viewer has since been rebuilt; awaiting a new Dev parity run |
 | Build exact CAD solids (STEP, research) | **1,028/1,381** parts (74.44%) |
 | Recognize the kinds of shapes CATIA stores | **20 decoded** of 23 kinds; 2 ruled out, 1 still open |
 
@@ -82,14 +82,17 @@ Every figure, how it is measured and its evidence: [Full results](docs/results.m
 | [Browser viewer](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) | Drop in a part, or a whole assembly with its parts, and look at it in 3D |
 | `cardis inspect` | The file's details (name, version, contents) as JSON |
 | `cardis export` | A 3D mesh (PLY, STL, OBJ, or GLB), single file or batch directory (`--output-dir`, `-r`, `-j`), and a report of anything it skipped or guessed |
+| `cardis render` | A 2D PNG preview image (single file or batch directory) and a JSON render summary |
 | `cardis describe` | A readable summary: units, size, features, parameters, assembly parts |
 | `cardis diff` | What changed between two versions of a file |
 | `cardis assembly` | The assembly graph of a `.CATProduct`: nodes, transforms, constraints, unresolved parts |
+| `cardis properties` | Guarded mass properties (surface area, volume, centroid) matching the browser viewer |
 
-All five subcommands also run via `python -m catpart <subcommand>`. The
-previous `cardis-*` and `catpart-*` commands (`cardis-inspect`,
-`catpart-inspect`, and so on) remain installed as compatibility aliases.
-The Python package is `cardis`, and code imports it as `catpart`.
+All six subcommands also run via `python -m catpart <subcommand>`. Legacy
+`cardis-*` and `catpart-*` compatibility aliases remain installed for
+`inspect`, `export`, `render`, `describe`, `diff`, and `properties`; `cardis assembly`
+is available via the unified `cardis` CLI and `python -m catpart`. The Python
+package is `cardis`, and code imports it as `catpart`.
 
 How the pieces fit together: [How it's built](docs/architecture.md). Full CLI flags and Python API: [CLI and Python API reference](docs/cli-and-python.md).
 
@@ -103,12 +106,14 @@ For the command-line tools (Python 3.11 or newer, no CATIA needed):
 
 ```console
 $ pip install cardis
-$ cardis inspect model.CATPart              # file details
+$ cardis inspect model.CATPart                                 # file details
 $ cardis export model.CATPart -o mesh.ply                      # 3D mesh (PLY, STL, OBJ, GLB) + report
 $ cardis export ./parts --format glb --output-dir out/ -r -j 4 # batch directory export
-$ cardis describe model.CATPart             # readable summary
-$ cardis diff A.CATPart B.CATPart --json    # what changed
-$ cardis assembly model.CATProduct          # assembly graph
+$ cardis render model.CATPart -o preview.png                   # 2D PNG preview
+$ cardis describe model.CATPart                                # readable summary
+$ cardis diff A.CATPart B.CATPart --json                       # what changed
+$ cardis assembly model.CATProduct                             # assembly graph
+$ cardis properties model.CATPart                               # guarded mass properties
 ```
 
 To work on the code: [Contributing](CONTRIBUTING.md).
