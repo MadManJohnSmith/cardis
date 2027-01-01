@@ -91,6 +91,28 @@ function runCommonJs(lang) {
   };
 }
 
+test("common.js announces inside the open modal dialog, and on the page otherwise", () => {
+  const { sandbox, byId, flushRaf } = runCommonJs("en");
+  const page = byId.get("cardis-status-live");
+  const alert = byId.get("cardis-alert-live");
+  const inDialog = { textContent: "" };
+  sandbox.document.querySelector = (sel) => (sel === "dialog[open] [data-status-live]" ? inDialog : null);
+
+  sandbox.window.CARDIS.announceStatus("Exporting…");
+  flushRaf();
+  assert.equal(inDialog.textContent, "Exporting…");
+  assert.equal(page.textContent, "");
+
+  sandbox.window.CARDIS.announceStatus("Failed", { assertive: true });
+  flushRaf();
+  assert.equal(alert.textContent, "Failed");
+
+  sandbox.document.querySelector = () => null;
+  sandbox.window.CARDIS.announceStatus("Link copied");
+  flushRaf();
+  assert.equal(page.textContent, "Link copied");
+});
+
 for (const [lang, expectedDone, expectedFail] of [
   ["en", "Copied", "Copy failed"],
   ["es", "Copiado", "No se pudo copiar"],

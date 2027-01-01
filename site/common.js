@@ -62,7 +62,12 @@
     var opts = options || {};
     var assertive = !!(opts.assertive || opts.politeness === "assertive" || opts.role === "alert");
     var kind = assertive ? "assertive" : "polite";
-    var el = ensureLiveRegion(kind);
+    // A native modal dialog makes the rest of the page inert, so polite messages
+    // go to the live region mounted inside the open dialog.
+    var inDialog = !assertive && document.querySelector
+      ? document.querySelector("dialog[open] [data-status-live]")
+      : null;
+    var el = inDialog || ensureLiveRegion(kind);
     if (!el) return;
     if (pendingFrames[kind]) {
       cancelWrite(pendingFrames[kind]);
