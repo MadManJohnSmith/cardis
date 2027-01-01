@@ -34,17 +34,17 @@
       "properties": {
         "min": {
           "type": "array",
-          "items": { "type": "number" },
+          "items": { "type": ["number", "null"] },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Pool coordinate minimum per axis (x, y, z)."
+          "description": "Pool coordinate minimum per axis (x, y, z); null when a damaged file puts it at infinity."
         },
         "max": {
           "type": "array",
-          "items": { "type": "number" },
+          "items": { "type": ["number", "null"] },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Pool coordinate maximum per axis (x, y, z)."
+          "description": "Pool coordinate maximum per axis (x, y, z); null when a damaged file puts it at infinity."
         }
       },
       "required": ["min", "max"],
@@ -66,11 +66,13 @@
               "no-facet-records",
               "curve-entry-loops-unexported",
               "curve-entry-loops-exported-dup-pin",
+              "curve-entry-triangles-declined",
               "duplicate-triangles-deduped",
               "duplicate-triangles-dedup-declined",
               "composite-multiregion-decode",
               "composite-multiregion-declined",
               "extended-header-geometry-declined",
+              "extended-header-triangles-declined",
               "extended-header-members-filtered",
               "repeated-vertex-facets-filtered",
               "surface-members-filtered",

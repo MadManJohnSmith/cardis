@@ -48,6 +48,8 @@ measurements in ``docs/evidence/2026-12-22-dyn-884-stream-pieces.md`` are Dev.
 
 from __future__ import annotations
 
+import io
+
 import dataclasses
 import itertools
 
@@ -330,10 +332,12 @@ def stream_pieces(data, origin: int = 0) -> tuple[Stream, ...]:
 
 def _rebuild_region(
     data, catalog: Catalog, *, whole: bool
-) -> tuple[bytearray, int | None, list[tuple[int, int]]]:
+) -> tuple[list[tuple[int, int]], int | None, list[tuple[int, int]]]:
     """Permute one V5 file's pieces; ``whole`` also moves the catalog.
 
-    The third value lists ``(extent offset, new start)`` for every piece,
+    The first value is the new order as ``(start, end)`` spans of ``data``;
+    nothing is copied here, so a large file is held once (see
+    :func:`rebuild_streams`).  The third value lists ``(extent offset, new start)`` for every piece,
     for :func:`_patch_extents`.
 
     With ``whole`` the region is ``[origin, len(data))`` and the catalog
@@ -350,7 +354,15 @@ def _rebuild_region(
     if whole:
         segments.append((catalog.start, catalog.end, "catalog", None))
     segments.sort(key=lambda segment: (segment[0], segment[1]))
-    out = bytearray()
+    order: list[tuple[int, int]] = []
+    size = 0
+
+    def take(lo: int, hi: int) -> None:
+        nonlocal size
+        if hi > lo:
+            order.append((lo, hi))
+            size += hi - lo
+
     starts: list[tuple[int, int]] = []
     cur = origin
     catalog_at = None
@@ -363,39 +375,57 @@ def _rebuild_region(
             raise StreamCatalogError(
                 "segment-beyond-region", f"{kind} [{start}, {end}) > {region_end}"
             )
-        out += data[cur:start]
+        take(cur, start)
         cur = start
         if kind == "catalog":
-            catalog_at = origin + len(out)
-            out += data[start:end]
+            catalog_at = origin + size
+            take(start, end)
             cur = end
         elif stream.seq == STREAM_ROOT:
             # The root entry's extent is not a stream we reorder: keep
             # its bytes where they are.
             starts.extend(
-                (piece.at, len(out)) for piece in stream.pieces if piece.start == start
+                (piece.at, size) for piece in stream.pieces if piece.start == start
             )
-            out += data[start:end]
+            take(start, end)
             cur = end
         elif start != stream.pieces[0].start:
             cur = end  # this piece travels with its stream
         else:
             for piece in stream.pieces:
-                starts.append((piece.at, len(out)))
-                out += data[piece.start : piece.end]
+                starts.append((piece.at, size))
+                take(piece.start, piece.end)
             cur = end
-    out += data[cur:region_end]
-    if len(out) != region_end - origin:
+    take(cur, min(region_end, len(data)))
+    if size != region_end - origin:
         raise StreamCatalogError(
-            "rebuild-length", f"{len(out)} bytes for [{origin}, {region_end})"
+            "rebuild-length", f"{size} bytes for [{origin}, {region_end})"
         )
-    return out, catalog_at, starts
+    return order, catalog_at, starts
 
 
-def _patch_extents(data: bytearray, starts: list[tuple[int, int]], shift: int) -> None:
+def _write_spans(out: io.BytesIO, data, order: list[tuple[int, int]]) -> None:
+    """Append the ``(start, end)`` spans of ``data`` to ``out``, without copies."""
+    with memoryview(data) as view:
+        for start, end in order:
+            out.write(view[start:end])
+
+
+def _patch_extents(out: io.BytesIO, starts: list[tuple[int, int]], shift: int) -> None:
     """Write each piece's new start into the catalog (moved by ``shift``)."""
     for at, start in starts:
-        data[at + shift : at + shift + 4] = start.to_bytes(4, "big")
+        out.seek(at + shift)
+        out.write(start.to_bytes(4, "big"))
+
+
+def _sized_buffer(size: int) -> io.BytesIO:
+    """An in-memory file of ``size`` zero bytes, allocated in one step."""
+    out = io.BytesIO()
+    if size:
+        out.seek(size - 1)
+        out.write(b"\0")
+        out.seek(0)
+    return out
 
 
 def rebuild_streams(data) -> Rebuild:
@@ -415,14 +445,22 @@ def rebuild_streams(data) -> Rebuild:
         return Rebuild(data, False, "not-a-catia-container")
     moved = outer.needs_rebuild
     current: object = data
+    # The rebuilt file is written once into ``out``; ``out.getvalue()`` hands
+    # its buffer over without a copy as long as no older value is still held.
+    out: io.BytesIO | None = None
     if moved:
         try:
-            current, catalog_at, starts = _rebuild_region(data, outer, whole=True)
+            order, catalog_at, starts = _rebuild_region(data, outer, whole=True)
         except StreamCatalogError as exc:
             return Rebuild(data, False, f"outer: {exc.reason}", (str(exc),))
-        _patch_extents(current, starts, catalog_at - outer.start)
+        out = _sized_buffer(len(data))
+        _write_spans(out, data, order)
+        _patch_extents(out, starts, catalog_at - outer.start)
         if catalog_at != outer.start:
-            current[8:12] = catalog_at.to_bytes(4, "big")
+            out.seek(8)
+            out.write(catalog_at.to_bytes(4, "big"))
+        current = out.getvalue()
+        if catalog_at != outer.start:
             log.append(f"outer: catalog {outer.start} -> {catalog_at}")
         else:
             log.append("outer: moved")
@@ -463,18 +501,24 @@ def rebuild_streams(data) -> Rebuild:
             log.append(f"nested@{at}: whole")
             continue
         try:
-            region, _, starts = _rebuild_region(current, nested, whole=False)
+            order, _, starts = _rebuild_region(current, nested, whole=False)
         except StreamCatalogError as exc:
             return Rebuild(data, False, f"nested@{at}: {exc.reason}", (str(exc),))
-        if current is data or not isinstance(current, bytearray):
-            current = bytearray(current)  # never write into the input
-        current[at : nested.start] = region
-        _patch_extents(current, starts, 0)
+        region = io.BytesIO()
+        _write_spans(region, current, order)
+        if out is None:  # never write into the input
+            out = _sized_buffer(len(data))
+            _write_spans(out, data, [(0, len(data))])
+        current = b""  # drop the old value before writing, or ``out`` copies
+        out.seek(at)
+        out.write(region.getbuffer())
+        _patch_extents(out, starts, 0)
+        current = out.getvalue()
         log.append(f"nested@{at}: moved")
         moved = True
     if not moved:
         return Rebuild(data, False, None, tuple(log))
-    return Rebuild(bytes(current), True, None, tuple(log))
+    return Rebuild(current, True, None, tuple(log))
 
 
 def in_one_piece(data) -> bytes:

@@ -7,7 +7,6 @@ faces, and each face record starts where the one before it ends.
 from __future__ import annotations
 
 import struct
-import time
 
 import pytest
 
@@ -22,6 +21,7 @@ from fixtures_gen import (
     seebody_normals,
     seebody_unclosed_face,
 )
+from timing_guard import best_seconds
 
 TETRA = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 10.0, 0.0), (0.0, 0.0, 10.0)]
 TETRA_TRIS = [(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)]
@@ -376,10 +376,11 @@ def test_resolving_a_long_keep_run_is_linear():
     elems[0] = (0, (1.0, 2.0, 3.0))
     points = []
     resolver = seebody_gp._KeepResolver(elems, points)
-    start = time.perf_counter()
-    for _ in range(100_000):
-        assert resolver.resolve(199_999) == 0
-    elapsed = time.perf_counter() - start
+    def resolve_all():
+        for _ in range(100_000):
+            assert resolver.resolve(199_999) == 0
+
+    (elapsed,), _ = best_seconds(resolve_all, repeats=3)
     assert elapsed < 10.0, f"200k-slot keep run took {elapsed:.1f}s"
 
 

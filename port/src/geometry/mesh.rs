@@ -29,7 +29,7 @@
 //! the crate docs in ``../lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Invariants of one decoded triangle mesh — the twin's
 /// :class:`catpart.geometry.mesh.MeshStats` dataclass (frozen). Field
@@ -51,23 +51,44 @@ pub struct MeshStats {
 /// Edge histogram and closure/orientation invariants (G3 soup_stats) —
 /// the twin's :func:`catpart.geometry.mesh.mesh_stats`.
 pub fn mesh_stats(triangles: &[(u32, u32, u32)]) -> MeshStats {
-    let mut edge: HashMap<[u32; 2], u32> = HashMap::new();
-    let mut directed: HashMap<(u32, u32), u32> = HashMap::new();
-    for tri in triangles {
-        for e in [(tri.0, tri.1), (tri.1, tri.2), (tri.2, tri.0)] {
-            let key = if e.0 <= e.1 { [e.0, e.1] } else { [e.1, e.0] };
-            *edge.entry(key).or_insert(0) += 1;
-            *directed.entry(e).or_insert(0) += 1;
+    let mut edges: HashMap<[u32; 2], (u32, u32)> =
+        HashMap::with_capacity(triangles.len().saturating_mul(3) / 2);
+    for &(a, b, c) in triangles {
+        for (u, v) in [(a, b), (b, c), (c, a)] {
+            if u <= v {
+                edges.entry([u, v]).or_insert((0, 0)).0 += 1;
+            } else {
+                edges.entry([v, u]).or_insert((0, 0)).1 += 1;
+            }
         }
     }
+
+    let mut manifold = true;
+    let mut closed = true;
+    let mut oriented = true;
+    let mut boundary_edges = 0usize;
+    for (&[u, v], &(fwd, rev)) in &edges {
+        let total = fwd + rev;
+        if total == 1 {
+            boundary_edges += 1;
+            closed = false;
+        } else if total != 2 {
+            closed = false;
+            if total > 2 {
+                manifold = false;
+            }
+        }
+        if oriented && u != v && fwd != rev {
+            oriented = false;
+        }
+    }
+
     MeshStats {
-        edge_count: edge.len(),
-        manifold: edge.values().all(|&v| v <= 2),
-        closed: edge.values().all(|&v| v == 2),
-        oriented: directed
-            .iter()
-            .all(|(&(a, b), &v)| directed.get(&(b, a)).copied().unwrap_or(0) == v),
-        boundary_edges: edge.values().filter(|&&v| v == 1).count(),
+        edge_count: edges.len(),
+        manifold,
+        closed,
+        oriented,
+        boundary_edges,
     }
 }
 
@@ -171,6 +192,55 @@ impl EdgeGuard {
             }
         }
         true
+    }
+
+    /// Admit each non-conflicting triangle in order, refusing only those
+    /// that would push an undirected edge past two uses — twin:
+    /// ``EdgeGuard.admit_partial``.
+    ///
+    /// When `require_boundary` is true, the salvaged subset is kept only if
+    /// at least one admitted triangle touches an undirected edge that had 1
+    /// use (an open boundary edge) before this call; otherwise the admitted
+    /// edges are unfolded and `(vec![], tris.len())` is returned.
+    pub fn admit_partial(
+        &mut self,
+        tris: &[(u32, u32, u32)],
+        require_boundary: bool,
+    ) -> (Vec<(u32, u32, u32)>, usize) {
+        let boundary_edges: Option<HashSet<(u32, u32)>> = if require_boundary {
+            let set: HashSet<(u32, u32)> = tris
+                .iter()
+                .flat_map(|&(a, b, c)| [edge_key(a, b), edge_key(b, c), edge_key(c, a)])
+                .filter(|edge| self.uses.get(edge).copied().unwrap_or(0) == 1)
+                .collect();
+            if set.is_empty() {
+                return (Vec::new(), tris.len());
+            }
+            Some(set)
+        } else {
+            None
+        };
+        let mut admitted = Vec::with_capacity(tris.len());
+        let mut refused = 0usize;
+        for &tri in tris {
+            if self.admit(&[tri]) {
+                admitted.push(tri);
+            } else {
+                refused += 1;
+            }
+        }
+        if let Some(boundary) = boundary_edges
+            && !admitted.is_empty()
+            && !admitted.iter().any(|&(a, b, c)| {
+                [edge_key(a, b), edge_key(b, c), edge_key(c, a)]
+                    .into_iter()
+                    .any(|edge| boundary.contains(&edge))
+            })
+        {
+            self.unfold(&admitted);
+            return (Vec::new(), tris.len());
+        }
+        (admitted, refused)
     }
 
     /// Fold one unit's edge uses into the histogram (the accept arm of
@@ -311,6 +381,62 @@ mod tests {
         assert!(stats.oriented);
         assert_eq!(stats.edge_count, 0);
         assert_eq!(stats.boundary_edges, 0);
+    }
+
+    #[test]
+    fn degenerate_self_loop_edges_preserve_orientation_parity() {
+        // Single degenerate triangle (0, 0, 1): edges are (0, 0), (0, 1), (1, 0).
+        // Self-loop (0, 0) satisfies directed[(0, 0)] == directed[(0, 0)] in baseline.
+        let stats = mesh_stats(&[(0, 0, 1)]);
+        assert_eq!(
+            stats,
+            MeshStats {
+                edge_count: 2,
+                manifold: true,
+                closed: false,
+                oriented: true,
+                boundary_edges: 1,
+            }
+        );
+
+        // Fully collapsed triangle (0, 0, 0): edge (0, 0) used 3 times.
+        let stats = mesh_stats(&[(0, 0, 0)]);
+        assert_eq!(
+            stats,
+            MeshStats {
+                edge_count: 1,
+                manifold: false,
+                closed: false,
+                oriented: true,
+                boundary_edges: 0,
+            }
+        );
+
+        // Two degenerate triangles sharing (0, 0) twice and (0, 1)/(1, 0) twice each.
+        let stats = mesh_stats(&[(0, 0, 1), (1, 0, 0)]);
+        assert_eq!(
+            stats,
+            MeshStats {
+                edge_count: 2,
+                manifold: false,
+                closed: false,
+                oriented: true,
+                boundary_edges: 0,
+            }
+        );
+
+        // Self-loop paired with an unoriented non-self-loop edge must still report oriented=false.
+        let stats = mesh_stats(&[(0, 0, 1), (0, 1, 2)]);
+        assert_eq!(
+            stats,
+            MeshStats {
+                edge_count: 4,
+                manifold: false,
+                closed: false,
+                oriented: false,
+                boundary_edges: 3,
+            }
+        );
     }
 
     #[test]

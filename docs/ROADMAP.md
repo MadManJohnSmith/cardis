@@ -113,7 +113,7 @@ structure with evidence per claim.
 page per structural area (header, tail catalog, container table, trailer,
 payload blocks, geometry) plus `validation.md` (cross-validation summary
 across R15–R32, the R19/R21 differential verdicts, corrections register).
-150 table claims — 114 established / 19 candidate / 17 open (live
+159 table claims — 121 established / 21 candidate / 17 open (live
 inventory 2026-12-07, #34/#36/dyn-30/dyn-37; plus 19 paragraph claims) — every claim with
 byte ranges, version scope, label and evidence link; consistency kept by
 `scripts/triage/check_format_claims.py` (pinned by tests), which also

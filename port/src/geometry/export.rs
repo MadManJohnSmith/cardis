@@ -81,6 +81,7 @@
 #![allow(clippy::suboptimal_flops)]
 
 use crate::bytes::outer_dword8;
+use crate::sort::SharedSort;
 use serde::Serialize;
 
 use std::collections::BTreeMap;
@@ -91,8 +92,8 @@ use super::errors::{
     UNREADABLE_FILE,
 };
 use super::{
-    composite, display, e5_planar, early_brep, face_gp, facets, framed_brep, grid, mesh, ply, pool,
-    seebody_gp, store, surface, unclassified,
+    big_endian_brep, composite, display, e5_planar, early_brep, face_gp, facets, framed_brep, grid,
+    mesh, ply, pool, seebody_gp, store, surface, unclassified,
 };
 
 /// The summary's schema version (twin: ``EXPORT_SCHEMA_VERSION``).
@@ -107,8 +108,10 @@ pub const WARN_NO_FACETS: &str = "no-facet-records";
 /// The composite-path warning classes (stage-10/12/15 #34; V3, #42).
 pub const WARN_CURVE_ENTRY: &str = "curve-entry-loops-unexported";
 pub const WARN_CURVE_ENTRY_EXPORTED: &str = "curve-entry-loops-exported-dup-pin";
+pub const WARN_CURVE_ENTRY_TRIANGLES_DECLINED: &str = "curve-entry-triangles-declined";
 /// The extended-header manifold-assembly decline (2026-11-18).
 pub const WARN_EXTENDED_DECLINED: &str = "extended-header-geometry-declined";
+pub const WARN_EXTENDED_TRIANGLES_DECLINED: &str = "extended-header-triangles-declined";
 pub const WARN_EXTENDED_FILTERED: &str = "extended-header-members-filtered";
 pub const WARN_REPEATED_VERTEX_FILTERED: &str = "repeated-vertex-facets-filtered";
 /// The surface route's member-filter law (2026-11-22).
@@ -444,9 +447,11 @@ pub struct Quality {
 }
 
 /// Warning classes whose leading count is geometry NOT exported.
-pub const QUALITY_DECLINED_CLASSES: [&str; 5] = [
+pub const QUALITY_DECLINED_CLASSES: [&str; 7] = [
     WARN_CURVE_ENTRY,
+    WARN_CURVE_ENTRY_TRIANGLES_DECLINED,
     WARN_EXTENDED_DECLINED,
+    WARN_EXTENDED_TRIANGLES_DECLINED,
     WARN_PRIMARY_SKIP,
     WARN_GRID_REFUSED,
     WARN_UNRESOLVED_FAMILY,
@@ -1236,7 +1241,7 @@ fn seebody_export(
     );
 
     let mut distinct_colors = scan.tri_colors.clone();
-    distinct_colors.sort_unstable();
+    distinct_colors.shared_sort();
     distinct_colors.dedup();
     let (bbox_min, bbox_max) = mesh::bounding_box(&vertices)
         .expect("the see-body fallback always carries at least one triangle's vertices");
@@ -1298,6 +1303,11 @@ fn display_fallback(
         .or_else(|| early_brep::decode(data).map(|b| (b, WARN_EARLY_BREP_BODY_MESHED)))
         .or_else(|| {
             framed_brep::decode_with_blocks(data, blocks).map(|b| (b, WARN_FRAMED_BREP_BODY_MESHED))
+        })
+        // Some parts hold the E5 stream in big-endian order.
+        .or_else(|| {
+            big_endian_brep::decode_with_blocks(data, blocks)
+                .map(|b| (b, WARN_E5_PLANAR_BODY_MESHED))
         })
     {
         return Ok(e5_planar_outcome(
@@ -2132,6 +2142,19 @@ fn export_composite_store(
             ),
         });
     }
+    if let Some(declined) = info.curve_entry_triangles_declined {
+        warnings.push(Warning {
+            class: WARN_CURVE_ENTRY_TRIANGLES_DECLINED.to_string(),
+            detail: format!(
+                "{declined} \
+                 colliding triangles of partially-admitted curve-entry \
+                 loops declined: their triangles would push an \
+                 undirected edge past two uses in the assembled mesh, \
+                 so only the non-conflicting triangles of the loop \
+                 were welded"
+            ),
+        });
+    }
     if let Some(declined) = info.extended_header_declined {
         warnings.push(Warning {
             class: WARN_EXTENDED_DECLINED.to_string(),
@@ -2143,6 +2166,19 @@ fn export_composite_store(
                  (the 2026-11-18 manifold-assembly gate, \
                  docs/evidence/2026-11-18-extended-header-family.md); \
                  the store's other geometry exports unchanged"
+            ),
+        });
+    }
+    if let Some(declined) = info.extended_header_triangles_declined {
+        warnings.push(Warning {
+            class: WARN_EXTENDED_TRIANGLES_DECLINED.to_string(),
+            detail: format!(
+                "{declined} \
+                 colliding triangles of partially-admitted \
+                 extended-header records (0x47/0x4f) declined: their \
+                 triangles would push an undirected edge past two uses \
+                 in the assembled mesh, so only the non-conflicting \
+                 triangles of the record were exported"
             ),
         });
     }
@@ -2400,6 +2436,37 @@ mod tests {
         assert_eq!(q.filtered_degenerate, 9);
         summary.warnings.clear();
         assert_eq!(quality_block(&summary).status, "complete");
+
+        summary.warnings = vec![warn(
+            WARN_EXTENDED_TRIANGLES_DECLINED,
+            "2 colliding triangles of partially-admitted extended-header records declined",
+        )];
+        let q_ext = quality_block(&summary);
+        assert_eq!(q_ext.status, "partial");
+        assert_eq!(
+            q_ext.declined.get(WARN_EXTENDED_TRIANGLES_DECLINED),
+            Some(&2)
+        );
+        assert_eq!(q_ext.declined_total, 2);
+
+        summary.warnings = vec![
+            warn(
+                WARN_CURVE_ENTRY_EXPORTED,
+                "1 facet loops referencing skip slots",
+            ),
+            warn(
+                WARN_CURVE_ENTRY_TRIANGLES_DECLINED,
+                "1 colliding triangles of partially-admitted curve-entry loops declined",
+            ),
+        ];
+        let q_curve = quality_block(&summary);
+        assert_eq!(q_curve.status, "partial+inferred");
+        assert_eq!(
+            q_curve.declined.get(WARN_CURVE_ENTRY_TRIANGLES_DECLINED),
+            Some(&1)
+        );
+        assert_eq!(q_curve.declined_total, 1);
+        assert_eq!(q_curve.dup_pin_loops, 1);
     }
 
     use super::*;

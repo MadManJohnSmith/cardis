@@ -34,7 +34,7 @@ from collections.abc import Callable, Sequence
 
 from catpart.brep.exact_types import ExactStepExport, FaceGroup
 from catpart.brep.stored_extrusions import _counted_lane, _framed_plane, _runs
-from catpart.brep.stored_solid import MADE_SURFACES, stored_solid_step, swept_limits
+from catpart.brep.stored_solid import MADE_SURFACES, MOVED, stored_solid_step, swept_limits
 from catpart.brep.stored_topology import (
     BODY,
     CELL,
@@ -72,6 +72,7 @@ E5_CLASS = {
     0x1A: 0x98,
     0x20: 0xA0,
     0x21: 0xAA,
+    0x0E: 0x82,
     0x15: 0x78,
     0x16: 0x82,
     0x27: 0xC8,
@@ -90,6 +91,7 @@ E5_CLASS = {
     0x38: 0xF2,
     0x39: 0xF3,
     0x3B: 0xD4,
+    0x3D: MOVED,
     0x40: 0xF4,
 }
 #: The classes with no count before their references, in the form with positions.
@@ -105,7 +107,7 @@ _FIXED = {
     0x30: 2,
     0x31: 1,
 }
-_NONE = frozenset({0x15, 0x16, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x32, 0x34, 0x39})
+_NONE = frozenset({0x0E, 0x15, 0x16, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x32, 0x34, 0x39})
 _WIDEST = 4
 
 
@@ -524,6 +526,34 @@ def _pole_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     )
 
 
+def _long_trailer(trailer: bytes) -> bool:
+    """A trailer after packed poles with one or two of its optional numbers.
+
+    ``05 n 05 m``, eight f64, ``01 01 01`` or ``05 05 01`` (the two triples
+    of the Dev records), eight f64, then for each of two directions a number and an option, and ``07 07``.  An option is ``00``, or
+    ``01`` and a number.  With both options ``00`` the trailer is 141 bytes;
+    each one that is there adds a byte or more.
+    """
+    if trailer[0:1] != b"\x05" or trailer[2:3] != b"\x05" or trailer[68:71] not in (b"\1\1\1", b"\5\5\1"):
+        return False
+    at = 135
+    for _ in range(2):
+        number = _signed(trailer, at)
+        if number is None:
+            return False
+        at = number[1]
+        option = trailer[at : at + 1]
+        at += 1
+        if option == b"\x01":
+            number = _signed(trailer, at)
+            if number is None:
+                return False
+            at = number[1]
+        elif option != b"\0":
+            return False
+    return trailer[at:] == b"\x07\x07"
+
+
 def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     """Two lanes of knots, a marker and the poles."""
     out, at, shape = b"", 0, []
@@ -549,8 +579,10 @@ def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
         (b"\x05", 1, (141,)),
     ):
         begin = at + len(marker)
+        after = begin + (32 if rational else 24) * size
         if tail.startswith(marker, at) and (
-            len(tail) - begin - (32 if rational else 24) * size in ends
+            len(tail) - after in ends
+            or (len(marker) == 1 and len(tail) - after in (142, 143) and _long_trailer(tail[after:]))
         ):
             return out + struct.pack("<H", rational) + tail[begin:]
     return None
@@ -632,6 +664,41 @@ def _cylinder(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
     return tail[:24] + struct.pack("<13d", *axes, radius, *limits, turn, second)
 
 
+def _space_line(count: int, tail: bytes, by_id: bool) -> bytes | None:
+    """A line in space (``0x0e``) as the E5 B-spline of degree 1 that it is.
+
+    A point, a direction of length 1, a 1.0 and two limits.  The parameter is
+    the length from the point.  Only the form with ids was seen.
+    """
+    if not by_id or count or len(tail) != 72:
+        return None
+    numbers = struct.unpack("<9d", tail)
+    origin, direction, (one, low, high) = numbers[:3], numbers[3:6], numbers[6:]
+    if (
+        not all(map(math.isfinite, numbers))
+        or one != 1.0
+        or not low < high
+        or abs(math.hypot(*direction) - 1.0) > 1e-9
+    ):
+        return None
+    poles = [o + t * d for t in (low, high) for o, d in zip(origin, direction)]
+    return (
+        struct.pack("<5I2d2I2x6d2H", 1, 0, 0, 2, 0, low, high, 2, 2, *poles, 1, 1)
+        + struct.pack("<4dx", 0.0, high - low, 1.0, 0.0)
+    )
+
+
+def _moved_surface(count: int, tail: bytes, by_id: bool) -> bytes | None:
+    """A surface moved to another place (``0x3d``): four limits, four ones and the move.
+
+    The move is kept as it is, 12 numbers (:func:`stored_solid._moved`).  Only the
+    form with ids was seen.
+    """
+    if not by_id or count != 1 or len(tail) != 132 or tail[32:36] != b"\x05\x05\x05\x05":
+        return None
+    return tail[36:]
+
+
 def _whole(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
     return tail
 
@@ -676,6 +743,7 @@ _TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
     0x1A: _ellipse_form,
     0x20: _spline_form,
     0x21: _pole_form,
+    0x0E: _space_line,
     0x15: _whole,
     0x16: _whole,
     0x27: _plane,
@@ -694,6 +762,7 @@ _TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
     0x38: _whole,
     0x39: _whole,
     0x3B: _whole,
+    0x3D: _moved_surface,
     0x40: _whole,
 }
 #: A surface that is the first one that it names.

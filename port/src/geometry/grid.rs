@@ -46,7 +46,7 @@
 //! plain ``sqrt`` of the squared-difference sum, never ``hypot``.
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::bytes::{f64_le, outer_dword8, u16_le, u32_be, u32_le};
 
@@ -219,18 +219,22 @@ fn leading_run(data: &[u8], lo: usize, hi: usize) -> (usize, usize) {
 
 /// ``(record_start, payload, end, cls)`` of an ``e5 0d`` record, or ``None``.
 fn parse_record(data: &[u8], pos: usize, hi: usize) -> Option<(usize, usize, usize, u16)> {
-    if pos + E5_HEADER_BYTES > hi {
+    let payload = pos.checked_add(E5_HEADER_BYTES)?;
+    if payload > hi {
         return None;
     }
     if data[pos] != E5_MARKER[0] || data[pos + 1] != E5_MARKER[1] {
         return None;
     }
     let length = u32_le(data, pos + 5) as usize;
-    let end = pos + E5_HEADER_BYTES + length;
-    if length > E5_MAX_PAYLOAD || end > hi {
+    if length > E5_MAX_PAYLOAD {
         return None;
     }
-    Some((pos, pos + E5_HEADER_BYTES, end, u16_le(data, pos + 3)))
+    let end = payload.checked_add(length)?;
+    if end > hi {
+        return None;
+    }
+    Some((pos, payload, end, u16_le(data, pos + 3)))
 }
 
 /// Every record of every admitted run in ``[lo, hi)`` (the record law).
@@ -266,9 +270,12 @@ fn records(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize, usize, u16)>
 
 /// The content-stream start after the block's metadata table, or ``None``.
 fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
-    let limit = hi.min(block + 8192);
+    let limit = hi.min(block.saturating_add(8192));
     for start in block..limit {
-        if start + 12 > hi {
+        let Some(mut pos) = start.checked_add(12) else {
+            break;
+        };
+        if pos > hi {
             break;
         }
         let total = u32_be(data, start) as usize;
@@ -276,29 +283,42 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
         if !(32..=(1 << 20)).contains(&total) || !(1..=128).contains(&count) {
             continue;
         }
-        let end = start + total;
+        let Some(end) = start.checked_add(total) else {
+            continue;
+        };
         if end > hi {
             continue;
         }
-        let mut pos = start + 12;
         let mut texts: Vec<Vec<u8>> = Vec::new();
         let mut ok = true;
         for _ in 0..count {
-            if pos + 14 > end {
+            let Some(value_start) = pos.checked_add(14) else {
+                ok = false;
+                break;
+            };
+            if value_start > end {
                 ok = false;
                 break;
             }
             let size = u32_be(data, pos) as usize;
             let value_type = u16::from_be_bytes([data[pos + 8], data[pos + 9]]);
             let value_bytes = u32_be(data, pos + 10) as usize;
-            if size != 14 + value_bytes || pos + size > end {
+            let Some(expected_size) = 14usize.checked_add(value_bytes) else {
+                ok = false;
+                break;
+            };
+            let Some(next_pos) = pos.checked_add(size) else {
+                ok = false;
+                break;
+            };
+            if size != expected_size || next_pos > end {
                 ok = false;
                 break;
             }
             if value_type == 2 {
-                texts.push(data[pos + 14..pos + size].to_vec());
+                texts.push(data[value_start..next_pos].to_vec());
             }
-            pos += size;
+            pos = next_pos;
         }
         if !ok || pos != end {
             continue;
@@ -751,6 +771,30 @@ fn relaxed_triangles(points: &[(f64, f64, f64)], shape: GridShape) -> Option<Rel
     Some((kept, new_points, triangles))
 }
 
+/// Canonical IEEE 754 bit pattern for a finite coordinate, collapsing
+/// `-0.0` to `+0.0` so hash lookup matches `PartialEq` and Python `set`.
+#[inline]
+fn canonical_f64_bits(value: f64) -> u64 {
+    if value == 0.0 {
+        0.0f64.to_bits()
+    } else {
+        value.to_bits()
+    }
+}
+
+fn canonical_point_bits(points: &[(f64, f64, f64)]) -> Vec<(u64, u64, u64)> {
+    points
+        .iter()
+        .map(|&(x, y, z)| {
+            (
+                canonical_f64_bits(x),
+                canonical_f64_bits(y),
+                canonical_f64_bits(z),
+            )
+        })
+        .collect()
+}
+
 /// Census one part's point runs and merge every admitted grid mesh.
 ///
 /// Kept, not retired (N-622 #908, dyn-819): on the 1,381 Dev parts the
@@ -783,18 +827,17 @@ pub(crate) fn scan_part_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> 
     let mut points_count = 0usize;
     let mut vertices: Vec<(f64, f64, f64)> = Vec::new();
     let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
-    let mut seen: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+    let mut seen: HashSet<Vec<(u64, u64, u64)>> = HashSet::new();
     for run in iter_runs_with_blocks(data, blocks) {
         carriers += 1;
         let Some(shape) = run.shape else {
             continue;
         };
         shaped += 1;
-        if seen.contains(&run.points) {
+        if !seen.insert(canonical_point_bits(&run.points)) {
             duplicate_grids += 1;
             continue;
         }
-        seen.push(run.points.clone());
         let (cell_triangles, reason, monotone) = admit(&run.points, shape, run.kind);
         let Some(cells) = cell_triangles else {
             refused += 1;
@@ -811,15 +854,11 @@ pub(crate) fn scan_part_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> 
                 None
             };
             if let Some((kept_rows, new_points, relaxed_cells)) = relaxed_result {
-                let base = vertices.len() as u32;
-                let mut merged = triangles.clone();
-                merged.extend(
-                    relaxed_cells
-                        .iter()
-                        .map(|&(a, b, c)| (a + base, b + base, c + base)),
-                );
-                let merged_manifold = vertices.is_empty() || mesh::mesh_stats(&merged).manifold;
-                if mesh::mesh_stats(&relaxed_cells).manifold && merged_manifold {
+                // Prior triangles use indices < base and relaxed_cells are
+                // shifted by base = vertices.len(), so undirected edges are
+                // disjoint and local manifoldness implies merged manifoldness.
+                if mesh::mesh_stats(&relaxed_cells).manifold {
+                    let base = vertices.len() as u32;
                     relaxed += 1;
                     station_rows += kept_rows.len();
                     columns += shape.cols;
@@ -1063,5 +1102,139 @@ mod tests {
         assert_eq!(reason, Some(REFUSE_NON_MONOTONE));
         assert!(!monotone);
         assert!(triangles.is_none());
+    }
+
+    fn part_with_records(records_fn: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+        let container = b"CATPrtCont";
+        let mut data = vec![0u8; 32];
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend(std::iter::repeat_n(0u8, 10));
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34");
+        data.push(container.len() as u8);
+        data.extend_from_slice(container);
+        data.extend(std::iter::repeat_n(0u8, 64));
+        records_fn(&mut data);
+        data
+    }
+
+    fn encode_points(points: &[(f64, f64, f64)]) -> Vec<u8> {
+        let mut payload = Vec::with_capacity(points.len() * 24);
+        for &(x, y, z) in points {
+            push_f64(&mut payload, x);
+            push_f64(&mut payload, y);
+            push_f64(&mut payload, z);
+        }
+        payload
+    }
+
+    #[test]
+    fn duplicate_grids_treat_negative_and_positive_zero_as_equal() {
+        let pos_points = grid_points(4, 5);
+        let neg_points: Vec<(f64, f64, f64)> = pos_points
+            .iter()
+            .map(|&(x, y, z)| {
+                (
+                    if x == 0.0 { -0.0 } else { x },
+                    if y == 0.0 { -0.0 } else { y },
+                    if z == 0.0 { -0.0 } else { z },
+                )
+            })
+            .collect();
+        let pos_payload = encode_points(&pos_points);
+        let neg_payload = encode_points(&neg_points);
+        assert_ne!(pos_payload, neg_payload);
+
+        let data = part_with_records(|out| {
+            record(out, 0x00E7, &pos_payload);
+            record(out, 0x00E7, &neg_payload);
+            record(out, 0x0018, &[1, 2, 3, 4]);
+        });
+        let scan = scan_part(&data);
+        assert_eq!(scan.shaped, 2);
+        assert_eq!(scan.duplicate_grids, 1);
+        assert_eq!(scan.meshed, 1);
+        assert_eq!(scan.points, 20);
+        assert_eq!(scan.vertices.len(), 20);
+        assert_eq!(scan.triangles.len(), 24);
+    }
+
+    #[test]
+    fn multi_grid_relaxed_accumulation_stays_manifold_and_scales() {
+        let n_grids = 160usize;
+        let rows = 10usize;
+        let cols = 10usize;
+        let data = part_with_records(|out| {
+            for g in 0..n_grids {
+                let z_off = 100.0 * g as f64;
+                let mut pts = Vec::with_capacity(rows * cols);
+                for i in 0..rows {
+                    let src = if i == rows - 1 { i - 1 } else { i };
+                    for j in 0..cols {
+                        pts.push((10.0 * src as f64, 8.0 * j as f64, z_off + 2.0 * src as f64));
+                    }
+                }
+                let payload = encode_points(&pts);
+                record(out, 0x00E7, &payload);
+            }
+        });
+        let scan = scan_part(&data);
+        assert_eq!(scan.shaped, n_grids);
+        assert_eq!(scan.meshed, 0);
+        assert_eq!(scan.relaxed, n_grids);
+        assert_eq!(scan.duplicate_grids, 0);
+        assert_eq!(
+            scan.refusals.get(REFUSE_STALLED_STATIONS).copied(),
+            Some(n_grids)
+        );
+        assert_eq!(scan.station_rows, n_grids * (rows - 1));
+        assert_eq!(scan.columns, n_grids * cols);
+        assert_eq!(scan.vertices.len(), n_grids * (rows - 1) * cols);
+        assert_eq!(scan.triangles.len(), n_grids * (rows - 2) * (cols - 1) * 2);
+        let stats = mesh::mesh_stats(&scan.triangles);
+        assert!(stats.manifold);
+    }
+
+    #[test]
+    fn metadata_content_rejects_wrapping_entry_lengths() {
+        let build_table = |size: u32, value_type: u16, value_bytes: u32| {
+            let mut buf = vec![0u8; 32];
+            buf[0..4].copy_from_slice(&32u32.to_be_bytes());
+            buf[8..12].copy_from_slice(&1u32.to_be_bytes());
+            buf[12..16].copy_from_slice(&size.to_be_bytes());
+            buf[20..22].copy_from_slice(&value_type.to_be_bytes());
+            buf[22..26].copy_from_slice(&value_bytes.to_be_bytes());
+            buf
+        };
+
+        // size = 0 with value_bytes = 0xFFFF_FFF2 wraps `14 + value_bytes` to 0 on 32-bit targets.
+        for value_type in [2u16, 1u16] {
+            let buf = build_table(0, value_type, 0xFFFF_FFF2);
+            assert!(metadata_content(&buf, 0, buf.len()).is_none());
+        }
+
+        // size = 1..=13 with corresponding 32-bit wrapping value_bytes (0xFFFF_FFF3..=0xFFFF_FFFF).
+        for size in 1u32..=13 {
+            let value_bytes = 0u32.wrapping_sub(14).wrapping_add(size);
+            for value_type in [2u16, 0u16] {
+                let buf = build_table(size, value_type, value_bytes);
+                assert!(metadata_content(&buf, 0, buf.len()).is_none());
+            }
+        }
+
+        // Offsets near usize::MAX must not overflow.
+        assert!(metadata_content(&[], usize::MAX - 4, usize::MAX).is_none());
+    }
+
+    #[test]
+    fn parse_record_rejects_overflowing_length_and_pos() {
+        let mut buf = Vec::with_capacity(E5_HEADER_BYTES);
+        buf.extend_from_slice(&E5_MARKER);
+        buf.push(3);
+        buf.extend_from_slice(&0x00E7u16.to_le_bytes());
+        buf.extend_from_slice(&u32::MAX.to_le_bytes());
+        buf.extend_from_slice(&100u32.to_le_bytes());
+        assert!(parse_record(&buf, 0, buf.len()).is_none());
+        assert!(parse_record(&buf, usize::MAX - 4, usize::MAX).is_none());
     }
 }

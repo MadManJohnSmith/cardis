@@ -14,13 +14,13 @@ Fixtures are synthetic; no corpus binary is read.
 from __future__ import annotations
 
 import struct
-import time
 
 import pytest
 
 from catpart.geometry import grid
 
 import fixtures_gen
+from timing_guard import best_seconds
 
 
 def record(payload: bytes, cls: int = 0x00E7, ident: int = 1) -> bytes:
@@ -140,9 +140,7 @@ def test_public_e5_records_matches_the_reference_on_a_part() -> None:
 def test_multi_megabyte_scan_is_fast_and_finds_the_few_markers() -> None:
     filler = b"\x00" * (4 << 20)
     data = filler + good_chain() + filler + good_chain() + filler
-    start = time.perf_counter()
-    found = grid._records(data, 0, len(data))
-    elapsed = time.perf_counter() - start
+    (elapsed,), (found,) = best_seconds(lambda: grid._records(data, 0, len(data)))
     assert len(found) == 2 * grid.E5_MIN_CHAIN
     # A one-byte walk would visit ~12M positions; find is milliseconds.
     # The bound is deliberately generous so it never flakes in CI.

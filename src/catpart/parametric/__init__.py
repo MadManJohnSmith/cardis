@@ -14,9 +14,10 @@ record whose ``e6`` tag carries a little-endian float64.
 
 What is confirmed, candidate and negative is recorded in
 ``docs/format/parametric-records.md`` (evidence:
-``docs/evidence/2026-12-06-spec-tree-forensics.md``). No parent/child
-link is emitted, and no unit for the inline records: both are documented
-negatives.
+``docs/evidence/2026-12-06-spec-tree-forensics.md``). The inline records
+carry no parent/child link and no unit: both are documented negatives. The
+framed object streams do name the owner of each value, on request
+(``scan_typed_values(data, owners=True)``).
 """
 
 from catpart.parametric.spec_tree import (
@@ -32,6 +33,7 @@ from catpart.parametric.typed_values import (
     Relation,
     TypedValue,
     TypedValues,
+    ValueOwner,
     scan_typed_values,
 )
 
@@ -45,6 +47,7 @@ __all__ = [
     "SpecTreeItem",
     "TypedValue",
     "TypedValues",
+    "ValueOwner",
     "scan_spec_tree",
     "scan_typed_values",
 ]

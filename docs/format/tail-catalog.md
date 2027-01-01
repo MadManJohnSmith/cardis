@@ -69,8 +69,8 @@ starts with the registration block.
 | TL-magic | +0 | magic | `CATIA_V5 CB0001\0` byte-verifies at dword8 — 1516/1516 ff x 8 files and 146/146 dual-region files. | established | ff x 8 + dual, every bucket |
 | TL-header-constants | +16..+36 | tail header | 20 B: tag `0x4e` (1516/1516 main), u16be 1000 (1818/1818), u16be 64 (the region-chain origin, law R1), u16be 12 (constant, semantics open), u16le cntA, u16le cntB, then 8 file-dependent bytes (+11..+19; 256-distinct-byte samples like `033e3500 036b2700`; bytes +0/+4 take few values). Zeros at +36..+64 (1818/1818). | established (constants) + open (u16be 12, the 8 bytes) | main scope; constants 1818/1818 |
 | TL-cnt-law | +25..+27 | cntA, cntB | cntB == cntA + 1 (u16 read): exact on walk-complete files (1070/1070), 1483/1516 main raw, 156/156 no-trailer, 146/146 dual. Precision over B2 (B5): on the 33 exceptions (R20 16, R21 15, R24 2 — all parts >= 18.6 MB) the cntB slot's HIGH byte is nonzero while `cntB & 0xFF == cntA + 1` holds on 33/33 — the count lives in the low byte; the high byte's semantics are open. Byte example (`13bb5c0c49616ade`, R21, 190 MB): tail header `4e 03 e8 00 40 00 0c 00 31 00 32 0b` — cntA = 49, cntB = 2866, low byte 50 == cntA + 1; contrast `0018baa84f3bff6b` (R19): 41, 42. | established (low-byte law) + open (high byte) | R19 0/649 exceptions; R20 16/189; R21 15/355; R24 2/33; all parts >= 18.6 MB |
-| TL-e0-laws | +64 | entry 0 (root) | `[u32be M][u32be 1]` with M = 86 + 20k (k = 0..5 corpus-wide: 86/106/126/146/166/186 on 1188/398/156/65/10/1 files); the entry-0 length == M + 87 (1806/1818; 100% on R19/R21). It contains `[01][u32be 94][u32be 0][ts8]` at (name0 start - 72); X0 == 94 == the first catalog entry's region length (1516/1516 main, 146/146 dual, 144/156 no-trailer). The u32be 1 is entry 0's sequence number (named entries number 2..cntB). name0 is a per-file hex-ish string (e.g. `.0e01a0000acb49169bb140000`). What sets M is open. | established + open (M's driver) | main scope + dual + no-trailer |
-| TL-walk-ok | T+64.. | walk coverage | The primary walk completes on 1070/1516 = 0.706 of main-scope files; per-release coverage 0.24 (R16) to 1.00 (R25+). Failures are decoder stops (flag checks on R16, name-parse stops on R19-R21), not model violations: W2/W3 hold on 100% of files in every release bucket where any entry parses. A resync continuation (re-anchoring on the next `00 00 6a` hdr84 whose record validates) recovers the large-file entries. | open (decoder coverage; a statistic, not a law) | main scope, per-release in tail-scan.csv |
+| TL-e0-laws | +64 | entry 0 (root) | `[u32be M][u32be 1]` with M = 86 + 20k (k = 0..5 corpus-wide: 86/106/126/146/166/186 on 1188/398/156/65/10/1 files); the entry-0 length == M + 87 (1806/1818; 100% on R19/R21). It contains `[01][u32be 94][u32be 0][ts8]` at (name0 start - 72); X0 == 94 == the first catalog entry's region length (1516/1516 main, 146/146 dual, 144/156 no-trailer). The u32be 1 is entry 0's sequence number (named entries number 2..cntB). name0 is a per-file hex-ish string (e.g. `.0e01a0000acb49169bb140000`). What sets M: the number of free extents (TL-ext-list, TL-ext-free). | established | main scope + dual + no-trailer |
+| TL-walk-ok | T+64.. | walk coverage | The primary walk completes on 1070/1516 = 0.706 of main-scope files; per-release coverage 0.24 (R16) to 1.00 (R25+). Failures are decoder stops (flag checks on R16, name-parse stops on R19-R21), not model violations: W2/W3 hold on 100% of files in every release bucket where any entry parses. A resync continuation (re-anchoring on the next `00 00 6a` hdr84 whose record validates) recovers the large-file entries. The walk stops at a record whose extent count is not 1; reading the count, every Dev catalog decodes to its end (2.7). | open (decoder coverage; a statistic, not a law) | main scope, per-release in tail-scan.csv |
 | TL-endblock | -117 | end block | 81 B fixed: the final record's hdr84 truncated after its `12` marker, seq == cntB, space == 2, Y == trailer C — 1089/1096 walk-complete main files (100% of walk-complete files on R19/R21); the 81-byte length is constant (1070/1070). | established | walk-complete main |
 | TL-trailer-xrec | -36 | trailer | The trailer's first 16 bytes are exactly the final xrec `[A=01][B][C][D]` with C == D — this decodes B1's "semantics unproven" pair: C is the final region record's length, stored twice because the xrec form stores Y twice (1556/1556 CB__END-ending files). E, F, G keep the trailer.md readings. | established | 1556 CB__END-ending files; 40/40 dual CB__END files |
 | TL-accounting | - | length accounting | On walk-complete main files the tail length is exactly `64 + entry0 area (incl. its name field) + sum over named entries of (184 + name field) + 81 + 36` — 1095/1096 (the one exception differs by a few bytes). dword12 == the catalog's exact length. | established | walk-complete main (496/496 R19, 227/227 R21) |
@@ -126,8 +126,8 @@ by X, on walk-complete main-scope files (1070):
 |---|---|---|---|---|
 | TL-R1-min64 | R1 | min region start == 64 (the header's u16be at +19) — 1070/1070; 100% on both lines. | established | walk-complete main |
 | TL-R2-max-d8 | R2 | max region end == dword8 (the tail start) — 1070/1070; 100% on both lines. | established | walk-complete main |
-| TL-tiling-full | R3a/R3b | full tiling (no unclaimed bytes) 868/1070 = 0.811 (R3a); at most one unclaimed gap 1055/1070 = 0.986 (R3b; 0.998 R19 / 0.991 R21). Residual gaps are small (227 files, 276,706 unclaimed bytes total, sizes 1-6280 B across 217 gaps) and their bytes contain entry-like records with UTF-16 names (e.g. a 290 B gap of `00fe73a09c8c7d70` contains `..."ProjectHeader"...`) — the catalog is recursive (regions embed sub-catalogs; the `CATIA1`/`Format` region contents are themselves entry-like mini-structures). The recursion is undocumented beyond these bytes. | established (R3b) + open (recursion) | walk-complete main |
-| (B4 correction) | R3 scope | on the 8 deep large parts the COMPLETE catalog (primary + resync, all anchors found) does not tile the body: the stream bulk between the early property regions and the late container regions (e.g. [~9 KB, 13.94 MB) of `086a4effaab7`, [~30 KB, 172.2 MB) of `13bb5c0c`) is claimed by no catalog entry — the catalog names the property/directory structures and the container payload regions, not the stream bulk between them. R1/R2 still hold; R3 does not extend to this file family. | established (scoped correction) | 8 deep files, V5R18-V5R24 |
+| TL-tiling-full | R3a/R3b | full tiling (no unclaimed bytes) 868/1070 = 0.811 (R3a); at most one unclaimed gap 1055/1070 = 0.986 (R3b; 0.998 R19 / 0.991 R21). Residual gaps are small (227 files, 276,706 unclaimed bytes total, sizes 1-6280 B across 217 gaps) and their bytes contain entry-like records with UTF-16 names (e.g. a 290 B gap of `00fe73a09c8c7d70` contains `..."ProjectHeader"...`) — the catalog is recursive (regions embed sub-catalogs; the `CATIA1`/`Format` region contents are themselves entry-like mini-structures). The recursion is undocumented beyond these bytes. Dev: the gaps are free extents or extents the walk did not read (2.7). | established (R3b) + open (recursion) | walk-complete main |
+| (B4 correction) | R3 scope | on the 8 deep large parts the COMPLETE catalog (primary + resync, all anchors found) does not tile the body: the stream bulk between the early property regions and the late container regions (e.g. [~9 KB, 13.94 MB) of `086a4effaab7`, [~30 KB, 172.2 MB) of `13bb5c0c`) is claimed by no catalog entry — the catalog names the property/directory structures and the container payload regions, not the stream bulk between them. (Superseded on Dev by 2.7: the bulk is the further extents of one stream.) R1/R2 still hold; R3 does not extend to this file family. | established (scoped correction) | 8 deep files, V5R18-V5R24 |
 | TL-B-eq-prev-end | R4 | the trailer's region starts at B == the previous region's end — 1066/1070 = 0.996; 100% on both lines. | established | walk-complete main |
 
 Paragraph claims:
@@ -159,7 +159,8 @@ Paragraph claims:
   holds the same header (tag `0x4e` on 149/156, tag `0x55` on 8 —
   open) and a normal catalog (entries parse on 156/156; cnt law
   156/156; e0 laws 144/156; e1 name `CATIA1` on 118/156) but no end
-  block and no trailer — the file ends in zeros. Correction of B1's
+  block and no trailer — the file ends in zeros. (Correction, 2.7: on Dev
+  both are there, followed by zero padding up to dword12.) Correction of B1's
   "all-zero tails": the zero region is the tail END; the tail START
   carries the catalog. The regions found still reach dword8 on 138/156.
   The trailer-dependent claims (R4, C == D) do not apply.
@@ -181,3 +182,43 @@ Paragraph claims:
 
 Reproduction: `python3 -I scripts/triage/decode_tail_region.py`
 (~2 min; outputs `tail-scan.csv` + `tail-entries-sample.csv`).
+
+## 2.6 Catalogs embedded in the body
+
+Besides the tail, the body `[64, dword8)` can hold further `CB0001` catalogs
+of the same layout (`catpart.tail_catalog.find_embedded_catalogs`). Evidence:
+[2026-12-31-dyn-940-embedded-catalogs.md](../evidence/2026-12-31-dyn-940-embedded-catalogs.md).
+
+| ID | Claim | Label | Scope |
+|---|---|---|---|
+| TL-emb-trailer | An embedded catalog ends in a 36-byte trailer whose `G` is the distance from its magic to the end of `CB__END\0`; parse -> serialise is byte-identical. | established | 1339 catalogs, Dev |
+| TL-emb-nested | When a `V5_CFV2` header's dword8 points at the catalog, its regions count from that header, and the last one ends where the catalog starts. | established | 1113/1113 |
+| TL-emb-before | With no such header, every region read as an absolute offset ends before the catalog (226/226); the last one ends at the catalog on 143. Which save wrote it is open. | candidate | bare catalogs |
+| TL-emb-padding | Zero bytes follow many embedded catalogs; the writer claims the zero run up to the next other byte. | candidate | bare and nested |
+
+## 2.7 Extent lists and free extents
+
+Each catalog record holds a counted list of extents, not one region. Decoded
+by `catpart.tail_catalog.decode_extent_catalog`. Evidence:
+[2027-01-01-n84-catalog-extents.md](../evidence/2027-01-01-n84-catalog-extents.md)
+(per file in `docs/evidence/data/n84-catalog-extents.csv`).
+
+    record  [M u32be][seq u32]...[size u32be at +14]...[count u32be at +82]
+            [count x extent]                          M == 86 + 20 * count
+    extent  [start u32be][length u32be][length u32be][logical u32be][u32be open]
+    then    87 B (root record) or 79 B, a name field, and the next record;
+            after the last record, [G u32be]["CB__END\0"]
+
+`M`'s high byte is the last byte of the name field before it, so 2.3 reads
+`M` as the tag `6a` (count 1) at hdr+2 and the count as the flag `01`.
+
+| ID | Claim | Label | Scope |
+|---|---|---|---|
+| TL-ext-list | `M == 86 + 20 * count`; the two lengths agree; sorted by `logical`, a stream's extents are contiguous from 0 and add up to `size`. 446 streams have several extents and 52 have none. | established | 71433 streams, 1676 Dev catalogs |
+| TL-ext-free | The root record (entry 0) lists the free extents: bytes of the file that no stream uses. They hold what an earlier save left there. | established (extent) + candidate (origin of the bytes) | 935 extents, 1676 Dev catalogs |
+| TL-ext-tiling | Header area, catalog, stream extents and free extents never overlap (1676/1676) and leave no byte of the file unnamed on the ff x 8 generation. | established | 1530/1530 ff x 8 Dev files |
+| TL-ext-previous | On the dual-region generation the bytes left over are the previous catalog, `[dword16, dword16 + dword20)`, and streams it lists. dword20 is its allocated length: the catalog ends at its `G` and zeros follow. | established | 145/146 Dev files; the other keeps 94 unnamed bytes |
+| TL-ext-name | The name field before a record names it, so the names 2.1-2.4 give are one record late. Every stream that starts as a JPEG has `CATPreview` before its record, and none has it after. | established | 1639 streams, Dev |
+
+The extent's fifth dword is open. So is the second length of a free extent
+where it differs from the first: on 3 files it is larger by dword12.

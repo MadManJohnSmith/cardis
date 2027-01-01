@@ -2057,6 +2057,7 @@ def _e0b_dup_pin(
             "triangles": [],
             "degenerate": 0,
             "split_skips": 0,
+            "triangles_declined": 0,
             "loops": 0,
             "refused": len(dropped),
         }
@@ -2067,6 +2068,7 @@ def _e0b_dup_pin(
     welded_faces: list[int] = []
     degenerate = 0
     split_skips = 0
+    triangles_declined = 0
     welded = 0
     refused = 0
     guard = EdgeGuard.from_triangles(triangles)
@@ -2114,14 +2116,20 @@ def _e0b_dup_pin(
             # passing parts is preserved by construction.
             split_skips += len(deg_tris)
             deg = 0
-        # Incremental manifold guard (the shared EdgeGuard lever): any
-        # edge the candidate loop would push past two uses rejects the
-        # whole loop (no partial weld).
+        # Incremental manifold guard (the shared EdgeGuard lever): when the
+        # whole loop would push an edge past two uses, strip any shared fold
+        # first (curved and planar loops alike) and, if a seam edge still
+        # blocks the whole loop, isolate conflicts per triangle in order.
         if not guard.admit(tris):
-            rest = None
-            if normal is None:
-                welds = (welded_triangles, welded_faces if track_faces else None)
-                rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+            welds = (welded_triangles, welded_faces if track_faces else None)
+            rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+            if rest is None:
+                admitted, partial_refused = guard.admit_partial(
+                    tris, require_boundary=True
+                )
+                if admitted:
+                    rest = admitted
+                    triangles_declined += partial_refused
             if rest is None:
                 refused += 1
                 continue
@@ -2135,6 +2143,7 @@ def _e0b_dup_pin(
         "triangles": welded_triangles,
         "degenerate": degenerate,
         "split_skips": split_skips,
+        "triangles_declined": triangles_declined,
         "loops": welded,
         "refused": refused,
     }
@@ -2380,6 +2389,7 @@ def _triangulate(
             o += c
 
     extended_declined = 0
+    extended_triangles_declined = 0
     extended_filtered = 0
     for rec in extended:
         rec_id = tracker.new_face(rec.marker, rec.offset, rec.normal) if track_faces else None
@@ -2437,12 +2447,17 @@ def _triangulate(
             # is declined as a whole exactly as before.
             extended_filtered += rec_degenerate
             accepted = bool(rec_triangles) and guard.admit(rec_triangles)
-        if not accepted and rec.normal is None:
+        if not accepted and rec_triangles:
             rest = _without_shared_folds(
                 guard, [(triangles, tri_face_ids if track_faces else None)], rec_triangles
             )
             if rest is not None:
                 rec_triangles, accepted = rest, True
+        if not accepted and rec_triangles:
+            admitted, partial_refused = guard.admit_partial(rec_triangles)
+            if admitted:
+                rec_triangles, accepted = admitted, True
+                extended_triangles_declined += partial_refused
         if accepted:
             triangles += rec_triangles
             if track_faces:
@@ -2528,6 +2543,8 @@ def _triangulate(
     if extended:
         stats["extended_triangles"] = extended_triangles
         stats["extended_declined"] = extended_declined
+        if extended_triangles_declined:
+            stats["extended_triangles_declined"] = extended_triangles_declined
         if extended_filtered:
             stats["extended_members_filtered"] = extended_filtered
     if relaxed_accepted or relaxed_declined:
@@ -2551,6 +2568,8 @@ def _triangulate(
         stats["dup_pin"] = dp
         if dp["split_skips"]:
             stats["dup_pin_split_skips"] = dp["split_skips"]
+        if dp.get("triangles_declined"):
+            stats["dup_pin_triangles_declined"] = dp["triangles_declined"]
     if track_faces:
         stats["_tri_face_ids"] = tri_face_ids
         stats["_face_meta"] = tracker.meta
@@ -2634,7 +2653,7 @@ def _apply_unordered_dedup(triangles, info, points=None, space_offsets=()):
     not-manifold, the emitted list is kept verbatim).  Both keys are
     additive (consumers ignore unknown properties).
     """
-    if len(triangles) < 2 or mesh.mesh_stats(list(triangles)).manifold:
+    if len(triangles) < 2 or mesh.is_manifold(triangles):
         return triangles
     starts = tuple(space_offsets)
     keyed: list[tuple | None] = []
@@ -2661,7 +2680,7 @@ def _apply_unordered_dedup(triangles, info, points=None, space_offsets=()):
     dropped = len(triangles) - len(kept)
     if not dropped:
         return triangles
-    if mesh.mesh_stats(kept).manifold:
+    if mesh.is_manifold(kept):
         info["unordered_dedup_dropped"] = dropped
         face_ids = info.get("_tri_face_ids")
         if face_ids is not None:
@@ -2823,6 +2842,7 @@ class _PerRepAccumulator:
         self.ext_records: int = 0
         self.ext_triangles: int = 0
         self.ext_declined: int = 0
+        self.ext_triangles_declined: int = 0
         self.ext_filtered: int = 0
         self.reps_dup_pin: list[tuple[int, dict]] = []
         self.reps_kept_tris: list[tuple[int, list]] = []
@@ -2903,6 +2923,7 @@ class _PerRepAccumulator:
         self.ext_records += len(ext)
         self.ext_triangles += stats_k.pop("extended_triangles", 0)
         self.ext_declined += stats_k.pop("extended_declined", 0)
+        self.ext_triangles_declined += stats_k.pop("extended_triangles_declined", 0)
         self.ext_filtered += stats_k.pop("extended_members_filtered", 0)
         self.facet_candidates += n_hdrs + ext_cands
         self.facet_records += len(records) + len(ext)
@@ -2929,6 +2950,7 @@ class _PerRepAccumulator:
         assemble the store-level ``info`` summary dict."""
         curve_entry_law = 0
         dup_pin_split = 0
+        dup_pin_tris_declined = 0
         for base, c in self.reps_dup_pin:
             if not c["loops"]:
                 continue
@@ -2939,11 +2961,14 @@ class _PerRepAccumulator:
                 self.tri_face_ids += c.get("tri_face_ids", [])
             self.degenerate += c["degenerate"]
             dup_pin_split += c.get("split_skips", 0)
+            dup_pin_tris_declined += c.get("triangles_declined", 0)
             self.loop_stats["loops_exported"] += c["loops"]
             self.loop_stats["loops_curve_entry"] -= c["loops"]
             curve_entry_law += c["loops"]
         if dup_pin_split:
             self.loop_stats["curve_entry_split_skips"] = dup_pin_split
+        if dup_pin_tris_declined:
+            self.loop_stats["curve_entry_triangles_declined"] = dup_pin_tris_declined
         info: dict = {
             "stage": stage,
             "element_decl": self.element_decl,
@@ -2966,6 +2991,8 @@ class _PerRepAccumulator:
             info["extended_header_triangles"] = self.ext_triangles
             if self.ext_declined:
                 info["extended_header_declined"] = self.ext_declined
+            if self.ext_triangles_declined:
+                info["extended_header_triangles_declined"] = self.ext_triangles_declined
             if self.ext_filtered:
                 info["extended_members_filtered"] = self.ext_filtered
         if curve_entry_law:
@@ -3158,7 +3185,7 @@ def _decode_multiregion(data, lo: int, hi: int, track_faces=False):
         _points, triangles, degenerate, _info, _offsets = result
         if not triangles or degenerate:
             return False
-        return mesh.mesh_stats(list(triangles)).manifold
+        return mesh.is_manifold(triangles)
 
     result = _decode_reps(None)
     if result is None:
@@ -3365,7 +3392,7 @@ def decode_composite_store(
                 if (
                     mr_triangles
                     and mr_degenerate == 0
-                    and mesh.mesh_stats(list(mr_triangles)).manifold
+                    and mesh.is_manifold(mr_triangles)
                 ):
                     mr_info.pop("_space_offsets", None)
                     return mr_points, mr_triangles, mr_degenerate, mr_info
@@ -3385,7 +3412,7 @@ def decode_composite_store(
         )
         seam_offsets = seam_info.pop("_space_offsets", ())
         skipped = seam_info.get("primary_loop_skips", 0)
-        if skipped and not mesh.mesh_stats(list(seam_triangles)).manifold:
+        if skipped and not mesh.is_manifold(seam_triangles):
             # The seam fires ONLY where it resolves the store's over-use
             # (the same fail-closed discipline as the dedup law): a
             # store whose mesh is still not manifold after the slivers
@@ -3511,7 +3538,7 @@ def decode_composite_store(
         # reading is clean (MB-Torpedo-rail-Bow-YR), and adoption
         # already requires a manifold, degenerate-free merge.
         if triangles and (
-            degenerate or not mesh.mesh_stats(list(triangles)).manifold
+            degenerate or not mesh.is_manifold(triangles)
         ):
             mr_status, mr_result, mr_failure = _decode_multiregion(
                 data, span.body_lo, span.body_hi, track_faces=track_faces
@@ -3722,6 +3749,7 @@ def decode_composite_store(
     # dropped.  The old empty-primary-mesh precondition is gone.
     dup_pin = loop_stats.pop("dup_pin", None)
     dup_pin_split = loop_stats.pop("dup_pin_split_skips", 0)
+    dup_pin_tris_declined = loop_stats.pop("dup_pin_triangles_declined", 0)
     curve_entry_law = 0
     if dup_pin is not None and dup_pin["loops"]:
         triangles = triangles + dup_pin["triangles"]
@@ -3733,6 +3761,8 @@ def decode_composite_store(
         curve_entry_law = dup_pin["loops"]
     if dup_pin_split:
         loop_stats["curve_entry_split_skips"] = dup_pin_split
+    if dup_pin_tris_declined:
+        loop_stats["curve_entry_triangles_declined"] = dup_pin_tris_declined
 
     skipped_markers: dict[int, int] = {}
     for _o, mk, _n, _c, _refs, _w in records:
@@ -3743,6 +3773,7 @@ def decode_composite_store(
     # soup triples are not loops; the declined records are named).
     ext_triangles = loop_stats.pop("extended_triangles", 0)
     ext_declined = loop_stats.pop("extended_declined", 0)
+    ext_triangles_declined = loop_stats.pop("extended_triangles_declined", 0)
     ext_filtered = loop_stats.pop("extended_members_filtered", 0)
     kept_tris = loop_stats.pop("kept_loop_tris", None)
     kept_loops = loop_stats.pop("kept_loop_count", 0)
@@ -3767,6 +3798,8 @@ def decode_composite_store(
         info["extended_header_triangles"] = ext_triangles
         if ext_declined:
             info["extended_header_declined"] = ext_declined
+        if ext_triangles_declined:
+            info["extended_header_triangles_declined"] = ext_triangles_declined
         if ext_filtered:
             info["extended_members_filtered"] = ext_filtered
     if curve_entry_law:
@@ -4633,8 +4666,11 @@ def _decode_raw_array(
     # family like every other path (N1): consume the weld candidate and
     # lift the extended counters into their own summary keys.
     loop_stats.pop("dup_pin", None)
+    loop_stats.pop("dup_pin_split_skips", None)
+    loop_stats.pop("dup_pin_triangles_declined", None)
     ext_triangles = loop_stats.pop("extended_triangles", 0)
     ext_declined = loop_stats.pop("extended_declined", 0)
+    ext_triangles_declined = loop_stats.pop("extended_triangles_declined", 0)
     ext_filtered = loop_stats.pop("extended_members_filtered", 0)
     kept_tris = loop_stats.pop("kept_loop_tris", None)
     kept_loops = loop_stats.pop("kept_loop_count", 0)
@@ -4659,6 +4695,8 @@ def _decode_raw_array(
         info["extended_header_triangles"] = ext_triangles
         if ext_declined:
             info["extended_header_declined"] = ext_declined
+        if ext_triangles_declined:
+            info["extended_header_triangles_declined"] = ext_triangles_declined
         if ext_filtered:
             info["extended_members_filtered"] = ext_filtered
     # One index space on this path (see the single-region note above).

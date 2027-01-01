@@ -401,7 +401,6 @@ def test_near_touching_ambiguous_shells() -> None:
     assert math.isclose(props_sep["volume"], expected_vol, abs_tol=1e-9)
 
 
-
 @pytest.mark.parametrize("inward_void", [True, False])
 def test_thin_wall_far_from_origin_is_refused(inward_void: bool) -> None:
     # At this offset the signed-volume sum cancels and the void computes as

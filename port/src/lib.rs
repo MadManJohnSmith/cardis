@@ -134,6 +134,7 @@ pub mod identity;
 pub mod inspect;
 pub mod parametric;
 pub mod product;
+mod sort;
 pub mod stream_pieces;
 pub mod trailer;
 pub mod version;

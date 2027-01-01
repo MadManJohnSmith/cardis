@@ -185,18 +185,34 @@ class FacetScan:
     extended: tuple = ()
 
 
-def parse_facet_record(
-    data, o: int, body_hi: int, nxt: int, prefer_width: int = 1
-) -> FacetRecord | None:
-    """Parse one facet record at header offset ``o`` under the tiling law.
+@dataclasses.dataclass(slots=True)
+class _FacetChoice:
+    width: int
+    counts: list[int]
+    counts_end: int
+    end: int
 
-    ``nxt`` is the next record header offset (or the body end). The
-    (width, k) combo must end at or before ``nxt``; the exact-tiling
-    parse wins, then the narrower width — except on a gap edge
-    (``end < nxt``), where ``prefer_width`` (the store-width context
-    derived by :func:`scan_facets`, default 1 = the historical narrower
-    width) wins the tie-break (F1/F1w). Returns ``None`` when no
-    variant of the grammar validates — gap variant content.
+
+@dataclasses.dataclass(slots=True)
+class _FacetSelection:
+    offset: int
+    marker: int
+    type: int
+    header_len: int
+    n: int
+    has_normal: bool
+    exact: _FacetChoice | None
+    gap_w1: _FacetChoice | None
+    gap_w2: _FacetChoice | None
+
+
+def _select_facet_record(
+    data, o: int, body_hi: int, nxt: int
+) -> _FacetSelection | None:
+    """Select the winning exact tile and first valid gap-edge parse per width.
+
+    Reads counts at most once per ``k`` (independent of reference width) and
+    defers vertex-reference and normal decoding until a candidate is accepted.
     """
     mk = data[o + 1]
     ty = data[o + 2]
@@ -214,57 +230,110 @@ def parse_facet_record(
     base = o + hlen + 4 + (12 if has_normal else 0)
     if base > body_hi:
         return None
-    best = None
+    limit = min(nxt, body_hi)
     # The type byte declares the loop count, so a record with more than
     # four loops is read at exactly that ``k`` (N-265 #1147: two cable
     # connector records with 42 and 41 loops were left unread).
     loop_counts = (0, 1, 2, 3, 4, ty) if ty > 4 else (0, 1, 2, 3, 4)
-    for width in (1, 2):
-        for k in loop_counts:
-            read = read_counts(data, base, k, min(nxt, body_hi))
-            if read is None:
-                break
-            counts, counts_bytes = read
-            if not ((n > 0 and sum(counts) == n) or (n == 0 and k == 0)):
-                continue
-            counts_end = base + counts_bytes
-            end = counts_end + width * n
-            if end > nxt:
-                continue
-            if end == nxt:
-                rank = (0, width)  # exact tiling wins; narrower on exact ties
-            else:
-                # Gap edge: the store-width context wins the tie-break
-                # (P3-B, #35 2026-11-10); the default context of 1 keeps
-                # the historical narrower-width preference.
-                rank = (1, 0 if width == prefer_width else 1)
-            if best is None or rank < best[0]:
-                refs = [
-                    int.from_bytes(
-                        data[counts_end + width * j : counts_end + width * (j + 1)],
-                        "big",
-                    )
-                    for j in range(n)
-                ]
-                best = (rank, width, counts, refs, end)
-    if best is None:
+    exact: _FacetChoice | None = None
+    gap_w1: _FacetChoice | None = None
+    gap_w2: _FacetChoice | None = None
+    for k in loop_counts:
+        read = read_counts(data, base, k, limit)
+        if read is None:
+            break
+        counts, counts_bytes = read
+        if not ((n > 0 and sum(counts) == n) or (n == 0 and k == 0)):
+            continue
+        counts_end = base + counts_bytes
+        end1 = counts_end + n
+        end2 = counts_end + 2 * n
+        if end1 == nxt:
+            # Exact tiling with width 1 has rank (0, 1), the global minimum.
+            exact = _FacetChoice(1, counts, counts_end, end1)
+            break
+        if end2 == nxt:
+            # Exact tiling with width 2 has rank (0, 2); keep the smallest k
+            # and continue checking later k values in case width 1 tiles
+            # exactly (rank (0, 1) < (0, 2)).
+            if exact is None:
+                exact = _FacetChoice(2, counts, counts_end, end2)
+            continue
+        if exact is None:
+            if end1 < nxt and gap_w1 is None:
+                gap_w1 = _FacetChoice(1, counts, counts_end, end1)
+            if end2 < nxt and gap_w2 is None:
+                gap_w2 = _FacetChoice(2, counts, counts_end, end2)
+    if exact is None and gap_w1 is None and gap_w2 is None:
         return None
-    _, width, counts, refs, end = best
-    normal = None
-    if has_normal:
-        normal = struct.unpack("<fff", data[o + hlen + 4 : o + hlen + 16])
-    return FacetRecord(
+    return _FacetSelection(
         offset=o,
         marker=mk,
         type=ty,
         header_len=hlen,
         n=n,
-        width=width,
-        counts=tuple(counts),
-        refs=tuple(refs),
-        end=end,
+        has_normal=has_normal,
+        exact=exact,
+        gap_w1=gap_w1,
+        gap_w2=gap_w2,
+    )
+
+
+def _resolve_selection(sel: _FacetSelection, prefer_width: int) -> _FacetChoice:
+    """Resolve the winning choice under ``prefer_width`` (F1/F1w)."""
+    if sel.exact is not None:
+        return sel.exact
+    if prefer_width == 2 and sel.gap_w2 is not None:
+        return sel.gap_w2
+    if sel.gap_w1 is not None:
+        return sel.gap_w1
+    assert sel.gap_w2 is not None
+    return sel.gap_w2
+
+
+def _build_facet_record(
+    data, sel: _FacetSelection, choice: _FacetChoice
+) -> FacetRecord:
+    """Materialize a :class:`FacetRecord`, decoding refs and normal once."""
+    if choice.width == 1:
+        refs = struct.unpack_from(f"{sel.n}B", data, choice.counts_end)
+    else:
+        refs = struct.unpack_from(f">{sel.n}H", data, choice.counts_end)
+    normal = None
+    if sel.has_normal:
+        at = sel.offset + sel.header_len + 4
+        normal = struct.unpack("<fff", data[at : at + 12])
+    return FacetRecord(
+        offset=sel.offset,
+        marker=sel.marker,
+        type=sel.type,
+        header_len=sel.header_len,
+        n=sel.n,
+        width=choice.width,
+        counts=tuple(choice.counts),
+        refs=refs,
+        end=choice.end,
         normal=normal,
     )
+
+
+def parse_facet_record(
+    data, o: int, body_hi: int, nxt: int, prefer_width: int = 1
+) -> FacetRecord | None:
+    """Parse one facet record at header offset ``o`` under the tiling law.
+
+    ``nxt`` is the next record header offset (or the body end). The
+    (width, k) combo must end at or before ``nxt``; the exact-tiling
+    parse wins, then the narrower width — except on a gap edge
+    (``end < nxt``), where ``prefer_width`` (the store-width context
+    derived by :func:`scan_facets`, default 1 = the historical narrower
+    width) wins the tie-break (F1/F1w). Returns ``None`` when no
+    variant of the grammar validates — gap variant content.
+    """
+    sel = _select_facet_record(data, o, body_hi, nxt)
+    if sel is None:
+        return None
+    return _build_facet_record(data, sel, _resolve_selection(sel, prefer_width))
 
 
 #: 5-byte (2-of-3 primitive) and 6-byte (3-of-3 primitive) multi-primitive
@@ -305,49 +374,64 @@ def scan_facets(
     class (no ``01 02`` edge group and no trailer opener — the class
     where the cluster-final truncation was verified; #35's third
     re-scope, 2026-11-10). The store decode knows the class and passes
-    it down. On a clean store the walk is preceded by the store-width
-    pre-pass (F1w as corrected 2026-11-10 #35): every candidate header
-    is parsed under the default tie-break and the exact-tile records —
-    those whose end equals the next header position — vote their width;
-    a unanimous vote becomes the gap-edge tie-break width, mixed votes
-    (or no exact tiles) keep the default narrower-width preference.
-    Composite stores — the default, and any caller that does not pass
-    the flag (fail-safe) — keep the historical unconditional width-1
-    gap behavior.
+    it down. On a clean store every candidate header is selected once
+    (F1w as corrected 2026-11-10 #35), exact-tile selections — those
+    whose end equals the next header position — vote their width, and a
+    unanimous vote becomes the gap-edge tie-break width while mixed
+    votes (or no exact tiles) keep the default narrower-width
+    preference; accepted selections are then materialized once during
+    the header-to-header walk. Composite stores — the default, and any
+    caller that does not pass the flag (fail-safe) — keep the historical
+    unconditional width-1 gap behavior.
     """
     hdrs = [m.start() for m in STRIP_RE.finditer(data, body_lo, body_hi)]
-    prefer = 1
+    n_hdrs = len(hdrs)
+    records: list[FacetRecord] = []
+    consumed: set[int] = set()
     if clean_store:
+        selections: list[_FacetSelection | None] = [None] * n_hdrs
         exact_widths: set[int] = set()
         for i, o in enumerate(hdrs):
-            nxt = hdrs[i + 1] if i + 1 < len(hdrs) else body_hi
-            rec = parse_facet_record(data, o, body_hi, nxt)
-            if rec is not None and rec.end == nxt:
-                exact_widths.add(rec.width)
+            nxt = hdrs[i + 1] if i + 1 < n_hdrs else body_hi
+            sel = _select_facet_record(data, o, body_hi, nxt)
+            selections[i] = sel
+            if sel is not None and sel.exact is not None:
+                exact_widths.add(sel.exact.width)
         prefer = exact_widths.pop() if len(exact_widths) == 1 else 1
-    records = []
-    consumed: set[int] = set()
-    i = 0
-    while i < len(hdrs):
-        o = hdrs[i]
-        nxt = hdrs[i + 1] if i + 1 < len(hdrs) else body_hi
-        rec = parse_facet_record(data, o, body_hi, nxt, prefer_width=prefer)
-        if rec is None:
+        i = 0
+        while i < n_hdrs:
+            sel = selections[i]
+            if sel is None:
+                i += 1
+                continue
+            rec = _build_facet_record(data, sel, _resolve_selection(sel, prefer))
+            records.append(rec)
+            consumed.add(hdrs[i])
             i += 1
-            continue
-        records.append(rec)
-        consumed.add(o)
-        i += 1
-        while i < len(hdrs) and hdrs[i] < rec.end:
+            while i < n_hdrs and hdrs[i] < rec.end:
+                i += 1
+    else:
+        i = 0
+        while i < n_hdrs:
+            o = hdrs[i]
+            nxt = hdrs[i + 1] if i + 1 < n_hdrs else body_hi
+            rec = parse_facet_record(data, o, body_hi, nxt, prefer_width=1)
+            if rec is None:
+                i += 1
+                continue
+            records.append(rec)
+            consumed.add(o)
             i += 1
+            while i < n_hdrs and hdrs[i] < rec.end:
+                i += 1
     skipped: dict[int, int] = {}
     for rec in records:
         if rec.marker not in EXPORTED_MARKERS:
             skipped[rec.marker] = skipped.get(rec.marker, 0) + 1
     return FacetScan(
-        candidates=len(hdrs),
+        candidates=n_hdrs,
         records=tuple(records),
-        unresolved_candidates=len(hdrs) - len(consumed),
+        unresolved_candidates=n_hdrs - len(consumed),
         skipped_markers=skipped,
     )
 

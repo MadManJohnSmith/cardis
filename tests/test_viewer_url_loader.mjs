@@ -594,13 +594,19 @@ test("fetchRemoteModels parallel pool reduces wall-clock fetch latency compared 
     return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
   };
 
-  const tSerial0 = performance.now();
-  await fetchRemoteModels(urls, { concurrency: 1, fetchImpl: makeDelayedFetch() });
-  const serialMs = performance.now() - tSerial0;
-
-  const tParallel0 = performance.now();
-  await fetchRemoteModels(urls, { fetchImpl: makeDelayedFetch() });
-  const parallelMs = performance.now() - tParallel0;
+  // Best of alternating samples, so that one stall on a loaded machine does not
+  // decide the ratio (#1644).
+  const timed = async (options) => {
+    const start = performance.now();
+    await fetchRemoteModels(urls, { ...options, fetchImpl: makeDelayedFetch() });
+    return performance.now() - start;
+  };
+  let serialMs = Infinity;
+  let parallelMs = Infinity;
+  for (let i = 0; i < 5; i += 1) {
+    serialMs = Math.min(serialMs, await timed({ concurrency: 1 }));
+    parallelMs = Math.min(parallelMs, await timed({}));
+  }
 
   assert.ok(
     parallelMs < serialMs * 0.65,

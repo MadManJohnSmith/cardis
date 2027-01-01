@@ -157,7 +157,9 @@ class ThinPlate(HalfBar):
     CORNERS = ((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0))
     HIGH = 0.001
 
-    def __init__(self, left_out: tuple[int, ...] = ()) -> None:
+    def __init__(self, left_out: tuple[int, ...] = (), bow: float = 0.0) -> None:
+        """``bow`` bends the one edge of each side in ``left_out`` outwards."""
+        self.left_out, self.bow = left_out, bow
         self.records = {}
         self.next_id = 0x1F0
         low, high = (
@@ -173,6 +175,12 @@ class ThinPlate(HalfBar):
             side = self.add(0xC8, plane((x, y, 0), (u, v, 0), (0, 0, 1)))
             ends = vertex[i], vertex[(i + 1) % 4], 0.0, length
             for name, flat, z in (("low", low, 0), ("high", high, self.HIGH)):
+                if i in left_out and bow:
+                    middle = (x + a) / 2 + v * bow, (y + b) / 2 - u * bow
+                    self.edges[name, i] = self.edge(
+                        *ends, (ss.BSPLINE_FORM, bezier(flat, (x, y), middle, (a, b), length))
+                    )
+                    break
                 self.edges[name, i] = self.edge(
                     *ends,
                     (0x96, line(flat, x, y, u, v, 0, length)),
@@ -187,13 +195,38 @@ class ThinPlate(HalfBar):
         self.close()
 
     def mesh(self):
-        vertices = [(x, y, z) for z in (0.0, self.HIGH) for x, y in self.CORNERS]
-        flat = [[(0, 2, 1), (0, 3, 2)], [(4, 5, 6), (4, 6, 7)]]
-        sides = [[(i, j, j + 4), (i, j + 4, i + 4)] for i in range(4) for j in [(i + 1) % 4]]
+        outline, sides = [], []
+        for i, (x, y) in enumerate(self.CORNERS):
+            a, b = self.CORNERS[(i + 1) % 4]
+            bow = self.bow if i in self.left_out else 0.0
+            steps = 512 if bow else 1
+            out = (b - y) / math.dist((x, y), (a, b)), (x - a) / math.dist((x, y), (a, b))
+            sides.append(range(len(outline), len(outline) + steps))
+            for step in range(steps):
+                t = step / steps
+                off = 2 * t * (1 - t) * bow
+                outline.append((x + (a - x) * t + out[0] * off, y + (b - y) * t + out[1] * off))
+        n = len(outline)
+        vertices = [(x, y, z) for z in (0.0, self.HIGH) for x, y in outline]
+        flat = [
+            [(0, i + 1, i) for i in range(1, n - 1)],
+            [(n, n + i, n + i + 1) for i in range(1, n - 1)],
+        ]
+        walls = [
+            [t for i in side for j in [(i + 1) % n] for t in ((i, j, j + n), (i, j + n, i + n))]
+            for side in sides
+        ]
         return vertices, tuple(
             FaceGroup(face_id=i, component_id=0, triangles=tuple(fan), provenance="record")
-            for i, fan in enumerate(flat + sides)
+            for i, fan in enumerate(flat + walls)
         )
+
+
+def bezier(surface: int, start, middle, end, length: float) -> bytes:
+    """A quadratic B-spline in the (u, v) of a plane."""
+    head = b"\0\0" + struct.pack("<4Ii", 2, 0, 0, 2, 0)
+    knots = doubles(0.0, length) + struct.pack("<2I", 3, 3)
+    return refs(surface) + head + knots + doubles(*start, *middle, *end) + bytes(37)
 
 
 def mesh(shift: float = 0.0, steps: int = 48):
@@ -314,21 +347,44 @@ def uses_of_edges(text: str) -> dict[str, list[str]]:
 
 
 @pytest.mark.parametrize("left_out", [(), (1,), (1, 2)])
-def test_the_corners_of_a_plate_one_micrometre_high_go_apart(left_out) -> None:
-    plate = ThinPlate(left_out)
+@pytest.mark.parametrize("bow", [0.0, 0.6])
+def test_the_corners_of_a_plate_one_micrometre_high_go_apart(left_out, bow) -> None:
+    plate = ThinPlate(left_out, bow)
     export = write(plate, plate.mesh())
 
     assert export.refusal is None
     names = [name for name, _rest in entities(export.step_text).values()]
-    # A vertex that a side names has two corners and an edge between them.
-    named = len({corner for i in range(4) if i not in left_out for corner in (i, (i + 1) % 4)})
-    assert names.count("VERTEX_POINT") == 4 + named
-    assert names.count("EDGE_CURVE") == 8 - len(left_out) + named
+    # Also a side that the store has no face for has two edges and its wall.
+    assert (names.count("VERTEX_POINT"), names.count("EDGE_CURVE")) == (8, 12)
+    assert (names.count("ADVANCED_FACE"), len(export.faces)) == (6, 6)
     uses = uses_of_edges(export.step_text)
     assert all(sorted(found) == [".F.", ".T."] for found in uses.values())
     for _surface, _sense, loops in faces_of(export.step_text):
         for loop in loops:
             assert all(math.dist(a, b) > 5e-4 for a, b in zip(loop, loop[1:] + loop[:1]))
+
+
+@requires_occt
+@pytest.mark.parametrize("left_out", [(1,), (1, 2)])
+@pytest.mark.parametrize("bow", [0.0, 0.6])
+def test_occt_reads_the_plate_with_welded_sides(tmp_path, left_out, bow) -> None:
+    plate = ThinPlate(left_out, bow)
+    vertices, groups = plate.mesh()
+    export = write(plate, (vertices, groups))
+    path = tmp_path / "plate.stp"
+    path.write_text(export.step_text, encoding="utf-8")
+    with esv.PersistentOCCTValidator() as validator:
+        result = esv.validate_exact_step(
+            validator,
+            path,
+            vertices=vertices,
+            triangles=[t for g in groups for t in g.triangles],
+            chord_tol=export.chord_vol_tol_rel,
+        )
+    assert result.ok, result.refusal
+    # A side of length L that is bent by b adds L * b / 3 to the 4 x 3 plate.
+    added = sum(math.dist(plate.CORNERS[i], plate.CORNERS[(i + 1) % 4]) for i in left_out)
+    assert result.volume_mm3 == pytest.approx((12.0 + added * bow / 3) * plate.HIGH, rel=1e-6)
 
 
 @requires_occt

@@ -1445,7 +1445,7 @@ def scan_part(data, tolerance_factor: float = TOLERANCE_FRACTION) -> SurfaceScan
         if head.tail > 0:
             untrimmed_domain += 1
             untrimmed_tail_bytes += head.tail
-        if mesh.mesh_stats(list(patch.triangles)).manifold:
+        if mesh.is_manifold(patch.triangles):
             manifold_patches += 1
         base = len(vertices)
         vertices.extend(patch.vertices)
@@ -1482,7 +1482,7 @@ def scan_part(data, tolerance_factor: float = TOLERANCE_FRACTION) -> SurfaceScan
         e5_tessellated = len(e5_patches)
         points += e5_points
         for patch in e5_patches:
-            if mesh.mesh_stats(list(patch.triangles)).manifold:
+            if mesh.is_manifold(patch.triangles):
                 manifold_patches += 1
             base = len(vertices)
             vertices.extend(patch.vertices)

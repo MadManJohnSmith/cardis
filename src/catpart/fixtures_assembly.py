@@ -39,6 +39,9 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from catpart.identity import parse_document_name
+from catpart.version import detect_version
+
 # --- Binary Framing Constants & Signatures -----------------------------------
 
 MAGIC = b"V5_CFV2\x00"
@@ -109,6 +112,8 @@ POOL_TOKENS: tuple[str, ...] = (
     "_Reps",
     "3DIC",
 )
+_POOL_TOKEN_BYTES: frozenset[bytes] = frozenset(t.encode("ascii") for t in POOL_TOKENS)
+_MAX_WALKED_ITEMS_FACTOR = 4
 
 CLASS_TOKENS: frozenset[str] = frozenset({
     "ASMPRODUCT",
@@ -862,6 +867,38 @@ def walk_chain(data: bytes, start: int, end: int) -> list[tuple[str, bytes]]:
     return items
 
 
+def _walk_chain_bounded(
+    data: bytes, start: int, end: int, budget: int
+) -> tuple[list[tuple[str, bytes]], int]:
+    """Decode typed item chain in [start, end), consuming from ``budget``.
+
+    Each item loop step decrements ``budget`` by 1. Returns ``([], remaining)``
+    if the chain fails to tile ``[start, end)`` or exhausts ``budget``.
+    """
+    items: list[tuple[str, bytes]] = []
+    i = start
+    while i < end:
+        if budget <= 0:
+            return [], 0
+        budget -= 1
+        lead = data[i]
+        if lead == 0x00:
+            if i + 5 > end:
+                return [], budget
+            str_len = struct.unpack_from("<I", data, i + 1)[0]
+            if str_len == 0 or i + 5 + str_len > end:
+                return [], budget
+            items.append(("L", data[i + 5 : i + 5 + str_len]))
+            i += 5 + str_len
+        else:
+            total_len = lead
+            if total_len == 0 or i + total_len > end:
+                return [], budget
+            items.append(("S", data[i + 1 : i + total_len]))
+            i += total_len
+    return items, budget
+
+
 def _scan_structure_pool_candidate(
     data: bytes,
 ) -> tuple[int, int, int, int, int, list[str]] | None:
@@ -877,45 +914,51 @@ def _scan_structure_pool_candidate(
         return None
     # Match only header offsets pos < size - 7 (i.e. pos + 3 <= size - 5).
     search_end = limit + 2
-    candidates: list[tuple[int, int, int, int, int, list[str]]] = []
+    budget = size * _MAX_WALKED_ITEMS_FACTOR
+    best: tuple[int, int, int, int, int, list[tuple[str, bytes]]] | None = None
     i = 0
-    while i < limit:
+    while i < limit and budget > 0:
         pos = data.find(_POOL_HEADER, i, search_end)
         if pos < 0:
             break
         ln = struct.unpack_from("<I", data, pos + 3)[0]
         for tb in (0, 1, 2):
+            if budget <= 0:
+                break
             payload_start = pos + 7 + tb
             payload_end = pos + 1 + ln
             if (
                 int(ln) == 6 + tb + (payload_end - payload_start)
                 and payload_end <= size
             ):
-                chain = walk_chain(data, payload_start, payload_end)
+                chain, budget = _walk_chain_bounded(
+                    data, payload_start, payload_end, budget
+                )
                 if chain:
-                    texts = [
-                        payload.decode("utf-8", "replace")
-                        for _, payload in chain
-                    ]
-                    tok_count = sum(1 for t in texts if t in POOL_TOKENS)
+                    tok_count = sum(
+                        1 for _, payload in chain if payload in _POOL_TOKEN_BYTES
+                    )
                     if tok_count >= 2:
-                        candidates.append(
-                            (
+                        item_count = len(chain)
+                        if best is None or (tok_count, item_count) > (
+                            best[0],
+                            best[1],
+                        ):
+                            best = (
                                 tok_count,
-                                len(texts),
+                                item_count,
                                 pos,
                                 payload_start,
                                 payload_end,
-                                texts,
+                                chain,
                             )
-                        )
         i = pos + 7
 
-    if not candidates:
+    if best is None:
         return None
-    # Pick candidate with max vocabulary tokens, then max items
-    candidates.sort(key=lambda c: (c[0], c[1]), reverse=True)
-    return candidates[0]
+    tok_count, item_count, pos, payload_start, payload_end, chain = best
+    texts = [payload.decode("utf-8", "replace") for _, payload in chain]
+    return (tok_count, item_count, pos, payload_start, payload_end, texts)
 
 
 def scan_structure_pool(data: bytes) -> tuple[int, int, list[str]] | None:
@@ -1894,6 +1937,7 @@ def _bind_framed_instances(
         if mode is not None:
             pass
         elif position_recs:
+            mode = "undecodable"
             n_explicit = sum(1 for r in position_recs if r["kind"] == "explicit")
             n_identity = len(position_recs) - n_explicit
             for inst in instances:
@@ -1906,16 +1950,11 @@ def _bind_framed_instances(
                     f"position layer count mismatch: {n_explicit} explicit + "
                     f"{n_identity} identity records for {n_pos} positioned instances"
                 )
-        else:
-            _bind_legacy_129b(instances, raw_recs, pool_has_position)
-    elif pool_has_position:
-        for inst in instances:
-            if not inst["has_position_attr"]:
-                inst["placement_status"] = "identity"
-                inst["transform"] = list(IDENTITY_TRANSFORM)
-                inst["classification_detail"] = (
-                    "instance lacks _Position attribute (identity at origin)"
-                )
+        elif _bind_legacy_129b(instances, raw_recs, pool_has_position) == "undecodable":
+            mode = "undecodable"
+    else:
+        # No override records: Rust `bind_instances` with an empty slice.
+        _bind_legacy_129b(instances, [], pool_has_position)
     return mode, position_recs
 
 
@@ -1935,10 +1974,8 @@ def read_product_structure(
     if len(data) < 32:
         raise ValueError(f"buffer too short for CATIA container header: {len(data)} bytes")
 
-    detected_version = "Unknown"
-    match = re.search(rb"(?:V5|V6)R\d{1,2}(?:SP\d{1,2})?(?:HF\d{1,2})?", data[:0x8000])
-    if match:
-        detected_version = match.group(0).decode("ascii", "replace")
+    # Same version law as `inspect` and the Rust port, never a first-match scan.
+    detected_version = detect_version(data)
 
     if cache is not None and cache_key is not None:
         pool_cand = cache.pool_for(cache_key, data)
@@ -1956,13 +1993,17 @@ def read_product_structure(
         pool_form = "unframed"
         texts = []
 
-    product_name = "Product"
+    product_name = ""
     for i, t in enumerate(texts):
         if t == "ASMPRODUCT" and i + 1 < len(texts):
             next_t = texts[i + 1]
             if not is_token(next_t) and not is_class_token(next_t) and next_t != BINARY_SENTINEL:
                 product_name = next_t
                 break
+    if not product_name:
+        product_name = parse_document_name(data)
+        if product_name is None:
+            product_name = "Product"
 
     instances: list[dict[str, Any]] = []
     warnings: list[dict[str, str]] = []
@@ -2085,6 +2126,15 @@ def read_product_structure(
                         f"({len(position_recs)} records; 129-byte layer not used)"
                     ),
                 })
+            elif mode == "undecodable":
+                warnings.append({
+                    "class": "undecodable-placement",
+                    "detail": (
+                        "constraint mesh override or unresolvable transform records "
+                        f"({len(parse_129b_transform_records(data))} records for "
+                        f"{len(instances)} instances)"
+                    ),
+                })
 
     elif pool_form == "r15-ref":
         warnings.append({
@@ -2110,12 +2160,18 @@ def read_product_structure(
                 "has_position_attr": True,
                 "placement_status": "undecodable",
                 "transform": None,
+                "classification_detail": "r15-legacy-reference-form",
             })
     else:
         warnings.append({
             "class": "unframed-pool",
             "detail": "no framed structure pool or R15 reference entries found",
         })
+
+    # One record shape with the Rust port: both keys on every instance.
+    for inst in instances:
+        inst.setdefault("object_tag", None)
+        inst.setdefault("classification_detail", None)
 
     placed_count = sum(1 for i in instances if i["placement_status"] == "placed")
     identity_count = sum(1 for i in instances if i["placement_status"] == "identity")
