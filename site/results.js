@@ -43,7 +43,7 @@
     if (!id) return "";
     try {
       return decodeURIComponent(id);
-    } catch (e) {
+    } catch {
       return id;
     }
   }

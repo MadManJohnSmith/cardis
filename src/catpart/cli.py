@@ -58,6 +58,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -80,6 +81,7 @@ from catpart.export import (
     export_mesh,
     resolve_export_format,
 )
+from catpart.export.writer import EXPORT_UNITS
 from catpart.geometry import ExportError
 from catpart.geometry.export import _export_data
 from catpart.render import (
@@ -116,6 +118,21 @@ def _catproduct_export_error_detail(path: Path) -> str:
         "structure rather than part geometry; run `cardis assembly` to inspect "
         "the assembly or export the referenced .CATPart files instead"
     )
+
+
+def _positive_float(value: str) -> float:
+    """Argparse type validator for strictly positive finite floats."""
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"invalid positive float value: {value!r}"
+        ) from exc
+    if not math.isfinite(parsed) or parsed <= 0.0:
+        raise argparse.ArgumentTypeError(
+            f"value must be a positive finite number, got {value!r}"
+        )
+    return parsed
 
 
 def _positive_int(value: str) -> int:
@@ -202,6 +219,8 @@ def _export_one_worker(
     output_path_str: str,
     fmt: str = "ply",
     create_parents: bool = False,
+    unit: str | None = None,
+    scale: float | None = None,
 ) -> dict:
     """Top-level worker helper for batch and parallel export."""
     input_path = Path(input_path_str)
@@ -257,7 +276,7 @@ def _export_one_worker(
                 },
             }
     try:
-        summary = export_mesh(input_path, output_path, fmt=fmt)
+        summary = export_mesh(input_path, output_path, fmt=fmt, unit=unit, scale=scale)
     except ExportError as exc:
         return {
             "status": "error",
@@ -655,6 +674,27 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         default=None,
         help="number of parallel worker processes for batch export (default: 1)",
     )
+    scale_group = parser.add_mutually_exclusive_group()
+    scale_group.add_argument(
+        "--unit",
+        dest="unit",
+        choices=tuple(EXPORT_UNITS),
+        default=None,
+        help=(
+            "target coordinate unit scaled from assumed mm: mm, cm, m, or in "
+            "(default: mm; mutually exclusive with --scale)"
+        ),
+    )
+    scale_group.add_argument(
+        "--scale",
+        dest="scale",
+        type=_positive_float,
+        default=None,
+        help=(
+            "positive multiplicative coordinate scale factor applied to "
+            "exported vertices (mutually exclusive with --unit)"
+        ),
+    )
     parser.add_argument(
         "--progress",
         action="store_true",
@@ -759,7 +799,9 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                 return 1
         start_time = time.monotonic()
         try:
-            summary = export_mesh(src, dst, fmt=resolved_fmt)
+            summary = export_mesh(
+                src, dst, fmt=resolved_fmt, unit=args.unit, scale=args.scale
+            )
         except ExportError as exc:
             emit_error(
                 parser.prog,
@@ -872,7 +914,9 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
 
     if jobs == 1:
         for idx, (src, dst) in enumerate(tasks):
-            item = _export_one_worker(str(src), str(dst), resolved_fmt, create_parents)
+            item = _export_one_worker(
+                str(src), str(dst), resolved_fmt, create_parents, args.unit, args.scale
+            )
             _handle_result(idx, src, item)
     else:
         with concurrent.futures.ProcessPoolExecutor(
@@ -885,6 +929,8 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                     str(dst),
                     resolved_fmt,
                     create_parents,
+                    args.unit,
+                    args.scale,
                 ): (idx, src)
                 for idx, (src, dst) in enumerate(tasks)
             }

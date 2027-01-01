@@ -83,10 +83,11 @@
         <input class="tl-search" id="tl-search" type="search" placeholder="Search log entries..." aria-label="Search working log entries" autocomplete="off">
         <button class="tl-search-clear" id="tl-search-clear" type="button" hidden aria-label="Clear search">Clear</button>
       </div>
-      <button class="tl-sort" id="tl-sort" type="button" aria-pressed="false">
+      <button class="tl-sort" id="tl-sort" type="button" aria-label="Sort order: Newest first">
         <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M2.24 6.8a.75.75 0 0 0 1.06-.04l1.95-2.1v8.59a.75.75 0 0 0 1.5 0V4.66l1.95 2.1a.75.75 0 1 0 1.1-1.02l-3.25-3.5a.75.75 0 0 0-1.1 0L2.2 5.74a.75.75 0 0 0 .04 1.06Zm8 6.4a.75.75 0 0 0-.04 1.06l3.25 3.5a.75.75 0 0 0 1.1 0l3.25-3.5a.75.75 0 1 0-1.1-1.02l-1.95 2.1V6.75a.75.75 0 0 0-1.5 0v8.59l-1.95-2.1a.75.75 0 0 0-1.06-.04Z" clip-rule="evenodd"/></svg>
         <span id="tl-sort-label">Newest first</span>
       </button>
+      <span class="sr" id="tl-sort-status" role="status" aria-live="polite"></span>
     </div>
   </div>
   <p class="tl-summary" id="tl-summary" aria-live="polite"></p>
@@ -139,6 +140,7 @@
   var clearEl = document.getElementById("tl-search-clear");
   var sortEl = document.getElementById("tl-sort");
   var sortLabelEl = document.getElementById("tl-sort-label");
+  var sortStatusEl = document.getElementById("tl-sort-status");
   var summaryEl = document.getElementById("tl-summary");
   var moreWrapEl = document.getElementById("tl-more-wrap");
   var moreEl = document.getElementById("tl-more");
@@ -205,11 +207,12 @@
     if (clearEl) {
       clearEl.hidden = !state.query;
     }
+    var sortText = state.newestFirst ? "Newest first" : "Oldest first";
     if (sortEl) {
-      sortEl.setAttribute("aria-pressed", state.newestFirst ? "false" : "true");
+      sortEl.setAttribute("aria-label", "Sort order: " + sortText);
     }
     if (sortLabelEl) {
-      sortLabelEl.textContent = state.newestFirst ? "Newest first" : "Oldest first";
+      sortLabelEl.textContent = sortText;
     }
     if (tlEl) {
       if (!total) {
@@ -276,6 +279,9 @@
       state.newestFirst = !state.newestFirst;
       state.limit = PAGE_SIZE;
       renderTimeline();
+      if (sortStatusEl) {
+        sortStatusEl.textContent = "Working log sorted: " + (state.newestFirst ? "Newest first" : "Oldest first");
+      }
     });
   }
   if (moreEl && typeof moreEl.addEventListener === "function") {
@@ -498,11 +504,11 @@
   var latestRect = pickBadgeRect(latestCandidates, { x: lastP[0] - latestW, y: lastP[1] + 14, w: latestW, h: latestH });
 
   var badges =
-    '<g class="chart-badge chart-badge-base" data-badge="baseline">' +
+    '<g class="chart-badge chart-badge-base" aria-hidden="true" data-badge="baseline">' +
       '<rect class="chart-badge-base-bg" x="' + baseRect.x.toFixed(1) + '" y="' + baseRect.y.toFixed(1) + '" width="' + baseRect.w + '" height="' + baseRect.h + '" rx="11"/>' +
       '<text class="chart-badge-base-text" x="' + (baseRect.x + baseRect.w / 2).toFixed(1) + '" y="' + (baseRect.y + 14.5).toFixed(1) + '" text-anchor="middle">' + baseText + '</text>' +
     '</g>' +
-    '<g class="chart-badge chart-badge-latest" data-badge="latest">' +
+    '<g class="chart-badge chart-badge-latest" aria-hidden="true" data-badge="latest">' +
       '<rect class="chart-badge-latest-bg" x="' + latestRect.x.toFixed(1) + '" y="' + latestRect.y.toFixed(1) + '" width="' + latestRect.w + '" height="' + latestRect.h + '" rx="11"/>' +
       '<text class="chart-badge-latest-text" x="' + (latestRect.x + latestRect.w / 2).toFixed(1) + '" y="' + (latestRect.y + 14.5).toFixed(1) + '" text-anchor="middle">' + latestText + '</text>' +
     '</g>';
@@ -521,33 +527,40 @@
     if (ho) {
       label += ", Held-out " + fmtInt(ho.pass) + " of " + fmtInt(ho.total) + " (" + ho.pct.toFixed(2) + "%)";
     }
-    return '<g class="chart-pt" tabindex="0" role="button" data-index="' + i + '" aria-label="' + label + '">' +
-      '<circle class="chart-pt-hit" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="10"/>' +
+    var tabIdx = i === 0 ? "0" : "-1";
+    return '<g class="chart-pt" tabindex="' + tabIdx + '" role="button" data-index="' + i + '" aria-label="' + label + '">' +
+      '<circle class="chart-pt-hit" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="11"/>' +
       '<circle class="chart-dot-dev" data-dev-index="' + i + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.6"/>' +
     '</g>';
   }).join("");
 
   var firstDate = String(l2[0].timestamp || "").slice(0, 10);
   var lastDate = String(l2[n - 1].timestamp || "").slice(0, 10);
+  var minSvgWidth = Math.max(W, Math.ceil((24 * (n - 1) * W) / plotW), Math.ceil((24 * W) / 22));
 
   el.innerHTML =
     '<div class="chart-wrap">' +
-      '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Share of Dev parts turned into a mesh across ' + n + ' accepted fitness runs from ' +
-        firstDate + ' (' + l2[0].l2.dev.pct.toFixed(2) + '%) to ' + lastDate + ' (' + l2[n - 1].l2.dev.pct.toFixed(2) + '%)">' +
-        grid + targets +
-        '<line class="chart-crosshair" id="chart-crosshair" x1="' + PAD_L + '" y1="' + PAD_T + '" x2="' + PAD_L + '" y2="' + (H - PAD_B) + '"/>' +
-        '<path class="chart-line-ho" d="' + pathD(hoPts) + '"/>' +
-        '<path class="chart-line-dev" d="' + pathD(devPts) + '"/>' +
-        hoDots +
-        '<circle class="chart-halo" id="chart-halo" cx="0" cy="0" r="8.5"/>' +
-        pointGroups +
-        badges +
-        '<g class="chart-x-ticks" id="chart-x-ticks"></g>' +
-      '</svg>' +
+      '<div class="chart-scroll">' +
+        '<svg viewBox="0 0 ' + W + ' ' + H + '" style="min-width:' + minSvgWidth + 'px" role="group" aria-label="Share of Dev parts turned into a mesh across ' + n + ' accepted fitness runs from ' +
+          firstDate + ' (' + l2[0].l2.dev.pct.toFixed(2) + '%) to ' + lastDate + ' (' + l2[n - 1].l2.dev.pct.toFixed(2) + '%)">' +
+          '<g class="chart-decor" aria-hidden="true">' +
+            grid + targets +
+            '<line class="chart-crosshair" id="chart-crosshair" x1="' + PAD_L + '" y1="' + PAD_T + '" x2="' + PAD_L + '" y2="' + (H - PAD_B) + '"/>' +
+            '<path class="chart-line-ho" d="' + pathD(hoPts) + '"/>' +
+            '<path class="chart-line-dev" d="' + pathD(devPts) + '"/>' +
+            hoDots +
+            '<circle class="chart-halo" id="chart-halo" cx="0" cy="0" r="8.5"/>' +
+          '</g>' +
+          pointGroups +
+          badges +
+          '<g class="chart-x-ticks" id="chart-x-ticks" aria-hidden="true"></g>' +
+        '</svg>' +
+      '</div>' +
       '<div class="chart-tooltip" id="chart-tooltip" role="status" aria-live="polite"></div>' +
     '</div>';
 
   var wrap = el.querySelector(".chart-wrap");
+  var scrollEl = el.querySelector(".chart-scroll");
   var svg = el.querySelector("svg");
   var ticksGroup = el.querySelector("#chart-x-ticks");
   var crosshair = el.querySelector("#chart-crosshair");
@@ -555,10 +568,39 @@
   var tooltip = el.querySelector("#chart-tooltip");
   var ptEls = Array.prototype.slice.call(el.querySelectorAll(".chart-pt"));
   var activeIndex = -1;
+  var hideTimer = null;
+  var pointerOverSvg = false;
+  var pointerOverTooltip = false;
+
+  function cancelHide() {
+    if (hideTimer !== null) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+  }
+
+  function scheduleHide() {
+    cancelHide();
+    hideTimer = setTimeout(function () {
+      hideTimer = null;
+      if (!pointerOverTooltip && !pointerOverSvg && (!wrap || !wrap.contains(document.activeElement))) {
+        hidePoint();
+      }
+    }, 140);
+  }
+
+  function setRovingTabindex(idx) {
+    ptEls.forEach(function (g, j) {
+      if (typeof g.setAttribute === "function") {
+        g.setAttribute("tabindex", j === idx ? "0" : "-1");
+      }
+    });
+  }
 
   function renderTicks() {
     if (!ticksGroup) return;
-    var cw = (wrap && wrap.getBoundingClientRect) ? wrap.getBoundingClientRect().width : 0;
+    var cw = (svg && svg.getBoundingClientRect) ? svg.getBoundingClientRect().width : 0;
+    if (!cw) cw = (wrap && wrap.getBoundingClientRect) ? wrap.getBoundingClientRect().width : 0;
     var indices = computeTickIndices(cw || W);
     ticksGroup.innerHTML = indices.map(function (idx) {
       var dateShort = String(l2[idx].timestamp || "").slice(5, 10);
@@ -569,6 +611,7 @@
 
   function showPoint(idx) {
     if (idx < 0 || idx >= n) return;
+    cancelHide();
     activeIndex = idx;
     var r = l2[idx];
     var p = devPts[idx];
@@ -607,18 +650,22 @@
       tooltip.classList.add("is-visible");
 
       var wrapRect = wrap.getBoundingClientRect ? wrap.getBoundingClientRect() : { width: W, height: H };
+      var svgRect = (svg && svg.getBoundingClientRect) ? svg.getBoundingClientRect() : wrapRect;
       var cw = wrapRect.width || W;
       var ch = wrapRect.height || H;
+      var svgW = svgRect.width || cw;
+      var svgH = svgRect.height || ch;
+      var scrollLeft = scrollEl ? (scrollEl.scrollLeft || 0) : 0;
       var tipW = tooltip.offsetWidth || 215;
       var tipH = tooltip.offsetHeight || 72;
-      var pxX = (p[0] / W) * cw;
-      var pxY = (p[1] / H) * ch;
+      var pxX = (p[0] / W) * svgW - scrollLeft;
+      var pxY = (p[1] / H) * svgH;
       var left = pxX + 14;
       if (left + tipW > cw - 8) left = pxX - tipW - 14;
       left = Math.max(8, Math.min(cw - tipW - 8, left));
       var top = pxY + 14;
-      var badgeLeftPx = (latestRect.x / W) * cw;
-      var badgeBottomPx = ((latestRect.y + latestRect.h) / H) * ch;
+      var badgeLeftPx = (latestRect.x / W) * svgW - scrollLeft;
+      var badgeBottomPx = ((latestRect.y + latestRect.h) / H) * svgH;
       if (left + tipW > badgeLeftPx - 6 && top < badgeBottomPx + 8 && pxY < badgeBottomPx + 12) {
         if (badgeBottomPx + 10 + tipH <= ch - 8) {
           top = badgeBottomPx + 10;
@@ -634,6 +681,7 @@
   }
 
   function hidePoint() {
+    cancelHide();
     activeIndex = -1;
     if (crosshair) crosshair.classList.remove("is-visible");
     if (halo) halo.classList.remove("is-visible");
@@ -650,27 +698,49 @@
     }
   }
 
+  function focusPoint(targetIdx) {
+    if (targetIdx < 0 || targetIdx >= n) return;
+    setRovingTabindex(targetIdx);
+    var targetEl = ptEls[targetIdx];
+    if (targetEl) {
+      if (typeof targetEl.focus === "function") targetEl.focus();
+      if (typeof targetEl.scrollIntoView === "function") {
+        targetEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
+    showPoint(targetIdx);
+  }
+
   ptEls.forEach(function (g, i) {
-    g.addEventListener("pointerenter", function () { showPoint(i); });
-    g.addEventListener("click", function (ev) {
-      ev.stopPropagation();
+    g.addEventListener("pointerenter", function () {
+      pointerOverSvg = true;
       showPoint(i);
     });
-    g.addEventListener("focus", function () { showPoint(i); });
+    g.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      setRovingTabindex(i);
+      showPoint(i);
+    });
+    g.addEventListener("focus", function () {
+      setRovingTabindex(i);
+      showPoint(i);
+    });
     g.addEventListener("blur", function (ev) {
       if (!wrap || !ev.relatedTarget || !wrap.contains(ev.relatedTarget)) hidePoint();
     });
     g.addEventListener("keydown", function (ev) {
       if (ev.key === "ArrowRight") {
         ev.preventDefault();
-        var next = Math.min(n - 1, i + 1);
-        ptEls[next].focus();
-        showPoint(next);
+        focusPoint(Math.min(n - 1, i + 1));
       } else if (ev.key === "ArrowLeft") {
         ev.preventDefault();
-        var prev = Math.max(0, i - 1);
-        ptEls[prev].focus();
-        showPoint(prev);
+        focusPoint(Math.max(0, i - 1));
+      } else if (ev.key === "Home") {
+        ev.preventDefault();
+        focusPoint(0);
+      } else if (ev.key === "End") {
+        ev.preventDefault();
+        focusPoint(n - 1);
       } else if (ev.key === "Escape") {
         ev.preventDefault();
         hidePoint();
@@ -679,7 +749,12 @@
   });
 
   if (svg && typeof svg.addEventListener === "function") {
+    svg.addEventListener("pointerenter", function () {
+      pointerOverSvg = true;
+      cancelHide();
+    });
     svg.addEventListener("pointermove", function (ev) {
+      if (pointerOverTooltip) return;
       if (!svg.getBoundingClientRect) return;
       var rect = svg.getBoundingClientRect();
       if (!rect.width) return;
@@ -694,16 +769,40 @@
           best = i;
         }
       }
+      pointerOverSvg = true;
       showPoint(best);
     });
     svg.addEventListener("pointerleave", function () {
-      if (!wrap || !wrap.contains(document.activeElement)) hidePoint();
+      pointerOverSvg = false;
+      scheduleHide();
+    });
+  }
+
+  if (tooltip && typeof tooltip.addEventListener === "function") {
+    tooltip.addEventListener("pointerenter", function () {
+      pointerOverTooltip = true;
+      cancelHide();
+    });
+    tooltip.addEventListener("pointerleave", function () {
+      pointerOverTooltip = false;
+      scheduleHide();
+    });
+  }
+
+  if (scrollEl && typeof scrollEl.addEventListener === "function") {
+    scrollEl.addEventListener("scroll", function () {
+      if (activeIndex >= 0) showPoint(activeIndex);
     });
   }
 
   if (typeof document.addEventListener === "function") {
     document.addEventListener("click", function (ev) {
       if (wrap && !wrap.contains(ev.target)) hidePoint();
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && activeIndex >= 0) {
+        hidePoint();
+      }
     });
   }
 
