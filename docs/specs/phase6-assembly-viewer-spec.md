@@ -1,7 +1,7 @@
 # Phase 6 spec — Web viewer, assemblies (Ticket P3 under Spec F #45)
 
 **Status: SPEC — the Phase 6 Assembly Viewer design authority.**  
-Context: Follows the closure and publication of Phase 5 (parts viewer, L2 delivery surface, 2026-11-14). Strictly enforces the declared P4 Assembly Bar ([docs/evidence/2026-11-14-p4-assembly-bar.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md), committed pre-implementation under Option 2) and builds upon the committed census and decode evidence: P1 product census ([docs/evidence/2026-11-14-p1-product-census.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p1-product-census.md)), P2 structure-pool pairing laws ([docs/evidence/2026-11-14-p2-pool-pairing.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p2-pool-pairing.md)), P2.5 position-value encoding probe ([docs/evidence/2026-11-14-p25-position-encoding.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p25-position-encoding.md)), and P2.6 instance-binding analysis ([scripts/triage/p26_instance_binding.py](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p26_instance_binding.py)).
+Context: Follows the closure and publication of Phase 5 (parts viewer, L2 delivery surface, 2026-11-14). Strictly enforces the declared P4 Assembly Bar ([docs/evidence/2026-11-14-p4-assembly-bar.md](../evidence/2026-11-14-p4-assembly-bar.md), committed pre-implementation under Option 2) and builds upon the committed census and decode evidence: P1 product census ([docs/evidence/2026-11-14-p1-product-census.md](../evidence/2026-11-14-p1-product-census.md)), P2 structure-pool pairing laws ([docs/evidence/2026-11-14-p2-pool-pairing.md](../evidence/2026-11-14-p2-pool-pairing.md)), P2.5 position-value encoding probe ([docs/evidence/2026-11-14-p25-position-encoding.md](../evidence/2026-11-14-p25-position-encoding.md)), and P2.6 instance-binding analysis ([scripts/triage/p26_instance_binding.py](../../scripts/triage/p26_instance_binding.py)).
 
 This specification governs the architecture, mathematical contracts, WASM FFI boundaries, ingestion pipelines, WebGL scene-graph lifecycle, and UI interfaces for Ticket P3 (Assembly Mode in the Web Viewer).
 
@@ -78,7 +78,7 @@ port/src/
 
 ### 2.2 The Pool Framing and Item Tiling Law
 
-Per P2 evidence ([docs/evidence/2026-11-14-p2-pool-pairing.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p2-pool-pairing.md) §2, Claim `P2-framing-scan`):
+Per P2 evidence ([docs/evidence/2026-11-14-p2-pool-pairing.md](../evidence/2026-11-14-p2-pool-pairing.md) §2, Claim `P2-framing-scan`):
 The CATProduct structure pool is framed by a record anchored at bytes `fe 7c 02`:
 
 ```
@@ -122,7 +122,7 @@ Instances whose prefix matches this vocabulary are classified as assembly constr
 
 ### 2.4 Transform Record Decoding & Numeric Contract
 
-Per P2.5 evidence ([docs/evidence/2026-11-14-p25-position-encoding.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p25-position-encoding.md) §3, P25-1, P25-7, P25-14) and P2.6 anatomy ([scripts/triage/p26_instance_binding.py](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p26_instance_binding.py)):
+Per P2.5 evidence ([docs/evidence/2026-11-14-p25-position-encoding.md](../evidence/2026-11-14-p25-position-encoding.md) §3, P25-1, P25-7, P25-14) and P2.6 anatomy ([scripts/triage/p26_instance_binding.py](../../scripts/triage/p26_instance_binding.py)):
 
 Transforms reside in the `CATCtorProxyCont` block or `Cont_*` tail-catalog regions. Placement records occur in two primary physical structures:
 
@@ -166,7 +166,7 @@ The bridge between pool instances and transform records operates under 5 determi
 
 ## 3. The Declared P4 Assembly Bar & Classification Model
 
-The P4 Assembly Bar ([docs/evidence/2026-11-14-p4-assembly-bar.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md)) establishes three non-negotiable clauses that govern Phase 6:
+The P4 Assembly Bar ([docs/evidence/2026-11-14-p4-assembly-bar.md](../evidence/2026-11-14-p4-assembly-bar.md)) establishes three non-negotiable clauses that govern Phase 6:
 
 ```mermaid
 flowchart TD
@@ -595,7 +595,7 @@ export interface ProductWarning {
 
 ## 8. Ticket Breakdown (Phase 6, Ticket P3)
 
-The implementation of Phase 6 Viewer Assembly Mode is partitioned into 7 bounded, verifiable child tickets following the house dispatch discipline ([docs/agents/dispatch-recipes.md](file:///home/alan/Documents/Repos/catpart-parser/docs/agents/dispatch-recipes.md)):
+The implementation of Phase 6 Viewer Assembly Mode is partitioned into 7 bounded, verifiable child tickets following the house dispatch discipline ([docs/agents/dispatch-recipes.md](../agents/dispatch-recipes.md)):
 
 ```mermaid
 flowchart LR
@@ -694,9 +694,9 @@ A dedicated Playwright runner (`scripts/assembly_viewer_acceptance.py`) runs aga
 
 ## 11. Amendment Register & References
 
-- **2026-11-14**: P4 Assembly Bar declared ([docs/evidence/2026-11-14-p4-assembly-bar.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md)).
-- **2026-11-14**: P1 Product Census completed ([docs/evidence/2026-11-14-p1-product-census.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p1-product-census.md)).
-- **2026-11-14**: P2 Pool Pairing Laws decoded ([docs/evidence/2026-11-14-p2-pool-pairing.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p2-pool-pairing.md)).
-- **2026-11-14**: P2.5 Position Encoding Probe landed ([docs/evidence/2026-11-14-p25-position-encoding.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p25-position-encoding.md)).
-- **2026-11-16**: P2.6 Instance Binding Probe resolved constraint vs instance count and 129b/81b record anatomy ([scripts/triage/p26_instance_binding.py](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p26_instance_binding.py)).
+- **2026-11-14**: P4 Assembly Bar declared ([docs/evidence/2026-11-14-p4-assembly-bar.md](../evidence/2026-11-14-p4-assembly-bar.md)).
+- **2026-11-14**: P1 Product Census completed ([docs/evidence/2026-11-14-p1-product-census.md](../evidence/2026-11-14-p1-product-census.md)).
+- **2026-11-14**: P2 Pool Pairing Laws decoded ([docs/evidence/2026-11-14-p2-pool-pairing.md](../evidence/2026-11-14-p2-pool-pairing.md)).
+- **2026-11-14**: P2.5 Position Encoding Probe landed ([docs/evidence/2026-11-14-p25-position-encoding.md](../evidence/2026-11-14-p25-position-encoding.md)).
+- **2026-11-16**: P2.6 Instance Binding Probe resolved constraint vs instance count and 129b/81b record anatomy ([scripts/triage/p26_instance_binding.py](../../scripts/triage/p26_instance_binding.py)).
 - **2026-11-16**: Initial Phase 6 Assembly Viewer Specification authored and published as design authority on main.
