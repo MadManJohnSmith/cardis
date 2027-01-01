@@ -3131,6 +3131,33 @@ test("Spanish localization: .inst-browse-btn renders Spanish text, aria-label, a
   assert.equal(enBtn.title, "Browse for missing .CATPart file");
 });
 
+test("Assembly tree rows keep long instance names apart inside the fixed row height", () => {
+  const row = (instance_name, part_number) => {
+    const node = createTreeNodeElement({ instance_name, part_number, placement_status: "placed" }, {}, createMinimalDocument());
+    return {
+      title: node.querySelector(".node-select-btn").title,
+      partNumberClass: node.querySelector(".part-number").className,
+    };
+  };
+  const long = "SP02_BETA5_SEPA2_PALQUE-RETENUE";
+  assert.deepEqual(row(`${long}:1`, long), { title: `${long}:1 (${long})`, partNumberClass: "part-number dim sr-only" });
+  assert.equal(row("Left wheel", "Wheel").partNumberClass, "part-number dim");
+  assert.equal(row("Wheel_rim.1", "Wheel").partNumberClass, "part-number dim");
+
+  const css = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "../site/viewer/viewer.css"),
+    "utf8",
+  );
+  const rule = (selector) => {
+    const match = css.match(new RegExp(`^\\${selector} \\{([^}]*)\\}`, "m"));
+    assert.ok(match, `${selector} rule is missing`);
+    return match[1];
+  };
+  assert.match(rule(".inst-name"), /-webkit-line-clamp:\s*2/);
+  assert.match(rule(".root-name"), /overflow-wrap:\s*anywhere/);
+  assert.match(rule(".root-title"), /flex-wrap:\s*wrap/);
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */

@@ -1,0 +1,444 @@
+metric,sha12,label,state,record
+L2,00198dd9de8c,empty-mesh,proven,dyn-948: reference planes only
+L2,01bd888df54c,empty-geometry-store,proven,dyn-948: reference planes only
+L2,05fe6c233d50,empty-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L2,0689ff98ac25,empty-mesh,proven,dyn-948: reference planes only
+L2,0cc0a1d76bd7,empty-mesh,proven,dyn-948: unused construction surfaces only
+L2,15930c8204f1,empty-mesh,proven,dyn-948: reference planes only
+L2,17aee4b024b1,empty-mesh,proven,dyn-948: reference planes only
+L2,1cb43c32e512,empty-mesh,proven,dyn-948: reference planes only
+L2,1d97a49d80ed,empty-mesh,proven,dyn-948: unused construction surfaces only
+L2,208612794397,empty-mesh,proven,dyn-948: reference planes only
+L2,20eb19887c72,empty-mesh,proven,dyn-948: reference planes only
+L1,230b0591fc55,missing-invariant,proven,manifest magic_ok
+L2,230b0591fc55,missing-geometry-store,proven,dyn-948: not a CATIA file
+L2,258b2f1b47a8,empty-mesh,proven,dyn-948: reference planes only
+L2,2d2548d77191,empty-mesh,proven,dyn-948: reference planes only
+L2,2fb90153f6db,empty-mesh,proven,dyn-948: reference planes only
+L2,2ffd6590fa1d,empty-mesh,proven,dyn-948: reference planes only
+L2,3590d6f9f029,empty-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L2,390a16fc93a8,empty-mesh,proven,dyn-948: reference planes only
+L2,396483c4a9f7,empty-mesh,proven,dyn-948: reference planes only
+L2,3a6238219bc6,empty-geometry-store,proven,dyn-948: reference planes only
+L2,3ad183e920ca,empty-mesh,proven,dyn-948: reference planes only
+L2,3ae4e86ff118,empty-mesh,proven,dyn-948: reference planes only
+L2,3b9452edecb4,empty-geometry-store,proven,dyn-948: reference planes only
+L2,3c6ea0125d02,empty-geometry-store,proven,dyn-948: reference planes only
+L2,3e1d955acc86,empty-mesh,proven,dyn-948: reference planes only
+L2,40120449192b,empty-geometry-store,proven,dyn-948: reference planes only
+L1,4097889236a2,not-catia-container,proven,manifest magic_ok
+L2,4302e0c5b1bc,empty-mesh,proven,dyn-948: reference planes only
+L2,471bd72ce5bf,empty-mesh,proven,dyn-948: reference planes only
+L2,498edddda534,empty-mesh,proven,dyn-948: reference planes only
+L2,4e8feabe34c9,empty-mesh,proven,dyn-948: reference planes only
+L2,51ea9ac1fe6b,empty-mesh,proven,dyn-948: reference planes only
+L1,521f08e35ad8,missing-invariant,proven,manifest magic_ok
+L2,521f08e35ad8,missing-geometry-store,proven,dyn-948: not a CATIA file
+L2,53565372e0c5,empty-mesh,proven,dyn-948: unused construction surfaces only
+L2,540d2d33d9e9,empty-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L2,54b043d4e188,empty-mesh,proven,dyn-948: reference planes only
+L2,550e4e2673be,empty-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L2,57681043979c,empty-mesh,proven,dyn-948: unused construction surfaces only
+L2,599fff1393e6,empty-mesh,proven,dyn-948: reference planes only
+L2,61765d51d3d7,empty-mesh,proven,dyn-948: reference planes only
+L2,62285a3cb849,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,65564a9bbcaf,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,67b37d06c40d,empty-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L2,68e0d8f65fba,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,6bede1b93aed,empty-mesh,proven,dyn-948: reference planes only
+L1,6cab134d4405,missing-invariant,proven,manifest magic_ok
+L2,6cab134d4405,missing-geometry-store,proven,dyn-948: not a CATIA file
+L2,6f71ac5eba3f,missing-geometry-store,read since,dyn-945
+L2,731c6b5f3f20,empty-geometry-store,proven,dyn-948: reference planes only
+L2,740a5d6654eb,missing-geometry-store,read since,dyn-945
+L2,7bd0eeed0006,missing-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L1,8046a0591520,missing-invariant,proven,manifest magic_ok
+L2,8497f19a04c4,empty-geometry-store,read since,dyn-949 (Python)
+L2,853788c3cb1f,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,8769068a0d45,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,8b4ff4016014,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,94c525cd7c08,empty-mesh,proven,dyn-948: reference planes only
+L2,989d1329852d,empty-mesh,proven,dyn-948: reference planes only
+L2,9fa8cb5a11b7,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,a15e5740918d,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,ad63afb7217c,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,b1f88de57714,empty-mesh,proven,dyn-948: reference planes only
+L2,b859a61d1ab6,empty-geometry-store,proven,dyn-948: reference planes only
+L2,b9fb2b8b3cd2,empty-mesh,proven,dyn-948: reference planes only
+L2,bad44bdf52f5,degenerate-triangles,proven,dyn-910: a stored facet repeats an index
+L1,bafb33e5c3b0,missing-invariant,proven,manifest magic_ok
+L2,bafb33e5c3b0,missing-geometry-store,proven,dyn-948: not a CATIA file
+L2,be1be7cc8c68,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,be3ff6914600,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,bea9f4f6bfe7,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,bfe200216bef,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,c207374d6def,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,c5156549c72b,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,ca047ae9ad9e,missing-geometry-store,read since,dyn-945
+L2,cab3b6f2e49a,missing-geometry-store,read since,dyn-945
+L2,d3f026591b43,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,d4115ad2bdeb,empty-geometry-store,proven,dyn-948: reference planes only
+L2,d6aa6e71a25e,empty-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L2,d796a8d724e5,missing-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L2,e0bacb7ff69e,missing-geometry-store,read since,dyn-945
+L2,e1cef8ab71c5,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+L2,e2e24efd2331,missing-geometry-store,read since,dyn-945
+L2,e7bc62593f30,empty-mesh,proven,dyn-948: reference planes only
+L2,e87d1693be70,empty-geometry-store,proven,"dyn-948: points or curves, with reference planes"
+L2,ea83b6478b65,empty-mesh,proven,dyn-948: reference planes only
+L2,ed72c188c83a,missing-geometry-store,proven,dyn-948: reference planes only
+L2,f3862d22fd90,empty-mesh,proven,dyn-948: reference planes only
+L2,fab1f40d1070,empty-mesh,proven,"dyn-948: points or curves, with reference planes"
+exact,00198dd9de8c,no-closed-shell,proven,dyn-941: no lump record
+exact,002e03ea0325,rule3,label only,
+exact,006395786be0,rule3,label only,
+exact,01bd888df54c,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=695 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,dyn-948: reference planes only
+exact,02ff71f5b7a3,timeout,label only,
+exact,03c6788852ef,no-closed-shell,proven,dyn-941: no lump record
+exact,059d871a5f0b,rule3,label only,
+exact,05fe6c233d50,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=3992 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,"dyn-948: points or curves, with reference planes"
+exact,0689ff98ac25,no-closed-shell,proven,dyn-941: no lump record
+exact,07d3c70bcaa6,timeout,label only,
+exact,084841b3a206,unfitted-faces,label only,
+exact,086a4effaab7,timeout,label only,
+exact,086b9dd927f8,no-closed-shell,proven,dyn-941: no lump record
+exact,08ab03c16e7c,timeout,label only,
+exact,0a769a61cfbc,BRepCheck_SelfIntersectingWire,label only,
+exact,0c889913405d,no-closed-shell,proven,dyn-941: no lump record
+exact,0cc0a1d76bd7,no-closed-shell,proven,dyn-941: no lump record
+exact,0ece01cfa77e,rule3,label only,
+exact,0eff8ecfb84e,timeout,read since,step-timeouts: exact_ok
+exact,0f18f7721733,timeout,label only,
+exact,1297b9098971,no-closed-shell,proven,dyn-941: no lump record
+exact,13bb5c0c4961,timeout,label only,
+exact,1467e3df5f65,timeout,label only,
+exact,149f191ecf64,no-closed-shell,proven,dyn-941: no lump record
+exact,15930c8204f1,no-closed-shell,proven,dyn-941: no lump record
+exact,17930babf0fd,timeout,read since,step-timeouts: exact_ok
+exact,17aee4b024b1,no-closed-shell,proven,dyn-941: no lump record
+exact,19a3c1ccac91,timeout,label only,
+exact,19be2c11ec1b,timeout,label only,
+exact,1adb93005d94,rule3,label only,
+exact,1cb43c32e512,no-closed-shell,proven,dyn-941: no lump record
+exact,1d256d123c7c,no-closed-shell,proven,dyn-941: no lump record
+exact,1d97a49d80ed,no-closed-shell,proven,dyn-941: no lump record
+exact,1dd645971ef7,timeout,label only,
+exact,1f9685813701,timeout,label only,
+exact,2039ff97e18d,timeout,read since,step-timeouts: exact_ok
+exact,208612794397,no-closed-shell,proven,dyn-941: no lump record
+exact,20eb19887c72,no-closed-shell,proven,dyn-941: no lump record
+exact,230b0591fc55,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",proven,dyn-948: not a CATIA file
+exact,234b04f89276,BRepCheck_InvalidWire,label only,
+exact,24e92c749608,unfitted-faces,label only,
+exact,256e0fd42800,rule3,label only,
+exact,258b2f1b47a8,no-closed-shell,proven,dyn-941: no lump record
+exact,25aeb5a0fa3d,timeout,label only,
+exact,26504a08b641,unfitted-faces,label only,
+exact,2781081834d8,rule3,label only,
+exact,28a7585a1d91,worker,label only,
+exact,28b45358ed37,unfitted-faces,label only,
+exact,2a9bc7f3b6b6,rule3,label only,
+exact,2aa2971373a4,BRepCheck_InvalidWire,label only,
+exact,2c5d25429b84,worker,label only,
+exact,2d2548d77191,no-closed-shell,proven,dyn-941: no lump record
+exact,2d59ff1957b9,rule3,read since,dyn-943: exact_ok
+exact,2e1684b0e046,no-closed-shell,label only,
+exact,2eddd5c7f8cc,rule3,label only,
+exact,2f1a6c001d9e,timeout,label only,
+exact,2fb5b092857f,rule3,read since,dyn-943: exact_ok
+exact,2fb90153f6db,no-closed-shell,proven,dyn-941: no lump record
+exact,2ffd6590fa1d,no-closed-shell,proven,dyn-941: no lump record
+exact,30cad0a34553,timeout,label only,
+exact,341bd488e61d,timeout,label only,
+exact,3458e6b5fc8e,timeout,label only,
+exact,346091a9dfba,rule3,read since,dyn-943: exact_ok
+exact,34aebc45ad63,timeout,label only,
+exact,3590d6f9f029,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=648 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,"dyn-948: points or curves, with reference planes"
+exact,3673d0a45f64,no-closed-shell,proven,dyn-941: no lump record
+exact,36c8ae72adc2,rule3,read since,dyn-943: exact_ok
+exact,38af32267ff7,fit-budget-exceeded,label only,
+exact,390a16fc93a8,no-closed-shell,proven,dyn-941: no lump record
+exact,396483c4a9f7,no-closed-shell,proven,dyn-941: no lump record
+exact,3a04c0a7840b,unfitted-faces,label only,
+exact,3a4659d49704,no-closed-shell,proven,dyn-941: no lump record
+exact,3a6238219bc6,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=1085 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,dyn-948: reference planes only
+exact,3ad183e920ca,no-closed-shell,proven,dyn-941: no lump record
+exact,3ae4e86ff118,no-closed-shell,proven,dyn-941: no lump record
+exact,3b9452edecb4,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=38327 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,dyn-948: reference planes only
+exact,3c6ea0125d02,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=1085 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,dyn-948: reference planes only
+exact,3e1d955acc86,no-closed-shell,proven,dyn-941: no lump record
+exact,3e322eab99c6,rule3,label only,
+exact,3ede5b2dcb71,unfitted-faces,label only,
+exact,3f10e1687b02,timeout,label only,
+exact,3f72f37af40d,unfitted-faces,label only,
+exact,3fe33236959e,rule3,label only,
+exact,40120449192b,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=843 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store) [store recovered via the stdcont probe, padded tail law]",proven,dyn-948: reference planes only
+exact,40d452d9b868,no-closed-shell,proven,dyn-941: no lump record
+exact,40d765c7896d,edge-spline-exceeded,label only,
+exact,416d14fd09a8,no-closed-shell,proven,dyn-941: no lump record
+exact,41e4f9c9cd83,timeout,label only,
+exact,4302e0c5b1bc,no-closed-shell,proven,dyn-941: no lump record
+exact,434d4bb4b3ce,no-closed-shell,proven,dyn-941: no lump record
+exact,4429e5a8dfc6,timeout,label only,
+exact,44e63faa2d9a,unfitted-faces,label only,
+exact,4558990e1366,unfitted-faces,label only,
+exact,45bee87f37c0,no-closed-shell,proven,dyn-941: no lump record
+exact,45ee97344137,rule3,label only,
+exact,471bd72ce5bf,no-closed-shell,proven,dyn-941: no lump record
+exact,477abcad32be,worker,read since,step-timeouts: exact_ok
+exact,488d7c998436,no-closed-shell,proven,dyn-941: no lump record
+exact,4902c6507a31,timeout,label only,
+exact,498edddda534,no-closed-shell,proven,dyn-941: no lump record
+exact,4a32f59c1e63,rule3,read since,dyn-943: exact_ok
+exact,4a56bca54697,timeout,label only,
+exact,4abf3eeaf892,rule3,read since,dyn-943: exact_ok
+exact,4ad53b87c35a,worker,label only,
+exact,4ae0392d45b1,worker,label only,
+exact,4ce005026d4b,no-closed-shell,proven,dyn-941: no lump record
+exact,4d1b6c35efc8,timeout,label only,
+exact,4d28b245678f,no-closed-shell,proven,dyn-941: no lump record
+exact,4e6b486b9e25,no-closed-shell,label only,
+exact,4e8feabe34c9,no-closed-shell,proven,dyn-941: no lump record
+exact,4ea3214ae87e,rule3,label only,
+exact,4f0dcd4a52d2,no-closed-shell,proven,dyn-941: no lump record
+exact,4f3ac4728a38,BRepCheck_CheckFail,label only,
+exact,4ff7b61bf8c6,worker,label only,
+exact,50c37f72816f,timeout,label only,
+exact,50cd280f35dc,timeout,label only,
+exact,51ea9ac1fe6b,no-closed-shell,proven,dyn-941: no lump record
+exact,52001b6d9409,rule3,label only,
+exact,521f08e35ad8,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",proven,dyn-948: not a CATIA file
+exact,530674d3eb8b,timeout,label only,
+exact,531350af90bc,timeout,label only,
+exact,53565372e0c5,no-closed-shell,proven,dyn-941: no lump record
+exact,540d2d33d9e9,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=2165 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,"dyn-948: points or curves, with reference planes"
+exact,545707b9871a,rule3,label only,
+exact,54b043d4e188,no-closed-shell,proven,dyn-941: no lump record
+exact,550e4e2673be,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=18270 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,"dyn-948: points or curves, with reference planes"
+exact,55773f8d3866,no-closed-shell,proven,dyn-941: no lump record
+exact,5689954c867a,timeout,label only,
+exact,57681043979c,no-closed-shell,proven,dyn-941: no lump record
+exact,57d4b85846f5,rule3,label only,
+exact,57dbf1272213,no-closed-shell,proven,dyn-941: no lump record
+exact,58ed8b2875b2,BRepCheck_SelfIntersectingWire,label only,
+exact,599fff1393e6,no-closed-shell,proven,dyn-941: no lump record
+exact,5a1aadd6757d,rule3,label only,
+exact,5a4dcd70ac92,timeout,label only,
+exact,5a982112b4f5,timeout,label only,
+exact,5bd16caf5198,rule3,label only,
+exact,5d60f707f853,timeout,label only,
+exact,60b36a5dfc8f,timeout,label only,
+exact,612c5e7cc729,BRepCheck_InvalidWire,label only,
+exact,61765d51d3d7,no-closed-shell,proven,dyn-941: no lump record
+exact,6193dcab9646,worker,label only,
+exact,62285a3cb849,no-closed-shell,proven,dyn-941: no lump record
+exact,62aa3a4f2d11,rule3,label only,
+exact,636b13f6c12e,no-closed-shell,proven,dyn-941: no lump record
+exact,6489ed166ecf,timeout,label only,
+exact,64d646b1dbf7,timeout,label only,
+exact,65564a9bbcaf,no-closed-shell,proven,dyn-941: no lump record
+exact,67b37d06c40d,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=1592 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,"dyn-948: points or curves, with reference planes"
+exact,6833358e2f84,rule3,label only,
+exact,6888b9868df8,no-closed-shell,proven,dyn-941: no lump record
+exact,6895b2eee44d,no-closed-shell,proven,dyn-941: no lump record
+exact,68e0d8f65fba,no-closed-shell,proven,dyn-941: no lump record
+exact,6a92634b42b9,timeout,label only,
+exact,6ab9e107b7f3,rule3,read since,dyn-943: exact_ok
+exact,6bede1b93aed,no-closed-shell,proven,dyn-941: no lump record
+exact,6c6a2e9f3d5f,timeout,label only,
+exact,6cab134d4405,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",proven,dyn-948: not a CATIA file
+exact,6dc601c83817,timeout,label only,
+exact,6f71ac5eba3f,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",read since,dyn-967: exact_ok
+exact,70d6aabc39b6,timeout,label only,
+exact,70f0c9818097,timeout,label only,
+exact,731c6b5f3f20,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=1109 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store) [store recovered via the other-container (CATBRepModeContainer) probe, padded tail law]",proven,dyn-948: reference planes only
+exact,738295758598,timeout,label only,
+exact,740a5d6654eb,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",label only,
+exact,75756ce67e47,rule3,label only,
+exact,76bba22760d3,timeout,label only,
+exact,77168b2826df,timeout,label only,
+exact,7923455085a6,rule3,label only,
+exact,7adab700e597,rule3,label only,
+exact,7b8d01281074,rule3,read since,dyn-943: exact_ok
+exact,7bd0eeed0006,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",proven,"dyn-948: points or curves, with reference planes"
+exact,802a113eb42b,rule3,label only,
+exact,802a6207a709,worker,read since,step-timeouts: exact_ok
+exact,803c9860f69c,no-closed-shell,proven,dyn-941: no lump record
+exact,80aad8d83204,timeout,label only,
+exact,81ad336bb42d,no-closed-shell,proven,dyn-941: no lump record
+exact,81f730b6066f,no-closed-shell,proven,dyn-941: no lump record
+exact,8269ca4e5257,timeout,label only,
+exact,831214b30f4d,no-closed-shell,proven,dyn-941: no lump record
+exact,8372dba76349,unfitted-faces,label only,
+exact,839552c2e823,no-closed-shell,proven,dyn-941: no lump record
+exact,839fb40ca8ec,timeout,label only,
+exact,8497f19a04c4,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=1071 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",label only,
+exact,84cbee894d09,rule3,read since,dyn-943: exact_ok
+exact,853788c3cb1f,no-closed-shell,proven,dyn-941: no lump record
+exact,86205bfb91f1,worker,read since,step-timeouts: exact_ok
+exact,8769068a0d45,no-closed-shell,proven,dyn-941: no lump record
+exact,8811e2f210dd,unfitted-faces,label only,
+exact,88cd5a9a33b8,timeout,label only,
+exact,88fe100d5480,worker,label only,
+exact,89d9d6423df9,rule3,label only,
+exact,8b0243864de4,timeout,label only,
+exact,8b4ff4016014,no-closed-shell,proven,dyn-941: no lump record
+exact,8c4f570454f5,timeout,label only,
+exact,8c61ae2c42ac,rule3,label only,
+exact,902e503432d7,rule3,label only,
+exact,90487e0d06f8,rule3,label only,
+exact,909d3080c8b3,timeout,label only,
+exact,91be66553263,rule3,label only,
+exact,91fce1ad248b,rule3,label only,
+exact,9396c2b6fdd4,timeout,label only,
+exact,93a61b77005f,rule3,read since,dyn-943: exact_ok
+exact,93ee5c7633eb,rule3,read since,dyn-943: exact_ok
+exact,94c525cd7c08,no-closed-shell,proven,dyn-941: no lump record
+exact,94f3a5d856bd,rule3,label only,
+exact,95a9d8ce05b0,no-closed-shell,proven,dyn-941: no lump record
+exact,96a08dd2f098,unfitted-faces,label only,
+exact,96efc97f39dc,no-closed-shell,proven,dyn-941: no lump record
+exact,97a0a420923c,timeout,label only,
+exact,989d1329852d,no-closed-shell,proven,dyn-941: no lump record
+exact,98fd3ada584f,no-closed-shell,proven,dyn-941: no lump record
+exact,995383c2e6aa,unfitted-faces,label only,
+exact,996fc82b2592,worker,label only,
+exact,99f5e756eed6,no-closed-shell,proven,dyn-941: no lump record
+exact,9a2f57fa7f66,rule3,label only,
+exact,9b8fc438a6cc,unfitted-faces,label only,
+exact,9d3a36cac01e,rule3,label only,
+exact,9fa8cb5a11b7,no-closed-shell,proven,dyn-941: no lump record
+exact,a15e5740918d,no-closed-shell,proven,dyn-941: no lump record
+exact,a199326ccae2,rule3,label only,
+exact,a4268a35ab1e,unfitted-faces,label only,
+exact,a4353b9baacd,worker,label only,
+exact,a60156f7d34e,no-closed-shell,proven,dyn-941: no lump record
+exact,a61588e5fe2c,timeout,label only,
+exact,a65c44a0f494,no-closed-shell,proven,dyn-941: no lump record
+exact,a7237029f4ac,unfitted-faces,label only,
+exact,a7aef50eedd7,rule3,label only,
+exact,a9a564cd2803,timeout,read since,step-timeouts: exact_ok
+exact,a9d296d61291,worker,label only,
+exact,aaea685477ca,worker,label only,
+exact,ab1c7b09f52a,fit-budget-exceeded,label only,
+exact,abfd9e0d9e3a,rule3,label only,
+exact,ac9483aa1f30,worker,read since,step-timeouts: exact_ok
+exact,ad63afb7217c,no-closed-shell,proven,dyn-941: no lump record
+exact,ae857334925e,timeout,label only,
+exact,ae85fae7b1e6,fit-budget-exceeded,label only,
+exact,aed33a663178,no-closed-shell,proven,dyn-941: no lump record
+exact,af75eacb9908,BRepCheck_SelfIntersectingWire,label only,
+exact,b00df314a597,worker,label only,
+exact,b1699b0938d0,worker,read since,step-timeouts: exact_ok
+exact,b1f88de57714,no-closed-shell,proven,dyn-941: no lump record
+exact,b2456416ab4c,rule3,label only,
+exact,b4629da168fc,timeout,read since,step-timeouts: exact_ok
+exact,b4fd22e357f8,no-closed-shell,proven,dyn-941: no lump record
+exact,b5363479da46,timeout,label only,
+exact,b5e5546d27e6,worker,label only,
+exact,b859a61d1ab6,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=2575 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,dyn-948: reference planes only
+exact,b912cbef805c,worker,label only,
+exact,b9ae7809dfac,rule3,label only,
+exact,b9fb2b8b3cd2,no-closed-shell,proven,dyn-941: no lump record
+exact,ba0900267e20,rule3,read since,dyn-943: exact_ok
+exact,ba5505989006,timeout,label only,
+exact,bad44bdf52f5,timeout,label only,
+exact,bafb33e5c3b0,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",proven,dyn-948: not a CATIA file
+exact,bc21020dffe9,rule3,label only,
+exact,bc235805f71f,rule3,read since,dyn-943: exact_ok
+exact,bdc6c8855f29,worker,label only,
+exact,bdd7ec876d08,timeout,label only,
+exact,be1be7cc8c68,no-closed-shell,proven,dyn-941: no lump record
+exact,be3ff6914600,no-closed-shell,proven,dyn-941: no lump record
+exact,bea9f4f6bfe7,no-closed-shell,proven,dyn-941: no lump record
+exact,bfe200216bef,no-closed-shell,proven,dyn-941: no lump record
+exact,c0b2614649da,rule3,read since,dyn-943: exact_ok
+exact,c101493e2327,rule3,label only,
+exact,c207374d6def,no-closed-shell,proven,dyn-941: no lump record
+exact,c377cd208546,rule3,label only,
+exact,c3973a6f2407,timeout,read since,step-timeouts: exact_ok
+exact,c3d7913303cc,timeout,label only,
+exact,c4b7e908b409,timeout,label only,
+exact,c502ce3c1384,timeout,label only,
+exact,c5156549c72b,no-closed-shell,proven,dyn-941: no lump record
+exact,c56ec82ab9b4,rule3,read since,dyn-943: exact_ok
+exact,c594912a9853,rule3,label only,
+exact,c5b31a94fb54,no-closed-shell,proven,dyn-941: no lump record
+exact,c6ea532ed7fe,timeout,label only,
+exact,c7697f19d643,no-closed-shell,read since,dyn-953: exact_ok
+exact,c83d970d5066,timeout,label only,
+exact,c9fdd85256ae,BRepCheck_InvalidWire,label only,
+exact,ca047ae9ad9e,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",label only,
+exact,ca090500a25b,timeout,label only,
+exact,cab3b6f2e49a,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",label only,
+exact,cb2686d6d215,no-closed-shell,proven,dyn-941: no lump record
+exact,ccbb7862d8b2,timeout,read since,step-timeouts: exact_ok
+exact,cd76cab52cf2,rule3,label only,
+exact,cd88ae9d4d51,timeout,label only,
+exact,cde4e9407e5f,timeout,read since,step-timeouts: exact_ok
+exact,ceee84085a19,rule3,label only,
+exact,cf7394eee6d4,no-closed-shell,proven,dyn-941: no lump record
+exact,d059804034bd,unfitted-faces,label only,
+exact,d1c7417b6ebd,no-closed-shell,proven,dyn-941: no lump record
+exact,d1dae6aa80a0,rule3,read since,dyn-943: exact_ok
+exact,d31ea2c17d63,rule3,read since,dyn-943: exact_ok
+exact,d34ca0d8b315,timeout,read since,step-timeouts: exact_ok
+exact,d39149ebbfcc,BRepCheck_CheckFail,label only,
+exact,d3f026591b43,no-closed-shell,proven,dyn-941: no lump record
+exact,d4115ad2bdeb,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=1226 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,dyn-948: reference planes only
+exact,d4cb35da12c8,no-closed-shell,proven,dyn-941: no lump record
+exact,d594d37ad093,BRepCheck_CheckFail,label only,
+exact,d665cd12f7be,timeout,label only,
+exact,d67512e69269,no-closed-shell,proven,dyn-941: no lump record
+exact,d6848e7bf18e,timeout,label only,
+exact,d6aa6e71a25e,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=2433 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,"dyn-948: points or curves, with reference planes"
+exact,d7050095fb35,unfitted-faces,label only,
+exact,d748c70cb995,rule3,label only,
+exact,d796a8d724e5,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",proven,"dyn-948: points or curves, with reference planes"
+exact,d7ed0772bd39,no-closed-shell,proven,dyn-941: no lump record
+exact,d9e4d9dd6622,timeout,label only,
+exact,dc69d8cb907b,worker,label only,
+exact,dcf614b94334,unfitted-faces,label only,
+exact,dd213a2eb240,rule3,label only,
+exact,ddb5df3a75c6,unfitted-faces,label only,
+exact,ddf10d7f2ccb,worker,label only,
+exact,e0bacb7ff69e,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",read since,dyn-967: exact_ok
+exact,e0fb41e62ef4,timeout,label only,
+exact,e1cef8ab71c5,no-closed-shell,proven,dyn-941: no lump record
+exact,e1e7f5f056ee,timeout,label only,
+exact,e23423d60dfc,no-closed-shell,proven,dyn-941: no lump record
+exact,e2e24efd2331,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",label only,
+exact,e30385fe62d9,timeout,label only,
+exact,e39639609006,unfitted-faces,label only,
+exact,e3d4c2d11fdf,timeout,label only,
+exact,e48e2ee05ca5,timeout,label only,
+exact,e5768c518500,no-closed-shell,proven,dyn-941: no lump record
+exact,e5ba9c67be57,worker,label only,
+exact,e723eb9790bc,timeout,label only,
+exact,e767d1435b54,no-closed-shell,proven,dyn-941: no lump record
+exact,e7bc62593f30,no-closed-shell,proven,dyn-941: no lump record
+exact,e81566fd3cc6,no-closed-shell,proven,dyn-941: no lump record
+exact,e87d1693be70,"export-failed:ExportError: empty-geometry-store: the located store body carries no geometry payload of any pinned kind (body=696 pools=0 kinds=- facet-cands=0; W8 signature law, docs/evidence/2026-11-22-w8-unclassified.md — the part's geometry, if any, lives outside the nested stream store)",proven,"dyn-948: points or curves, with reference planes"
+exact,e8d9a35806f5,timeout,label only,
+exact,e8e299f86eea,rule3,label only,
+exact,e9ca6192a285,worker,label only,
+exact,e9e06a925d79,BRepCheck_SelfIntersectingWire,label only,
+exact,ea0022868986,worker,label only,
+exact,ea83b6478b65,no-closed-shell,proven,dyn-941: no lump record
+exact,ed2637160af5,timeout,label only,
+exact,ed72c188c83a,"export-failed:ExportError: missing-geometry-store: no CATStdCont storage block in the file and no validated nested stream store in any CATXDocLinkCont/CATSeeBodyCont region (G1 N1: 204/1,377 dev parts carry no CATStdCont; stage-3a probes exhausted)",proven,dyn-948: reference planes only
+exact,ee8b7579e49f,timeout,label only,
+exact,eebed1d806a6,rule3,label only,
+exact,ef61cfc2c32c,timeout,label only,
+exact,ef81624018bc,no-closed-shell,proven,dyn-941: no lump record
+exact,f2096cf22029,timeout,label only,
+exact,f3862d22fd90,no-closed-shell,proven,dyn-941: no lump record
+exact,f3bf7fb88aa3,no-closed-shell,label only,
+exact,f41155d2d1eb,BRepCheck_SelfIntersectingWire,label only,
+exact,f4a5df2adceb,timeout,label only,
+exact,f52eca6b4856,no-closed-shell,proven,dyn-941: no lump record
+exact,f5b90eec19df,rule3,read since,dyn-943: exact_ok
+exact,fab1f40d1070,no-closed-shell,proven,dyn-941: no lump record
+exact,fcc76b636e75,worker,label only,
+exact,fd4ff542aaea,timeout,label only,
+exact,ffdbc4f7a256,rule3,label only,

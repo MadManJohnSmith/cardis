@@ -44,7 +44,9 @@ import struct
 #: parameter names, attribute names, class names).  The length bound is
 #: 4..40, so a length byte is never itself a name character.
 NAME_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-"
-NAME_RE = re.compile(b"[" + NAME_CHARS + b"]{2,64}")
+# A yielded name is a run of MIN_LEN - 1 .. MAX_LEN - 1 bytes, so shorter runs
+# are left unmatched: binary payload holds millions of them.
+NAME_RE = re.compile(b"[" + NAME_CHARS + b"]{3,64}")
 MIN_LEN = 4
 MAX_LEN = 40
 
@@ -189,14 +191,13 @@ def framed_names(data, lo: int = 0, hi: int | None = None):
     if hi is None:
         hi = len(data)
     for match in NAME_RE.finditer(data, lo, hi):
-        run = match.group()
-        start = match.start()
-        length = len(run) + 1
-        if not MIN_LEN <= length <= MAX_LEN:
-            continue
+        start, end = match.span()
+        length = end - start + 1
+        # The length byte first: it rejects almost every run without a copy.
         if start < 1 or data[start - 1] != length:
             continue
-        yield start, length, run
+        if MIN_LEN <= length <= MAX_LEN:
+            yield start, length, match.group()
 
 
 def _name_text(run: bytes) -> str | None:

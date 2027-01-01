@@ -5,6 +5,7 @@ import { createMinimalDocument } from "./dom_mock.mjs";
 
 const harness = {
   productDocsByName: new Map(),
+  curves: [],
   decodeExportCalls: 0,
   decodeProductCalls: 0,
 };
@@ -38,7 +39,7 @@ registerHooks({
             return {
               vertices: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]),
               triangles: new Uint32Array([0, 1, 2]),
-              curves: [],
+              curves: h.curves,
               summary: {
                 vertex_count: 3,
                 triangle_count: 1,
@@ -435,4 +436,40 @@ test("Incomplete assembly shows localized missing-part overlay and compact promp
   assert.equal(overlay.classList.contains("has-missing-parts"), false);
   assert.equal(title.textContent, "Suelta en cualquier lugar del visor 3D");
   stage.dispatchEvent(makeDragEvent("dragleave", { types: ["Files"] }));
+});
+
+test("Curve overlay state does not outlive the part: an assembly opens with it off and disabled", async () => {
+  harness.productDocsByName.set("CURVE_PROD", {
+    schema_version: 1,
+    product_name: "Curve_Assembly.CATProduct",
+    detected_version: "V5R21",
+    instances: [
+      { instance_name: "Housing.1", part_number: "Housing", placement_status: "placed", transform: [0, 0, 0, 1, 0, 0, 0] },
+    ],
+  });
+  const { win, stage, byId, waitIdle } = await bootViewer();
+  const toggle = byId.get("curve-toggle");
+  const drop = (files) => stage.dispatchEvent(makeDragEvent("drop", { files }));
+
+  harness.curves = [new Float32Array([0, 0, 0, 10, 0, 0])];
+  try {
+    drop([makeFakeFile("Bracket.CATPart", "PART_BYTES")]);
+    await waitIdle();
+    toggle.dispatchEvent({ type: "click" });
+    assert.equal(byId.get("curve-state").textContent, "1 loop");
+    assert.equal(toggle.getAttribute("aria-pressed"), "true");
+
+    drop([
+      makeFakeFile("Curve_Assembly.CATProduct", "CURVE_PROD"),
+      makeFakeFile("Housing.CATPart", "HOUSING_DATA"),
+    ]);
+    await waitIdle();
+    assert.equal(win.viewer.mode, "assembly");
+    assert.equal(byId.get("curve-state").textContent, "0 loops");
+    assert.equal(toggle.disabled, true);
+    assert.equal(toggle.getAttribute("aria-pressed"), "false");
+    assert.equal(win.viewer.curvesVisible, false);
+  } finally {
+    harness.curves = [];
+  }
 });
