@@ -814,4 +814,5 @@ id,family,note,issue,date,collision
 946,dyn-946-residual-reuse,docs/evidence/2026-12-31-dyn-946-residual-reuse.md,872,2026-12-31,
 947,dyn-947-wasm-size,docs/evidence/2026-12-31-dyn-947-wasm-size.md,806,2026-12-31,
 952,dyn-952-metric-gaps,docs/evidence/2027-01-01-dyn-952-metric-gaps.md,798,2027-01-01,
+953,dyn-953-rule3-shell-followup,docs/evidence/2027-01-01-dyn-953-rule3-shell-followup.md,798,2027-01-01,
 954,dyn-954-issue60-display-close,docs/evidence/2027-01-01-dyn-954-issue60-display-close.md,60,2027-01-01,

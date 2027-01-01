@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import dataclasses
 import mmap
+import os
 
 from catpart.brep.exact_types import FaceGroup
 
@@ -73,7 +74,9 @@ WARN_UNUSED_VERTICES = "unused-pool-vertices"
 WARN_NO_FACETS = "no-facet-records"
 WARN_CURVE_ENTRY = "curve-entry-loops-unexported"
 WARN_CURVE_ENTRY_EXPORTED = "curve-entry-loops-exported-dup-pin"
+WARN_CURVE_ENTRY_TRIANGLES_DECLINED = "curve-entry-triangles-declined"
 WARN_EXTENDED_DECLINED = "extended-header-geometry-declined"
+WARN_EXTENDED_TRIANGLES_DECLINED = "extended-header-triangles-declined"
 WARN_EXTENDED_FILTERED = "extended-header-members-filtered"
 WARN_REPEATED_VERTEX_FILTERED = "repeated-vertex-facets-filtered"
 WARN_SURFACE_FILTERED = "surface-members-filtered"
@@ -250,6 +253,9 @@ def build_export_with_faces(path, out_path):
     """
     try:
         with open(path, "rb") as fh:
+            # mmap refuses an empty file with ValueError, not OSError.
+            if os.fstat(fh.fileno()).st_size == 0:
+                raise ExportError("missing-geometry-store", f"empty file (0 bytes): {path}")
             data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
     except OSError as exc:
         raise ExportError("unreadable-file", str(exc)) from exc
@@ -278,6 +284,9 @@ def build_export(path, out_path) -> dict:
     """
     try:
         with open(path, "rb") as fh:
+            # mmap refuses an empty file with ValueError, not OSError.
+            if os.fstat(fh.fileno()).st_size == 0:
+                raise ExportError("missing-geometry-store", f"empty file (0 bytes): {path}")
             data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
     except OSError as exc:
         raise ExportError("unreadable-file", str(exc)) from exc
@@ -298,7 +307,9 @@ def build_export(path, out_path) -> dict:
 #: only and are reported separately (no surface is lost).
 QUALITY_DECLINED_CLASSES = (
     WARN_CURVE_ENTRY,
+    WARN_CURVE_ENTRY_TRIANGLES_DECLINED,
     WARN_EXTENDED_DECLINED,
+    WARN_EXTENDED_TRIANGLES_DECLINED,
     WARN_PRIMARY_SKIP,
     WARN_GRID_REFUSED,
     WARN_UNRESOLVED_FAMILY,
@@ -1771,6 +1782,18 @@ def _export_composite_store(
                 "counted under curve-entry-loops-unexported",
             }
         )
+    if info.get("curve_entry_triangles_declined"):
+        warnings.append(
+            {
+                "class": WARN_CURVE_ENTRY_TRIANGLES_DECLINED,
+                "detail": f"{info['curve_entry_triangles_declined']} "
+                "colliding triangles of partially-admitted curve-entry "
+                "loops declined: their triangles would push an "
+                "undirected edge past two uses in the assembled mesh, "
+                "so only the non-conflicting triangles of the loop "
+                "were welded",
+            }
+        )
     if info.get("extended_header_declined"):
         warnings.append(
             {
@@ -1782,6 +1805,18 @@ def _export_composite_store(
                 "(the 2026-11-18 manifold-assembly gate, "
                 "docs/evidence/2026-11-18-extended-header-family.md); "
                 "the store's other geometry exports unchanged",
+            }
+        )
+    if info.get("extended_header_triangles_declined"):
+        warnings.append(
+            {
+                "class": WARN_EXTENDED_TRIANGLES_DECLINED,
+                "detail": f"{info['extended_header_triangles_declined']} "
+                "colliding triangles of partially-admitted "
+                "extended-header records (0x47/0x4f) declined: their "
+                "triangles would push an undirected edge past two uses "
+                "in the assembled mesh, so only the non-conflicting "
+                "triangles of the record were exported",
             }
         )
     if info.get("extended_members_filtered"):

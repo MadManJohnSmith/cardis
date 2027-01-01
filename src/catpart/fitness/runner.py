@@ -1148,11 +1148,11 @@ def _decode_part_buffer(
 
     ``file_path`` is accepted alongside the mapped buffer so callers and tests
     patching this production seam can inspect or key on the source path.
-    An empty buffer raises what mapping an empty file raises in
-    :func:`build_export`, so its L2 record stays ``export-crash``.
+    An empty buffer raises the same :class:`ExportError` as
+    :func:`build_export`, so both seams give the same L2 record.
     """
     if len(data) == 0:
-        raise ValueError("cannot mmap an empty file")
+        raise ExportError("missing-geometry-store", f"empty file (0 bytes): {file_path}")
     if with_faces:
         return export_mesh_with_faces(data)
     summary, vertices, triangles = _export_data(data)

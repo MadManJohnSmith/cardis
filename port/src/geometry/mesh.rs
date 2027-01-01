@@ -29,7 +29,7 @@
 //! the crate docs in ``../lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Invariants of one decoded triangle mesh — the twin's
 /// :class:`catpart.geometry.mesh.MeshStats` dataclass (frozen). Field
@@ -171,6 +171,55 @@ impl EdgeGuard {
             }
         }
         true
+    }
+
+    /// Admit each non-conflicting triangle in order, refusing only those
+    /// that would push an undirected edge past two uses — twin:
+    /// ``EdgeGuard.admit_partial``.
+    ///
+    /// When `require_boundary` is true, the salvaged subset is kept only if
+    /// at least one admitted triangle touches an undirected edge that had 1
+    /// use (an open boundary edge) before this call; otherwise the admitted
+    /// edges are unfolded and `(vec![], tris.len())` is returned.
+    pub fn admit_partial(
+        &mut self,
+        tris: &[(u32, u32, u32)],
+        require_boundary: bool,
+    ) -> (Vec<(u32, u32, u32)>, usize) {
+        let boundary_edges: Option<HashSet<(u32, u32)>> = if require_boundary {
+            let set: HashSet<(u32, u32)> = tris
+                .iter()
+                .flat_map(|&(a, b, c)| [edge_key(a, b), edge_key(b, c), edge_key(c, a)])
+                .filter(|edge| self.uses.get(edge).copied().unwrap_or(0) == 1)
+                .collect();
+            if set.is_empty() {
+                return (Vec::new(), tris.len());
+            }
+            Some(set)
+        } else {
+            None
+        };
+        let mut admitted = Vec::with_capacity(tris.len());
+        let mut refused = 0usize;
+        for &tri in tris {
+            if self.admit(&[tri]) {
+                admitted.push(tri);
+            } else {
+                refused += 1;
+            }
+        }
+        if let Some(boundary) = boundary_edges
+            && !admitted.is_empty()
+            && !admitted.iter().any(|&(a, b, c)| {
+                [edge_key(a, b), edge_key(b, c), edge_key(c, a)]
+                    .into_iter()
+                    .any(|edge| boundary.contains(&edge))
+            })
+        {
+            self.unfold(&admitted);
+            return (Vec::new(), tris.len());
+        }
+        (admitted, refused)
     }
 
     /// Fold one unit's edge uses into the histogram (the accept arm of

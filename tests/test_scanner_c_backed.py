@@ -14,11 +14,11 @@ loops in ``catpart.fixtures_assembly`` and ``catpart.byte_map``:
 from __future__ import annotations
 
 import struct
-import time
 
 import catpart.fixtures_assembly as fa
 from catpart.byte_map import _best_pool_candidate, map_document_bytes
 from fixtures_gen import build_fixture
+from timing_guard import best_seconds
 
 
 def _make_129b_record(
@@ -168,9 +168,7 @@ def test_multi_megabyte_scan_performance_regression() -> None:
     target = 2 * 1024 * 1024
     buf = base + b"\x00" * max(0, target - len(base))
 
-    t0 = time.perf_counter()
-    doc = map_document_bytes(buf)
-    elapsed = time.perf_counter() - t0
+    (elapsed,), (doc,) = best_seconds(lambda: map_document_bytes(buf))
 
     assert doc.is_exact()
     assert doc.size == len(buf)
