@@ -105,14 +105,24 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
         for a, b in zip(xs, xs[1:], strict=False):
             assert b - a >= min_gap - 0.5, f"Ticks too close ({b - a}) at width={width}"
 
-        # All 38 L2 runs are keyboard-focusable buttons with Dev + Held-out aria-labels.
+        # Chart SVG exposes group semantics with line chart roledescription (not role="img").
+        assert 'role="group" aria-roledescription="line chart"' in svg
+        assert '<svg viewBox="0 0 900 320" role="img"' not in svg
+        assert 'id="chart-tooltip" role="status" aria-live="polite" hidden>' in svg
+
+        # All 38 L2 runs are role="button" with roving tabindex (1 at 0, 37 at -1).
         pts = re.findall(
-            r'<g class="chart-pt" tabindex="0" role="button" data-index="(\d+)" aria-label="([^"]+)">',
+            r'<g class="chart-pt" tabindex="(-?\d+)" role="button" data-index="(\d+)" aria-label="([^"]+)">',
             svg,
         )
         assert len(pts) == 38
-        assert "1,297 of 1,381 (93.92%)" in pts[-1][1]
-        assert "61 of 61 (100.00%)" in pts[-1][1]
+        tab_zero = [p for p in pts if p[0] == "0"]
+        tab_neg = [p for p in pts if p[0] == "-1"]
+        assert len(tab_zero) == 1
+        assert tab_zero[0][1] == "37"
+        assert len(tab_neg) == 37
+        assert "1,297 of 1,381 (93.92%)" in pts[-1][2]
+        assert "61 of 61 (100.00%)" in pts[-1][2]
 
         # Both pill badges exist and do not collide with Dev or Held-out paths/dots.
         badges = re.findall(
@@ -135,6 +145,225 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
                     cx + r >= x0 and cx - r <= x0 + w0 and cy + r >= y0 and cy - r <= y0 + h0
                 )
                 assert not overlaps, f"Badge {name} overlaps dot ({cx}, {cy}) at width={width}"
+
+
+def test_chart_roving_tabindex_keyboard_activation_escape_and_reflow() -> None:
+    html = GRIND_HTML.read_text(encoding="utf-8")
+    css = (REPO_ROOT / "site" / "style.css").read_text(encoding="utf-8")
+    chart_js = _extract_scripts(html)[2]
+    history_json = _published_history_json()
+
+    # Verify CSS rules for hoverable tooltip and 320px reflow.
+    tip_block = css.split(".chart-tooltip {", 1)[1].split("}", 1)[0]
+    assert "pointer-events: auto;" in tip_block
+    assert "display: none;" in tip_block
+    assert "min-width: min(210px, calc(100% - 16px));" in tip_block
+    assert ".chart-tooltip.is-visible { display: block; }" in css
+    assert ".chart-tooltip[hidden] { display: none; }" in css
+    assert "min-width: min(188px, calc(100% - 16px));" in css
+    assert ".chart-tooltip-row { white-space: normal;" in css
+
+    # Empty state must not register document keydown listeners.
+    empty_harness = f"""
+let docKeydownCount = 0;
+const chartEl = {{ innerHTML: "" }};
+global.window = {{ FITNESS_HISTORY: {{ runs: [] }} }};
+global.document = {{
+  getElementById: (id) => (id === "chart" ? chartEl : null),
+  addEventListener: (ev) => {{ if (ev === "keydown") docKeydownCount++; }},
+}};
+{chart_js}
+process.stdout.write(JSON.stringify({{ docKeydownCount }}));
+"""
+    done_empty = subprocess.run(
+        ["node", "-e", empty_harness], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done_empty.returncode == 0, done_empty.stderr
+    assert json.loads(done_empty.stdout)["docKeydownCount"] == 0
+
+    # Full interactive DOM stub exercising roving tabindex, Enter/Space, Escape, hover, and hidePoint cleanup.
+    harness = f"""
+function makeClassList() {{
+  const s = new Set();
+  return {{
+    add: (c) => s.add(c),
+    remove: (c) => s.delete(c),
+    toggle: (c, force) => (force === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (force ? s.add(c) : s.delete(c))),
+    contains: (c) => s.has(c),
+  }};
+}}
+function makeNode(initialAttrs) {{
+  const listeners = {{}};
+  const attrs = Object.assign({{}}, initialAttrs || {{}});
+  const node = {{
+    innerHTML: "",
+    hidden: false,
+    style: {{ left: "", top: "" }},
+    offsetWidth: 210,
+    offsetHeight: 72,
+    classList: makeClassList(),
+    focused: false,
+    setAttribute: (k, v) => {{ attrs[k] = String(v); }},
+    getAttribute: (k) => attrs[k],
+    addEventListener: (ev, fn) => {{ (listeners[ev] = listeners[ev] || []).push(fn); }},
+    trigger: (ev, payload) => {{ (listeners[ev] || []).forEach((fn) => fn(payload || {{}})); }},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    contains: (other) => other === node,
+    focus: () => {{ node.focused = true; global.document.activeElement = node; }},
+  }};
+  return node;
+}}
+
+const docListeners = {{}};
+const ticksGroup = makeNode();
+const crosshair = makeNode();
+const halo = makeNode();
+const tooltip = makeNode();
+tooltip.hidden = true;
+tooltip.getBoundingClientRect = () => ({{ left: 70, top: 120, right: 280, bottom: 192, width: 210, height: 72 }});
+const ptEls = Array.from({{ length: 38 }}, (_, i) => makeNode({{ tabindex: i === 37 ? "0" : "-1" }}));
+const wrapEl = makeNode();
+wrapEl.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 302, height: 108 }});
+wrapEl.contains = (t) => t === wrapEl || t === tooltip || ptEls.includes(t);
+const svgEl = makeNode();
+svgEl.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 900, height: 320 }});
+
+const chartEl = {{
+  innerHTML: "",
+  querySelector: (sel) => {{
+    if (sel === ".chart-wrap") return wrapEl;
+    if (sel === "svg") return svgEl;
+    if (sel === "#chart-x-ticks") return ticksGroup;
+    if (sel === "#chart-crosshair") return crosshair;
+    if (sel === "#chart-halo") return halo;
+    if (sel === "#chart-tooltip") return tooltip;
+    return null;
+  }},
+  querySelectorAll: (sel) => (sel === ".chart-pt" ? ptEls : []),
+}};
+
+global.window = {{ FITNESS_HISTORY: {history_json}, addEventListener: () => {{}} }};
+global.document = {{
+  activeElement: null,
+  getElementById: (id) => (id === "chart" ? chartEl : null),
+  addEventListener: (ev, fn) => {{ (docListeners[ev] = docListeners[ev] || []).push(fn); }},
+}};
+{chart_js}
+
+function tabZeroIndices() {{
+  return ptEls.map((g, i) => (g.getAttribute("tabindex") === "0" ? i : -1)).filter((i) => i >= 0);
+}}
+
+// 1. Focus on latest point (37), then ArrowLeft -> 36, Home -> 0, End -> 37.
+ptEls[37].focus();
+ptEls[37].trigger("focus");
+const afterFocus = {{
+  tabZero: tabZeroIndices(),
+  visible: tooltip.classList.contains("is-visible"),
+  hidden: tooltip.hidden,
+  left: tooltip.style.left,
+}};
+
+let prevented = 0;
+ptEls[37].trigger("keydown", {{ key: "ArrowLeft", preventDefault: () => {{ prevented++; }} }});
+const afterLeft = {{ tabZero: tabZeroIndices(), activeEl: ptEls.indexOf(global.document.activeElement) }};
+
+ptEls[36].trigger("keydown", {{ key: "Home", preventDefault: () => {{ prevented++; }} }});
+const afterHome = {{ tabZero: tabZeroIndices(), activeEl: ptEls.indexOf(global.document.activeElement) }};
+
+ptEls[0].trigger("keydown", {{ key: "End", preventDefault: () => {{ prevented++; }} }});
+const afterEnd = {{ tabZero: tabZeroIndices(), activeEl: ptEls.indexOf(global.document.activeElement) }};
+
+// 2. Enter toggles tooltip off then on; Space toggles off then on.
+ptEls[37].trigger("keydown", {{ key: "Enter", preventDefault: () => {{ prevented++; }} }});
+const afterEnterHide = {{
+  visible: tooltip.classList.contains("is-visible"),
+  hidden: tooltip.hidden,
+  left: tooltip.style.left,
+  top: tooltip.style.top,
+}};
+ptEls[37].trigger("keydown", {{ key: "Enter", preventDefault: () => {{ prevented++; }} }});
+const afterEnterShow = {{
+  visible: tooltip.classList.contains("is-visible"),
+  hidden: tooltip.hidden,
+}};
+ptEls[37].trigger("keydown", {{ key: " ", preventDefault: () => {{ prevented++; }} }});
+const afterSpaceHide = {{
+  visible: tooltip.classList.contains("is-visible"),
+  hidden: tooltip.hidden,
+}};
+ptEls[37].trigger("keydown", {{ key: " ", preventDefault: () => {{ prevented++; }} }});
+const afterSpaceShow = {{
+  visible: tooltip.classList.contains("is-visible"),
+  hidden: tooltip.hidden,
+}};
+
+// 3. Hover point 0 -> hover tooltip -> svg pointermove does not switch run.
+global.document.activeElement = null;
+ptEls[0].trigger("pointerenter", {{ clientX: 56, clientY: 107 }});
+const dateBeforeHover = tooltip.innerHTML;
+tooltip.trigger("pointerenter");
+svgEl.trigger("pointermove", {{ clientX: 200, clientY: 150 }});
+const dateDuringHover = tooltip.innerHTML;
+
+// 4. Document Escape dismisses tooltip while hovered without changing activeElement.
+(docListeners.keydown || []).forEach((fn) => fn({{ key: "Escape" }}));
+const afterDocEscape = {{
+  visible: tooltip.classList.contains("is-visible"),
+  hidden: tooltip.hidden,
+  left: tooltip.style.left,
+  top: tooltip.style.top,
+  activeElement: global.document.activeElement,
+}};
+
+// 5. Click updates roving tabindex.
+ptEls[5].trigger("click", {{ stopPropagation: () => {{}} }});
+const afterClick = {{ tabZero: tabZeroIndices(), visible: tooltip.classList.contains("is-visible") }};
+
+process.stdout.write(JSON.stringify({{
+  prevented,
+  afterFocus,
+  afterLeft,
+  afterHome,
+  afterEnd,
+  afterEnterHide,
+  afterEnterShow,
+  afterSpaceHide,
+  afterSpaceShow,
+  hoverPreservedRun: dateBeforeHover === dateDuringHover && dateBeforeHover.includes("2026-11-10"),
+  afterDocEscape,
+  afterClick,
+}}));
+"""
+    done = subprocess.run(
+        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    res = json.loads(done.stdout)
+
+    assert res["prevented"] == 7
+    assert res["afterFocus"]["tabZero"] == [37]
+    assert res["afterFocus"]["visible"] is True
+    assert res["afterFocus"]["hidden"] is False
+    left_px = int(res["afterFocus"]["left"].removesuffix("px"))
+    assert 8 <= left_px <= 302 - 210 - 8
+    assert res["afterLeft"] == {"tabZero": [36], "activeEl": 36}
+    assert res["afterHome"] == {"tabZero": [0], "activeEl": 0}
+    assert res["afterEnd"] == {"tabZero": [37], "activeEl": 37}
+    assert res["afterEnterHide"] == {"visible": False, "hidden": True, "left": "", "top": ""}
+    assert res["afterEnterShow"] == {"visible": True, "hidden": False}
+    assert res["afterSpaceHide"] == {"visible": False, "hidden": True}
+    assert res["afterSpaceShow"] == {"visible": True, "hidden": False}
+    assert res["hoverPreservedRun"] is True
+    assert res["afterDocEscape"] == {
+        "visible": False,
+        "hidden": True,
+        "left": "",
+        "top": "",
+        "activeElement": None,
+    }
+    assert res["afterClick"] == {"tabZero": [5], "visible": True}
 
 
 def test_working_log_defaults_filters_search_sort_and_pagination() -> None:
