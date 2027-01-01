@@ -171,7 +171,7 @@ def test_describe_exact_unavailable_in_wheel_reports_actionable_error(
 
 
 def test_top_level_catpart_public_api_exports() -> None:
-    expected = {
+    expected_callables = {
         "build_inspect_report",
         "build_export",
         "describe_file",
@@ -180,9 +180,14 @@ def test_top_level_catpart_public_api_exports() -> None:
         "build_assembly_graph",
         "export_mesh",
     }
-    assert set(catpart.__all__) == expected
-    for name in expected:
+    expected_constants = {"SUPPORTED_FORMATS"}
+    assert set(catpart.__all__) == expected_callables | expected_constants
+    for name in expected_callables:
         assert callable(getattr(catpart, name))
+    for name in expected_constants:
+        val = getattr(catpart, name)
+        assert not callable(val)
+        assert isinstance(val, tuple) and val
     assert catpart.describe.to_prompt is to_prompt
 
 
