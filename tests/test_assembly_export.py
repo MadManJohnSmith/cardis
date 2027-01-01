@@ -407,7 +407,11 @@ def test_mirrored_instance_flips_winding_in_all_formats(
     node = gltf["nodes"][0]
     local_verts, glb_tris = _extract_glb_mesh(gltf, bin_chunk, node["mesh"])
     world_verts = [_apply_col_major(node["matrix"], v) for v in local_verts]
-    _assert_box_outward_normals(world_verts, glb_tris, mirrored_centroid)
+    # glTF 2.0: a node matrix with a negative determinant reverses the winding
+    # order, so the front faces are read clockwise. The stored indices must
+    # therefore be the part's own, not reversed a second time.
+    rendered = [(a, c, b) for a, b, c in glb_tris]
+    _assert_box_outward_normals(world_verts, rendered, mirrored_centroid)
 
 
 # --- incomplete assemblies and zero-geometry failure -----------------------

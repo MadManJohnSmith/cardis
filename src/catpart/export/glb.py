@@ -40,15 +40,6 @@ def _clean_zero(value: float) -> float:
     return 0.0 if value == 0.0 else value
 
 
-def _det3(matrix) -> float:
-    """Determinant of the upper-left 3x3 block of a row-major 4x4 matrix."""
-    return (
-        matrix[0] * (matrix[5] * matrix[10] - matrix[6] * matrix[9])
-        - matrix[1] * (matrix[4] * matrix[10] - matrix[6] * matrix[8])
-        + matrix[2] * (matrix[4] * matrix[9] - matrix[5] * matrix[8])
-    )
-
-
 def _row_major_to_col_major(matrix) -> list[float]:
     """Transpose a row-major 4x4 matrix to glTF 2.0 column-major order."""
     return [
@@ -127,18 +118,12 @@ def _append_indices(
     bin_data: bytearray,
     buffer_views: list[dict],
     accessors: list[dict],
-    *,
-    flip_winding: bool = False,
 ) -> int:
     """Pack uint32 SCALAR triangle indices into ``bin_data`` and return accessor index."""
     idx_offset = len(bin_data)
     idx_bytes = bytearray(len(tris) * 12)
-    if flip_winding:
-        for idx, (a, b, c) in enumerate(tris):
-            struct.pack_into("<III", idx_bytes, idx * 12, a, c, b)
-    else:
-        for idx, (a, b, c) in enumerate(tris):
-            struct.pack_into("<III", idx_bytes, idx * 12, a, b, c)
+    for idx, (a, b, c) in enumerate(tris):
+        struct.pack_into("<III", idx_bytes, idx * 12, a, b, c)
     bin_data.extend(idx_bytes)
     view_idx = len(buffer_views)
     buffer_views.append(
@@ -243,10 +228,11 @@ def write_binary_glb_scene(fh, parts: dict, instances) -> None:
     ``instances`` is a sequence of ``(instance_name, part_key, world_matrix)``
     where ``world_matrix`` is a 16-float row-major 4x4 transform in millimetres.
 
-    Shared parts are deduplicated into one glTF mesh and accessor set (with
-    triangle winding flipped when ``det3(world_matrix) < 0`` so mirrored
-    instances preserve outward normals), and each placed instance is emitted as
-    a glTF node with its ``name`` and column-major 4x4 ``matrix``.
+    Shared parts are deduplicated into one glTF mesh and accessor set, and each
+    placed instance is emitted as a glTF node with its ``name`` and
+    column-major 4x4 ``matrix``. Mirrored instances keep the part's indices:
+    glTF 2.0 reverses the winding order of a node whose matrix has a negative
+    determinant, so reversing it here as well would turn the faces inside out.
     """
     gltf: dict = {
         "asset": {
@@ -261,8 +247,7 @@ def write_binary_glb_scene(fh, parts: dict, instances) -> None:
     meshes: list[dict] = []
     nodes: list[dict] = []
 
-    pos_accessor_by_part: dict[object, int] = {}
-    mesh_index_by_key: dict[tuple[object, bool], int] = {}
+    mesh_index_by_key: dict[object, int] = {}
 
     for instance_name, part_key, world_matrix in instances:
         part_name, raw_verts, raw_tris = parts[part_key]
@@ -270,24 +255,12 @@ def write_binary_glb_scene(fh, parts: dict, instances) -> None:
         if not verts:
             continue
         tris = raw_tris if isinstance(raw_tris, (list, tuple)) else list(raw_tris)
-        flip_winding = bool(tris) and (_det3(world_matrix) < 0.0)
-        mesh_cache_key = (part_key, flip_winding)
 
-        mesh_idx = mesh_index_by_key.get(mesh_cache_key)
+        mesh_idx = mesh_index_by_key.get(part_key)
         if mesh_idx is None:
-            pos_acc = pos_accessor_by_part.get(part_key)
-            if pos_acc is None:
-                pos_acc = _append_positions(verts, bin_data, buffer_views, accessors)
-                pos_accessor_by_part[part_key] = pos_acc
-
+            pos_acc = _append_positions(verts, bin_data, buffer_views, accessors)
             if tris:
-                idx_acc = _append_indices(
-                    tris,
-                    bin_data,
-                    buffer_views,
-                    accessors,
-                    flip_winding=flip_winding,
-                )
+                idx_acc = _append_indices(tris, bin_data, buffer_views, accessors)
                 primitive: dict = {
                     "attributes": {"POSITION": pos_acc},
                     "indices": idx_acc,
@@ -301,7 +274,7 @@ def write_binary_glb_scene(fh, parts: dict, instances) -> None:
 
             mesh_idx = len(meshes)
             meshes.append({"name": str(part_name), "primitives": [primitive]})
-            mesh_index_by_key[mesh_cache_key] = mesh_idx
+            mesh_index_by_key[part_key] = mesh_idx
 
         nodes.append(
             {
