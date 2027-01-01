@@ -376,6 +376,15 @@ def test_widened_parameter_name_is_measured_in_bytes(pad: int) -> None:
     assert [(s.offset, s.current_value) for s in slots] == [(value_start + 1, 12.5)]
 
 
+def test_widened_name_value_at_the_window_edge_keeps_its_span() -> None:
+    # The scanner's last accepted offset: a window that starts inside the name
+    # (character count) ends before the value does.
+    data = build_catpart(payload=_wide_parameter(31))
+    spans = map_document_bytes(data).spans
+    value = [s for s in spans if s.kind == "parameter_value"]
+    assert [s.start for s in value] == [data.index(b"\xe6" + struct.pack("<d", 12.5))]
+
+
 # ---------------------------------------------------------------------------
 # _best_pool_candidate boundary and equivalence tests
 
