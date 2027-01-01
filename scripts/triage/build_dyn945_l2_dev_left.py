@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Build the dyn-943 CSV and the Result table of its note (issue #806).
+"""Build the dyn-945 CSV and the Result table of its note (issue #806).
 
 The parts are the rows of the committed all-Dev A/B that fail L2 on its base.
 The documented negatives come from the CSVs that the fitness runner credits.
 The face counts of the other parts are measured with ``--scan``, which needs
 the corpus; the other modes keep them from the CSV.  Outputs:
 
-* docs/evidence/data/dyn-943-l2-dev-left.csv
+* docs/evidence/data/dyn-945-l2-dev-left.csv
 * the table between the markers under Result in
-  docs/evidence/2026-12-31-dyn-943-l2-dev-left.md
+  docs/evidence/2026-12-31-dyn-945-l2-dev-left.md
 
 Run::
 
-    python scripts/triage/build_dyn943_l2_dev_left.py          # write both
-    python scripts/triage/build_dyn943_l2_dev_left.py --check  # recompute, compare, write nothing
-    python scripts/triage/build_dyn943_l2_dev_left.py --scan --corpus-root DIR
+    python scripts/triage/build_dyn945_l2_dev_left.py          # write both
+    python scripts/triage/build_dyn945_l2_dev_left.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn945_l2_dev_left.py --scan --corpus-root DIR
 
 After changing build(), re-probe the registry entry::
 
-    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn943_l2_dev_left.py
+    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn945_l2_dev_left.py
 """
 
 from __future__ import annotations
@@ -38,12 +38,12 @@ import build_dyn910_l2_parts_left as dyn910  # noqa: E402
 from catpart.fitness.runner import _documented_negative_shas  # noqa: E402
 from catpart.geometry import e5_planar, early_brep  # noqa: E402
 
-NOTE = ROOT / "docs/evidence/2026-12-31-dyn-943-l2-dev-left.md"
-CSV = ROOT / "docs/evidence/data/dyn-943-l2-dev-left.csv"
+NOTE = ROOT / "docs/evidence/2026-12-31-dyn-945-l2-dev-left.md"
+CSV = ROOT / "docs/evidence/data/dyn-945-l2-dev-left.csv"
 AB = ROOT / "docs/evidence/data/ab-ba374f6-a8c4f1a-all-dev.csv"
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
-BEGIN = "<!-- dyn-943:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-943:result-table:end -->"
+BEGIN = "<!-- dyn-945:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-945:result-table:end -->"
 
 FACE_FIELDS = ("faces", "reference_planes", "other_faces", "body_faces", "failing_faces")
 FIELDS = ("sha12", "name", "base_detail", "after", "verdict", *FACE_FIELDS, "stops_at")
@@ -79,7 +79,7 @@ def build(faces: dict[str, dict[str, str]]) -> list[dict[str, str]]:
         verdict, stops_at = (CREDITED, "") if sha in credited else LOOKED[sha[:12]]
         gained = part["head_status"] == "pass"
         if gained != (verdict == "fixed"):
-            raise SystemExit(f"dyn-943: {sha[:12]} is {verdict} but the A/B says {part['head_status']}")
+            raise SystemExit(f"dyn-945: {sha[:12]} is {verdict} but the A/B says {part['head_status']}")
         row = dict.fromkeys(FIELDS, "") | faces.get(sha[:12], {})
         row |= {
             "sha12": sha[:12], "name": names[sha], "base_detail": part["base_detail"],
@@ -88,10 +88,10 @@ def build(faces: dict[str, dict[str, str]]) -> list[dict[str, str]]:
         if verdict == "negative, new here" and not (
             int(row["faces"] or 0) >= 3 and row["reference_planes"] == row["faces"]
         ):
-            raise SystemExit(f"dyn-943: {sha[:12]} has a face with an end")
+            raise SystemExit(f"dyn-945: {sha[:12]} has a face with an end")
         rows.append(row)
     if not set(LOOKED) <= {row["sha12"] for row in rows}:
-        raise SystemExit("dyn-943: a looked-at part is not among the failures")
+        raise SystemExit("dyn-945: a looked-at part is not among the failures")
     return sorted(rows, key=lambda row: (row["verdict"], row["sha12"]))
 
 
@@ -167,13 +167,13 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-943: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(f"dyn-945: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
             return 1
-        print(f"dyn-943: ok, {len(rows)} row(s)")
+        print(f"dyn-945: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-943: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(f"dyn-945: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
     return 0
 
 

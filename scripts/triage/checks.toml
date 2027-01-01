@@ -913,7 +913,7 @@ seconds = 0.1
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn943_l2_dev_left.py"
+script = "scripts/triage/build_dyn945_l2_dev_left.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
