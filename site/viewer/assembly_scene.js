@@ -814,6 +814,29 @@ function yieldToMacrotask() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function createCancelledResult() {
+  return {
+    cancelled: true,
+    totalInstances: 0,
+    placedInstances: 0,
+    identityInstances: 0,
+    unresolvedInstances: 0,
+    undecodableInstances: 0,
+    spatialInstances: 0,
+    uniqueGeometries: 0,
+  };
+}
+
+function formatDecodeError(err) {
+  if (!err) return "unknown decode error";
+  if (typeof err === "object") {
+    if (err.error_class && err.detail) return `${err.error_class}: ${err.detail}`;
+    if (err.detail) return String(err.detail);
+    if (err.message) return String(err.message);
+  }
+  return String(err);
+}
+
 /**
  * The 3D Spatial Assembly Placement & WebGL Scene Graph Engine.
  *
@@ -1177,27 +1200,8 @@ export class AssemblyScene {
     }
 
     const isCancelled = typeof options.isCancelled === "function" ? options.isCancelled : () => false;
-    const cancelledResult = () => ({
-      cancelled: true,
-      totalInstances: 0,
-      placedInstances: 0,
-      identityInstances: 0,
-      unresolvedInstances: 0,
-      undecodableInstances: 0,
-      spatialInstances: 0,
-      uniqueGeometries: 0,
-    });
-    const formatDecodeError = (err) => {
-      if (!err) return "unknown decode error";
-      if (typeof err === "object") {
-        if (err.error_class && err.detail) return `${err.error_class}: ${err.detail}`;
-        if (err.detail) return String(err.detail);
-        if (err.message) return String(err.message);
-      }
-      return String(err);
-    };
 
-    if (isCancelled()) return cancelledResult();
+    if (isCancelled()) return createCancelledResult();
 
     // Reset previous assembly state and GPU geometry pool (§5.3)
     this.clear();
@@ -1215,17 +1219,9 @@ export class AssemblyScene {
 
     // 1. Resolve and decode geometries
     for (let index = 0; index < productDoc.instances.length; index += 1) {
-      if (isCancelled()) return cancelledResult();
+      if (isCancelled()) return createCancelledResult();
       if (this._sceneGeneration !== loadGeneration) {
-        return {
-          totalInstances: this.instances.size,
-          placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
-          identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
-          unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
-          undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
-          spatialInstances: this.getPlacedInstances().length,
-          uniqueGeometries: this.geometryPool.uniqueGeometryCount,
-        };
+        return this._snapshotCounts();
       }
       const record = productDoc.instances[index];
       const partNumber = record.part_number;
@@ -1246,86 +1242,28 @@ export class AssemblyScene {
         typeof catalog.resolvePart === "function"
       ) {
         const catEntry = catalog.resolvePart(partNumber);
-        if (catEntry && typeof catEntry.getGeometry === "function") {
-          try {
-            const decoded = await catEntry.getGeometry();
-            if (isCancelled()) {
-              if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
-                decoded.geometry.dispose();
-              }
-              return cancelledResult();
-            }
-            if (this._sceneGeneration !== loadGeneration) {
-              if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
-                decoded.geometry.dispose();
-              }
-              return {
-                totalInstances: this.instances.size,
-                placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
-                identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
-                unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
-                undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
-                spatialInstances: this.getPlacedInstances().length,
-                uniqueGeometries: this.geometryPool.uniqueGeometryCount,
-              };
-            }
-            if (decoded && decoded.geometry) {
-              this.registerGeometry(
-                partNumber,
-                decoded.geometry,
-                decoded.curves || null,
-                decoded.summary || null,
-              );
-            }
-          } catch (err) {
-            if (isCancelled()) return cancelledResult();
-            failedParts.add(partKey);
-            failedPartDetails.set(partKey, formatDecodeError(err));
-            console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
-          }
-        } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
-          try {
-            const bytes = await catEntry.getBytes();
-            if (isCancelled()) return cancelledResult();
-            if (this._sceneGeneration !== loadGeneration) {
-              return {
-                totalInstances: this.instances.size,
-                placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
-                identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
-                unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
-                undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
-                spatialInstances: this.getPlacedInstances().length,
-                uniqueGeometries: this.geometryPool.uniqueGeometryCount,
-              };
-            }
-            if (bytes && bytes.length > 0) {
-              const decoded = decodeFn(bytes);
-              if (decoded && decoded.vertices && decoded.triangles) {
-                const geometry = buildBufferGeometry(
-                  decoded.vertices,
-                  decoded.triangles,
-                  decoded.triColors || null,
-                );
-                const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
-                if (decoded.mass_properties && decoded.summary && !decoded.summary.mass_properties) {
-                  decoded.summary.mass_properties = decoded.mass_properties;
-                }
-                const mat = geometry.getAttribute("color")
-                  ? createDefaultAssemblyMaterial({ color: 0xffffff, vertexColors: true })
-                  : null;
-                this.registerGeometry(partNumber, geometry, curves, decoded.summary, mat);
-              }
-            }
-          } catch (err) {
-            if (isCancelled()) return cancelledResult();
-            // Non-fatal part decode failure; logged and marked undecodable
-            failedParts.add(partKey);
-            failedPartDetails.set(partKey, formatDecodeError(err));
-            console.warn(`Failed to decode part "${partNumber}":`, err);
-          }
+        const outcome = await this._decodeCatalogEntry(partNumber, catEntry, {
+          decodeFn,
+          isCancelled,
+          loadGeneration,
+        });
+        if (outcome.status === "cancelled") return createCancelledResult();
+        if (outcome.status === "stale") return this._snapshotCounts();
+        if (outcome.status === "ok") {
+          const { item } = outcome;
+          this.registerGeometry(
+            item.partNumber,
+            item.geometry,
+            item.curves,
+            item.summary,
+            item.material,
+          );
+        } else if (outcome.status === "error") {
+          failedParts.add(partKey);
+          failedPartDetails.set(partKey, outcome.detail);
         }
       }
-      if (isCancelled()) return cancelledResult();
+      if (isCancelled()) return createCancelledResult();
       options.onProgress?.({ completed: index + 1, total: productDoc.instances.length, partNumber });
       if (nowMs() - sliceStart >= frameBudgetMs) {
         await yieldToMacrotask();
@@ -1334,45 +1272,14 @@ export class AssemblyScene {
     }
 
     if (this._sceneGeneration !== loadGeneration) {
-      return {
-        totalInstances: this.instances.size,
-        placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
-        identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
-        unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
-        undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
-        spatialInstances: this.getPlacedInstances().length,
-        uniqueGeometries: this.geometryPool.uniqueGeometryCount,
-      };
+      return this._snapshotCounts();
     }
 
-    if (isCancelled()) return cancelledResult();
+    if (isCancelled()) return createCancelledResult();
 
     // 2. Instantiate all declared instances
     for (const record of productDoc.instances) {
-      let status = record.placement_status || STATUS_PLACED;
-      let classificationDetail = record.classification_detail || null;
-      const partKey = normalizePartNumber(record.part_number).toLowerCase();
-      // Distinguish decode failures (present in catalog, decode threw) from missing parts
-      if (!this.geometryPool.has(record.part_number)) {
-        if (failedParts.has(partKey)) {
-          status = STATUS_UNDECODABLE;
-          const decodeErr = failedPartDetails.get(partKey);
-          classificationDetail = classificationDetail
-            ? `${classificationDetail}; part decode failed: ${decodeErr}`
-            : `part decode failed: ${decodeErr}`;
-        } else if (status !== STATUS_UNDECODABLE) {
-          status = STATUS_UNRESOLVED;
-        }
-      }
-
-      this.addInstance(
-        {
-          ...record,
-          placement_status: status,
-          classification_detail: classificationDetail,
-        },
-        { _skipBoundsRecompute: true },
-      );
+      this._classifyAndAddInstance(record, failedParts, failedPartDetails);
     }
 
     // 3. Compute final bounds and centroid
@@ -1389,6 +1296,132 @@ export class AssemblyScene {
     }
 
     return this._snapshotCounts();
+  }
+
+  /**
+   * Decodes a catalog entry via either its predecoded `getGeometry()` hook or
+   * raw `getBytes()` + `decodeFn`, checking cancellation and scene generation
+   * across every `await` and `catch` path.
+   *
+   * @private
+   */
+  async _decodeCatalogEntry(
+    partNumber,
+    catEntry,
+    { decodeFn = null, isCancelled = () => false, loadGeneration = this._sceneGeneration } = {},
+  ) {
+    if (catEntry && typeof catEntry.getGeometry === "function") {
+      try {
+        const decoded = await catEntry.getGeometry();
+        if (isCancelled()) {
+          if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
+            decoded.geometry.dispose();
+          }
+          return { status: "cancelled" };
+        }
+        if (this._sceneGeneration !== loadGeneration) {
+          if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
+            decoded.geometry.dispose();
+          }
+          return { status: "stale" };
+        }
+        if (decoded && decoded.geometry) {
+          return {
+            status: "ok",
+            item: {
+              partNumber,
+              geometry: decoded.geometry,
+              curves: decoded.curves || null,
+              summary: decoded.summary || null,
+              material: null,
+            },
+          };
+        }
+        return { status: "empty" };
+      } catch (err) {
+        if (isCancelled()) return { status: "cancelled" };
+        if (this._sceneGeneration !== loadGeneration) return { status: "stale" };
+        console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
+        return { status: "error", detail: formatDecodeError(err) };
+      }
+    }
+
+    if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
+      try {
+        const bytes = await catEntry.getBytes();
+        if (isCancelled()) return { status: "cancelled" };
+        if (this._sceneGeneration !== loadGeneration) return { status: "stale" };
+        if (bytes && bytes.length > 0) {
+          const decoded = decodeFn(bytes);
+          if (decoded && decoded.vertices && decoded.triangles) {
+            const geometry = buildBufferGeometry(
+              decoded.vertices,
+              decoded.triangles,
+              decoded.triColors || null,
+            );
+            const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
+            if (decoded.mass_properties && decoded.summary && !decoded.summary.mass_properties) {
+              decoded.summary.mass_properties = decoded.mass_properties;
+            }
+            const material = geometry.getAttribute("color")
+              ? createDefaultAssemblyMaterial({ color: 0xffffff, vertexColors: true })
+              : null;
+            return {
+              status: "ok",
+              item: {
+                partNumber,
+                geometry,
+                curves,
+                summary: decoded.summary || null,
+                material,
+              },
+            };
+          }
+        }
+        return { status: "empty" };
+      } catch (err) {
+        if (isCancelled()) return { status: "cancelled" };
+        if (this._sceneGeneration !== loadGeneration) return { status: "stale" };
+        // Non-fatal part decode failure; logged and marked undecodable
+        console.warn(`Failed to decode part "${partNumber}":`, err);
+        return { status: "error", detail: formatDecodeError(err) };
+      }
+    }
+
+    return { status: "empty" };
+  }
+
+  /**
+   * Classifies an instance record against GeometryPool and recorded decode
+   * failures, then adds it to the scene graph without recomputing bounds.
+   *
+   * @private
+   */
+  _classifyAndAddInstance(record, failedParts, failedPartDetails) {
+    let status = record.placement_status || STATUS_PLACED;
+    let classificationDetail = record.classification_detail || null;
+    const partKey = normalizePartNumber(record.part_number).toLowerCase();
+    // Distinguish decode failures (present in catalog, decode threw) from missing parts
+    if (!this.geometryPool.has(record.part_number)) {
+      if (failedParts.has(partKey)) {
+        status = STATUS_UNDECODABLE;
+        const decodeErr = failedPartDetails.get(partKey);
+        classificationDetail = classificationDetail
+          ? `${classificationDetail}; part decode failed: ${decodeErr}`
+          : `part decode failed: ${decodeErr}`;
+      } else if (status !== STATUS_UNDECODABLE) {
+        status = STATUS_UNRESOLVED;
+      }
+    }
+
+    return this.addInstance(
+      {
+        ...record,
+        placement_status: status,
+        classification_detail: classificationDetail,
+      },
+      { _skipBoundsRecompute: true },
+    );
   }
 
   /**
@@ -1464,27 +1497,8 @@ export class AssemblyScene {
     }
 
     const isCancelled = typeof options.isCancelled === "function" ? options.isCancelled : () => false;
-    const cancelledResult = () => ({
-      cancelled: true,
-      totalInstances: 0,
-      placedInstances: 0,
-      identityInstances: 0,
-      unresolvedInstances: 0,
-      undecodableInstances: 0,
-      spatialInstances: 0,
-      uniqueGeometries: 0,
-    });
-    const formatDecodeError = (err) => {
-      if (!err) return "unknown decode error";
-      if (typeof err === "object") {
-        if (err.error_class && err.detail) return `${err.error_class}: ${err.detail}`;
-        if (err.detail) return String(err.detail);
-        if (err.message) return String(err.message);
-      }
-      return String(err);
-    };
 
-    if (isCancelled()) return cancelledResult();
+    if (isCancelled()) return createCancelledResult();
 
     const loadGeneration = this._sceneGeneration;
     const decodeFn = options.decodeExport;
@@ -1545,7 +1559,7 @@ export class AssemblyScene {
     for (let index = 0; index < uniquePartNumbers.length; index += 1) {
       if (isCancelled()) {
         disposeAllStaged();
-        return cancelledResult();
+        return createCancelledResult();
       }
       if (this._sceneGeneration !== loadGeneration) {
         disposeAllStaged();
@@ -1559,98 +1573,29 @@ export class AssemblyScene {
           ? catalog.resolvePart(partNumber)
           : null;
 
-      if (catEntry && typeof catEntry.getGeometry === "function") {
-        try {
-          const decoded = await catEntry.getGeometry();
-          if (isCancelled()) {
-            if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
-              decoded.geometry.dispose();
-            }
-            disposeAllStaged();
-            return cancelledResult();
-          }
-          if (this._sceneGeneration !== loadGeneration) {
-            if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
-              decoded.geometry.dispose();
-            }
-            disposeAllStaged();
-            return this._snapshotCounts();
-          }
-          if (decoded && decoded.geometry) {
-            stagedGeometries.set(partKey, {
-              partNumber,
-              geometry: decoded.geometry,
-              curves: decoded.curves || null,
-              summary: decoded.summary || null,
-              material: null,
-            });
-          }
-        } catch (err) {
-          if (isCancelled()) {
-            disposeAllStaged();
-            return cancelledResult();
-          }
-          if (this._sceneGeneration !== loadGeneration) {
-            disposeAllStaged();
-            return this._snapshotCounts();
-          }
-          failedParts.add(partKey);
-          failedPartDetails.set(partKey, formatDecodeError(err));
-          console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
-        }
-      } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
-        try {
-          const bytes = await catEntry.getBytes();
-          if (isCancelled()) {
-            disposeAllStaged();
-            return cancelledResult();
-          }
-          if (this._sceneGeneration !== loadGeneration) {
-            disposeAllStaged();
-            return this._snapshotCounts();
-          }
-          if (bytes && bytes.length > 0) {
-            const decoded = decodeFn(bytes);
-            if (decoded && decoded.vertices && decoded.triangles) {
-              const geometry = buildBufferGeometry(
-                decoded.vertices,
-                decoded.triangles,
-                decoded.triColors || null,
-              );
-              const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
-              if (decoded.mass_properties && decoded.summary && !decoded.summary.mass_properties) {
-                decoded.summary.mass_properties = decoded.mass_properties;
-              }
-              const mat = geometry.getAttribute("color")
-                ? createDefaultAssemblyMaterial({ color: 0xffffff, vertexColors: true })
-                : null;
-              stagedGeometries.set(partKey, {
-                partNumber,
-                geometry,
-                curves,
-                summary: decoded.summary || null,
-                material: mat,
-              });
-            }
-          }
-        } catch (err) {
-          if (isCancelled()) {
-            disposeAllStaged();
-            return cancelledResult();
-          }
-          if (this._sceneGeneration !== loadGeneration) {
-            disposeAllStaged();
-            return this._snapshotCounts();
-          }
-          failedParts.add(partKey);
-          failedPartDetails.set(partKey, formatDecodeError(err));
-          console.warn(`Failed to decode part "${partNumber}":`, err);
-        }
+      const outcome = await this._decodeCatalogEntry(partNumber, catEntry, {
+        decodeFn,
+        isCancelled,
+        loadGeneration,
+      });
+      if (outcome.status === "cancelled") {
+        disposeAllStaged();
+        return createCancelledResult();
+      }
+      if (outcome.status === "stale") {
+        disposeAllStaged();
+        return this._snapshotCounts();
+      }
+      if (outcome.status === "ok") {
+        stagedGeometries.set(partKey, outcome.item);
+      } else if (outcome.status === "error") {
+        failedParts.add(partKey);
+        failedPartDetails.set(partKey, outcome.detail);
       }
 
       if (isCancelled()) {
         disposeAllStaged();
-        return cancelledResult();
+        return createCancelledResult();
       }
       options.onProgress?.({ completed: index + 1, total: uniquePartNumbers.length, partNumber });
       if (nowMs() - sliceStart >= frameBudgetMs) {
@@ -1661,7 +1606,7 @@ export class AssemblyScene {
 
     if (isCancelled()) {
       disposeAllStaged();
-      return cancelledResult();
+      return createCancelledResult();
     }
     if (this._sceneGeneration !== loadGeneration) {
       disposeAllStaged();
@@ -1696,32 +1641,11 @@ export class AssemblyScene {
         continue;
       }
 
-      let status = record.placement_status || STATUS_PLACED;
-      let classificationDetail = record.classification_detail || null;
-      if (!this.geometryPool.has(record.part_number)) {
-        if (failedParts.has(partKey)) {
-          status = STATUS_UNDECODABLE;
-          const decodeErr = failedPartDetails.get(partKey);
-          classificationDetail = classificationDetail
-            ? `${classificationDetail}; part decode failed: ${decodeErr}`
-            : `part decode failed: ${decodeErr}`;
-        } else if (status !== STATUS_UNDECODABLE) {
-          status = STATUS_UNRESOLVED;
-        }
-      }
-
       if (existing) {
         this.root.remove(existing);
       }
 
-      this.addInstance(
-        {
-          ...record,
-          placement_status: status,
-          classification_detail: classificationDetail,
-        },
-        { _skipBoundsRecompute: true },
-      );
+      this._classifyAndAddInstance(record, failedParts, failedPartDetails);
       updatedInstanceNames.push(record.instance_name);
     }
 
