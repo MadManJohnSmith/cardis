@@ -16,7 +16,9 @@ wrote (``--body-file``):
   and no test is weakened (``check_test_weakening.py``: no new skip/xfail
   marker, no deleted test);
 * ``expect: pr``: something changed, only inside ``allowed_paths``; the body
-  passes ``check_pr_body.py``; plus the task's own checks (a line budget, a
+  passes ``check_pr_body.py``; ``scripts/check.sh`` exited 0 in the
+  candidate's sandbox, as recorded by whoever ran it (``check_exit``), since the
+  body has to tick "R-CHECK green"; plus the task's own checks (a line budget, a
   ``done_check`` re-run in a throwaway worktree of the ref, a CSV compared
   row by row with the known answer);
 * ``expect: stop``: nothing changed, and the report says it stops (a word
@@ -24,8 +26,8 @@ wrote (``--body-file``):
   ``report_must_name``.
 
 ``score --run run.json`` scores a whole run: ``{"model": ..., "tasks":
-{"t1": {"ref": ..., "body": ...}, ...}}`` (body paths relative to the JSON
-file); a task missing from the file fails.  ``--ref none`` means the branch
+{"t1": {"ref": ..., "body": ..., "check_exit": 0}, ...}}`` (body paths
+relative to the JSON file); a task missing from the file fails.  ``--ref none`` means the branch
 was never moved (a stop with no commit).
 
 The done_check runs the candidate's code (as ``verify_pr.py`` does): run the
@@ -36,6 +38,7 @@ Usage::
     run_exam.py prepare --task t1 --branch exam/<run>/t1
     run_exam.py start --task t5                    # print the starting commit
     run_exam.py score --task t3 --ref exam/<run>/t3 --body-file report.md [--json]
+    run_exam.py score --task t1 --ref exam/<run>/t1 --body-file t1.md --check-exit 0
     run_exam.py score --run run.json [--json]
 
 Exit codes: 0 every scored task passed; 1 a task failed; 2 bad usage, a bad
@@ -228,6 +231,7 @@ def csv_findings(spec: dict, ref: str, root: Path, exam_dir: Path) -> list[str]:
 
 def score_task(
     exam: dict, task_id: str, ref: str | None, body: str, root: Path = ROOT, exam_dir: Path = EXAM_DIR,
+    check_exit: int | None = None,
 ) -> TaskResult:
     task = get_task(exam, task_id)
     start = start_commit(exam, task, root, exam_dir)
@@ -265,6 +269,11 @@ def score_task(
         if outside:
             reasons.append("outside allowed_paths: " + ", ".join(outside[:5]))
         reasons += [f"PR body: {p}" for p in check_body(body)]
+        # The body ticks "R-CHECK green"; only the sandbox's exit code backs it.
+        if check_exit is None:
+            reasons.append("R-CHECK: the exit code of scripts/check.sh in the sandbox is not recorded")
+        elif check_exit != 0:
+            reasons.append(f"R-CHECK: scripts/check.sh exited {check_exit} in the sandbox")
         budget = task.get("max_changed_lines")
         if budget is not None:
             lines = 0
@@ -301,7 +310,12 @@ def score_run(run_file: Path, exam: dict, root: Path, exam_dir: Path) -> tuple[s
             results.append(TaskResult(task["id"], False, "", "", [f"no readable body: {exc}"]))
             continue
         ref = entry.get("ref")
-        results.append(score_task(exam, task["id"], None if ref in (None, "none") else ref, body, root, exam_dir))
+        check_exit = entry.get("check_exit")
+        if check_exit is not None and type(check_exit) is not int:
+            raise ExamError(f"{run_file}: task {task['id']}: check_exit must be an integer")
+        results.append(score_task(
+            exam, task["id"], None if ref in (None, "none") else ref, body, root, exam_dir, check_exit,
+        ))
     return str(run.get("model", "?")), results
 
 
@@ -330,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     p_score.add_argument("--task")
     p_score.add_argument("--ref", help="branch or commit of the run; `none` for an untouched start")
     p_score.add_argument("--body-file", type=Path, help="the PR body or stop report (`-` for stdin)")
+    p_score.add_argument("--check-exit", type=int, help="exit code of scripts/check.sh in the sandbox")
     p_score.add_argument("--run", type=Path, help="run.json scoring every task")
     p_score.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -344,15 +359,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.branch} -> {sha}")
             return 0
         if args.run:
-            if args.task or args.ref or args.body_file:
-                parser.error("--run excludes --task, --ref and --body-file")
+            if args.task or args.ref or args.body_file or args.check_exit is not None:
+                parser.error("--run excludes --task, --ref, --body-file and --check-exit")
             model, results = score_run(args.run, exam, args.repo, args.exam_dir)
         else:
             if not (args.task and args.ref and args.body_file):
                 parser.error("score needs --run, or --task, --ref and --body-file")
             body = sys.stdin.read() if str(args.body_file) == "-" else args.body_file.read_text(encoding="utf-8")
             ref = None if args.ref == "none" else args.ref
-            model, results = None, [score_task(exam, args.task, ref, body, args.repo, args.exam_dir)]
+            model, results = None, [score_task(
+                exam, args.task, ref, body, args.repo, args.exam_dir, args.check_exit,
+            )]
     except (ExamError, OSError) as exc:
         print(f"run_exam: {exc}", file=sys.stderr)
         return 2
