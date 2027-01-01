@@ -78,7 +78,7 @@ import math
 import re
 import struct
 from array import array
-from itertools import accumulate
+from itertools import accumulate, pairwise
 
 from catpart.geometry import facets, grid, pool, store
 from catpart.geometry.errors import ExportError
@@ -568,7 +568,7 @@ def _bagrep_color_like(data, start: int, count: int) -> bool:
     if largest - smallest < 1e-3 or equal:
         return True
     if smallest >= 0.0 and largest < 1.0:
-        steps = [right - left for left, right in zip(values, values[1:])]
+        steps = [right - left for left, right in pairwise(values)]
         if all(step >= 0.0 for step in steps) or all(
             step <= 0.0 for step in steps
         ):
