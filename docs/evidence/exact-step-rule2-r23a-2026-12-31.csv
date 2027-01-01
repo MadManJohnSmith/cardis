@@ -1,0 +1,40 @@
+sha12,faces,base_class,n_solids,is_valid,free_edges,after_fix
+0eff8ecfb84e,4,validator_timeout,1,1,0,not measured
+17930babf0fd,67116,validator_timeout,1,1,0,not measured
+2039ff97e18d,4,validator_timeout,1,1,0,not measured
+25aeb5a0fa3d,1635,validator_timeout,2,1,0,not measured
+2aa2971373a4,668,kernel_invalid,,,,validation_failed
+341bd488e61d,22153,validator_timeout,4,1,0,not measured
+4429e5a8dfc6,1561,validator_timeout,1,1,0,not measured
+477abcad32be,24,validator_timeout,1,1,0,not measured
+4f3ac4728a38,472,kernel_invalid,,,,validation_failed
+4ff7b61bf8c6,329,validator_timeout,1,1,0,not measured
+58ed8b2875b2,193,kernel_invalid,,,,validation_failed
+5a4dcd70ac92,6,validator_timeout,1,1,0,not measured
+6c6a2e9f3d5f,217,kernel_invalid,,,,validation_failed
+802a6207a709,25155,validator_timeout,1,1,0,not measured
+86205bfb91f1,25132,validator_timeout,1,1,0,not measured
+88fe100d5480,213,validator_timeout,1,1,0,not measured
+a4353b9baacd,7288,validator_timeout,1,1,0,not measured
+a9a564cd2803,4,validator_timeout,1,1,0,not measured
+a9d296d61291,329,validator_timeout,1,1,0,not measured
+aaea685477ca,329,validator_timeout,1,1,0,not measured
+ac9483aa1f30,25154,validator_timeout,1,1,0,not measured
+af75eacb9908,172,kernel_invalid,,,,exact_ok
+b1699b0938d0,10110,validator_timeout,1,1,0,not measured
+b4629da168fc,1210,validator_timeout,17,1,0,not measured
+b912cbef805c,329,validator_timeout,1,1,0,not measured
+bdc6c8855f29,275,validator_timeout,1,1,0,not measured
+c3973a6f2407,4,validator_timeout,1,1,0,not measured
+c83d970d5066,25632,validator_timeout,2,1,0,not measured
+ccbb7862d8b2,2036,validator_timeout,1,1,0,not measured
+cde4e9407e5f,4,validator_timeout,1,1,0,not measured
+d34ca0d8b315,4,validator_timeout,1,1,0,not measured
+d39149ebbfcc,73,kernel_invalid,,,,validation_failed
+d594d37ad093,297,kernel_invalid,,,,validation_failed
+dc69d8cb907b,230,validator_timeout,1,1,0,not measured
+e5ba9c67be57,213,validator_timeout,1,1,0,not measured
+e9e06a925d79,173,kernel_invalid,,,,exact_ok
+ea0022868986,69,validator_timeout,1,1,0,not measured
+ef61cfc2c32c,312,validator_timeout,2,1,0,not measured
+f41155d2d1eb,46,kernel_invalid,,,,validation_failed
