@@ -62,7 +62,8 @@ test("English and Spanish viewers wrap #scene with a localized in-canvas loading
 
   for (const [label, html] of [["en", enHtml], ["es", esHtml]]) {
     assert.match(html, /<div[^>]*class="scene-wrap"[^>]*>/, `${label} viewer must wrap #scene in .scene-wrap`);
-    assert.match(html, /id="scene-loader"[^>]*role="status"[^>]*aria-live="polite"/, `${label} viewer must include #scene-loader live region`);
+    assert.match(html, /<div[^>]*id="scene-loader"[^>]*hidden[^>]*>/, `${label} viewer must include #scene-loader overlay`);
+    assert.doesNotMatch(html, /id="scene-loader"[^>]*(?:role="status"|aria-live=)/, `${label} viewer must not combine #scene-loader hidden with live region attributes`);
     assert.match(html, /id="scene-loader-bar"[^>]*role="progressbar"/, `${label} viewer must include progressbar`);
     assert.match(html, /id="scene-loader-count"/, `${label} viewer must include part count`);
     assert.match(html, /id="scene-loader-pct"/, `${label} viewer must include percentage`);
