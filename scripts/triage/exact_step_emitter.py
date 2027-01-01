@@ -81,6 +81,7 @@ from catpart.brep.stored_spindles import read_stored_spindles
 from catpart.brep.stored_surfaces import (
     StoredSurface,
     TwoPatches,
+    join_same_cylinders,
     read_stored_surfaces,
     refine_with_stored_surfaces,
 )
@@ -428,6 +429,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    join_cylinders: bool = False,
     closure_cache: dict[
         tuple[bool, bool],
         tuple[list[Point], list[Triangle], tuple[FaceGroup, ...], dict[str, Any]],
@@ -647,6 +649,11 @@ def _emit_from_groups(
         base["refined_group_count"] = len(refined)
         if stored_surfaces is not None:
             base["stored_surface_groups"] = stored_count
+            joined_groups, joined_fits, joined = join_same_cylinders(refined, fitted)
+            if joined:
+                base["same_cylinder_faces"] = joined
+                if join_cylinders:
+                    refined, fitted = joined_groups, joined_fits
 
         if absorb_slivers_enabled:
             try:
@@ -799,6 +806,7 @@ def _emit_from_groups(
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
                     patches_first=patches_first,
+                    join_cylinders=join_cylinders,
                 )
                 if capped.refusal is None:
                     return (
@@ -1012,7 +1020,19 @@ def emit_exact_step(
         work_triangles += fit_triangles
         return True
 
+    def repair_the_facets(
+        export: ExactStepExport, triangle_list: list[Triangle], retry: dict[str, Any]
+    ) -> tuple[ExactStepExport, list[Triangle]]:
+        if export.refusal is not None or not (export.metadata or {}).get("facet_pieces"):
+            return export, triangle_list
+        again, again_triangles = emit(repair_facets=True, **retry)
+        error = (again.metadata or {}).get("facet_error")
+        if again.refusal is None and not error:
+            return _with_metadata(again, {"facet_repair": "taken"}), again_triangles
+        return _with_metadata(export, {"facet_repair": again.refusal or error}), triangle_list
+
     retry: dict[str, Any] = {}
+    join_options: dict[str, Any] = {}
     export, triangle_list = emit()
     # A fitted arc is a surface that nobody stored, so the file goes first (#1191).
     arcs = export.refusal is None and any(
@@ -1040,6 +1060,8 @@ def emit_exact_step(
                 again = _with_metadata(again, {"patches_first": True, **second})
             else:
                 budget_exhausted = True
+        if not arcs and again.refusal is not None and again.metadata.get("same_cylinder_faces"):
+            join_options = {**options, "join_cylinders": True}
         if budget_exhausted:
             export = _with_metadata(
                 export,
@@ -1056,14 +1078,7 @@ def emit_exact_step(
         elif not arcs:
             kept = {k: v for k, v in again.metadata.items() if k in ("patches_first", "second_refusal")}
             export = _with_metadata(export, {"stored_surface_retry": again.refusal, **kept})
-    if export.refusal is None and (export.metadata or {}).get("facet_pieces"):
-        again, again_triangles = emit(repair_facets=True, **retry)
-        error = (again.metadata or {}).get("facet_error")
-        if again.refusal is None and not error:
-            export = _with_metadata(again, {"facet_repair": "taken"})
-            triangle_list = again_triangles
-        else:
-            export = _with_metadata(export, {"facet_repair": again.refusal or error})
+    export, triangle_list = repair_the_facets(export, triangle_list, retry)
     if framed and export.refusal is not None:
         name = header_name or "catpart_exact_solid"
         roads = {"framed_solids": lambda: framed_solid_step(framed, vertices, groups, name)}
@@ -1078,6 +1093,23 @@ def emit_exact_step(
                 triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
                 break
             export = _with_metadata(export, {road: solid.refusal})
+    if join_options and export.refusal is not None:
+        # Last of all, one face for the faces that touch on one stored cylinder:
+        # no part that another road writes changes or waits for this try.
+        if _consume_retry_budget():
+            joined_try, joined_triangles = emit(**join_options)
+            if joined_try.refusal is None:
+                joined_try = _with_metadata(joined_try, {"first_refusal": export.refusal})
+                export, triangle_list = repair_the_facets(joined_try, joined_triangles, join_options)
+        else:
+            export = _with_metadata(
+                export,
+                {
+                    "retry_budget_exceeded": True,
+                    "retry_work_triangles": work_triangles,
+                    "retry_budget_triangles": retry_budget,
+                },
+            )
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
 
