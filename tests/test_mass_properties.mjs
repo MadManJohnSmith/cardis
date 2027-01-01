@@ -23,7 +23,6 @@ import {
   AssemblyUI,
   createAssemblyMassRollupElement,
   createInspectorElement,
-  createMinimalDocument,
 } from "../site/viewer/assembly_ui.js";
 import { createMinimalDocument } from "./dom_mock.mjs";
 
