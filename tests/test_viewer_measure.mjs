@@ -4,6 +4,7 @@
    Run via: node --test tests/test_viewer_measure.mjs */
 
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as THREE from "../site/viewer/three.module.min.js";
 import {
@@ -607,4 +608,14 @@ test("formatRemoveMeasurementLabel and nextMeasureFocusTarget support accessible
     nextMeasureFocusTarget([], 0),
     { type: "toggle" },
   );
+});
+
+test("the saved measurement list has its own Clear all, outside the Measure-mode toolbar", () => {
+  for (const rel of ["../site/viewer/viewer.html", "../site/es/viewer.html"]) {
+    const html = readFileSync(new URL(rel, import.meta.url), "utf8");
+    const list = html.slice(html.indexOf('id="measure-list-box"'));
+    assert.match(list.slice(0, 800), /id="measure-export-csv"[\s\S]*id="measure-clear-all"/, rel);
+  }
+  const js = readFileSync(new URL("../site/viewer/viewer.js", import.meta.url), "utf8");
+  assert.match(js, /getElementById\("measure-clear-all"\)\?\.addEventListener\("click", \(\) => \{\s*clearMeasure\(\)/);
 });

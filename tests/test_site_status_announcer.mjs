@@ -449,7 +449,8 @@ function makeViewerHarness(lang) {
     'let measureStatusRafId = 0;',
     'const sceneLoaderAnnounceState = { active: false, lastMilestone: -1, total: 0, title: "" };',
     'let restoreCanvasFocusAfterLoader = false;',
-    'let massUnit = "mm";',
+    'let displayUnit = "mm";',
+    'let massDensityValid = true;',
     'let massMaterialId = "aluminum-6061";',
     'let massDensityGcm3 = 2.7;',
     'let showCogMarker = false;',
@@ -466,7 +467,7 @@ function makeViewerHarness(lang) {
     extractFunction(VIEWER_JS, "function setMeasureStatus("),
     extractFunction(VIEWER_JS, "function sayShare("),
     extractFunction(VIEWER_JS, "async function copyFieldText("),
-    'this.api = { announceViewerStatus, clearMassProperties, renderMassProperties, showSceneLoader, hideSceneLoader, renderQualityBadge, setMeasureStatus, sayShare, copyFieldText };',
+    'this.api = { announceViewerStatus, clearMassProperties, renderMassProperties, showSceneLoader, hideSceneLoader, renderQualityBadge, setMeasureStatus, sayShare, copyFieldText, setDensityInvalid: () => { massDensityValid = false; massDensityGcm3 = null; } };',
   ].join("\n\n");
 
   const viewerSandbox = {
@@ -537,6 +538,18 @@ for (const lang of ["en", "es"]) {
   test(`viewer status call sites route through shared announcer (${lang})`, async () => {
     const h = makeViewerHarness(lang);
     const isEs = lang === "es";
+
+    // 0. A closed mesh with an invalid density withholds mass and announces once.
+    const closed = {
+      bounding_box: { min: [0, 0, 0], max: [10, 10, 10] },
+      mass_properties: { surface_area: 600, volume: 1000, centroid: [5, 5, 5], volume_valid: true },
+    };
+    h.api.setDensityInvalid();
+    h.api.renderMassProperties(closed);
+    h.api.renderMassProperties(closed);
+    assert.equal(h.els.massWeight.textContent, "—");
+    assert.equal(h.announced.length, 1);
+    h.announced.length = 0;
 
     // 1. renderMassProperties invalid volume notice
     h.api.renderMassProperties({
