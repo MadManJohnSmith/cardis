@@ -108,7 +108,7 @@ STILL_MM = 1e-7
 MAX_SEGMENTS = 2048
 #: A fitted edge of a B-spline surface with more cubic segments than this is
 #: written with a higher degree.  OCCT projects such an edge onto the surface,
-#: at a number of points that grows with its segments (dyn-978).
+#: at a number of points that grows with its segments (dyn-982).
 LONG_CUBIC_SEGMENTS = 24
 LONG_EDGE_DEGREE = 7
 #: The turn of a patch that goes round and on, in radians.
