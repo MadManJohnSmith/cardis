@@ -163,6 +163,49 @@ class EdgeGuard:
             uses[e2] = c2 + 1
         return True
 
+    def admit_partial(self, tris, *, require_boundary: bool = False) -> tuple[list, int]:
+        """Admit each non-conflicting triangle in order, refusing only those
+        that would push an undirected edge past two uses.
+
+        Returns ``(admitted, refused_count)``.  Each admitted triangle is
+        folded into ``self.uses`` immediately so later triangles in the
+        same batch see the updated histogram (deterministic in input order,
+        fail-closed per triangle).  When ``require_boundary`` is true, the
+        salvaged subset is kept only if at least one admitted triangle
+        touches an undirected edge that had 1 use (an open boundary edge)
+        before this call; otherwise the admitted edges are unfolded and
+        ``([], len(tris))`` is returned.
+        """
+        boundary_edges = None
+        if require_boundary:
+            boundary_edges = {
+                key
+                for a, b, c in tris
+                for key in (edge_key(a, b), edge_key(b, c), edge_key(c, a))
+                if self.uses.get(key, 0) == 1
+            }
+            if not boundary_edges:
+                return [], len(tris)
+        admitted = []
+        refused = 0
+        for tri in tris:
+            if self.admit((tri,)):
+                admitted.append(tri)
+            else:
+                refused += 1
+        if (
+            boundary_edges is not None
+            and admitted
+            and not any(
+                key in boundary_edges
+                for a, b, c in admitted
+                for key in (edge_key(a, b), edge_key(b, c), edge_key(c, a))
+            )
+        ):
+            self.unfold(admitted)
+            return [], len(tris)
+        return admitted, refused
+
     def fold(self, tris) -> None:
         """Fold one unit's edge uses into the histogram (the accept arm
         of :meth:`admit`; the seam's keep arm)."""

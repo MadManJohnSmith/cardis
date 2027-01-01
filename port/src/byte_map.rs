@@ -830,9 +830,10 @@ fn pool_token(payload: &[u8]) -> bool {
 /// the Python twin's map-side walker.
 fn best_pool_candidate(data: &[u8]) -> Option<PoolMatch<'_>> {
     let size = data.len();
-    let mut candidates: Vec<PoolMatch<'_>> = Vec::new();
+    let mut best: Option<PoolMatch<'_>> = None;
+    let mut budget = size.saturating_mul(framing::MAX_WALKED_ITEMS_FACTOR);
     let mut i = 0usize;
-    while i < size.saturating_sub(7) {
+    while i < size.saturating_sub(7) && budget > 0 {
         if data[i] == framing::FRAME_MARK[0]
             && data[i + 1] == framing::FRAME_MARK[1]
             && data[i + 2] == framing::FRAME_TAG_POOL
@@ -845,6 +846,9 @@ fn best_pool_candidate(data: &[u8]) -> Option<PoolMatch<'_>> {
                 length_bytes[3],
             ]) as usize;
             for tail_bytes in 0..=2usize {
+                if budget == 0 {
+                    break;
+                }
                 let payload_start = i.saturating_add(7).saturating_add(tail_bytes);
                 let Some(payload_end) = i.checked_add(1).and_then(|v| v.checked_add(length)) else {
                     continue;
@@ -852,32 +856,29 @@ fn best_pool_candidate(data: &[u8]) -> Option<PoolMatch<'_>> {
                 if payload_end > size || payload_end < payload_start {
                     continue;
                 }
-                let (items, tiled) = pool::walk_chain(data, payload_start, payload_end);
+                let (items, tiled) =
+                    pool::walk_chain_bounded(data, payload_start, payload_end, &mut budget);
                 if !tiled || items.is_empty() {
                     continue;
                 }
                 let tokens = items.iter().filter(|item| pool_token(item.payload)).count();
                 if tokens >= 2 {
-                    candidates.push(PoolMatch {
-                        tokens,
-                        start: i,
-                        end: payload_end,
-                        items,
+                    let better = best.as_ref().is_none_or(|current| {
+                        (tokens, items.len()) > (current.tokens, current.items.len())
                     });
+                    if better {
+                        best = Some(PoolMatch {
+                            tokens,
+                            start: i,
+                            end: payload_end,
+                            items,
+                        });
+                    }
                 }
             }
             i = i.saturating_add(6);
         }
         i += 1;
-    }
-    let mut best: Option<PoolMatch<'_>> = None;
-    for candidate in candidates {
-        let better = best.as_ref().is_none_or(|current| {
-            (candidate.tokens, candidate.items.len()) > (current.tokens, current.items.len())
-        });
-        if better {
-            best = Some(candidate);
-        }
     }
     best
 }
@@ -1291,5 +1292,29 @@ mod tests {
         assert!(span.to_dict_with_children(false).get("children").is_none());
         let summary = map_document_bytes(&[0u8; 64]).summary();
         assert_eq!(summary.spans, map_document_bytes(&[0u8; 64]).len());
+    }
+
+    #[test]
+    fn best_pool_candidate_handles_repeated_overlapping_headers() {
+        let k = 80usize;
+        let m = 16_000usize;
+        let tail = b"\x0bASMPRODUCT\x07PRDREP";
+        let total_len = k * 254 + m + tail.len();
+        let mut data = Vec::with_capacity(total_len);
+        for j in 0..k {
+            let h = 254 * j;
+            let ln = (total_len - h - 1) as u32;
+            data.extend_from_slice(&framing::FRAME_MARK);
+            data.push(framing::FRAME_TAG_POOL);
+            data.extend_from_slice(&ln.to_le_bytes());
+            data.resize(h + 254, 0x01);
+        }
+        data.resize(k * 254 + m, 0x01);
+        data.extend_from_slice(tail);
+
+        let pool = best_pool_candidate(&data).expect("winning pool");
+        assert_eq!(pool.start, 0);
+        assert_eq!(pool.end, total_len);
+        assert_eq!(pool.tokens, 2);
     }
 }

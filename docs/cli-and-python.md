@@ -71,6 +71,8 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
 | `--output-dir`, `--out-dir DIR` | Directory where exported meshes are written (created if missing; preserves relative paths for directory inputs). Cannot be combined with `-o/--output`. |
 | `-r`, `--recursive` | Recursively search input directories for `.CATPart` files (case-insensitive). |
 | `-j`, `--jobs N` | Number of parallel worker processes for batch export (positive integer; default `1`). |
+| `--unit {mm,cm,m,in}` | Unit of the exported coordinates, converted from the assumed millimetres (default: `mm`). Cannot be combined with `--scale`. |
+| `--scale SCALE` | Positive factor applied to the exported vertices. The summary then carries `export_unit` and `scale_factor`, as it does with `--unit`. |
 | `--summary` | Print a one-line text summary to `stdout` instead of JSON. |
 | `--progress` | Print per-file progress to `stderr` in batch runs even when it is not a terminal (on by default in a terminal). |
 | `-q`, `--quiet` | Suppress progress lines. Error JSON lines are still printed. |
@@ -142,6 +144,10 @@ $ cardis diff A.CATPart B.CATPart --json
 $ cardis diff A.CATPart B.CATPart --byte-attribution --sections --json
 ```
 
+Saved-view camera values (`viewAngle`, `focus`, `zoom`) are counted apart from the
+parameters and marked `"saved_view": true` in the JSON. Parameter values that differ
+only in their last bits (relative difference up to 1e-9) count as equal.
+
 | Flag | Description |
 |---|---|
 | `--json` | Emit the full `version-diff-v1` JSON document instead of a text summary |
@@ -152,11 +158,15 @@ $ cardis diff A.CATPart B.CATPart --byte-attribution --sections --json
 
 Build the assembly graph of a `.CATProduct`: product and part nodes, instance
 edges with 4x4 transforms in millimetres, typed constraints, cycles, and
-unresolved references (`assembly-graph-v1`).
+unresolved references (`assembly-graph-v1`). Passing a `.CATPart` file (detected
+by `.catpart` suffix or `CATPrtCont` container table) exits with code `1` and
+error class `unsupported-part-file`, guiding you to run `cardis inspect` or
+`cardis export` instead.
 
 ```console
 $ cardis assembly model.CATProduct
 $ cardis assembly model.CATProduct --json
+$ cardis assembly model.CATProduct --resolution identity
 $ cardis assembly model.CATProduct --no-parts --max-depth 32
 ```
 
@@ -164,7 +174,8 @@ $ cardis assembly model.CATProduct --no-parts --max-depth 32
 |---|---|
 | `--json` | Emit the full `assembly-graph-v1` JSON document instead of a compact summary |
 | `--no-parts` | Skip decoding part meshes (structure only; no part bounding boxes) |
-| `--max-depth N` | Maximum product-tree recursion depth (default: `64`) |
+| `--max-depth N` | Maximum product-tree recursion depth, non-negative integer `>= 0` (default: `64`) |
+| `--resolution {normalised,exact,identity}` | Child file resolution mode: `normalised` (default), `exact`, or `identity` (matches internal CATIA document names and root part numbers for renamed files) |
 
 ### `cardis properties`
 
@@ -201,7 +212,7 @@ The `catpart` package exports eight curated top-level functions, plus the
 |---|---|---|
 | `build_inspect_report` | `build_inspect_report(path: Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
 | `build_export` | `build_export(path, out_path) -> dict` | `export-summary-v1` dict after writing a binary PLY mesh |
-| `export_mesh` | `export_mesh(path, out_path, *, fmt=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
+| `export_mesh` | `export_mesh(path, out_path, *, fmt=None, unit=None, scale=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
 | `SUPPORTED_FORMATS` | `("ply", "stl", "obj", "glb")` | Canonical tuple of supported mesh export format names |
 | `describe_file` | `describe_file(path_or_bytes, *, mesh: bool = True, exact: bool = False) -> Description` | Schema-validated `Description` object (`.to_dict()` for JSON) |
 | `to_prompt` | `to_prompt(description, max_tokens: int = 1024) -> str` | Deterministic prompt text bounded by `max_tokens` |
