@@ -1368,104 +1368,69 @@ fn f64_key(value: f64) -> u64 {
     }
 }
 
-enum UCurve {
-    Plain {
-        cx: Vec<f64>,
-        cy: Vec<f64>,
-        cz: Vec<f64>,
-    },
-    Rational {
-        cx: Vec<f64>,
-        cy: Vec<f64>,
-        cz: Vec<f64>,
-        cw: Vec<f64>,
-    },
-}
-
 fn build_u_curve(
     u: f64,
     knots_u: &[f64],
     degree_u: usize,
     poles: &[Vec<(f64, f64, f64)>],
     weights: Option<&[Vec<f64>]>,
-) -> UCurve {
+) -> Vec<[f64; 4]> {
     let nu = poles.len();
     let nv_poles = poles[0].len();
     let (start_u, bu) = local_basis(u, knots_u, degree_u, nu);
-    let mut cx = vec![0.0; nv_poles];
-    let mut cy = vec![0.0; nv_poles];
-    let mut cz = vec![0.0; nv_poles];
-    let Some(weights) = weights else {
-        for (du, &wi) in bu.iter().enumerate() {
-            if wi == 0.0 {
-                continue;
-            }
-            let row = &poles[start_u + du];
-            for j in 0..nv_poles {
-                let (px, py, pz) = row[j];
-                cx[j] += wi * px;
-                cy[j] += wi * py;
-                cz[j] += wi * pz;
-            }
-        }
-        return UCurve::Plain { cx, cy, cz };
-    };
-    let mut cw = vec![0.0; nv_poles];
+    let mut c = vec![[0.0; 4]; nv_poles];
     for (du, &wi) in bu.iter().enumerate() {
         if wi == 0.0 {
             continue;
         }
         let row = &poles[start_u + du];
-        let wrow = &weights[start_u + du];
+        let wrow = weights.map(|ws| &ws[start_u + du]);
         for j in 0..nv_poles {
-            let w = wi * wrow[j];
+            let w = match wrow {
+                Some(wr) => wi * wr[j],
+                None => wi,
+            };
             let (px, py, pz) = row[j];
-            cx[j] += w * px;
-            cy[j] += w * py;
-            cz[j] += w * pz;
-            cw[j] += w;
+            c[j][0] += w * px;
+            c[j][1] += w * py;
+            c[j][2] += w * pz;
+            if wrow.is_some() {
+                c[j][3] += w;
+            }
         }
     }
-    UCurve::Rational { cx, cy, cz, cw }
+    c
 }
 
-fn eval_from_curve(curve: &UCurve, start_v: usize, bv: &[f64]) -> (f64, f64, f64) {
-    match curve {
-        UCurve::Plain { cx, cy, cz } => {
-            let mut ox = 0.0;
-            let mut oy = 0.0;
-            let mut oz = 0.0;
-            for (dv, &wj) in bv.iter().enumerate() {
-                if wj == 0.0 {
-                    continue;
-                }
-                let idx = start_v + dv;
-                ox += wj * cx[idx];
-                oy += wj * cy[idx];
-                oz += wj * cz[idx];
-            }
-            (ox, oy, oz)
+fn eval_from_curve(
+    curve: &[[f64; 4]],
+    start_v: usize,
+    bv: &[f64],
+    rational: bool,
+) -> (f64, f64, f64) {
+    let mut ox = 0.0;
+    let mut oy = 0.0;
+    let mut oz = 0.0;
+    let mut ow = 0.0;
+    for (dv, &wj) in bv.iter().enumerate() {
+        if wj == 0.0 {
+            continue;
         }
-        UCurve::Rational { cx, cy, cz, cw } => {
-            let mut ox = 0.0;
-            let mut oy = 0.0;
-            let mut oz = 0.0;
-            let mut ow = 0.0;
-            for (dv, &wj) in bv.iter().enumerate() {
-                if wj == 0.0 {
-                    continue;
-                }
-                let idx = start_v + dv;
-                ox += wj * cx[idx];
-                oy += wj * cy[idx];
-                oz += wj * cz[idx];
-                ow += wj * cw[idx];
-            }
-            if ow == 0.0 {
-                return (f64::NAN, f64::NAN, f64::NAN);
-            }
-            (ox / ow, oy / ow, oz / ow)
+        let p = curve[start_v + dv];
+        ox += wj * p[0];
+        oy += wj * p[1];
+        oz += wj * p[2];
+        if rational {
+            ow += wj * p[3];
         }
+    }
+    if rational {
+        if ow == 0.0 {
+            return (f64::NAN, f64::NAN, f64::NAN);
+        }
+        (ox / ow, oy / ow, oz / ow)
+    } else {
+        (ox, oy, oz)
     }
 }
 /// Tessellate one evaluable surface; ``None`` when no sane mesh exists.
@@ -1488,8 +1453,11 @@ pub fn tessellate(
     let tolerance = tolerance_factor * diagonal;
     let mut counts_u = vec![INITIAL_STEPS; distinct_u.len() - 1];
     let mut counts_v = vec![INITIAL_STEPS; distinct_v.len() - 1];
-    let mut u_curves: HashMap<u64, UCurve> = HashMap::new();
-    let mut v_bases_cache: HashMap<u64, (usize, Vec<f64>)> = HashMap::new();
+    let rational = weights.is_some();
+    let mut u_curve_idx: HashMap<u64, usize> = HashMap::new();
+    let mut u_curves: Vec<Vec<[f64; 4]>> = Vec::new();
+    let mut v_basis_idx: HashMap<u64, usize> = HashMap::new();
+    let mut v_bases: Vec<(usize, Vec<f64>)> = Vec::new();
     let mut point_cache: HashMap<(u64, u64), (f64, f64, f64)> = HashMap::new();
     let mut best: Option<Grid> = None;
     for _ in 0..MAX_ROUNDS {
@@ -1498,29 +1466,33 @@ pub fn tessellate(
         if us.len() * vs.len() > MAX_GRID_POINTS {
             break;
         }
-        let v_keys: Vec<u64> = vs
+        let v_keys: Vec<(u64, usize)> = vs
             .iter()
             .map(|&v| {
                 let key = f64_key(v);
-                v_bases_cache
-                    .entry(key)
-                    .or_insert_with(|| local_basis(v, &knots_v, degree_v, nv_poles));
-                key
+                let idx = *v_basis_idx.entry(key).or_insert_with(|| {
+                    let i = v_bases.len();
+                    v_bases.push(local_basis(v, &knots_v, degree_v, nv_poles));
+                    i
+                });
+                (key, idx)
             })
             .collect();
         let mut grid: Vec<Vec<(f64, f64, f64)>> = Vec::with_capacity(us.len());
         for &u in &us {
             let u_key = f64_key(u);
             let mut row = Vec::with_capacity(vs.len());
-            for &v_key in &v_keys {
+            for &(v_key, v_idx) in &v_keys {
                 let pt = if let Some(&cached) = point_cache.get(&(u_key, v_key)) {
                     cached
                 } else {
-                    let curve = u_curves
-                        .entry(u_key)
-                        .or_insert_with(|| build_u_curve(u, &knots_u, degree_u, poles, weights));
-                    let (start_v, ref bv) = v_bases_cache[&v_key];
-                    let pt = eval_from_curve(curve, start_v, bv);
+                    let c_idx = *u_curve_idx.entry(u_key).or_insert_with(|| {
+                        let i = u_curves.len();
+                        u_curves.push(build_u_curve(u, &knots_u, degree_u, poles, weights));
+                        i
+                    });
+                    let (start_v, ref bv) = v_bases[v_idx];
+                    let pt = eval_from_curve(&u_curves[c_idx], start_v, bv, rational);
                     point_cache.insert((u_key, v_key), pt);
                     pt
                 };
@@ -1535,14 +1507,16 @@ pub fn tessellate(
         let mid_us: Vec<f64> = (0..us.len() - 1)
             .map(|i| (us[i] + us[i + 1]) / 2.0)
             .collect();
-        let mid_v_keys: Vec<u64> = (0..vs.len() - 1)
+        let mid_v_keys: Vec<(u64, usize)> = (0..vs.len() - 1)
             .map(|j| {
                 let mv = (vs[j] + vs[j + 1]) / 2.0;
                 let key = f64_key(mv);
-                v_bases_cache
-                    .entry(key)
-                    .or_insert_with(|| local_basis(mv, &knots_v, degree_v, nv_poles));
-                key
+                let idx = *v_basis_idx.entry(key).or_insert_with(|| {
+                    let i = v_bases.len();
+                    v_bases.push(local_basis(mv, &knots_v, degree_v, nv_poles));
+                    i
+                });
+                (key, idx)
             })
             .collect();
         for (i, &mu) in mid_us.iter().enumerate() {
@@ -1550,7 +1524,7 @@ pub fn tessellate(
             let row0 = &grid[i];
             let row1 = &grid[i + 1];
             let su = span_u[i];
-            for (j, &mv_key) in mid_v_keys.iter().enumerate() {
+            for (j, &(mv_key, mv_idx)) in mid_v_keys.iter().enumerate() {
                 let p00 = row0[j];
                 let p10 = row1[j];
                 let p01 = row0[j + 1];
@@ -1563,11 +1537,13 @@ pub fn tessellate(
                 let centre = if let Some(&cached) = point_cache.get(&(mu_key, mv_key)) {
                     cached
                 } else {
-                    let curve = u_curves
-                        .entry(mu_key)
-                        .or_insert_with(|| build_u_curve(mu, &knots_u, degree_u, poles, weights));
-                    let (start_v, ref bv) = v_bases_cache[&mv_key];
-                    let pt = eval_from_curve(curve, start_v, bv);
+                    let c_idx = *u_curve_idx.entry(mu_key).or_insert_with(|| {
+                        let i = u_curves.len();
+                        u_curves.push(build_u_curve(mu, &knots_u, degree_u, poles, weights));
+                        i
+                    });
+                    let (start_v, ref bv) = v_bases[mv_idx];
+                    let pt = eval_from_curve(&u_curves[c_idx], start_v, bv, rational);
                     point_cache.insert((mu_key, mv_key), pt);
                     pt
                 };
@@ -3461,7 +3437,7 @@ mod tests {
         let direct = evaluate(&poles, &ku, &kv, u, v, head.degree_u, head.degree_v, None);
         let curve = build_u_curve(u, &ku, head.degree_u, &poles, None);
         let (start_v, bv) = local_basis(v, &kv, head.degree_v, poles[0].len());
-        let sep = eval_from_curve(&curve, start_v, &bv);
+        let sep = eval_from_curve(&curve, start_v, &bv, false);
         assert!(distance(direct, sep) < 1e-12);
     }
 
