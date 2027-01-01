@@ -37,6 +37,10 @@ What is not parsed is carried opaque and counted (``opaque_bytes``): the
 entry-0 M-quantum body, resync skips and the trailing bytes.  The parse
 reports; it never validates the corpus laws (the walk's own acceptance
 checks aside) and never repairs.
+
+:func:`decode_extent_catalog` is the other, strict reading of the same image:
+the extent list of every record (tail-catalog.md 2.7), which the walk above
+reads only when it holds exactly one extent.
 """
 
 from __future__ import annotations
@@ -524,6 +528,108 @@ def round_trip(tail: bytes) -> bool | None:
     if catalog is None:
         return None
     return catalog.to_bytes() == bytes(tail)
+
+
+# ---------------------------------------------------------------------------
+# extent lists (tail-catalog.md 2.7)
+
+_COUNT_AT = 82  # the record count, from a record's ``M`` dword
+_EXTENT_SIZE = 20
+_EXTENT_BASE = 86  # M == 86 + 20 * count: the offset where the list ends
+_ROOT_NAME_GAP = 87  # list end -> name field, root record
+_NAME_GAP = 79  # list end -> name field, every other record
+
+
+@dataclasses.dataclass(frozen=True)
+class Extent:
+    """``[start, start + length)`` of the file, holding ``logical`` onwards of its stream."""
+
+    start: int
+    length: int
+    logical: int = 0
+
+
+@dataclasses.dataclass(frozen=True)
+class CatalogStream:
+    """A named stream: ``size`` bytes stored in ``extents`` (file order)."""
+
+    name: str
+    size: int
+    extents: tuple[Extent, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class ExtentCatalog:
+    """Every record of a catalog with its extents, and the free extents.
+
+    ``length`` is the catalog's own length (the trailer's ``G``); the bytes of
+    the image after it are zero.
+    """
+
+    free: tuple[Extent, ...]
+    streams: tuple[CatalogStream, ...]
+    length: int
+
+
+def decode_extent_catalog(tail: bytes) -> ExtentCatalog | None:
+    """Every record of a catalog image, or ``None`` if one breaks a 2.7 law.
+
+    A record is ``[M u32be] ... [count u32be][count x 20-byte extent]`` with
+    ``M == 86 + 20 * count``.  The root record lists the free extents; the
+    record after a name field lists the extents of the stream of that name.
+    Nothing is resynchronised or guessed: a damaged catalog gives ``None``.
+    """
+    tail = bytes(tail)
+    if tail[:16] != CB0001:
+        return None
+    root = _read_extents(tail, PREAMBLE_SIZE)
+    if root is None:
+        return None
+    free, at = root
+    streams: list[CatalogStream] = []
+    name_at = at + _ROOT_NAME_GAP
+    while True:
+        read = read_name(tail, name_at, relaxed=True)
+        if read is None:
+            return None
+        base = read[1] - 1  # M's high byte doubles as the name field's last one
+        listed = _read_extents(tail, base)
+        if listed is None:
+            return None
+        rows, at = listed
+        size = int.from_bytes(tail[base + 14 : base + 18], "big")
+        logical = 0
+        for row in sorted(rows, key=lambda row: (row[3], row[1])):
+            if row[1] != row[2] or row[3] != logical:
+                return None
+            logical += row[1]
+        if logical != size:
+            return None
+        streams.append(CatalogStream(read[0].text, size, _as_extents(rows)))
+        if tail[at + 4 : at + 12] == CB_END:
+            length = at + 12
+            if int.from_bytes(tail[at : at + 4], "big") != length or any(tail[length:]):
+                return None
+            return ExtentCatalog(_as_extents(free), tuple(streams), length)
+        name_at = at + _NAME_GAP
+
+
+def _as_extents(rows: list[tuple[int, ...]]) -> tuple[Extent, ...]:
+    return tuple(Extent(row[0], row[1], row[3]) for row in rows)
+
+
+def _read_extents(tail: bytes, base: int) -> tuple[list[tuple[int, ...]], int] | None:
+    """The five-dword extent rows of the record at ``base`` and the offset after them."""
+    at = base + _COUNT_AT
+    count = int.from_bytes(tail[at : at + 4], "big")
+    end = at + 4 + _EXTENT_SIZE * count
+    if end > len(tail) or int.from_bytes(tail[base : base + 4], "big") != _EXTENT_BASE + _EXTENT_SIZE * count:
+        return None
+    rows = [
+        tuple(int.from_bytes(tail[row + 4 * i : row + 4 * i + 4], "big") for i in range(5))
+        for row in range(at + 4, end, _EXTENT_SIZE)
+    ]
+    return rows, end
 
 
 # ---------------------------------------------------------------------------
