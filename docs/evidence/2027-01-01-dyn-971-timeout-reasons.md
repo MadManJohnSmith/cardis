@@ -41,21 +41,21 @@ None is `exact_ok` with the cap raised: 9 finish (8 refused as
 verdict exists.
 
 <!-- dyn-971:result-table:begin (written by the builder from the CSV; do not edit) -->
-| sha12 | time_goes_to | share_pct | finishes_within_1800s | wall_s | verdict |
-|---|---|---|---|---|---|
-| 08ab03c16e7c | decoded-guided resplit (spline projection) | 88 | no | 1801.3 | none: still running at 1800 s |
-| 13bb5c0c4961 | stored-solid face distance |  | no | 1809.8 | none: still running at 1800 s |
-| 1f9685813701 | decoded-guided resplit (spline projection) | 92 | no | 1800.8 | none: still running at 1800 s |
-| 34aebc45ad63 | spline projection, several stages | 44 | yes | 617.5 | unfitted-faces |
-| 4d1b6c35efc8 | spline projection, several stages | 41 | yes | 946.9 | unfitted-faces |
-| 50c37f72816f | decoded-guided resplit (spline projection) | 86 | no | 1801.1 | none: still running at 1800 s |
-| 5689954c867a | spline projection, several stages | 59 | yes | 431.4 | unfitted-faces |
-| 6dc601c83817 | spline projection, several stages | 52 | yes | 411.5 | unfitted-faces |
-| 839fb40ca8ec | decoded-guided resplit (spline projection) | 79 | yes | 1098.7 | unfitted-faces |
-| ca090500a25b | decoded-guided resplit (spline projection) | 68 | yes | 616.3 | unfitted-faces |
-| e30385fe62d9 | decoded-guided resplit (spline projection) | 79 | yes | 1005.1 | unfitted-faces |
-| e48e2ee05ca5 | spline projection, several stages | 53 | yes | 639.6 | unfitted-faces |
-| e8d9a35806f5 | spline projection, several stages | 38 | yes | 374.2 | rule3: max_vertex_dist_mm=0.22913764746016296 rel_volume_err=0.07500168595709099 |
+| sha12 | time_goes_to | share_pct | default_cap_s | raised_cap_s | finishes_within_1800s | wall_s | verdict |
+|---|---|---|---|---|---|---|---|
+| 08ab03c16e7c | decoded-guided resplit (spline projection) | 88 | 300 | 1800 | no | 1801.3 | none: still running at 1800 s |
+| 13bb5c0c4961 | stored-solid face distance |  | 300 | 1800 | no | 1809.8 | none: still running at 1800 s |
+| 1f9685813701 | decoded-guided resplit (spline projection) | 92 | 300 | 1800 | no | 1800.8 | none: still running at 1800 s |
+| 34aebc45ad63 | spline projection, several stages | 44 | 300 | 1800 | yes | 617.5 | unfitted-faces |
+| 4d1b6c35efc8 | spline projection, several stages | 41 | 300 | 1800 | yes | 946.9 | unfitted-faces |
+| 50c37f72816f | decoded-guided resplit (spline projection) | 86 | 300 | 1800 | no | 1801.1 | none: still running at 1800 s |
+| 5689954c867a | spline projection, several stages | 59 | 300 | 1800 | yes | 431.4 | unfitted-faces |
+| 6dc601c83817 | spline projection, several stages | 52 | 300 | 1800 | yes | 411.5 | unfitted-faces |
+| 839fb40ca8ec | decoded-guided resplit (spline projection) | 79 | 300 | 1800 | yes | 1098.7 | unfitted-faces |
+| ca090500a25b | decoded-guided resplit (spline projection) | 68 | 300 | 1800 | yes | 616.3 | unfitted-faces |
+| e30385fe62d9 | decoded-guided resplit (spline projection) | 79 | 300 | 1800 | yes | 1005.1 | unfitted-faces |
+| e48e2ee05ca5 | spline projection, several stages | 53 | 300 | 1800 | yes | 639.6 | unfitted-faces |
+| e8d9a35806f5 | spline projection, several stages | 38 | 300 | 1800 | yes | 374.2 | rule3: max_vertex_dist_mm=0.22913764746016296 rel_volume_err=0.07500168595709099 |
 <!-- dyn-971:result-table:end -->
 
 No code changed. In the parts where one stage holds most samples, that stage is

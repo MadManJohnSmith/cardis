@@ -22,7 +22,7 @@ NOTE = ROOT / "docs/evidence/2027-01-01-dyn-971-timeout-reasons.md"
 CSV = ROOT / "docs/evidence/data/dyn-971-timeout-reasons.csv"
 BEGIN = "<!-- dyn-971:result-table:begin (written by the builder from the CSV; do not edit) -->"
 END = "<!-- dyn-971:result-table:end -->"
-FIELDS = ("sha12", "time_goes_to", "share_pct", "finishes_within_1800s", "wall_s", "verdict")
+FIELDS = ("sha12", "time_goes_to", "share_pct", "default_cap_s", "raised_cap_s", "finishes_within_1800s", "wall_s", "verdict")
 
 
 def build() -> list[dict[str, str]]:
@@ -40,6 +40,7 @@ def build() -> list[dict[str, str]]:
             done = not r["long_detail"].startswith("timeout:")
             verdict = r["long_detail"].split(" (")[0] if done else "none: still running at 1800 s"
             rows.append(dict(sha12=r["sha12"], time_goes_to=where, share_pct=share,
+                             default_cap_s="300", raised_cap_s="1800",
                              finishes_within_1800s="yes" if done else "no",
                              wall_s=r["long_wall_s"], verdict=verdict))
     return rows
