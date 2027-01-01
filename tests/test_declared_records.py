@@ -56,7 +56,7 @@ def _markers(body, element_count=COUNT):
         len(body),
         element_count,
         elements=elements,
-        shipped_spans=composite._short_record_spans(body, 0, len(body), records),
+        shipped_spans=composite._short_record_spans(body, len(body), records),
     )
     read = [(r[0], tuple(r[4])) for r in records]
     return [refs for _o, refs in sorted(read + [(r.offset, tuple(r.refs)) for r in extended])]

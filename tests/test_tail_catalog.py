@@ -185,6 +185,35 @@ def test_magic_only_tail_is_all_trailing() -> None:
     assert catalog.entry0 is None and not catalog.items
     assert catalog.to_bytes() == tail
     assert catalog.summary()["opaque_bytes"] == 300
+    assert rewrite.walk_catalog(tail) == ((), False)
+
+
+def test_walk_catalog_ignores_decoy_entry0_at_offset_100() -> None:
+    tail = bytearray(build_tail())
+    # Craft a decoy root record at offset 28 (72 bytes before offset 100)
+    # and a valid strict name field at offset 100 inside entry0.body.
+    tail[28] = 0x01
+    tail[33:37] = b"\x00\x00\x00\x00"
+    decoy = name_field("DECOY") + b"\x00\x00"
+    tail[100 : 100 + len(decoy)] = decoy
+    crafted = bytes(tail)
+
+    catalog = tail_catalog.parse_tail_catalog(crafted)
+    assert catalog is not None and catalog.walk_complete
+    walked, complete = rewrite.walk_catalog(crafted)
+    assert complete is True
+    assert [(e.name, e.x, e.y, e.resync) for e in walked] == [
+        (e.name.text, e.x, e.y, e.resync) for e in catalog.entries
+    ]
+    assert [e.name for e in walked] == [n for n, _, _, _ in REGIONS]
+
+
+def test_walk_catalog_short_buffers_match_parse_tail_catalog() -> None:
+    for buf in (b"", b"\x00" * 50, CB0001 + bytes(34), CB0001 + bytes(83)):
+        assert len(buf) < 100
+        assert tail_catalog.parse_tail_catalog(buf) is None
+        assert rewrite.walk_catalog(buf) == ((), False)
+        assert rewrite.walk_catalog(buf, resync=False) == ((), False)
 
 
 def _measurer():
