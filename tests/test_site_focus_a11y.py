@@ -129,6 +129,21 @@ def test_home_pages_toggle_inert_on_float_cta() -> None:
     assert '<script src="../home.js"></script>' in INDEX_ES.read_text(encoding="utf-8")
 
 
+def test_viewer_dialog_triggers_expose_dialog_aria_semantics() -> None:
+    for rel in ("site/viewer/viewer.html", "site/es/viewer.html"):
+        html_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        for btn_id, modal_id in (
+            ("export-open", "export-modal"),
+            ("open-url-button", "url-modal"),
+            ("share-view", "share-modal"),
+        ):
+            m = re.search(rf'<button\b[^>]*\bid="{btn_id}"[^>]*>', html_text)
+            assert m is not None, f"#{btn_id} missing in {rel}"
+            tag = m.group(0)
+            assert 'aria-haspopup="dialog"' in tag, f"#{btn_id} missing aria-haspopup='dialog' in {rel}"
+            assert f'aria-controls="{modal_id}"' in tag, f"#{btn_id} missing aria-controls='{modal_id}' in {rel}"
+
+
 def test_skip_link_stacking_tokens_and_layer_order() -> None:
     style_css = STYLE_CSS.read_text(encoding="utf-8")
     viewer_css = VIEWER_CSS.read_text(encoding="utf-8")
@@ -156,11 +171,22 @@ def test_skip_link_stacking_tokens_and_layer_order() -> None:
     )
     assert tokens["--z-skip"] < 100, "--z-skip must remain below viewer modals (< 100)"
 
-    modal_backdrop = re.search(r"\.modal-backdrop\s*\{[^}]*z-index:\s*(\d+)", viewer_css)
-    export_modal = re.search(r"\.export-modal\s*\{[^}]*z-index:\s*(\d+)", viewer_css)
-    assert modal_backdrop is not None and export_modal is not None
-    assert tokens["--z-skip"] < int(modal_backdrop.group(1))
-    assert tokens["--z-skip"] < int(export_modal.group(1))
+    assert tokens["--z-skip"] < tokens["--z-modal"], "--z-skip must remain below --z-modal"
+    assert tokens["--z-skip"] < tokens["--z-export-modal"], (
+        "--z-skip must remain below --z-export-modal"
+    )
+
+    assert re.search(r"dialog\.viewer-dialog\s*\{", viewer_css), (
+        "native dialog.viewer-dialog shell rule missing in site/viewer/viewer.css"
+    )
+    fallback_dialog = re.search(
+        r'dialog\.viewer-dialog\[data-fallback-open="true"\]\s*\{[^}]*z-index:\s*(?:var\(--z-export-modal,\s*)?(\d+)\)?',
+        viewer_css,
+    )
+    assert fallback_dialog is not None, (
+        "fallback dialog stacking rule missing in site/viewer/viewer.css"
+    )
+    assert tokens["--z-skip"] < int(fallback_dialog.group(1))
 
     skip_rule = re.search(r"\.skip\s*\{([^}]+)\}", style_css)
     assert skip_rule is not None

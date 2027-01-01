@@ -29,7 +29,13 @@ from catpart._cli_contract import (
     package_version,
 )
 from catpart.assembly.cli import main as main_assembly
-from catpart.cli import main_export, main_fitness, main_inspect, main_rewrite
+from catpart.cli import (
+    main_export,
+    main_fitness,
+    main_inspect,
+    main_properties,
+    main_rewrite,
+)
 from catpart.describe.cli import main as main_describe
 from catpart.diff.__main__ import main as main_diff
 
@@ -272,3 +278,97 @@ def test_rewrite_preserves_structure_key_in_json_stderr(tmp_path: Path, capsys) 
     err_json = json.loads(captured.err)
     assert set(err_json) == {"error_class", "structure", "detail"}
     assert err_json["error_class"] == ERROR_NOT_CATIA
+
+
+def test_properties_version_and_usage_error(monkeypatch, capsys) -> None:
+    for expected_prog in ("cardis-properties", "catpart-properties"):
+        monkeypatch.setattr(sys, "argv", [f"/usr/local/bin/{expected_prog}"])
+        with pytest.raises(SystemExit) as caught:
+            main_properties(["--version"])
+        assert caught.value.code == 0
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        assert captured.out.strip() == f"{expected_prog} {package_version()}"
+
+    with pytest.raises(SystemExit) as caught:
+        main_properties([])
+    assert caught.value.code == 2
+    assert capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("name", "payload", "expected_class"),
+    [
+        ("empty.CATPart", b"", ERROR_TRUNCATED_HEADER),
+        ("short.CATPart", b"V5_CFV2\x00short", ERROR_TRUNCATED_HEADER),
+        ("plain.txt", b"This is definitely not a CATIA V5 container file!\n", ERROR_NOT_CATIA),
+    ],
+)
+def test_properties_rejects_invalid_inputs_with_json_stderr(
+    tmp_path: Path, capsys, name: str, payload: bytes, expected_class: str
+) -> None:
+    bad = tmp_path / name
+    bad.write_bytes(payload)
+    assert main_properties([str(bad)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    err_json = json.loads(captured.err)
+    assert err_json["error_class"] == expected_class
+    assert err_json["detail"]
+
+
+def test_properties_missing_and_no_geometry_store_json_stderr(
+    tmp_path: Path, capsys, build_fixture
+) -> None:
+    missing = tmp_path / "missing.CATPart"
+    assert main_properties([str(missing)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    err_json = json.loads(captured.err)
+    assert err_json["error_class"] == ERROR_UNREADABLE
+    assert err_json["detail"]
+
+    no_geo = tmp_path / "no_geo.CATPart"
+    no_geo.write_bytes(build_fixture("part", seed=1))
+    assert main_properties([str(no_geo)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    err_json = json.loads(captured.err)
+    assert err_json["error_class"] == "missing-geometry-store"
+    assert err_json["detail"]
+
+
+def test_properties_emits_parity_json_for_closed_and_open_shells(
+    tmp_path: Path, capsys, build_fixture
+) -> None:
+    closed = tmp_path / "closed.CATPart"
+    closed.write_bytes(build_fixture("part", seed=3, variant="geometry"))
+    assert main_properties([str(closed)]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    doc = json.loads(captured.out)
+    assert set(doc) == {
+        "surface_area",
+        "volume",
+        "centroid",
+        "volume_valid",
+        "volume_invalid_reason",
+    }
+    assert doc["volume_valid"] is True
+    assert doc["volume_invalid_reason"] is None
+    assert doc["volume"] > 0
+    assert doc["surface_area"] > 0
+    assert len(doc["centroid"]) == 3
+
+    open_shell = tmp_path / "open.CATPart"
+    open_shell.write_bytes(build_fixture("part", seed=3, variant="geometry-open-shell"))
+    assert main_properties([str(open_shell)]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    open_doc = json.loads(captured.out)
+    assert open_doc["volume_valid"] is False
+    assert open_doc["volume_invalid_reason"] == "open-shell"
+    assert open_doc["volume"] is None
+    assert open_doc["centroid"] is None
+    assert open_doc["surface_area"] == pytest.approx(12400.0)
+

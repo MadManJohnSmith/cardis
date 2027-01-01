@@ -30,6 +30,7 @@ import {
   catiaToThreeMatrix,
   decomposeTransform,
   buildBufferGeometry,
+  buildCurvesGroup,
   firstVisibleHit,
 } from "../site/viewer/assembly_scene.js";
 
@@ -997,4 +998,548 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Stale worldBoundingSphere reset verified");
 }
 
-console.log("\nAll 13/13 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 14: Cached Visible Pickable Meshes & Non-Recursive Raycast Parity --
+
+{
+  console.log("  Testing getPickableMeshes() cache, overlay exclusion, and raycast parity...");
+
+  const assembly = new AssemblyScene(null, { edgeSliceBudgetMs: 100 });
+  const boxGeomA = new THREE.BoxGeometry(10, 10, 10);
+  const boxGeomB = new THREE.BoxGeometry(10, 10, 10);
+  const curvesGroup = buildCurvesGroup([new Float32Array([0, 0, 0, 10, 0, 0])]);
+
+  // Register geometries (including edges and curves overlays)
+  assembly.registerGeometry("PartA", boxGeomA, curvesGroup);
+  assembly.registerGeometry("PartB", boxGeomB, null);
+  assembly.geometryPool.get("PartA").edges = new THREE.EdgesGeometry(boxGeomA, 25);
+  assembly.geometryPool.get("PartB").edges = new THREE.EdgesGeometry(boxGeomB, 25);
+
+  assert.deepEqual(assembly.getPickableMeshes(), [], "Empty assembly has no pickable meshes");
+
+  // Add two placed instances along CATIA +X, plus unresolved, undecodable, and geometry-less instances
+  const instA = assembly.addInstance({
+    instance_name: "PartA.1",
+    part_number: "PartA",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "PartB.1",
+    part_number: "PartB",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 20, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "PartUnres.1",
+    part_number: "PartA",
+    placement_status: STATUS_UNRESOLVED,
+    transform: null,
+  });
+  assembly.addInstance({
+    instance_name: "PartUndec.1",
+    part_number: "PartA",
+    placement_status: STATUS_UNDECODABLE,
+    transform: null,
+  });
+  assembly.addInstance({
+    instance_name: "PartNoGeom.1",
+    part_number: "MissingPart",
+    placement_status: STATUS_PLACED,
+    transform: [50, 0, 0, 1, 0, 0, 0],
+  });
+
+  // Verify __edges and __curves children exist on instA but are excluded from getPickableMeshes()
+  assert(instA.children.some((c) => c.name === "PartA.1__edges"), "instA has __edges LineSegments");
+  assert(instA.children.some((c) => c.name === "PartA.1__curves"), "instA has __curves overlay");
+
+  const initialPickable = assembly.getPickableMeshes();
+  assert.deepEqual(
+    initialPickable.map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "getPickableMeshes returns only visible placed instance meshes"
+  );
+  assert(initialPickable.every((m) => m.isMesh), "All pickable items are THREE.Mesh");
+  assert.equal(
+    assembly.getPickableMeshes(),
+    initialPickable,
+    "Repeated getPickableMeshes() returns cached array reference when clean"
+  );
+
+  // Hidden root returns empty array without losing cache when restored
+  assembly.root.visible = false;
+  assert.deepEqual(assembly.getPickableMeshes(), [], "Hidden root returns []");
+  assembly.root.visible = true;
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "Restoring root.visible restores pickable meshes"
+  );
+
+  // Helper to compare non-recursive cached raycast vs recursive scene.root raycast
+  assembly.root.updateMatrixWorld(true);
+  const raycaster = new THREE.Raycaster();
+  // Ray from above in Three.js Y-up space shooting down (-Y) through both boxes at (0, 20, 0) and (0, 0, 0)
+  // (CATIA Z=+20 maps to Three.js Y=+20)
+  raycaster.set(new THREE.Vector3(0, 50, 0), new THREE.Vector3(0, -1, 0));
+
+  function assertRaycastParity(label, clipPlanes = null) {
+    const recursiveHit = firstVisibleHit(
+      raycaster.intersectObject(assembly.root, true),
+      clipPlanes
+    );
+    const cachedHit = firstVisibleHit(
+      raycaster.intersectObjects(assembly.getPickableMeshes(), false),
+      clipPlanes
+    );
+    if (!recursiveHit) {
+      assert.equal(cachedHit, undefined, `${label}: both should miss`);
+    } else {
+      assert(cachedHit, `${label}: cached raycast should hit`);
+      assert.equal(cachedHit.object, recursiveHit.object, `${label}: hit mesh matches`);
+      assertClose(cachedHit.distance, recursiveHit.distance, `${label}: hit distance matches`, 1e-5);
+      assertVector3Close(cachedHit.point, recursiveHit.point, `${label}: hit point matches`, 1e-5);
+    }
+    return cachedHit;
+  }
+
+  // All visible: hits upper box PartB.1 first
+  const hitAll = assertRaycastParity("all visible");
+  assert.equal(hitAll.object.name, "PartB.1__mesh", "All visible hits PartB.1 first");
+
+  // With section clipping plane cutting off Y > 10 (keeps Y <= 10): hits PartA.1
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 10);
+  const hitClipped = assertRaycastParity("section clipped", [clipPlane]);
+  assert.equal(hitClipped.object.name, "PartA.1__mesh", "Clipped raycast hits PartA.1");
+
+  // setInstanceVisibility hides PartB.1 -> hits PartA.1
+  assembly.setInstanceVisibility("PartB.1", false);
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh"],
+    "setInstanceVisibility(false) removes hidden mesh"
+  );
+  const hitAfterHide = assertRaycastParity("after setInstanceVisibility(PartB.1, false)");
+  assert.equal(hitAfterHide.object.name, "PartA.1__mesh");
+
+  // toggleInstanceVisibility restores PartB.1
+  assembly.toggleInstanceVisibility("PartB.1");
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "toggleInstanceVisibility restores mesh"
+  );
+  assertRaycastParity("after toggleInstanceVisibility(PartB.1)");
+
+  // isolateInstance keeps only PartA.1
+  assembly.isolateInstance("PartA.1", true);
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh"],
+    "isolateInstance keeps only isolated mesh"
+  );
+  const hitIsolated = assertRaycastParity("isolated PartA.1");
+  assert.equal(hitIsolated.object.name, "PartA.1__mesh");
+
+  // clearIsolation restores both spatial instances (still excluding unresolved/undecodable)
+  assembly.clearIsolation();
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "clearIsolation restores spatial meshes"
+  );
+  assertRaycastParity("after clearIsolation");
+
+  // setAllVisibility(false) empties pickable meshes; setAllVisibility(true) restores spatial meshes
+  assembly.setAllVisibility(false);
+  assert.deepEqual(assembly.getPickableMeshes(), [], "setAllVisibility(false) empties pickable meshes");
+  assertRaycastParity("after setAllVisibility(false)");
+
+  assembly.setAllVisibility(true);
+  assert.deepEqual(
+    assembly.getPickableMeshes().map((m) => m.name),
+    ["PartA.1__mesh", "PartB.1__mesh"],
+    "setAllVisibility(true) restores spatial meshes only"
+  );
+  assertRaycastParity("after setAllVisibility(true)");
+
+  // clear() and dispose() empty pickable meshes
+  assembly.clear();
+  assert.deepEqual(assembly.getPickableMeshes(), [], "clear() empties pickable meshes");
+  assembly.dispose();
+  assert.deepEqual(assembly.getPickableMeshes(), [], "dispose() empties pickable meshes");
+
+  console.log("  ✓ getPickableMeshes() cache, overlay exclusion, and raycast parity verified");
+}
+
+// --- Test 15: Stale-Generation Decode Failures & Decode Parity ---------------
+
+{
+  console.log("  Testing stale-generation decode failures and loadAssembly/resolveIncrementalParts parity...");
+
+  const origWarn = console.warn;
+  const warnCalls = [];
+  console.warn = (...args) => {
+    warnCalls.push(args);
+  };
+
+  try {
+    // 1. Stale-generation decode failure in loadAssembly via getGeometry() catch path
+    {
+      const assembly = new AssemblyScene(null);
+      assembly.setEdges(false);
+      warnCalls.length = 0;
+
+      let rejectGeom;
+      const catalog = {
+        resolvePart: (partNumber) =>
+          partNumber === "SlowGeom"
+            ? {
+                getGeometry: () =>
+                  new Promise((_, reject) => {
+                    rejectGeom = reject;
+                  }),
+              }
+            : null,
+      };
+      const doc = {
+        instances: [
+          {
+            instance_name: "SlowGeom.1",
+            part_number: "SlowGeom",
+            placement_status: STATUS_PLACED,
+            transform: [0, 0, 0, 1, 0, 0, 0],
+          },
+        ],
+      };
+
+      const loadPromise = assembly.loadAssembly(doc, catalog, { autoFrame: false });
+      await new Promise((r) => setTimeout(r, 0));
+
+      // Supersede the in-flight load before getGeometry() rejects
+      assembly.clear();
+      rejectGeom(new Error("stale predecoded failure"));
+
+      const counts = await loadPromise;
+      assert.equal(counts.cancelled, undefined, "Stale generation exit should return snapshot counts, not cancelled");
+      assert.equal(counts.totalInstances, 0, "Stale load must not instantiate failed part");
+      assert.equal(counts.undecodableInstances, 0, "Stale load must not record undecodable instances");
+      assert.equal(assembly.instances.size, 0, "Scene instances remain empty after stale getGeometry rejection");
+      assert.equal(assembly.geometryPool.uniqueGeometryCount, 0, "GeometryPool remains untouched");
+      assert.equal(warnCalls.length, 0, "Stale getGeometry rejection must not log console.warn");
+      assembly.dispose();
+    }
+
+    // 2. Stale-generation decode failure in loadAssembly via getBytes() catch path
+    {
+      const assembly = new AssemblyScene(null);
+      assembly.setEdges(false);
+      warnCalls.length = 0;
+
+      let rejectBytes;
+      const catalog = {
+        resolvePart: (partNumber) =>
+          partNumber === "SlowBytes"
+            ? {
+                getBytes: () =>
+                  new Promise((_, reject) => {
+                    rejectBytes = reject;
+                  }),
+              }
+            : null,
+      };
+      const doc = {
+        instances: [
+          {
+            instance_name: "SlowBytes.1",
+            part_number: "SlowBytes",
+            placement_status: STATUS_PLACED,
+            transform: [0, 0, 0, 1, 0, 0, 0],
+          },
+        ],
+      };
+
+      const loadPromise = assembly.loadAssembly(doc, catalog, {
+        autoFrame: false,
+        decodeExport: () => {
+          throw new Error("should not be called");
+        },
+      });
+      await new Promise((r) => setTimeout(r, 0));
+
+      // Supersede the in-flight load before getBytes() rejects
+      assembly.clear();
+      rejectBytes({ error_class: "io-error", detail: "aborted read" });
+
+      const counts = await loadPromise;
+      assert.equal(counts.cancelled, undefined, "Stale generation exit should return snapshot counts, not cancelled");
+      assert.equal(counts.totalInstances, 0, "Stale load must not instantiate failed part");
+      assert.equal(counts.undecodableInstances, 0, "Stale load must not record undecodable instances");
+      assert.equal(assembly.instances.size, 0, "Scene instances remain empty after stale getBytes rejection");
+      assert.equal(assembly.geometryPool.uniqueGeometryCount, 0, "GeometryPool remains untouched");
+      assert.equal(warnCalls.length, 0, "Stale getBytes rejection must not log console.warn");
+      assembly.dispose();
+    }
+
+    // 3. Stale-generation and cancellation disposal of decoded.geometry after getGeometry() resolves
+    for (const mode of ["cancelled", "stale"]) {
+      const assembly = new AssemblyScene(null);
+      assembly.setEdges(false);
+      let resolveGeom;
+      let cancelled = false;
+      let disposedCount = 0;
+
+      const geom = buildBufferGeometry([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2]);
+      const origDispose = geom.dispose.bind(geom);
+      geom.dispose = () => {
+        disposedCount += 1;
+        origDispose();
+      };
+
+      const catalog = {
+        resolvePart: () => ({
+          getGeometry: () =>
+            new Promise((resolve) => {
+              resolveGeom = resolve;
+            }),
+        }),
+      };
+      const doc = {
+        instances: [
+          {
+            instance_name: "LateGeom.1",
+            part_number: "LateGeom",
+            placement_status: STATUS_PLACED,
+            transform: [0, 0, 0, 1, 0, 0, 0],
+          },
+        ],
+      };
+
+      const loadPromise = assembly.loadAssembly(doc, catalog, {
+        autoFrame: false,
+        isCancelled: () => cancelled,
+      });
+      await new Promise((r) => setTimeout(r, 0));
+
+      if (mode === "cancelled") {
+        cancelled = true;
+      } else {
+        assembly.clear();
+      }
+      resolveGeom({ geometry: geom });
+
+      const counts = await loadPromise;
+      assert.equal(disposedCount, 1, `decoded.geometry must be disposed on ${mode} getGeometry resolution`);
+      assert.equal(assembly.geometryPool.has("LateGeom"), false, `GeometryPool must not register ${mode} geometry`);
+      assert.equal(counts.cancelled, mode === "cancelled" ? true : undefined);
+      assembly.dispose();
+    }
+
+    // 4. Decode error formatting, classificationDetail, and summary || null parity
+    //    between loadAssembly and resolveIncrementalParts
+    {
+      const errorCases = [
+        {
+          part: "ErrClassDetail",
+          err: { error_class: "corrupt-part", detail: "truncated B-Rep stream" },
+          existingDetail: "placement warning",
+          expectedDetail: "placement warning; part decode failed: corrupt-part: truncated B-Rep stream",
+        },
+        {
+          part: "ErrDetailOnly",
+          err: { detail: "empty tessellation" },
+          existingDetail: null,
+          expectedDetail: "part decode failed: empty tessellation",
+        },
+        {
+          part: "ErrMessage",
+          err: new Error("invalid magic bytes"),
+          existingDetail: null,
+          expectedDetail: "part decode failed: invalid magic bytes",
+        },
+        {
+          part: "ErrString",
+          err: "raw failure string",
+          existingDetail: null,
+          expectedDetail: "part decode failed: raw failure string",
+        },
+        {
+          part: "ErrNull",
+          err: null,
+          existingDetail: null,
+          expectedDetail: "part decode failed: unknown decode error",
+        },
+      ];
+
+      const doc = {
+        instances: [
+          {
+            instance_name: "ValidNoSummary.1",
+            part_number: "ValidNoSummary",
+            placement_status: STATUS_PLACED,
+            transform: [0, 0, 0, 1, 0, 0, 0],
+          },
+          ...errorCases.map((tc, i) => ({
+            instance_name: `${tc.part}.1`,
+            part_number: tc.part,
+            placement_status: STATUS_PLACED,
+            classification_detail: tc.existingDetail,
+            transform: [(i + 1) * 10, 0, 0, 1, 0, 0, 0],
+          })),
+        ],
+      };
+
+      const errByPart = new Map(errorCases.map((tc) => [tc.part, tc.err]));
+      const makeCatalog = () => ({
+        resolvePart: (partNumber) => ({
+          getBytes: async () => new TextEncoder().encode(partNumber),
+        }),
+      });
+      const decodeExport = (bytes) => {
+        const pn = new TextDecoder().decode(bytes);
+        if (errByPart.has(pn)) {
+          throw errByPart.get(pn);
+        }
+        return {
+          vertices: new Float32Array([0, 0, 0, 5, 0, 0, 0, 5, 0]),
+          triangles: new Uint32Array([0, 1, 2]),
+          // Intentionally omit `summary` to verify normalization to `null`
+        };
+      };
+
+      // Full load path
+      const fullScene = new AssemblyScene(null);
+      fullScene.setEdges(false);
+      const fullCounts = await fullScene.loadAssembly(doc, makeCatalog(), {
+        autoFrame: false,
+        decodeExport,
+      });
+
+      // Incremental path: start with empty catalog, then resolve all parts incrementally
+      const incScene = new AssemblyScene(null);
+      incScene.setEdges(false);
+      await incScene.loadAssembly(doc, null, { autoFrame: false });
+      const incCounts = await incScene.resolveIncrementalParts(doc, makeCatalog(), {
+        decodeExport,
+      });
+
+      assert.equal(fullCounts.placedInstances, 1);
+      assert.equal(incCounts.placedInstances, 1);
+      assert.equal(fullCounts.undecodableInstances, errorCases.length);
+      assert.equal(incCounts.undecodableInstances, errorCases.length);
+      assert.strictEqual(
+        fullScene.geometryPool.get("ValidNoSummary").summary,
+        null,
+        "loadAssembly normalizes missing decoded.summary to null",
+      );
+      assert.strictEqual(
+        incScene.geometryPool.get("ValidNoSummary").summary,
+        null,
+        "resolveIncrementalParts normalizes missing decoded.summary to null",
+      );
+
+      for (const tc of errorCases) {
+        const fullInst = fullScene.getInstance(`${tc.part}.1`);
+        const incInst = incScene.getInstance(`${tc.part}.1`);
+        assert.equal(fullInst.userData.placementStatus, STATUS_UNDECODABLE, `loadAssembly marks ${tc.part} undecodable`);
+        assert.equal(incInst.userData.placementStatus, STATUS_UNDECODABLE, `resolveIncrementalParts marks ${tc.part} undecodable`);
+        assert.equal(
+          fullInst.userData.classificationDetail,
+          tc.expectedDetail,
+          `loadAssembly formats decode error for ${tc.part}`,
+        );
+        assert.equal(
+          incInst.userData.classificationDetail,
+          tc.expectedDetail,
+          `resolveIncrementalParts formats decode error for ${tc.part}`,
+        );
+      }
+
+      fullScene.dispose();
+      incScene.dispose();
+    }
+  } finally {
+    console.warn = origWarn;
+  }
+
+  console.log("  ✓ Stale-generation decode failures & loadAssembly/resolveIncrementalParts parity verified");
+}
+
+// --- Test 16: computeInstanceBoundingBox (CATIA, World, Exploded, Missing) ---
+
+{
+  console.log("  Testing computeInstanceBoundingBox (catia/world/exploded/missing)...");
+
+  const assembly = new AssemblyScene(null, { applyRootBasis: true });
+  assembly.setEdges(false);
+
+  // Unit box centered at origin: [-1, 1] x [-2, 2] x [-3, 3]
+  const boxGeom = new THREE.BoxGeometry(2, 4, 6);
+  assembly.registerGeometry("BlockPart", boxGeom);
+
+  assembly.addInstance({
+    instance_name: "Block.1",
+    part_number: "BlockPart",
+    placement_status: STATUS_PLACED,
+    transform: [10, 20, 30, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "Block.2",
+    part_number: "BlockPart",
+    placement_status: STATUS_PLACED,
+    transform: [30, 20, 30, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "Missing.1",
+    part_number: "NoSuchPart",
+    placement_status: STATUS_UNRESOLVED,
+  });
+
+  // 1. CATIA space bounds for Block.1: [9, 11] x [18, 22] x [27, 33]
+  const catiaBox = assembly.computeInstanceBoundingBox("Block.1", "catia");
+  assert.equal(catiaBox.isEmpty(), false, "Block.1 CATIA box is non-empty");
+  assertVector3Close(catiaBox.min, new THREE.Vector3(9, 18, 27), "Block.1 CATIA min");
+  assertVector3Close(catiaBox.max, new THREE.Vector3(11, 22, 33), "Block.1 CATIA max");
+
+  // 2. World space bounds (R_X(-pi/2): (x, y, z) -> (x, z, -y))
+  //    x: [9, 11], y_world = z_catia: [27, 33], z_world = -y_catia: [-22, -18]
+  const worldBox = assembly.computeInstanceBoundingBox("Block.1", "world");
+  assert.equal(worldBox.isEmpty(), false, "Block.1 world box is non-empty");
+  assertVector3Close(worldBox.min, new THREE.Vector3(9, 27, -22), "Block.1 world min");
+  assertVector3Close(worldBox.max, new THREE.Vector3(11, 33, -18), "Block.1 world max");
+
+  // Default space parameter is "world"
+  const defaultWorldBox = assembly.computeInstanceBoundingBox("Block.1");
+  assertVector3Close(defaultWorldBox.min, worldBox.min, "Default space matches world min");
+  assertVector3Close(defaultWorldBox.max, worldBox.max, "Default space matches world max");
+
+  // Consistent with frameInstance bounding sphere
+  const framedSphere = assembly.frameInstance("Block.1", null, null);
+  const expectedSphere = worldBox.getBoundingSphere(new THREE.Sphere());
+  assert(framedSphere !== null, "frameInstance returns sphere for Block.1");
+  assertVector3Close(framedSphere.center, expectedSphere.center, "frameInstance center matches world box");
+  assertClose(framedSphere.radius, expectedSphere.radius, "frameInstance radius matches world box");
+
+  // 3. Exploded view shifts instance bounds accordingly
+  //    Base positions: Block.1 at (10,20,30), Block.2 at (30,20,30) -> centroid (20,20,30)
+  //    At lambda=1.0: Block.1 moves to (0, 20, 30) -> CATIA X is [-1, 1]
+  assembly._recomputeBoundsAndCentroid();
+  assembly.setExplodedScale(1.0);
+  const explodedCatiaBox = assembly.computeInstanceBoundingBox("Block.1", "catia");
+  assertVector3Close(explodedCatiaBox.min, new THREE.Vector3(-1, 18, 27), "Exploded CATIA min");
+  assertVector3Close(explodedCatiaBox.max, new THREE.Vector3(1, 22, 33), "Exploded CATIA max");
+
+  const explodedWorldBox = assembly.computeInstanceBoundingBox("Block.1", "world");
+  assertVector3Close(explodedWorldBox.min, new THREE.Vector3(-1, 27, -22), "Exploded world min");
+  assertVector3Close(explodedWorldBox.max, new THREE.Vector3(1, 33, -18), "Exploded world max");
+
+  // 4. Missing and unresolved instance IDs return empty Box3
+  assert.equal(assembly.computeInstanceBoundingBox("DoesNotExist", "catia").isEmpty(), true, "Missing ID returns empty CATIA box");
+  assert.equal(assembly.computeInstanceBoundingBox("DoesNotExist", "world").isEmpty(), true, "Missing ID returns empty world box");
+  assert.equal(assembly.computeInstanceBoundingBox("Missing.1", "catia").isEmpty(), true, "Unresolved instance returns empty CATIA box");
+  assert.equal(assembly.computeInstanceBoundingBox("Missing.1", "world").isEmpty(), true, "Unresolved instance returns empty world box");
+
+  assembly.dispose();
+  console.log("  ✓ computeInstanceBoundingBox (CATIA, world, exploded, missing) verified");
+}
+
+console.log("\nAll 16/16 Assembly Scene Graph & Placement tests passed successfully!");
