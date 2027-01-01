@@ -17,7 +17,8 @@ the writer turn into `exact_ok`?
 The parts are the Rule 3 refusals of `dyn939-dev-parts.csv` with a valid solid,
 and six parts reported as failing on 2026-12-31. One of the refusals was not
 measured (the download did not match its manifest hash). Each part ran through
-`exact_step_corpus_run.py` with OCCT, on the base code and on the fix. The same
+`exact_step_corpus_run.py` with OCCT, on `main` at `24499c91`, where Rule 3
+volume counts closed shells only, and on that `main` with the fix. The same
 comparison covers every other local Dev part where the new code can act: a
 stored face with own sign -1, or an edge that reaches the chord test. The CSV
 has one row per compared part; `in_rule3_list` marks the Rule 3 set.
@@ -26,13 +27,13 @@ has one row per compared part; `in_rule3_list` marks the Rule 3 set.
 
 **One part gained (`36c8ae72adc2`), none lost**, over 94 compared parts.
 
-Of the 72 parts in the Rule 3 set, on the base code:
+Of the 72 parts in the Rule 3 set, on `main`:
 
-- 11 were already `exact_ok`, the six reported ones among them. The one-part
+- 23 were already `exact_ok`, the six reported ones among them. The one-part
   command `exact_step_emitter.py --validate` judges curved solids at 1e-4, not
   at the chord tolerance that the export declares, so it reports such parts as
   volume failures.
-- 28 have open mesh components (`open-sheets`), which another session owns.
+- 16 have open mesh components (`open-sheets`).
 - 29 pass the volume test and fail the vertex distance (`distance-only`).
 - 2 fail both (`5bd16caf5198`, `94f3a5d856bd`): not investigated.
 - `dd213a2eb240` has no usable volume figure, and its mesh has edges of more
@@ -60,9 +61,10 @@ the 739 local Dev parts.
 Where a plane barely cuts a cylinder, the edge is a very long, thin ellipse. If
 its vertices miss it and the spline through the chain cannot be projected, the
 builder kept the ellipse. A reader then trimmed it the long way round:
-`2fb5b092857f` had a volume of 1.79 mm3 instead of 3.22 mm3. A chord inside the
-fit envelope of the two faces is written now. The part still fails, because of
-its loose sheets.
+`2fb5b092857f` had a volume of 1.79 mm3 instead of 3.22 mm3 on `16be9385`. A
+chord inside the fit envelope of the two faces is written now. On `24499c91` the
+part is `exact_ok` with and without this change, by a later route of the
+emitter; the builder itself still kept the ellipse there.
 
 The same part was written with a short spline on the code of `dyn-939`. The
 projection stalls since `728b85b2` added tangent damping. That damping also
