@@ -26,6 +26,7 @@ import pytest
 
 from catpart.brep.exact_solid import (
     CORNER_REFIT_TOLERANCE_MM,
+    ExactSolidError,
     FaceSurface,
     _CornerSolve,
     _accept_corner_refit,
@@ -437,3 +438,64 @@ def test_a_corner_that_three_surfaces_fix_keeps_the_usual_solve() -> None:
     usual = _solve_corner(surfaces, seed)
     limits = (_corner_shift_limit(), _corner_residual_limit(surfaces, seed))
     assert _solve_tangent_corner(usual, surfaces, seed, *limits) is usual
+
+
+def _bar_with_a_round_side_past_the_flat_one(
+    gap: float, envelope: float
+) -> tuple[list[Point], list[tuple[int, list[tuple[int, int, int]]]], list[FaceSurface]]:
+    """A bar whose flat side y = 5 - ``gap`` touches its round side of radius 5."""
+    turns = 12
+    arc = [
+        (5.0 * math.cos(angle), 5.0 * math.sin(angle))
+        for angle in (math.pi * (0.5 - k / turns) for k in range(turns + 1))
+    ]
+    section = [*arc, (-8.0, -5.0), (-8.0, 5.0)]
+    section.pop(turns)
+    section.insert(turns, (0.0, -5.0))
+    size = len(section)
+    points = [(x, y, z) for z in (0.0, 3.0) for x, y in section]
+
+    def side(k: int) -> list[tuple[int, int, int]]:
+        after = (k + 1) % size
+        return [(k, k + size, after), (after, k + size, after + size)]
+
+    groups = [
+        (0, [triangle for k in range(turns) for triangle in side(k)]),
+        *((k - turns + 1, side(k)) for k in range(turns, size)),
+        (4, [(0, k, k + 1) for k in range(1, size - 1)]),
+        (5, [(size, size + k + 1, size + k) for k in range(1, size - 1)]),
+    ]
+    surfaces = [
+        _cylinder((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 5.0),
+        _plane((0.0, -1.0, 0.0), (0.0, -5.0, 0.0)),
+        _plane((-1.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+        _plane((0.0, 1.0, 0.0), (0.0, 5.0 - gap, 0.0), max_mm=envelope),
+        _plane((0.0, 0.0, -1.0), (0.0, 0.0, 0.0)),
+        _plane((0.0, 0.0, 1.0), (0.0, 0.0, 3.0)),
+    ]
+    return points, groups, surfaces
+
+
+def test_a_tangent_corner_goes_between_two_surfaces_that_are_apart() -> None:
+    # 28b45358ed37: a torus and a stored patch touch, 5.9e-6 mm apart, under a
+    # limit of 4.6e-6 mm.  The corner is on one of them and 2.9e-6 mm from both
+    # in the middle.
+    gap, envelope = 5.9e-6, 4.6e-6
+    points, groups, surfaces = _bar_with_a_round_side_past_the_flat_one(gap, envelope)
+    topology = build_shell_topology(points, groups, surfaces)
+    on_the_line = [
+        position
+        for corner in topology.corners
+        for position in [topology.positions[corner]]
+        if abs(position[0]) < 1e-3 and position[1] > 0.0
+    ]
+    assert len(on_the_line) == 2
+    for _x, y, _z in on_the_line:
+        assert abs(y - (5.0 - gap)) <= envelope
+        assert abs(y - 5.0) <= envelope
+
+
+def test_a_tangent_pair_too_far_apart_is_still_refused() -> None:
+    points, groups, surfaces = _bar_with_a_round_side_past_the_flat_one(2e-5, 4.6e-6)
+    with pytest.raises(ExactSolidError, match="corner-refit-residual-exceeded"):
+        build_shell_topology(points, groups, surfaces)
