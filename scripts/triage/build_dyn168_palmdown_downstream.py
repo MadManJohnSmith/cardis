@@ -375,7 +375,7 @@ def probe(part: Path) -> list[dict[str, str]]:
                         data, rep["region_end"], nxt, rep["elem"],
                         elements=rep["elements"],
                         shipped_spans=composite._short_record_spans(
-                            data, rep["region_end"], nxt, records
+                            data, nxt, records
                         ),
                     )
                     grefs = [
