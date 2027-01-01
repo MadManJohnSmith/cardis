@@ -3,6 +3,7 @@ sources:
   - docs/evidence/data/dyn-972-refused-census.csv
   - docs/evidence/data/dyn-972-refused-census-run.csv
   - docs/evidence/data/dyn-972-early-chain-ab.csv
+  - docs/evidence/data/ab-e814a16-7be2946-dyn126-regression-200.csv
 ---
 # dyn-972: the exact-STEP refusals with no surface, an open sheet or no geometry store (2027-01-01)
 
@@ -68,6 +69,9 @@ stream, so every part that the change can reach
 ([rows](data/dyn-972-early-chain-ab.csv)): no part is lost and one is gained.
 Rule 3 accepts its volume under the chord bound that its export declares; the
 volume differs from the mesh by 0.7 % [derived: rel_volume_err 0.00703].
+
+`ab_run.py --runner local` on `dyn126-regression-200`: all 200 parts are the
+same and none is lost ([rows](data/ab-e814a16-7be2946-dyn126-regression-200.csv)).
 
 ## What this does NOT show
 
