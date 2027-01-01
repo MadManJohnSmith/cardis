@@ -292,6 +292,44 @@ export function createOrientationGizmo(opts = {}) {
   };
 }
 
+/* Wire native <button data-gizmo-face="..."> controls inside #gizmo-overlay so
+   keyboard and screen-reader users can focus, highlight, and activate every
+   cube face without disturbing pointer raycasting on the overlay itself. */
+export function bindGizmoFaceControls(overlayEl, { gizmo, onSelectFace, onRender } = {}) {
+  if (!overlayEl || typeof overlayEl.querySelectorAll !== "function") {
+    return () => {};
+  }
+  const cleanups = [];
+  const buttons = overlayEl.querySelectorAll("button[data-gizmo-face]");
+  for (const btn of buttons) {
+    const face = btn.dataset ? btn.dataset.gizmoFace : btn.getAttribute("data-gizmo-face");
+    if (!CUBE_FACES.includes(face)) continue;
+
+    const handleFocus = () => {
+      if (gizmo && gizmo.setHoverFace(face) && onRender) onRender();
+    };
+    const handleBlur = () => {
+      if (gizmo && gizmo.setHoverFace(null) && onRender) onRender();
+    };
+    const handleClick = (ev) => {
+      if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+      if (onSelectFace) onSelectFace(face);
+    };
+
+    btn.addEventListener("focus", handleFocus);
+    btn.addEventListener("blur", handleBlur);
+    btn.addEventListener("click", handleClick);
+    cleanups.push(() => {
+      btn.removeEventListener("focus", handleFocus);
+      btn.removeEventListener("blur", handleBlur);
+      btn.removeEventListener("click", handleClick);
+    });
+  }
+  return () => {
+    for (const cleanup of cleanups) cleanup();
+  };
+}
+
 /* Create a color-coded world-origin XYZ axes triad scaled to the loaded
    model's bounding radius and mapped through catiaToWorld(v, mode). */
 export function createOriginAxesGroup(radius = 10, mode = "part") {
