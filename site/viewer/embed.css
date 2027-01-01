@@ -16,6 +16,19 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .embed-scene {
   display: block;
   width: 100vw;
@@ -25,6 +38,10 @@ body {
 }
 .embed-scene:active {
   cursor: grabbing;
+}
+.embed-scene:focus-visible {
+  outline: 2px solid #ff5a36;
+  outline-offset: -3px;
 }
 .embed-scene[hidden] {
   display: none;
@@ -110,7 +127,11 @@ body {
 .embed-open-link:focus-visible {
   border-color: #ff5a36;
   background: rgba(25, 26, 30, 0.95);
-  outline: none;
+}
+.embed-open-link:focus-visible {
+  outline: 2px solid #ff5a36;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #0b0b0d;
 }
 .embed-open-link svg {
   width: 16px;

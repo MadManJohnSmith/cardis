@@ -1,20 +1,20 @@
 # BR6 pre-work — provenance audit of the frozen L3 denominator
 
-**Date** 2026-11-18 · **Repo** main @ `d16d5e9` · **Scope** read-only audit of [`brep-construct-vocabulary.csv`](../../evidence/data/brep-construct-vocabulary.csv) (23 rows, committed `df02b7d`).
+**Date** 2026-11-18 · **Repo** main @ `d16d5e9` · **Scope** read-only audit of [`brep-construct-vocabulary.csv`](../evidence/data/brep-construct-vocabulary.csv) (23 rows, committed `df02b7d`).
 **Method** re-ran the committed census with `--out-dir /tmp/opencode/census-out`; re-derived every frozen count
-from [`brep-census-files.csv`](../../evidence/data/brep-census-files.csv) (1,442 rows, 1,089 `l2_status=pass`);
+from [`brep-census-files.csv`](../evidence/data/brep-census-files.csv) (1,442 rows, 1,089 `l2_status=pass`);
 cross-read the BR1–BR5 claims CSVs. Nothing in the tree was modified.
 
 ## 0. Finding
 
 The frozen CSV has **no committed generator at all** — not only the 8 rows BR3/BR4 flagged. The committed census
 script writes an **18-row vocabulary in a different schema** (`construct_id` = `TOPO_*|GEOM_*|CONT_*`, 12 fields,
-[`census_brep_constructs.py:487-506`](../../../scripts/triage/census_brep_constructs.py)L487); the frozen file is 23 rows
-in the 9-field schema that [`tests/test_brep_vocabulary.py:14-24`](../../../tests/test_brep_vocabulary.py)L14 pins. Both
+[`census_brep_constructs.py:487-506`](../../scripts/triage/census_brep_constructs.py)L487); the frozen file is 23 rows
+in the 9-field schema that [`tests/test_brep_vocabulary.py:14-24`](../../tests/test_brep_vocabulary.py)L14 pins. Both
 landed in the same commit and never changed (`git log --oneline -- <both>` → `df02b7d` only). What *is* reproducible is
 the **census** CSV (byte-identical re-run, §2.1) and, from its columns, **15 of the 23** frozen counts; the other 8 have
 no generator, no claims row, and L2 rates not even expressible as `k/1089` at the 4-dp precision the generator uses
-([`census_brep_constructs.py:476`](../../../scripts/triage/census_brep_constructs.py)L476).
+([`census_brep_constructs.py:476`](../../scripts/triage/census_brep_constructs.py)L476).
 
 ## 1. Every one of the 23 rows
 
@@ -97,13 +97,13 @@ relation to a trimmed curve.
 ## 3. Consequence for L3
 
 **The headline is unaffected.** ADR-0001/ROADMAP define L3 as **construct coverage — decoded or negatived**
-([`docs/adr/0001-fitness-protocol.md:5`](../../adr/0001-fitness-protocol.md)L5,
-[`docs/ROADMAP.md:227-247`](../../ROADMAP.md)L227): 100 % of the frozen vocabulary resolved, corpus rate
+([`docs/adr/0001-fitness-protocol.md:5`](../adr/0001-fitness-protocol.md)L5,
+[`docs/ROADMAP.md:227-247`](../ROADMAP.md)L227): 100 % of the frozen vocabulary resolved, corpus rate
 "reported alongside and never gates". Row coverage is count-free, so a wrong `corpus_occurrences` cell changes no
 verdict. **What does lean**, all avoidably:
 
 1. **The 8 unprovenanced `corpus_occurrences` / `rate_l2_pass` cells** — if BR6's L3 table reuses BR1's table
-   shape ([`2026-11-17-br1-brep-census.md:28-52`](../../evidence/2026-11-17-br1-brep-census.md)L28), rows
+   shape ([`2026-11-17-br1-brep-census.md:28-52`](../evidence/2026-11-17-br1-brep-census.md)L28), rows
    **CRV-04, CRV-05, CRV-08, SRF-03, SRF-04, SRF-05, SRF-06, SRF-07** carry numbers no artifact produces.
 2. **BR3's ceiling statement text** — `br3:72,74` embed "frozen arithmetic 214+143=357" in the claim statement.
    The verdict (`documented-open`) rests on the reproducible 357, so it survives; the embedded split does not.
@@ -148,8 +148,8 @@ frozen 23 omit — would appear. That shrinks L3 coverage 23 → 18, erases two 
 (SRF-03 and SRF-04 decoded separately; CRV-04/CRV-05 documented-open separately) and deletes the only row carrying
 CRV-08's candidate evidence. It destroys evidence rather than creating it: the generator cannot split a quadric or
 a conic, so re-freezing swaps 8 unknown numbers for 1 coarser true one. Changing a frozen denominator is a
-STOP-and-report owner decision under [`docs/agents/dispatch-recipes.md:240-262`](../../agents/dispatch-recipes.md)L240)
-and the 2026-11-10 amendment ([`docs/ROADMAP.md:231`](../../ROADMAP.md)L231), not a BR6 side effect. If the owner
+STOP-and-report owner decision under [`docs/agents/dispatch-recipes.md:240-262`](../agents/dispatch-recipes.md)L240)
+and the 2026-11-10 amendment ([`docs/ROADMAP.md:231`](../ROADMAP.md)L231), not a BR6 side effect. If the owner
 wants a provenanced table later, the correct form is 23 rows with the 8 cells **blank + `unprovenanced`**, not 18.
 
 ## 5. Reproduction
