@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Build the dyn-940 CSV and the Result table of its note (issue #838).
+"""Build the dyn-941 CSV and the Result table of its note (issue #838).
 
 Do the Dev parts refused as ``no-closed-shell`` store a solid?  A solid is a
 body with a lump in the file's own topology records.  The per-part CSV needs the
 corpus (``--measure``); the summary and the note's table come from it alone:
 
-* docs/evidence/data/dyn-940-no-closed-shell-census.csv
+* docs/evidence/data/dyn-941-no-closed-shell-census.csv
 * the table between the markers under Result in
-  docs/evidence/2026-12-31-dyn-940-no-closed-shell-census.md
+  docs/evidence/2026-12-31-dyn-941-no-closed-shell-census.md
 
 Run::
 
-    python scripts/triage/build_dyn940_no_closed_shell_census.py --measure \
+    python scripts/triage/build_dyn941_no_closed_shell_census.py --measure \
         --corpus-root <root> --cohort <list.csv> --control <list.csv>
-    python scripts/triage/build_dyn940_no_closed_shell_census.py          # write both
-    python scripts/triage/build_dyn940_no_closed_shell_census.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn941_no_closed_shell_census.py          # write both
+    python scripts/triage/build_dyn941_no_closed_shell_census.py --check  # recompute, compare, write nothing
 
 After changing build(), re-probe the registry entry::
 
-    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn940_no_closed_shell_census.py
+    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn941_no_closed_shell_census.py
 """
 
 from __future__ import annotations
@@ -31,12 +31,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2026-12-31-dyn-940-no-closed-shell-census.md"
-CSV = ROOT / "docs/evidence/data/dyn-940-no-closed-shell-census.csv"
-BEGIN = "<!-- dyn-940:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-940:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2026-12-31-dyn-941-no-closed-shell-census.md"
+CSV = ROOT / "docs/evidence/data/dyn-941-no-closed-shell-census.csv"
+BEGIN = "<!-- dyn-941:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-941:result-table:end -->"
 
-PARTS = ROOT / "docs/evidence/data/dyn-940-no-closed-shell-census-parts.csv"
+PARTS = ROOT / "docs/evidence/data/dyn-941-no-closed-shell-census-parts.csv"
 PART_FIELDS = ("sha12", "set", "mesh_vertices", "store", "lumps", "faces")
 FIELDS = ("set", "class", "parts")
 
@@ -169,16 +169,16 @@ def main(argv: list[str] | None = None) -> int:
         ]
         if stale:
             print(
-                f"dyn-940: FAIL, out of date (rerun without --check): {', '.join(stale)}",
+                f"dyn-941: FAIL, out of date (rerun without --check): {', '.join(stale)}",
                 file=sys.stderr,
             )
             return 1
-        print(f"dyn-940: ok, {len(rows)} row(s)")
+        print(f"dyn-941: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
     print(
-        f"dyn-940: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)"
+        f"dyn-941: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)"
     )
     return 0
 

@@ -1,4 +1,4 @@
-"""The classes of the dyn-940 census (issue #838)."""
+"""The classes of the dyn-941 census (issue #838)."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
-    "dyn940", ROOT / "scripts/triage/build_dyn940_no_closed_shell_census.py"
+    "dyn941", ROOT / "scripts/triage/build_dyn941_no_closed_shell_census.py"
 )
-dyn940 = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(dyn940)
+dyn941 = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(dyn941)
 
 
 @pytest.mark.parametrize(
@@ -25,8 +25,8 @@ SPEC.loader.exec_module(dyn940)
     ],
 )
 def test_classify(vertices, store, lumps, expected):
-    assert dyn940.classify(vertices, store, lumps) == expected
+    assert dyn941.classify(vertices, store, lumps) == expected
 
 
 def test_committed_outputs_match_the_per_part_csv():
-    assert dyn940.main(["--check"]) == 0
+    assert dyn941.main(["--check"]) == 0

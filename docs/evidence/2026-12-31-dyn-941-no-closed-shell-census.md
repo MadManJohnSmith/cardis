@@ -1,9 +1,9 @@
 ---
 sources:
-  - docs/evidence/data/dyn-940-no-closed-shell-census-parts.csv
-  - docs/evidence/data/dyn-940-no-closed-shell-census.csv
+  - docs/evidence/data/dyn-941-no-closed-shell-census-parts.csv
+  - docs/evidence/data/dyn-941-no-closed-shell-census.csv
 ---
-# dyn-940: most `no-closed-shell` parts store no solid (2026-12-31)
+# dyn-941: most `no-closed-shell` parts store no solid (2026-12-31)
 
 Issue #838.
 
@@ -23,9 +23,9 @@ whether the count finds the solid where there is one.
 The per-part CSV needs the corpus; the summary and the table come from it alone.
 
 ```sh
-python scripts/triage/build_dyn940_no_closed_shell_census.py --measure \
+python scripts/triage/build_dyn941_no_closed_shell_census.py --measure \
     --corpus-root <root> --cohort <list.csv> --control <list.csv>
-python scripts/triage/build_dyn940_no_closed_shell_census.py --check
+python scripts/triage/build_dyn941_no_closed_shell_census.py --check
 ```
 
 ## Result
@@ -35,7 +35,7 @@ python scripts/triage/build_dyn940_no_closed_shell_census.py --check
 scripts/agents/check_note_figures.py checks the integers >= 10, fractions
 and percentages here; tag any other one [derived: <formula>].  A negative
 result is a result: state it. -->
-<!-- dyn-940:result-table:begin (written by the builder from the CSV; do not edit) -->
+<!-- dyn-941:result-table:begin (written by the builder from the CSV; do not edit) -->
 | set | class | parts |
 |---|---|---|
 | control-exact | stored-solid | 76 |
@@ -44,7 +44,7 @@ result is a result: state it. -->
 | refused | stored-solid | 4 |
 | refused | surfaces-only | 47 |
 | refused | unknown-no-store | 1 |
-<!-- dyn-940:result-table:end -->
+<!-- dyn-941:result-table:end -->
 
 * 101 [derived: 54 + 47] of 106 [derived: 54 + 47 + 4 + 1] refused parts have a readable store and no lump. 54 of them have no
   mesh either (they hold wireframe, sketches or reference planes) and 47 have only
@@ -78,8 +78,8 @@ when the framed reader returns the missing records: list the ids that
 
 ## Sources
 
-- `docs/evidence/data/dyn-940-no-closed-shell-census-parts.csv` (measured)
-- `docs/evidence/data/dyn-940-no-closed-shell-census.csv` (generated)
-- `scripts/triage/build_dyn940_no_closed_shell_census.py`
+- `docs/evidence/data/dyn-941-no-closed-shell-census-parts.csv` (measured)
+- `docs/evidence/data/dyn-941-no-closed-shell-census.csv` (generated)
+- `scripts/triage/build_dyn941_no_closed_shell_census.py`
 - `docs/adr/0008-honest-negative-evidence-policy.md`
 - Issue #838
