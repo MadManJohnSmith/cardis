@@ -30,13 +30,21 @@ PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
     ("describe", "Describe a .CATPart/.CATProduct as prompt text or describe-v1 JSON"),
     ("diff", "Compare two .CATPart/.CATProduct documents"),
     ("assembly", "Build the assembly graph of a .CATProduct"),
+    ("properties", "Compute guarded mass properties (surface area, volume, centroid) as JSON"),
 )
 
 #: Ordered names of the public ``cardis`` subcommands.
 PUBLIC_SUBCOMMAND_NAMES: tuple[str, ...] = tuple(name for name, _ in PUBLIC_SUBCOMMANDS)
 
-#: Pre-unification subcommands that retain ``cardis-*`` / ``catpart-*`` aliases.
-LEGACY_ALIAS_SUBCOMMANDS: tuple[str, ...] = ("inspect", "export", "render", "describe", "diff")
+#: Subcommands that retain ``cardis-*`` / ``catpart-*`` aliases.
+LEGACY_ALIAS_SUBCOMMANDS: tuple[str, ...] = (
+    "inspect",
+    "export",
+    "render",
+    "describe",
+    "diff",
+    "properties",
+)
 
 #: Prefixes used for legacy hyphenated console script aliases in ``pyproject.toml``.
 LEGACY_ALIAS_PREFIXES: tuple[str, ...] = ("cardis-", "catpart-")
@@ -53,6 +61,7 @@ TOP_LEVEL_API_CALLABLES: tuple[str, ...] = (
     "build_assembly_graph",
     "build_export",
     "build_inspect_report",
+    "compute_mass_properties_from_flags",
     "describe_file",
     "diff_versions",
     "export_mesh",

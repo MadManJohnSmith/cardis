@@ -66,18 +66,22 @@ from pathlib import Path
 from catpart._cli_contract import (
     ERROR_SAME_PATH,
     ERROR_UNREADABLE,
+    InputValidationError,
     build_parser,
     emit_error,
     is_same_path,
+    validate_catia_file,
 )
 from catpart._cli_metadata import PUBLIC_SUBCOMMANDS
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.export import (
     SUPPORTED_FORMATS,
+    compute_mass_properties_from_flags,
     export_mesh,
     resolve_export_format,
 )
 from catpart.geometry import ExportError
+from catpart.geometry.export import _export_data
 from catpart.render import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
@@ -1305,6 +1309,76 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     return 0
 
 
+def main_properties(argv: list[str] | None = None, *, prog: str | None = None) -> int:
+    """Entry point for ``cardis properties`` / ``cardis-properties``.
+
+    Exports the decoded mesh and prints guarded mass properties JSON
+    (``surface_area``, ``volume``, ``centroid``, ``volume_valid``,
+    ``volume_invalid_reason``) matching the browser viewer contract.
+
+    Exit codes: 0 on success, 1 on classified file or export errors (one JSON
+    line on stderr), 2 on usage errors (argparse).
+    """
+    parser = build_parser(
+        "catpart-properties",
+        prog=prog,
+        description=(
+            "Compute guarded mass properties (surface area, volume, centroid) "
+            "for a CATIA V5 .CATPart/.CATProduct mesh and emit JSON."
+        ),
+    )
+    parser.add_argument("file", type=Path, help="path to a .CATPart/.CATProduct file")
+    args = parser.parse_args(argv)
+
+    try:
+        validate_catia_file(args.file)
+    except InputValidationError as exc:
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            json_mode=True,
+        )
+        return 1
+
+    try:
+        with open(args.file, "rb") as fh:
+            data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+    except OSError as exc:
+        emit_error(
+            parser.prog,
+            f"{args.file}: {exc}",
+            error_class=ERROR_UNREADABLE,
+            json_mode=True,
+        )
+        return 1
+
+    try:
+        summary, vertices, triangles = _export_data(data)
+    except ExportError as exc:
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            json_mode=True,
+        )
+        return 1
+    finally:
+        data.close()
+
+    mesh_flags = summary.get("mesh") or {}
+    props = compute_mass_properties_from_flags(
+        vertices,
+        triangles,
+        manifold=bool(mesh_flags.get("manifold")),
+        closed=bool(mesh_flags.get("closed")),
+        oriented=bool(mesh_flags.get("oriented")),
+    )
+    json.dump(props, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
 _PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = PUBLIC_SUBCOMMANDS
 
 
@@ -1333,6 +1407,7 @@ _SUBCOMMAND_HANDLERS = {
     "describe": _run_describe,
     "diff": _run_diff,
     "assembly": _run_assembly,
+    "properties": main_properties,
 }
 
 

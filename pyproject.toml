@@ -40,11 +40,13 @@ cardis-export = "catpart.cli:main_export"
 cardis-render = "catpart.cli:main_render"
 cardis-describe = "catpart.describe.cli:main"
 cardis-diff = "catpart.diff.__main__:main"
+cardis-properties = "catpart.cli:main_properties"
 catpart-inspect = "catpart.cli:main_inspect"
 catpart-export = "catpart.cli:main_export"
 catpart-render = "catpart.cli:main_render"
 catpart-describe = "catpart.describe.cli:main"
 catpart-diff = "catpart.diff.__main__:main"
+catpart-properties = "catpart.cli:main_properties"
 
 [project.optional-dependencies]
 test = ["pytest>=8.0", "pytest-xdist>=3.5"]
