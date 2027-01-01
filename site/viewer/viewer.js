@@ -197,7 +197,9 @@ const els = {
   measureTools: document.getElementById("measure-tools"),
   shareBtn: document.getElementById("share-view"),
   searchInput: document.getElementById("assembly-search"),
+  searchClearBtn: document.getElementById("assembly-search-clear"),
   searchCount: document.getElementById("assembly-search-count"),
+  assemblyHiddenSelectionBanner: document.getElementById("assembly-hidden-selection-banner"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
@@ -459,6 +461,10 @@ const assemblyUI = new AssemblyUI({
   summaryContainer: els.assemblySummaryBar,
   massRollupContainer: els.assemblyMassRollup,
   missingBannerContainer: els.assemblyMissingBanner,
+  hiddenSelectionBanner: els.assemblyHiddenSelectionBanner,
+  searchInput: els.searchInput,
+  searchClearBtn: els.searchClearBtn,
+  searchCountEl: els.searchCount,
   actionsContainer: els.assemblyActions,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
@@ -3611,36 +3617,6 @@ document.querySelectorAll(".fold-toggle").forEach((btn) => {
    save image, full screen, keyboard. Each is camera, clipping or DOM work
    only: none changes what was decoded. ---- */
 
-// Find a part by name in the assembly tree (the submarine has 756).
-const searchInput = document.getElementById("assembly-search");
-const searchCount = document.getElementById("assembly-search-count");
-function filterTree() {
-  const q = (searchInput.value || "").trim().toLowerCase();
-  const items = document.querySelectorAll("#assembly-tree-container .assembly-tree > li");
-  let shown = 0;
-  items.forEach((li) => {
-    const hit = !q || li.textContent.toLowerCase().includes(q);
-    li.hidden = !hit;
-    if (hit) shown += 1;
-  });
-  if (searchCount) {
-    searchCount.textContent = q
-      ? `${shown} of ${items.length}`
-      : items.length > 0
-      ? `${items.length} part${items.length === 1 ? "" : "s"}`
-      : "";
-  }
-  if (assemblyUI && typeof assemblyUI.syncRovingTabindex === "function") {
-    assemblyUI.syncRovingTabindex();
-  }
-}
-if (searchInput) {
-  searchInput.addEventListener("input", filterTree);
-  // A new tree (another product or file) re-applies the current filter and part count.
-  new MutationObserver(() => { filterTree(); })
-    .observe(els.assemblyTreeContainer, { childList: true });
-}
-
 // Tap or click a part of an assembly in 3D to select it in the tree.
 {
   const raycaster = new THREE.Raycaster();
@@ -3678,7 +3654,7 @@ if (searchInput) {
     const name = hit.object.name.replace(/__mesh$/, "");
     assemblyUI.selectInstance(name);
     const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
-    if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+    if (row && !row.hidden && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   });
 }
 

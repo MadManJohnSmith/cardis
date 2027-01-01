@@ -2430,6 +2430,206 @@ test("A11y: Assembly mass rollup toggles excluded note in place and resets clean
   assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
 });
 
+test("Unified filter state: interactive summary status chips, text search AND logic, empty state, and Total reset", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const summaryContainer = doc.createElement("div");
+  const searchInput = doc.createElement("input");
+  const searchClearBtn = doc.createElement("button");
+  const searchCountEl = doc.createElement("span");
+  const hiddenSelectionBanner = doc.createElement("div");
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    summaryContainer,
+    searchInput,
+    searchClearBtn,
+    searchCountEl,
+    hiddenSelectionBanner,
+  });
+
+  ui.setAssembly({
+    product_name: "Submarine.CATProduct",
+    instances: [
+      { instance_name: "Hull_Frame_04", part_number: "Hull_Frame", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Valve_Main_00", part_number: "Valve_Main", placement_status: STATUS_IDENTITY, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Valve_Intake_01", part_number: "Valve_Intake", placement_status: STATUS_UNRESOLVED, transform: null },
+      { instance_name: "Valve_Relief_02", part_number: "Valve_Relief", placement_status: STATUS_UNDECODABLE, transform: null },
+    ],
+  }, null);
+
+  // Initial state: 4 parts, clear button hidden, empty state hidden
+  assert.equal(searchCountEl.textContent, "4 parts");
+  assert.equal(searchClearBtn.hidden, true);
+  const emptyEl = treeContainer.querySelector(".assembly-empty-state");
+  assert.ok(emptyEl, "inline empty state element must be rendered inside treeContainer");
+  assert.equal(emptyEl.hidden, true);
+
+  // Summary bar chips are interactive buttons with role="group"
+  const bar = summaryContainer.querySelector(".assembly-summary-bar");
+  assert.equal(bar.getAttribute("role"), "group");
+  assert.equal(bar.getAttribute("aria-label"), "Filter parts by placement status");
+  const totalBtn = bar.querySelector(".summary-total");
+  const unresolvedBtn = bar.querySelector(".summary-unresolved");
+  const undecodableBtn = bar.querySelector(".summary-undecodable");
+  assert.equal(totalBtn.tagName, "BUTTON");
+  assert.equal(unresolvedBtn.tagName, "BUTTON");
+  assert.equal(unresolvedBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(undecodableBtn.getAttribute("aria-pressed"), "false");
+
+  // Multi-select Unresolved + Undecodable
+  unresolvedBtn.click();
+  undecodableBtn.click();
+  assert.equal(unresolvedBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(undecodableBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(searchCountEl.textContent, "2 of 4");
+  assert.equal(ui.rowCache.get("Hull_Frame_04").row.hidden, true);
+  assert.equal(ui.rowCache.get("Valve_Main_00").row.hidden, true);
+  assert.equal(ui.rowCache.get("Valve_Intake_01").row.hidden, false);
+  assert.equal(ui.rowCache.get("Valve_Relief_02").row.hidden, false);
+
+  // Logical AND with text query
+  searchInput.value = "intake";
+  searchInput.dispatchEvent({ type: "input", target: searchInput });
+  assert.equal(searchClearBtn.hidden, false, "inline clear button shows when search has text");
+  assert.equal(searchCountEl.textContent, "1 of 4");
+  assert.equal(ui.rowCache.get("Valve_Intake_01").row.hidden, false);
+  assert.equal(ui.rowCache.get("Valve_Relief_02").row.hidden, true);
+
+  // Zero-match combined filter shows empty state with Clear filters button
+  searchInput.value = "nonexistent";
+  searchInput.dispatchEvent({ type: "input", target: searchInput });
+  assert.equal(searchCountEl.textContent, "0 of 4");
+  assert.equal(emptyEl.hidden, false);
+  assert.ok(emptyEl.textContent.includes("No matching parts"));
+  assert.ok(emptyEl.textContent.includes('No parts match "nonexistent" with the selected status filters.'));
+  const emptyClearBtn = emptyEl.querySelector(".assembly-empty-clear-btn");
+  assert.equal(emptyClearBtn.textContent, "Clear filters");
+  assert.equal(ui._activeGridButton, null, "roving tabindex clears active grid button when 0 rows match");
+
+  // Clicking empty-state reset restores all rows and focuses searchInput
+  emptyClearBtn.click();
+  assert.equal(searchInput.value, "");
+  assert.equal(searchClearBtn.hidden, true);
+  assert.equal(unresolvedBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(undecodableBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(searchCountEl.textContent, "4 parts");
+  assert.equal(emptyEl.hidden, true);
+  assert.equal(doc.activeElement, searchInput);
+
+  // Search-only zero match shows "Clear search" and inline clear button restores list
+  searchInput.value = "zzz";
+  searchInput.dispatchEvent({ type: "input", target: searchInput });
+  assert.equal(emptyEl.hidden, false);
+  assert.equal(emptyClearBtn.textContent, "Clear search");
+  searchClearBtn.click();
+  assert.equal(searchInput.value, "");
+  assert.equal(searchCountEl.textContent, "4 parts");
+  assert.equal(emptyEl.hidden, true);
+
+  // Total chip clears active status filters while preserving text search
+  searchInput.value = "valve";
+  searchInput.dispatchEvent({ type: "input", target: searchInput });
+  unresolvedBtn.click();
+  assert.equal(searchCountEl.textContent, "1 of 4");
+  totalBtn.click();
+  assert.equal(unresolvedBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(searchCountEl.textContent, "3 of 4", "Total clears status filters while preserving text search");
+
+  // Loading a new assembly resets active status filters cleanly
+  unresolvedBtn.click();
+  assert.equal(ui.activeStatusFilters.size, 1);
+  ui.setAssembly({
+    product_name: "FlatPreview",
+    flat_preview: true,
+    instances: [{ instance_name: "Mesh.1", part_number: "Mesh", placement_status: STATUS_IDENTITY, transform: null }],
+  });
+  assert.equal(ui.activeStatusFilters.size, 0, "setAssembly resets active status filters");
+  assert.equal(ui.toggleStatusFilter(STATUS_IDENTITY), false, "flat preview mode is non-filterable");
+  const flatChip = summaryContainer.querySelector(".summary-flat-preview");
+  assert.equal(flatChip.tagName, "DIV", "flat preview chip remains non-interactive div");
+});
+
+test("Non-destructive 3D pick banner: shows for hidden row, preserves filters, and Reveal in tree clears only conflicting filters", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const summaryContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const searchInput = doc.createElement("input");
+  const searchClearBtn = doc.createElement("button");
+  const searchCountEl = doc.createElement("span");
+  const hiddenSelectionBanner = doc.createElement("div");
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    summaryContainer,
+    inspectorContainer,
+    searchInput,
+    searchClearBtn,
+    searchCountEl,
+    hiddenSelectionBanner,
+  });
+
+  ui.setAssembly({
+    product_name: "Submarine.CATProduct",
+    instances: [
+      { instance_name: "Hull_Frame_04", part_number: "Hull_Frame", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Valve_Intake_01", part_number: "Valve_Intake", placement_status: STATUS_UNRESOLVED, transform: null },
+      { instance_name: "Valve_Placed_02", part_number: "Valve_Placed", placement_status: STATUS_PLACED, transform: [20, 0, 0, 1, 0, 0, 0] },
+    ],
+  }, null);
+
+  let scrolledArgs = null;
+  ui.rowCache.get("Hull_Frame_04").row.scrollIntoView = (opts) => {
+    scrolledArgs = opts;
+  };
+
+  // Filter by text "valve" AND status "placed" (hides Hull_Frame_04 by text only, status matches)
+  ui.setSearchQuery("valve");
+  ui.toggleStatusFilter(STATUS_PLACED);
+  assert.equal(ui.rowCache.get("Hull_Frame_04").row.hidden, true);
+  assert.equal(hiddenSelectionBanner.hidden, true);
+
+  // Pick Hull_Frame_04 in 3D: Inspector updates, filters remain active, banner appears
+  ui.selectInstance("Hull_Frame_04");
+  assert.equal(ui.selectedInstanceId, "Hull_Frame_04");
+  assert.ok(inspectorContainer.textContent.includes("Hull_Frame_04"), "Inspector updates on hidden pick");
+  assert.equal(ui.searchQuery, "valve", "text filter is preserved non-destructively");
+  assert.equal(ui.activeStatusFilters.has(STATUS_PLACED), true, "status filter is preserved non-destructively");
+  assert.equal(hiddenSelectionBanner.hidden, false, "hidden-selection banner is shown");
+  assert.ok(hiddenSelectionBanner.textContent.includes("Hull_Frame_04"));
+
+  // Dismiss hides banner without clearing filters
+  const dismissBtn = hiddenSelectionBanner.querySelector(".hidden-selection-dismiss-btn");
+  dismissBtn.click();
+  assert.equal(hiddenSelectionBanner.hidden, true);
+  assert.equal(ui.searchQuery, "valve");
+  assert.equal(ui.activeStatusFilters.has(STATUS_PLACED), true);
+
+  // Picking Hull_Frame_04 again shows banner; Reveal in tree clears ONLY the conflicting text filter
+  ui.selectInstance("Hull_Frame_04");
+  assert.equal(hiddenSelectionBanner.hidden, false);
+  const revealBtn = hiddenSelectionBanner.querySelector(".hidden-selection-reveal-btn");
+  revealBtn.click();
+  assert.equal(ui.searchQuery, "", "conflicting text filter cleared");
+  assert.equal(ui.activeStatusFilters.has(STATUS_PLACED), true, "non-conflicting status filter preserved");
+  assert.equal(ui.rowCache.get("Hull_Frame_04").row.hidden, false, "selected row is now visible");
+  assert.equal(hiddenSelectionBanner.hidden, true, "banner hides after reveal");
+  assert.deepEqual(scrolledArgs, { block: "nearest" }, "selected row scrolls into view");
+
+  // Now filter by status Unresolved (conflicting status, matching text "") and pick Hull_Frame_04
+  ui.clearAllFilters();
+  ui.toggleStatusFilter(STATUS_UNRESOLVED);
+  ui.selectInstance("Hull_Frame_04");
+  assert.equal(hiddenSelectionBanner.hidden, false);
+  revealBtn.click();
+  assert.equal(ui.activeStatusFilters.size, 0, "conflicting status filter cleared");
+  assert.equal(ui.rowCache.get("Hull_Frame_04").row.hidden, false);
+  assert.equal(hiddenSelectionBanner.hidden, true);
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */

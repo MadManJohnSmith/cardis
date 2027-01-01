@@ -397,3 +397,51 @@ test("i18n.js translates mass-properties notices, inspector rows, and assembly r
     "Excluidas de volumen/masa: 2 sin resolver, 1 sin decodificar, 3 cáscara abierta, 4 sin datos de masa",
   );
 });
+
+test("i18n.js translates assembly filter bar, empty state, clear buttons, and hidden-selection banner", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+
+  const nodes = {
+    filterGroup: createElement("div", { "aria-label": "Filter parts by placement status" }),
+    emptyTitle: createElement("p", {}, ["No matching parts"]),
+    emptyQuery: createElement("p", {}, ['No parts match "valve".']),
+    emptyStatus: createElement("p", {}, ["No parts match the selected status filters."]),
+    emptyBoth: createElement("p", {}, ['No parts match "valve" with the selected status filters.']),
+    clearSearchBtn: createElement("button", {}, ["Clear search"]),
+    clearFiltersBtn: createElement("button", {}, ["Clear filters"]),
+    clearBtn: createElement("button", {}, ["Clear"]),
+    bannerMsg: createElement("p", {}, [
+      "Selected part ",
+      createElement("strong", {}, ["Hull_Frame_04"]),
+      " is hidden by active filters.",
+    ]),
+    revealBtn: createElement("button", {}, ["Reveal in tree"]),
+    dismissBtn: createElement("button", {}, ["Dismiss"]),
+  };
+
+  for (const el of Object.values(nodes)) {
+    root.appendChild(el);
+  }
+  runI18n();
+
+  assert.equal(nodes.filterGroup.getAttribute("aria-label"), "Filtrar piezas por estado de colocación");
+  assert.equal(nodes.emptyTitle.firstChild.nodeValue, "No hay piezas que coincidan");
+  assert.equal(nodes.emptyQuery.firstChild.nodeValue, "Ninguna pieza coincide con «valve».");
+  assert.equal(
+    nodes.emptyStatus.firstChild.nodeValue,
+    "Ninguna pieza coincide con los filtros de estado seleccionados.",
+  );
+  assert.equal(
+    nodes.emptyBoth.firstChild.nodeValue,
+    "Ninguna pieza coincide con «valve» y los filtros de estado seleccionados.",
+  );
+  assert.equal(nodes.clearSearchBtn.firstChild.nodeValue, "Limpiar búsqueda");
+  assert.equal(nodes.clearFiltersBtn.firstChild.nodeValue, "Limpiar filtros");
+  assert.equal(nodes.clearBtn.firstChild.nodeValue, "Limpiar");
+  assert.equal(nodes.bannerMsg.childNodes[0].nodeValue, "La pieza seleccionada ");
+  assert.equal(nodes.bannerMsg.childNodes[1].firstChild.nodeValue, "Hull_Frame_04");
+  assert.equal(nodes.bannerMsg.childNodes[2].nodeValue, " está oculta por los filtros activos.");
+  assert.equal(nodes.revealBtn.firstChild.nodeValue, "Mostrar en el árbol");
+  assert.equal(nodes.dismissBtn.firstChild.nodeValue, "Descartar");
+});
+

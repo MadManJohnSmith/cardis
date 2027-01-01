@@ -278,6 +278,20 @@
     [/^Excluded from volume\/mass: /, "Excluidas de volumen/masa: "],
     [/(\d+) open-shell\b/g, "$1 cáscara abierta"],
     [/(\d+) without mass data\b/g, "$1 sin datos de masa"],
+    // Assembly filter state, empty state, and non-destructive 3D pick banner
+    [/^Filter parts by placement status$/, "Filtrar piezas por estado de colocación"],
+    [/^Show all statuses$/, "Mostrar todos los estados"],
+    [/^No matching parts$/, "No hay piezas que coincidan"],
+    [/^No parts match "(.+)" with the selected status filters\.$/, "Ninguna pieza coincide con «$1» y los filtros de estado seleccionados."],
+    [/^No parts match "(.+)"\.$/, "Ninguna pieza coincide con «$1»."],
+    [/^No parts match the selected status filters\.$/, "Ninguna pieza coincide con los filtros de estado seleccionados."],
+    [/^Clear search$/, "Limpiar búsqueda"],
+    [/^Clear filters$/, "Limpiar filtros"],
+    [/^Clear$/, "Limpiar"],
+    [/^Reveal in tree$/, "Mostrar en el árbol"],
+    [/^Selected part (.+) is hidden by active filters\.$/, "La pieza seleccionada $1 está oculta por los filtros activos."],
+    [/^Selected part$/, "La pieza seleccionada"],
+    [/^is hidden by active filters\.$/, "está oculta por los filtros activos."],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {
