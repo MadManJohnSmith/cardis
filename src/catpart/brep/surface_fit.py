@@ -4947,7 +4947,6 @@ class _DecodedView:
         "bbox",
         "source_family",
         "source_offset",
-        "_grid_cache",
         "_source_id",
     )
 
@@ -4967,7 +4966,6 @@ class _DecodedView:
         self.bbox = decoded.bbox
         self.source_family = decoded.source_family
         self.source_offset = int(decoded.source_offset)
-        self._grid_cache: dict[int, list[tuple[float, float, Point3]]] = {}
         self._source_id = id(decoded)
 
 
@@ -5064,6 +5062,21 @@ def _dense_evaluate(decoded, u: float, v: float) -> Point3:
     return (out[0] / total, out[1] / total, out[2] / total)
 
 
+_DECODED_EVALUATE = _decoded_evaluate
+_DENSE_EVALUATE = _dense_evaluate
+_BSPLINE_FIELDS = (
+    "u_degree", "v_degree", "control_points", "weights",
+    "u_multiplicities", "v_multiplicities", "u_knots", "v_knots",
+)
+#: Cached domain scan grids, keyed by grid size, evaluator, domains, and field
+#: identities. Strong references to fields prevent id reuse while cached.
+_bspline_grid_cache: dict[
+    tuple[object, ...],
+    tuple[tuple, tuple[tuple[float, float, Point3], ...]],
+] = {}
+_BSPLINE_GRID_CACHE_SIZE = 256
+
+
 def _bspline_bbox_hit(points: list[Point3], bbox, tol_mm: float) -> bool:
     slack = BSPLINE_BBOX_SLACK * tol_mm
     low = (bbox[0] - slack, bbox[2] - slack, bbox[4] - slack)
@@ -5077,29 +5090,111 @@ def _bspline_bbox_hit(points: list[Point3], bbox, tol_mm: float) -> bool:
 
 def _grid_samples(
     decoded, coarse_grid: int, evaluate
-) -> list[tuple[float, float, Point3]]:
+) -> tuple[tuple[float, float, Point3], ...]:
     """``(u, v, point)`` of the domain scan, in scan order.
 
-    The scan does not depend on the vertex, so one list serves every vertex
+    The scan does not depend on the vertex, so one tuple serves every vertex
     that is projected on the surface.
     """
 
-    if evaluate is _dense_evaluate and isinstance(decoded, _DecodedView):
-        cached = decoded._grid_cache.get(coarse_grid)
-        if cached is not None:
-            return cached
-    u0, u1 = decoded.u_domain
-    v0, v1 = decoded.v_domain
+    u_domain = decoded.u_domain
+    v_domain = decoded.v_domain
+    builtin = evaluate is _DENSE_EVALUATE or evaluate is _DECODED_EVALUATE
+    cacheable = (
+        builtin and isinstance(u_domain, tuple) and isinstance(v_domain, tuple)
+    )
+    fields: tuple | None = None
+    key: tuple[object, ...] | None = None
+    if cacheable:
+        try:
+            fields = tuple(getattr(decoded, name) for name in _BSPLINE_FIELDS)
+            key = (coarse_grid, id(evaluate), u_domain, v_domain, *map(id, fields))
+            known = _bspline_grid_cache.get(key)
+        except (AttributeError, TypeError):
+            cacheable = False
+            known = None
+        if known is not None:
+            return known[1]
+
+    u0, u1 = u_domain
+    v0, v1 = v_domain
     span_u = max(u1 - u0, 1e-30)
     span_v = max(v1 - v0, 1e-30)
-    samples: list[tuple[float, float, Point3]] = []
-    for i in range(coarse_grid):
-        u = u0 + span_u * i / (coarse_grid - 1)
-        for j in range(coarse_grid):
-            v = v0 + span_v * j / (coarse_grid - 1)
-            samples.append((u, v, evaluate(decoded, u, v)))
-    if evaluate is _dense_evaluate and isinstance(decoded, _DecodedView):
-        decoded._grid_cache[coarse_grid] = samples
+    samples_list: list[tuple[float, float, Point3]] = []
+    if evaluate is _DENSE_EVALUATE and coarse_grid > 0:
+        u_values = [u0 + span_u * i / (coarse_grid - 1) for i in range(coarse_grid)]
+        v_values = [v0 + span_v * j / (coarse_grid - 1) for j in range(coarse_grid)]
+        poles = decoded.control_points
+        weights = decoded.weights
+        u_knots = decoded.u_knot_vector
+        v_knots = decoded.v_knot_vector
+        u_degree = decoded.u_degree
+        v_degree = decoded.v_degree
+        u_bases = [_local_basis(u, u_knots, u_degree, len(poles)) for u in u_values]
+        v_bases = [
+            _local_basis(v, v_knots, v_degree, len(poles[0])) for v in v_values
+        ]
+        if weights is None:
+            for u, nonzero_u in zip(u_values, u_bases):
+                for v, nonzero_v in zip(v_values, v_bases):
+                    out0 = 0.0
+                    out1 = 0.0
+                    out2 = 0.0
+                    for i, wi in nonzero_u:
+                        row = poles[i]
+                        for j, wj in nonzero_v:
+                            weight = wi * wj
+                            if weight == 0.0:
+                                continue
+                            point = row[j]
+                            out0 += weight * point[0]
+                            out1 += weight * point[1]
+                            out2 += weight * point[2]
+                    samples_list.append((u, v, (out0, out1, out2)))
+        else:
+            for u, nonzero_u in zip(u_values, u_bases):
+                for v, nonzero_v in zip(v_values, v_bases):
+                    out0 = 0.0
+                    out1 = 0.0
+                    out2 = 0.0
+                    total = 0.0
+                    for i, wi in nonzero_u:
+                        row = poles[i]
+                        weight_row = weights[i]
+                        for j, wj in nonzero_v:
+                            weight = wi * wj
+                            if weight == 0.0:
+                                continue
+                            value = weight * weight_row[j]
+                            point = row[j]
+                            out0 += value * point[0]
+                            out1 += value * point[1]
+                            out2 += value * point[2]
+                            total += value
+                    if total == 0.0:
+                        raise ZeroDivisionError("rational surface weight sum vanished")
+                    samples_list.append(
+                        (u, v, (out0 / total, out1 / total, out2 / total))
+                    )
+    else:
+        for i in range(coarse_grid):
+            u = u0 + span_u * i / (coarse_grid - 1)
+            for j in range(coarse_grid):
+                v = v0 + span_v * j / (coarse_grid - 1)
+                samples_list.append((u, v, evaluate(decoded, u, v)))
+
+    samples = tuple(samples_list)
+    if (
+        cacheable
+        and key is not None
+        and fields is not None
+        and is_frozen(fields)
+        and is_frozen(u_domain)
+        and is_frozen(v_domain)
+    ):
+        if len(_bspline_grid_cache) >= _BSPLINE_GRID_CACHE_SIZE:
+            _bspline_grid_cache.clear()
+        _bspline_grid_cache[key] = (fields, samples)
     return samples
 
 
@@ -5112,7 +5207,9 @@ def _bspline_project(
     coarse_grid: int = BSPLINE_COARSE_GRID,
     max_iterations: int = BSPLINE_MAX_ITERATIONS,
     evaluate=_decoded_evaluate,
-    samples: list[tuple[float, float, Point3]] | None = None,
+    samples: tuple[tuple[float, float, Point3], ...]
+    | list[tuple[float, float, Point3]]
+    | None = None,
 ) -> tuple[float, float, float]:
     """Nearest ``(u, v)`` on one decoded surface for one vertex.
 
@@ -5218,6 +5315,9 @@ def _project_decoded_points(
     evaluate,
     reject=None,
     second_look=None,
+    samples: tuple[tuple[float, float, Point3], ...]
+    | list[tuple[float, float, Point3]]
+    | None = None,
 ) -> tuple[list[float], dict[Point3, tuple[float, float]]] | None:
     """Project every point on one decoded surface; ``None`` on non-finite.
 
@@ -5229,7 +5329,8 @@ def _project_decoded_points(
 
     u_domain = decoded.u_domain
     v_domain = decoded.v_domain
-    samples = _grid_samples(decoded, coarse_grid, evaluate)
+    if samples is None:
+        samples = _grid_samples(decoded, coarse_grid, evaluate)
     distances: list[float] = []
     positions: dict[Point3, tuple[float, float]] = {}
     for point in points:
@@ -5288,6 +5389,7 @@ def _dense_decoded_match(
         if len(points) <= BSPLINE_DENSE_SUBSET_POINTS
         else _representative_subset(points, BSPLINE_DENSE_SUBSET_POINTS)
     )
+    samples = _grid_samples(decoded, BSPLINE_DENSE_GRID, _dense_evaluate)
     probe = _project_decoded_points(
         decoded,
         subset,
@@ -5296,24 +5398,36 @@ def _dense_decoded_match(
         evaluate=_dense_evaluate,
         reject=too_far,
         second_look=from_each_span,
+        samples=samples,
     )
     if probe is None:
         return None
+    _, probe_positions = probe
     if len(subset) == len(points):
-        search = probe
+        positions = probe_positions
     else:
-        search = _project_decoded_points(
+        remaining = [point for point in points if point not in probe_positions]
+        rest = _project_decoded_points(
             decoded,
-            points,
+            remaining,
             coarse_grid=BSPLINE_DENSE_GRID,
             max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
             evaluate=_dense_evaluate,
             reject=too_far,
             second_look=from_each_span,
+            samples=samples,
         )
-        if search is None:
+        if rest is None:
             return None
-    _, positions = search
+        _, rest_positions = rest
+        positions = {
+            point: (
+                probe_positions[point]
+                if point in probe_positions
+                else rest_positions[point]
+            )
+            for point in points
+        }
     verified = _verify_decoded_positions(decoded, positions, tol_mm)
     if verified is None:
         return None
@@ -5436,10 +5550,6 @@ def _dense_decoded_retry(
 #: are kept, so that no other object gets their ids.
 _bspline_params_cache: dict[tuple[int, ...], tuple[tuple, dict[str, object]]] = {}
 _BSPLINE_PARAMS_CACHE_SIZE = 256
-_BSPLINE_FIELDS = (
-    "u_degree", "v_degree", "control_points", "weights",
-    "u_multiplicities", "v_multiplicities", "u_knots", "v_knots",
-)
 
 
 def _bspline_params(decoded) -> dict[str, object]:

@@ -899,6 +899,15 @@ def _canonical_cycle(nodes: tuple[str, ...]) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 
 
+def _catpart_assembly_error_detail(path: Path) -> str:
+    """Return plain-language guidance for ``.CATPart`` assembly graph attempts."""
+    return (
+        f"{path.name} is a .CATPart part file, which contains part geometry "
+        "rather than an assembly structure; run `cardis inspect` to inspect "
+        "the part or `cardis export` to export its mesh instead"
+    )
+
+
 def build_assembly_graph(
     product_path: str | Path,
     *,
@@ -923,18 +932,33 @@ def build_assembly_graph(
     identity-block document name and the root PartNumber/document name of the
     specification tree), which also resolves only a unique candidate.
 
-    Raises :class:`AssemblyGraphError` when the built document violates the
-    committed schema, and ``OSError`` for an unreadable root path.
+    Raises :class:`InputValidationError` when ``product_path`` is unreadable,
+    truncated, not a CATIA V5 container, or a ``.CATPart`` file
+    (``unsupported-part-file``), ``ValueError`` for an invalid ``resolution``
+    or negative ``max_depth``, and :class:`AssemblyGraphError` when the built
+    document violates the committed schema.
     """
     if resolution not in ("exact", "normalised", "identity"):
         raise ValueError(
             "resolution must be 'exact', 'normalised' or 'identity', "
             f"got {resolution!r}"
         )
+    if isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 0:
+        raise ValueError(f"max_depth must be a non-negative integer, got {max_depth!r}")
     root = Path(product_path)
-    from catpart._cli_contract import validate_catia_file
+    from catpart._cli_contract import (
+        ERROR_UNSUPPORTED_PART,
+        InputValidationError,
+        is_catpart_file,
+        validate_catia_file,
+    )
 
     validate_catia_file(root)
+    if is_catpart_file(root):
+        raise InputValidationError(
+            ERROR_UNSUPPORTED_PART,
+            _catpart_assembly_error_detail(root),
+        )
     index = _FileIndex(
         root.parent,
         max_stage=0 if resolution == "exact" else 4,

@@ -87,3 +87,40 @@ def test_unresolved_facet_candidates_make_it_partial() -> None:
     assert q["status"] == "partial"
     assert q["declined"] == {export.WARN_UNRESOLVED_FAMILY: 2}
     assert q["declined_total"] == 2
+
+
+def test_partial_salvage_colliding_triangles_make_it_partial() -> None:
+    q_ext = export.quality_block(
+        _summary(
+            warnings=[
+                {
+                    "class": export.WARN_EXTENDED_TRIANGLES_DECLINED,
+                    "detail": "2 colliding triangles of partially-admitted "
+                    "extended-header records (0x47/0x4f) declined",
+                }
+            ]
+        )
+    )
+    assert q_ext["status"] == "partial"
+    assert q_ext["declined"] == {export.WARN_EXTENDED_TRIANGLES_DECLINED: 2}
+    assert q_ext["declined_total"] == 2
+
+    q_curve = export.quality_block(
+        _summary(
+            warnings=[
+                {
+                    "class": export.WARN_CURVE_ENTRY_EXPORTED,
+                    "detail": "1 facet loops referencing skip slots",
+                },
+                {
+                    "class": export.WARN_CURVE_ENTRY_TRIANGLES_DECLINED,
+                    "detail": "1 colliding triangles of partially-admitted "
+                    "curve-entry loops declined",
+                },
+            ]
+        )
+    )
+    assert q_curve["status"] == "partial+inferred"
+    assert q_curve["declined"] == {export.WARN_CURVE_ENTRY_TRIANGLES_DECLINED: 1}
+    assert q_curve["declined_total"] == 1
+    assert q_curve["dup_pin_loops"] == 1
