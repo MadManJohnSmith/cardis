@@ -474,6 +474,9 @@ _ACCEL_AMBIG_MM = 1e-5
 #: Untrimmed-face coverage self-test tolerance (mm).
 _ACCEL_COVER_TOL_MM = 1e-5
 
+#: A local surface search has reached the foot at a step this short (mm).
+_FOOT_STEP_MM = 1e-9
+
 #: Only faces with at least this many trim edges get the fast path.
 _MIN_ACCEL_EDGES = 12
 
@@ -1121,15 +1124,14 @@ class _FaceProbe:
         return nearest[3], nearest[4]
 
     def _local_foot(
-        self,
-        point: tuple[float, float, float],
-        start: tuple[float, float],
-        enough: float,
+        self, point: tuple[float, float, float], start: tuple[float, float]
     ) -> tuple[float, float, float]:
-        """``(u, v, distance)`` of a surface point near ``point``.
+        """``(u, v, distance)`` of the foot of ``point`` near ``start``.
 
-        Gauss-Newton steps from ``start``, inside the parameter box of the face.
-        Stops at ``enough``, or when a step no longer halves the distance.
+        Gauss-Newton steps inside the parameter box of the face.  The distance
+        is ``inf`` unless the steps end at a perpendicular foot: a nearer point
+        that is not one is no solution for the kernel's own distance query, so
+        taking it would make this check looser than that query.
         """
         from OCP.BRepAdaptor import BRepAdaptor_Surface
         from OCP.gp import gp_Pnt, gp_Vec
@@ -1142,18 +1144,9 @@ class _FaceProbe:
         u0, u1, v0, v1 = self.uv_bounds
         x, y, z = point
         u, v = start
-        best = (u, v, math.inf)
         for _ in range(12):
             adaptor.D1(u, v, foot, du, dv)
             rx, ry, rz = x - foot.X(), y - foot.Y(), z - foot.Z()
-            distance = math.sqrt(rx * rx + ry * ry + rz * rz)
-            if distance < best[2]:
-                improved = distance <= 0.5 * best[2]
-                best = (u, v, distance)
-            else:
-                improved = False
-            if distance <= enough or not improved:
-                break
             ax, ay, az = du.X(), du.Y(), du.Z()
             bx, by, bz = dv.X(), dv.Y(), dv.Z()
             aa = ax * ax + ay * ay + az * az
@@ -1164,14 +1157,19 @@ class _FaceProbe:
                 break
             ar = ax * rx + ay * ry + az * rz
             br = bx * rx + by * ry + bz * rz
-            u = min(max(u + (bb * ar - ab * br) / det, u0), u1)
-            v = min(max(v + (aa * br - ab * ar) / det, v0), v1)
-        return best
+            su = (bb * ar - ab * br) / det
+            sv = (aa * br - ab * ar) / det
+            # Squared length of the step: the part of the residual in the
+            # tangent plane, zero at a perpendicular foot.
+            if su * ar + sv * br <= _FOOT_STEP_MM * _FOOT_STEP_MM:
+                return u, v, math.sqrt(rx * rx + ry * ry + rz * rz)
+            u = min(max(u + su, u0), u1)
+            v = min(max(v + sv, v0), v1)
+        return u, v, math.inf
 
     def upper_bound(
         self,
         point: tuple[float, float, float],
-        enough: float = 0.0,
         search: str = "last",
     ) -> float:
         """Distance to one point of this face, or ``inf`` when none is known.
@@ -1180,8 +1178,7 @@ class _FaceProbe:
         distance bounds the face distance from above.  A B-spline has three ways
         to look for it, from fast to slow: ``search`` is ``last`` (local steps
         from the last foot), ``seed`` (the same from the nearest point of a grid)
-        or ``all`` (the kernel's search over the surface).  The local ones stop at
-        the first distance that is at most ``enough``.
+        or ``all`` (the kernel's search over the surface).
         """
         from OCP.BRep import BRep_Tool
         from OCP.BRepClass import BRepClass_FaceClassifier
@@ -1205,7 +1202,7 @@ class _FaceProbe:
             start = self.last_uv
         if self.kind == 6 and search != "all":
             start = start or self._nearest_seed(point)
-            u, v, distance = self._local_foot(point, start, enough)
+            u, v, distance = self._local_foot(point, start)
         else:
             target = gp_Pnt(*point)
             uv = self.surface_analysis.ValueOfUV(target, self.tolerance)
@@ -1607,7 +1604,9 @@ def _max_vertex_face_distance(
 
     Returns the same value as looping
     ``BRepExtrema_DistShapeShape(vertex, faces_compound)`` over every
-    supplied vertex.  Any acceleration setup or per-face failure falls
+    supplied vertex.  One exception: the kernel query can stop at a
+    farther foot on a B-spline face, and a vertex skipped here has a nearer
+    one, checked to be perpendicular and inside the trim.  Any acceleration setup or per-face failure falls
     back to the compound query, so the result is always authoritative.
     """
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
@@ -1684,12 +1683,12 @@ def _max_vertex_face_distance(
         splines = [p for p in close if p.kind == 6]
         try:
             return (
-                any(p.upper_bound(coord, limit) <= limit for p in plain)
+                any(p.upper_bound(coord) <= limit for p in plain)
                 or any(p.edge_upper_bound(coord, limit) <= limit for p in plain)
-                or any(p.upper_bound(coord, limit) <= limit for p in splines)
-                or any(p.upper_bound(coord, limit, "seed") <= limit for p in splines)
+                or any(p.upper_bound(coord) <= limit for p in splines)
+                or any(p.upper_bound(coord, "seed") <= limit for p in splines)
                 or any(p.edge_upper_bound(coord, limit) <= limit for p in splines)
-                or any(p.upper_bound(coord, limit, "all") <= limit for p in splines)
+                or any(p.upper_bound(coord, "all") <= limit for p in splines)
             )
         except Exception:  # noqa: BLE001 - the shortcut is optional
             return False
