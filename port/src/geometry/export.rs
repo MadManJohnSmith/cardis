@@ -80,6 +80,7 @@
 //! the full policy.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::bytes::outer_dword8;
 use serde::Serialize;
 
 use std::collections::BTreeMap;
@@ -1516,12 +1517,7 @@ fn export_store_data_collect(
     data: &[u8],
     spans: &mut Vec<(usize, usize)>,
 ) -> Result<ExportOutcome, ExportError> {
-    let size = data.len();
-    let d8_outer = if size >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let d8_outer = outer_dword8(data);
     let blocks = store::valid_blocks(data);
     let stdcont: Vec<usize> = blocks
         .iter()

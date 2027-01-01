@@ -1009,3 +1009,33 @@ test("An unrelated part opens when the assembly has an undecodable placement but
   assert.equal(win.viewer.mode, "part");
   assert.equal(win.viewer.fileName, "Other.CATPart");
 });
+
+test("An unrelated part still opens when the browser has emptied the file list", async () => {
+  harness.productDocsByName.clear();
+  harness.productDocsByName.set("UNDEC_PROD", {
+    schema_version: 1,
+    product_name: "Undec.CATProduct",
+    detected_version: "V5R21",
+    instances: [TWO_PARTS[0], { ...TWO_PARTS[1], placement_status: "undecodable", transform: null }],
+  });
+  const { win, byId, selectFiles } = await bootViewer();
+  await selectFiles([
+    makeFakeFile("Undec.CATProduct", "UNDEC_PROD"),
+    makeFakeFile("Housing.CATPart", "HOUSING_DATA"),
+    makeFakeFile("Seal_Ring.CATPart", "SEAL_DATA"),
+  ]);
+
+  const files = [makeFakeFile("Other.CATPart", "OTHER_DATA")];
+  const input = byId.get("file-input");
+  input.files = files;
+  input.dispatchEvent({ type: "change", target: input });
+  // `input.value = ""` empties the live list in a browser.
+  files.length = 0;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+    if (win.viewer.status !== "decoding") break;
+  }
+
+  assert.equal(win.viewer.mode, "part");
+  assert.equal(win.viewer.fileName, "Other.CATPart");
+});
