@@ -205,11 +205,34 @@ pub fn block_name(data: &[u8], blk: usize) -> (String, bool) {
     (ascii_replace(name), true)
 }
 
+#[cfg(test)]
+thread_local! {
+    static VALID_BLOCKS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_valid_blocks_calls() {
+    VALID_BLOCKS_CALLS.with(|calls| calls.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn valid_blocks_calls() -> usize {
+    VALID_BLOCKS_CALLS.with(std::cell::Cell::get)
+}
+
 /// (start, name) of every storage block whose name field parses — the
 /// twin's :func:`catpart.geometry.store.valid_blocks`. The ``o - 2``
 /// BLOCK_TAG lookback reproduces the twin's negative-slice semantics
 /// for ``o < 2`` (the slice is empty there, so no shift).
+///
+/// The returned offsets are strictly increasing: ``STORAGE_WORD`` is
+/// 18 bytes with no self-overlap, so consecutive ``find_all`` hits
+/// differ by at least 18 bytes and a 2-byte ``BLOCK_TAG`` lookback
+/// cannot reorder or collide adjacent blocks.
 pub fn valid_blocks(data: &[u8]) -> Vec<(usize, String)> {
+    #[cfg(test)]
+    VALID_BLOCKS_CALLS.with(|calls| calls.set(calls.get() + 1));
+
     let mut out = Vec::new();
     for o in find_all(data, STORAGE_WORD, 0, data.len()) {
         let blk = if o >= 2 && data[o - 2..o] == BLOCK_TAG[..] {
@@ -229,16 +252,20 @@ pub fn valid_blocks(data: &[u8]) -> Vec<(usize, String)> {
 /// the twin's :func:`catpart.geometry.store.probe_region`. ``nxt`` is
 /// the first later block in ``blocks`` order (the twin's
 /// ``next(...)``), not a minimum over names.
+///
+/// ``blocks`` is sorted by ascending offset (as returned by
+/// [`valid_blocks`]), so the first block strictly past ``blk`` is
+/// found in ``O(log B)`` time without heap allocation.
 pub fn probe_region(blk: usize, blocks: &[(usize, String)], d8_outer: usize, size: usize) -> usize {
-    let nxt = blocks.iter().find(|(b, _)| *b > blk).map(|(b, _)| *b);
-    let mut ends = vec![size];
-    if let Some(nxt) = nxt {
-        ends.push(nxt);
+    let mut end = size;
+    let idx = blocks.partition_point(|(b, _)| *b <= blk);
+    if let Some(&(nxt, _)) = blocks.get(idx) {
+        end = end.min(nxt);
     }
     if d8_outer > blk {
-        ends.push(d8_outer);
+        end = end.min(d8_outer);
     }
-    *ends.iter().min().unwrap()
+    end
 }
 
 /// Structural trailer laws of a nested catalog tail (G1 N6) — the
@@ -748,6 +775,66 @@ mod tests {
         let (blk, name) = &blocks[0];
         assert_eq!(name, "CATStdCont");
         assert_eq!(data[*blk..*blk + 2], BLOCK_TAG[..]);
+    }
+
+    #[test]
+    fn probe_region_matches_linear_scan_on_edge_cases() {
+        fn linear_probe_region(
+            blk: usize,
+            blocks: &[(usize, String)],
+            d8_outer: usize,
+            size: usize,
+        ) -> usize {
+            let nxt = blocks.iter().find(|(b, _)| *b > blk).map(|(b, _)| *b);
+            let mut ends = vec![size];
+            if let Some(nxt) = nxt {
+                ends.push(nxt);
+            }
+            if d8_outer > blk {
+                ends.push(d8_outer);
+            }
+            *ends.iter().min().unwrap()
+        }
+
+        let cases: Vec<Vec<(usize, String)>> = vec![
+            vec![],
+            vec![(100, "CATStdCont".to_string())],
+            vec![
+                (100, "CATStdCont".to_string()),
+                (300, "CATPrtCont".to_string()),
+                (700, "CATSeeBodyCont".to_string()),
+            ],
+        ];
+        let size = 1000;
+        let probes = [0, 50, 100, 200, 300, 500, 700, 900, 1000];
+        let d8_values = [0, 50, 100, 250, 300, 600, 1000, 1500];
+
+        for blocks in &cases {
+            for &blk in &probes {
+                for &d8_outer in &d8_values {
+                    assert_eq!(
+                        probe_region(blk, blocks, d8_outer, size),
+                        linear_probe_region(blk, blocks, d8_outer, size),
+                        "mismatch for blocks={blocks:?} blk={blk} d8_outer={d8_outer} size={size}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn valid_blocks_offsets_are_strictly_increasing() {
+        let mut data = region(&[0x11; 40], &catalog_tail(0xE7, 0xE7, 52));
+        data.extend_from_slice(&region(&[0x22; 40], &catalog_tail(0xE7, 0xE7, 52)));
+        // Also append a block without BLOCK_TAG prefix immediately after.
+        let mut bare = Vec::new();
+        bare.extend_from_slice(STORAGE_WORD);
+        bare.extend_from_slice(b"CATUnicodeString\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+        data.extend_from_slice(&bare);
+
+        let blocks = valid_blocks(&data);
+        assert_eq!(blocks.len(), 3);
+        assert!(blocks.windows(2).all(|w| w[0].0 < w[1].0));
     }
 
     #[test]
