@@ -821,3 +821,23 @@ test("i18n.js translates stage drop overlay copy", () => {
     "Suelta los archivos .CATPart faltantes o un .zip para agregarlos a este ensamble.",
   );
 });
+
+test("i18n.js translates Hidden Line Removed labels and tooltips to Spanish", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const hlrBtn = createElement(
+    "button",
+    { title: "Hidden line removed (technical line view)" },
+    ["Hidden line"],
+  );
+  const hlrLabel = createElement("span", {}, ["Hidden line removed"]);
+  root.appendChild(hlrBtn);
+  root.appendChild(hlrLabel);
+  runI18n();
+
+  assert.equal(hlrBtn.firstChild.nodeValue, "Línea oculta");
+  assert.equal(
+    hlrBtn.getAttribute("title"),
+    "Líneas ocultas eliminadas (vista técnica de líneas)",
+  );
+  assert.equal(hlrLabel.firstChild.nodeValue, "Líneas ocultas eliminadas");
+});

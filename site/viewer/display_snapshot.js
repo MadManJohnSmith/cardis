@@ -32,6 +32,13 @@ export const SNAPSHOT_PRESETS = Object.freeze({
   custom: null,
 });
 
+export const RENDER_MODES = Object.freeze({
+  shaded: "shaded",
+  hlr: "hlr",
+});
+
+export const HLR_DARK_BG_EDGE_FALLBACK = "#e2e6ee";
+
 export const DEFAULT_DISPLAY_SETTINGS = Object.freeze({
   backgroundPreset: "theme",
   customBackground: "#111214",
@@ -41,6 +48,7 @@ export const DEFAULT_DISPLAY_SETTINGS = Object.freeze({
   showGrid: false,
   xrayEnabled: false,
   xrayOpacity: 30,
+  renderMode: "shaded",
 });
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -147,6 +155,44 @@ export function computeXrayEdgeOpacity(xrayEnabled, opacity01) {
 }
 
 /**
+ * Returns true when a 6-digit hex color has low relative luminance (dark background).
+ *
+ * @param {unknown} hex
+ * @returns {boolean}
+ */
+export function isDarkHexColor(hex) {
+  const clean = sanitizeHexColor(hex, "");
+  if (!clean) return false;
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance < 100;
+}
+
+/**
+ * Resolves the effective crease-edge color. When Hidden Line Removed mode is
+ * active on a dark background with the unmodified default dark edge color,
+ * returns a light contrast fallback so technical lines stay legible.
+ *
+ * @param {unknown} edgeColor
+ * @param {unknown} backgroundHex
+ * @param {string} [renderMode="shaded"]
+ * @returns {string}
+ */
+export function resolveEffectiveEdgeColor(edgeColor, backgroundHex, renderMode = "shaded") {
+  const sanitizedEdge = sanitizeHexColor(edgeColor, DEFAULT_DISPLAY_SETTINGS.edgeColor);
+  if (
+    renderMode === RENDER_MODES.hlr &&
+    sanitizedEdge === DEFAULT_DISPLAY_SETTINGS.edgeColor &&
+    isDarkHexColor(backgroundHex)
+  ) {
+    return HLR_DARK_BG_EDGE_FALLBACK;
+  }
+  return sanitizedEdge;
+}
+
+/**
  * Validates and fills missing fields in a persisted display settings object.
  *
  * @param {unknown} raw
@@ -159,6 +205,7 @@ export function computeXrayEdgeOpacity(xrayEnabled, opacity01) {
  *   showGrid: boolean,
  *   xrayEnabled: boolean,
  *   xrayOpacity: number,
+ *   renderMode: string,
  * }}
  */
 export function normalizeDisplaySettings(raw) {
@@ -169,6 +216,9 @@ export function normalizeDisplaySettings(raw) {
   const lightingPreset = Object.prototype.hasOwnProperty.call(LIGHTING_PRESETS, src.lightingPreset)
     ? src.lightingPreset
     : DEFAULT_DISPLAY_SETTINGS.lightingPreset;
+  const renderMode = Object.prototype.hasOwnProperty.call(RENDER_MODES, src.renderMode)
+    ? src.renderMode
+    : DEFAULT_DISPLAY_SETTINGS.renderMode;
   return {
     backgroundPreset,
     customBackground: sanitizeHexColor(src.customBackground, DEFAULT_DISPLAY_SETTINGS.customBackground),
@@ -178,6 +228,7 @@ export function normalizeDisplaySettings(raw) {
     showGrid: typeof src.showGrid === "boolean" ? src.showGrid : DEFAULT_DISPLAY_SETTINGS.showGrid,
     xrayEnabled: Boolean(src.xrayEnabled),
     xrayOpacity: clampXrayOpacity(src.xrayOpacity, DEFAULT_DISPLAY_SETTINGS.xrayOpacity),
+    renderMode,
   };
 }
 
@@ -192,7 +243,7 @@ export function normalizeDisplaySettings(raw) {
 export function isDefaultDisplaySettings(settings) {
   const norm = normalizeDisplaySettings(settings);
   return (
-    ["backgroundPreset", "customBackground", "lightingPreset", "edgeColor", "creaseAngleDeg", "xrayEnabled"]
+    ["backgroundPreset", "customBackground", "lightingPreset", "edgeColor", "creaseAngleDeg", "xrayEnabled", "renderMode"]
       .every((key) => norm[key] === DEFAULT_DISPLAY_SETTINGS[key])
   );
 }

@@ -944,6 +944,21 @@ export class AssemblyScene {
         ? Math.max(0.1, Math.min(0.9, options.xrayOpacity))
         : 0.3;
 
+    /** @type {Map<THREE.Object3D, THREE.Material>} Original shaded material references saved while HLR is active */
+    this._hlrSavedMaterials = new Map();
+
+    /** @type {boolean} Global Hidden Line Removed (HLR) mode state */
+    this.hiddenLineRemoved = false;
+
+    /** @type {THREE.MeshBasicMaterial} Shared opaque background-matched occluder for HLR mode */
+    this.hlrMaterial = new THREE.MeshBasicMaterial({
+      color: 0x111214,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+
     /** @type {THREE.MeshStandardMaterial} Shared translucent material for ghosted instances */
     this.ghostMaterial = new THREE.MeshStandardMaterial({
       color: 0x8fb8d8,
@@ -1144,7 +1159,11 @@ export class AssemblyScene {
       mesh.name = `${instanceName}__mesh`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      if (isPlacedSpatial && this.xrayEnabled && !this.ghostedTargetId) {
+      mesh.renderOrder = 0;
+      if (this.hiddenLineRemoved) {
+        this._hlrSavedMaterials.set(mesh, mat);
+        mesh.material = this.hlrMaterial;
+      } else if (isPlacedSpatial && this.xrayEnabled && !this.ghostedTargetId) {
         this._savedMaterials.set(mesh, mat);
         mesh.material = this._getXrayMaterial(mat);
       }
@@ -1152,14 +1171,15 @@ export class AssemblyScene {
 
       // The crease-edge overlay: a LineSegments child sharing the
       // pool's once-built EdgesGeometry (one per unique part, never
-      // per instance); visibility rides this.edgesEnabled.
+      // per instance); visibility rides this.edgesEnabled || this.hiddenLineRemoved.
       if (geomEntry.edges) {
         const edgesLine = new THREE.LineSegments(
           geomEntry.edges,
           this.edgesMaterial
         );
         edgesLine.name = `${instanceName}__edges`;
-        edgesLine.visible = this.edgesEnabled;
+        edgesLine.renderOrder = 1;
+        edgesLine.visible = this.edgesEnabled || this.hiddenLineRemoved;
         instanceGroup.add(edgesLine);
       }
 
@@ -1717,7 +1737,7 @@ export class AssemblyScene {
     this._recomputeBoundsAndCentroid();
 
     // 6. Schedule lazy crease-edge generation for newly added pool entries only
-    if (this.edgesEnabled) {
+    if (this.edgesEnabled || this.hiddenLineRemoved) {
       this._schedulePendingEdges();
     }
 
@@ -2330,9 +2350,13 @@ export class AssemblyScene {
   _restoreGhostedMaterials() {
     for (const [obj, origMat] of this._savedMaterials.entries()) {
       if (obj) {
-        obj.material = origMat;
-        if (obj.isMesh && origMat && "wireframe" in origMat) {
-          origMat.wireframe = this.wireframe;
+        if (this.hiddenLineRemoved && obj.isMesh) {
+          obj.material = this.hlrMaterial;
+        } else {
+          obj.material = origMat;
+          if (obj.isMesh && origMat && origMat !== this.hlrMaterial && "wireframe" in origMat) {
+            origMat.wireframe = this.wireframe;
+          }
         }
       }
     }
@@ -2501,6 +2525,27 @@ export class AssemblyScene {
   }
 
   /**
+   * Returns the underlying shaded material for a mesh even while ghosted or in HLR mode.
+   *
+   * @param {THREE.Object3D} mesh
+   * @returns {THREE.Material|null}
+   */
+  getOriginalMaterial(mesh) {
+    if (!mesh) return null;
+    if (this._hlrSavedMaterials.has(mesh)) {
+      return this._hlrSavedMaterials.get(mesh) || null;
+    }
+    if (this._savedMaterials.has(mesh)) {
+      const saved = this._savedMaterials.get(mesh);
+      return saved && saved !== this.hlrMaterial && saved !== this.ghostMaterial ? saved : null;
+    }
+    if (mesh.material && mesh.material !== this.ghostMaterial && mesh.material !== this.hlrMaterial) {
+      return mesh.material;
+    }
+    return null;
+  }
+
+  /**
    * Sets wireframe mode on all instance materials.
    *
    * @param {boolean} wireframe
@@ -2519,7 +2564,12 @@ export class AssemblyScene {
       }
     }
     for (const origMat of this._savedMaterials.values()) {
-      if (origMat && "wireframe" in origMat) {
+      if (origMat && origMat !== this.hlrMaterial && "wireframe" in origMat) {
+        origMat.wireframe = this.wireframe;
+      }
+    }
+    for (const origMat of this._hlrSavedMaterials.values()) {
+      if (origMat && origMat !== this.hlrMaterial && "wireframe" in origMat) {
         origMat.wireframe = this.wireframe;
       }
     }
@@ -2530,10 +2580,91 @@ export class AssemblyScene {
     }
     for (const inst of this.instances.values()) {
       inst.traverse((child) => {
-        if (child.isMesh && child.material) {
+        if (child.isMesh && child.material && child.material !== this.hlrMaterial) {
           child.material.wireframe = this.wireframe;
         }
       });
+    }
+  }
+
+  /**
+   * Toggles Hidden Line Removed (HLR) technical line-art mode across all instances.
+   * Swaps solid mesh materials to a background-matched depth occluder while preserving
+   * original shaded materials and ghosting state, and forces crease edges on.
+   *
+   * @param {boolean} enabled
+   */
+  setHiddenLineRemoved(enabled) {
+    const next = !!enabled;
+    this.hiddenLineRemoved = next;
+    if (next) {
+      for (const inst of this.instances.values()) {
+        inst.traverse((child) => {
+          if (child.isMesh) {
+            if (child.material === this.ghostMaterial) {
+              const orig = this._savedMaterials.get(child);
+              if (orig && orig !== this.hlrMaterial && !this._hlrSavedMaterials.has(child)) {
+                this._hlrSavedMaterials.set(child, orig);
+              }
+              this._savedMaterials.set(child, this.hlrMaterial);
+            } else if (child.material && child.material !== this.hlrMaterial) {
+              if (!this._hlrSavedMaterials.has(child)) {
+                this._hlrSavedMaterials.set(child, child.material);
+              }
+              child.material = this.hlrMaterial;
+            }
+          } else if (child.name && child.name.endsWith("__edges")) {
+            child.visible = true;
+          }
+        });
+      }
+      this._schedulePendingEdges();
+    } else {
+      for (const [obj, origMat] of this._hlrSavedMaterials.entries()) {
+        if (!obj) continue;
+        if (obj.material === this.ghostMaterial) {
+          this._savedMaterials.set(obj, origMat);
+        } else {
+          obj.material = origMat;
+        }
+        if (origMat && "wireframe" in origMat) {
+          origMat.wireframe = this.wireframe;
+        }
+      }
+      this._hlrSavedMaterials.clear();
+      for (const inst of this.instances.values()) {
+        inst.traverse((child) => {
+          if (child.name && child.name.endsWith("__edges")) {
+            child.visible = this.edgesEnabled;
+          }
+        });
+      }
+      if (!this.edgesEnabled) {
+        this._cancelEdgeBuild();
+      }
+    }
+  }
+
+  /**
+   * Syncs the HLR occluder fill color to the active viewport background.
+   *
+   * @param {string|number|THREE.Color} color
+   */
+  setHlrBackgroundColor(color) {
+    if (this.hlrMaterial && this.hlrMaterial.color) {
+      this.hlrMaterial.color.set(color);
+    }
+  }
+
+  /**
+   * Configures the HLR occluder for transparent PNG snapshot renders:
+   * when true, disables color writes so meshes write only depth to occlude back edges.
+   *
+   * @param {boolean} transparent
+   */
+  setHlrTransparentPass(transparent) {
+    if (this.hlrMaterial) {
+      this.hlrMaterial.colorWrite = !transparent;
     }
   }
 
@@ -2558,7 +2689,7 @@ export class AssemblyScene {
    * @private
    */
   _schedulePendingEdges() {
-    if (!this.edgesEnabled) return;
+    if (!this.edgesEnabled && !this.hiddenLineRemoved) return;
     for (const [canonicalName, entry] of this.geometryPool.entries) {
       if (!entry.edges && entry.geometry && entry.geometry.index && !this._edgeQueuedSet.has(canonicalName)) {
         this._edgeQueue.push(canonicalName);
@@ -2581,7 +2712,7 @@ export class AssemblyScene {
    * @private
    */
   _processEdgeSlice(generation) {
-    if (generation !== this._edgeGeneration || !this.edgesEnabled) return;
+    if (generation !== this._edgeGeneration || (!this.edgesEnabled && !this.hiddenLineRemoved)) return;
     if (this._edgeQueueHead >= this._edgeQueue.length) {
       this._edgeQueue.length = 0;
       this._edgeQueueHead = 0;
@@ -2590,7 +2721,7 @@ export class AssemblyScene {
 
     const sliceStart = nowMs();
     while (this._edgeQueueHead < this._edgeQueue.length) {
-      if (generation !== this._edgeGeneration || !this.edgesEnabled) return;
+      if (generation !== this._edgeGeneration || (!this.edgesEnabled && !this.hiddenLineRemoved)) return;
       const canonicalName = this._edgeQueue[this._edgeQueueHead];
       this._edgeQueueHead += 1;
       this._edgeQueuedSet.delete(canonicalName);
@@ -2616,7 +2747,8 @@ export class AssemblyScene {
             this._savedMaterials.set(edgesLine, this.edgesMaterial);
           }
           edgesLine.name = edgesName;
-          edgesLine.visible = this.edgesEnabled;
+          edgesLine.renderOrder = 1;
+          edgesLine.visible = this.edgesEnabled || this.hiddenLineRemoved;
           inst.add(edgesLine);
         }
       }
@@ -2638,7 +2770,7 @@ export class AssemblyScene {
     if (
       this._edgeQueueHead < this._edgeQueue.length &&
       generation === this._edgeGeneration &&
-      this.edgesEnabled &&
+      (this.edgesEnabled || this.hiddenLineRemoved) &&
       this._edgeTimerId === null
     ) {
       this._edgeTimerId = setTimeout(() => {
@@ -2684,7 +2816,7 @@ export class AssemblyScene {
         entry.edges = null;
       }
     }
-    if (this.edgesEnabled) {
+    if (this.edgesEnabled || this.hiddenLineRemoved) {
       this._schedulePendingEdges();
     }
   }
@@ -2697,14 +2829,15 @@ export class AssemblyScene {
    */
   setEdges(enabled) {
     this.edgesEnabled = !!enabled;
+    const showEdges = this.edgesEnabled || this.hiddenLineRemoved;
     for (const inst of this.instances.values()) {
       inst.traverse((child) => {
         if (child.name && child.name.endsWith("__edges")) {
-          child.visible = this.edgesEnabled;
+          child.visible = showEdges;
         }
       });
     }
-    if (this.edgesEnabled) {
+    if (showEdges) {
       this._schedulePendingEdges();
     } else {
       this._cancelEdgeBuild();
@@ -2740,6 +2873,7 @@ export class AssemblyScene {
     this._restoreGhostedMaterials();
     this.ghostedTargetId = null;
     this._disposeXrayMaterials();
+    this._hlrSavedMaterials.clear();
     for (const inst of this.instances.values()) {
       this.root.remove(inst);
     }
@@ -2774,6 +2908,9 @@ export class AssemblyScene {
     }
     if (this.selectionMaterial && typeof this.selectionMaterial.dispose === "function") {
       this.selectionMaterial.dispose();
+    }
+    if (this.hlrMaterial && typeof this.hlrMaterial.dispose === "function") {
+      this.hlrMaterial.dispose();
     }
     this.geometryPool.dispose();
     if (this.scene) {

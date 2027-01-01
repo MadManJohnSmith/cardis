@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import * as THREE from "../site/viewer/three.module.min.js";
 import { AssemblyScene } from "../site/viewer/assembly_scene.js";
 import {
+  HLR_DARK_BG_EDGE_FALLBACK,
+  RENDER_MODES,
+  isDarkHexColor,
+  resolveEffectiveEdgeColor,
   DEFAULT_DISPLAY_SETTINGS,
   DISPLAY_STORAGE_KEY,
   MAX_SNAPSHOT_DIM,
@@ -93,7 +97,12 @@ test("localStorage display settings load, save, normalize, and survive storage e
     showGrid: true,
     xrayEnabled: false,
     xrayOpacity: 30,
+    renderMode: "shaded",
   });
+
+  // Persist and reload renderMode: "hlr"
+  assert.equal(saveDisplaySettings(mockStorage, { ...DEFAULT_DISPLAY_SETTINGS, renderMode: "hlr" }), true);
+  assert.equal(loadDisplaySettings(mockStorage).renderMode, "hlr");
 
   // Corrupted JSON and throwing storage must fall back cleanly
   store.set(DISPLAY_STORAGE_KEY, "{not json");
@@ -332,7 +341,150 @@ test("isDefaultDisplaySettings flags any popover setting that differs from the d
     { edgeColor: "#ff5a36" },
     { creaseAngleDeg: 45 },
     { xrayEnabled: true },
+    { renderMode: "hlr" },
   ]) {
     assert.equal(isDefaultDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, ...change }), false, JSON.stringify(change));
   }
+});
+
+test("resolveEffectiveEdgeColor applies light fallback only for default dark edge on dark bg in HLR", () => {
+  assert.equal(isDarkHexColor("#111214"), true);
+  assert.equal(isDarkHexColor("#f2efe8"), false);
+  assert.equal(isDarkHexColor("#ffffff"), false);
+
+  // HLR + dark background + unmodified default dark edge -> light fallback
+  assert.equal(
+    resolveEffectiveEdgeColor(DEFAULT_DISPLAY_SETTINGS.edgeColor, "#111214", "hlr"),
+    HLR_DARK_BG_EDGE_FALLBACK,
+  );
+  // HLR + light/white background + default dark edge -> keeps dark edge
+  assert.equal(
+    resolveEffectiveEdgeColor(DEFAULT_DISPLAY_SETTINGS.edgeColor, "#f2efe8", "hlr"),
+    DEFAULT_DISPLAY_SETTINGS.edgeColor,
+  );
+  assert.equal(
+    resolveEffectiveEdgeColor(DEFAULT_DISPLAY_SETTINGS.edgeColor, "#ffffff", "hlr"),
+    DEFAULT_DISPLAY_SETTINGS.edgeColor,
+  );
+  // HLR + dark background + user custom edge color -> preserves custom color
+  assert.equal(resolveEffectiveEdgeColor("#ff5a36", "#111214", "hlr"), "#ff5a36");
+  // Shaded mode -> always keeps configured edge color
+  assert.equal(
+    resolveEffectiveEdgeColor(DEFAULT_DISPLAY_SETTINGS.edgeColor, "#111214", "shaded"),
+    DEFAULT_DISPLAY_SETTINGS.edgeColor,
+  );
+});
+
+test("AssemblyScene HLR swaps materials, syncs background, toggles transparent depth pass, and coexists with ghosting", async () => {
+  const threeScene = new THREE.Scene();
+  const assembly = new AssemblyScene(threeScene, { edgeThresholdAngle: 28 });
+
+  const boxA = new THREE.BoxGeometry(10, 10, 10);
+  const boxB = new THREE.BoxGeometry(6, 6, 6);
+  const catalog = {
+    resolvePart: (partNumber) => {
+      if (partNumber === "PartA") return { getGeometry: async () => ({ geometry: boxA }) };
+      if (partNumber === "PartB") return { getGeometry: async () => ({ geometry: boxB }) };
+      return null;
+    },
+  };
+  const doc = {
+    instances: [
+      {
+        instance_name: "A.1",
+        part_number: "PartA",
+        placement_status: "placed",
+        transform: [0, 0, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "B.1",
+        part_number: "PartB",
+        placement_status: "placed",
+        transform: [20, 0, 0, 1, 0, 0, 0],
+      },
+    ],
+  };
+
+  // Start with edges disabled to confirm HLR forces lazy edge build & visibility
+  assembly.setEdges(false);
+  await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+
+  const instA = assembly.getInstance("A.1");
+  const instB = assembly.getInstance("B.1");
+  const meshA = instA.children.find((c) => c.isMesh);
+  const meshB = instB.children.find((c) => c.isMesh);
+  const origMatA = meshA.material;
+  const origMatB = meshB.material;
+
+  // Enable HLR
+  assembly.setHlrBackgroundColor("#f2efe8");
+  assembly.setHiddenLineRemoved(true);
+  assert.equal(assembly.hiddenLineRemoved, true);
+  assert.equal(meshA.material, assembly.hlrMaterial);
+  assert.equal(meshB.material, assembly.hlrMaterial);
+  assert.equal(assembly.hlrMaterial.polygonOffset, true);
+  assert.equal(`#${assembly.hlrMaterial.color.getHexString()}`, "#f2efe8");
+  assert.equal(assembly.getOriginalMaterial(meshA), origMatA);
+
+  // Lazy edges should build and be visible even though edgesEnabled === false
+  await new Promise((r) => setTimeout(r, 30));
+  const edgesA = instA.children.find((c) => c.name === "A.1__edges");
+  assert.ok(edgesA, "HLR should trigger lazy crease-edge build");
+  assert.equal(edgesA.visible, true);
+  assert.ok(meshA.renderOrder < edgesA.renderOrder, "occluder mesh should draw before crease edges");
+
+  // Transparent PNG depth prepass toggles colorWrite without losing depth occlusion
+  assert.equal(assembly.hlrMaterial.colorWrite, true);
+  assembly.setHlrTransparentPass(true);
+  assert.equal(assembly.hlrMaterial.colorWrite, false);
+  assembly.setHlrTransparentPass(false);
+  assert.equal(assembly.hlrMaterial.colorWrite, true);
+
+  // Newly added instance while HLR is active immediately uses hlrMaterial
+  const entryA = assembly.geometryPool.get("PartA");
+  const instC = assembly.addInstance(
+    {
+      instance_name: "A.2",
+      part_number: "PartA",
+      placement_status: "placed",
+      transform: [40, 0, 0, 1, 0, 0, 0],
+    },
+    entryA,
+  );
+  const meshC = instC.children.find((c) => c.isMesh);
+  assert.equal(meshC.material, assembly.hlrMaterial);
+  assert.ok(assembly._hlrSavedMaterials.has(meshC));
+
+  // Coexistence order 1: HLR on -> ghostOthers(A.1) -> clearGhosting() -> HLR off
+  assembly.ghostOthers("A.1", true);
+  assert.equal(meshA.material, assembly.hlrMaterial);
+  assert.equal(meshB.material, assembly.ghostMaterial);
+  assembly.clearGhosting();
+  assert.equal(meshA.material, assembly.hlrMaterial);
+  assert.equal(meshB.material, assembly.hlrMaterial);
+  assembly.setHiddenLineRemoved(false);
+  assert.equal(meshA.material, origMatA);
+  assert.equal(meshB.material, origMatB);
+  assert.equal(edgesA.visible, false, "edges return to user edgesEnabled=false after disabling HLR");
+
+  // Coexistence order 2: ghostOthers(A.1) -> HLR on -> HLR off -> clearGhosting()
+  assembly.ghostOthers("A.1", true);
+  assert.equal(meshB.material, assembly.ghostMaterial);
+  assembly.setHiddenLineRemoved(true);
+  assert.equal(meshA.material, assembly.hlrMaterial);
+  assert.equal(meshB.material, assembly.ghostMaterial);
+  assembly.setHiddenLineRemoved(false);
+  assert.equal(meshA.material, origMatA);
+  assert.equal(meshB.material, assembly.ghostMaterial);
+  assembly.clearGhosting();
+  assert.equal(meshA.material, origMatA);
+  assert.equal(meshB.material, origMatB);
+
+  // clear() clears _hlrSavedMaterials
+  assembly.setHiddenLineRemoved(true);
+  assert.ok(assembly._hlrSavedMaterials.size > 0);
+  assembly.clear();
+  assert.equal(assembly._hlrSavedMaterials.size, 0);
+
+  assembly.dispose();
 });

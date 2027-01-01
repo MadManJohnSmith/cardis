@@ -420,6 +420,9 @@
     [/^Move view up$/, "Subir vista"],
     [/^Move view down$/, "Bajar vista"],
     [/^Focus callout #(\d+)$/, "Enfocar anotación #$1"],
+    [/^Hidden line removed \(technical line view\)$/, "Líneas ocultas eliminadas (vista técnica de líneas)"],
+    [/^Hidden line removed$/, "Líneas ocultas eliminadas"],
+    [/^Hidden line$/, "Línea oculta"],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {
