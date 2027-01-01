@@ -2867,9 +2867,6 @@ fn candidate_surface(records: &Records<'_>, candidate_id: u32) -> Option<(u32, u
     Some((refs[0], surface_class))
 }
 
-/// Decode one edge-use from any p-curve its curve record lists — the
-/// twin's ``_decode_edge`` (attempt order and two-reference guard
-/// verbatim).
 /// The range of a 0x96 form that only one end of the edge keys — the twin's
 /// ``_vertex_trimmed_range``.
 fn vertex_trimmed_range(
@@ -2982,6 +2979,9 @@ fn first_points(
     points_and_uv
 }
 
+/// Decode one edge-use from any p-curve its curve record lists — the
+/// twin's ``_decode_edge`` (attempt order and two-reference guard
+/// verbatim).
 fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Edge> {
     let edge_use = records.get(edge_id)?;
     if edge_use.0 != EDGE_USE {
@@ -4959,7 +4959,10 @@ fn triangulate_curved_polygon(
             uvs.push([u, v]);
         }
     }
-    if keys.len() < 3 || keys.iter().collect::<HashSet<_>>().len() != keys.len() {
+    // The same bound as the other polygon route: ear clipping is not linear.
+    if !(3..=MAX_FACE_VERTICES).contains(&keys.len())
+        || keys.iter().collect::<HashSet<_>>().len() != keys.len()
+    {
         return None;
     }
     // The walk must close in (u, v) too: no turn around an axis.
@@ -7032,5 +7035,58 @@ mod tests {
         // Fail closed when edges do not lie on the sphere.
         let bad = build(2.5, false);
         assert!(decode_records(&index(&bad)).is_none());
+    }
+
+    #[test]
+    fn a_curved_polygon_over_the_vertex_limit_is_refused() {
+        let mut payload = vec![0x80_u8];
+        let frame: [f64; 12] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let tail = [
+            PI / 4.0,
+            5.0,
+            0.0,
+            6.0,
+            -10.0,
+            10.0,
+            10.0,
+            1.0,
+            0.0,
+            0.0,
+            6.0,
+        ];
+        for value in frame.into_iter().chain(tail) {
+            payload.extend(value.to_le_bytes());
+        }
+        let basis = cone_basis(&payload).expect("a cone");
+        // A rectangle in (u, v) with ``inner`` points on each side.
+        let face = |inner: usize| {
+            let corners = [[0.0, 0.0], [5.0, 0.0], [5.0, 2.0], [0.0, 2.0]];
+            let at = |uv: [f64; 2]| cone_point(&basis, uv[0], uv[1]).expect("on the cone");
+            let mut coordinates = Coordinates::default();
+            let edges = (0..4)
+                .map(|side| {
+                    let (a, b) = (corners[side], corners[(side + 1) % 4]);
+                    coordinates.insert(side as u32, at(a));
+                    let mid_points = (1..=inner)
+                        .map(|step| {
+                            let t = step as f64 / (inner + 1) as f64;
+                            at([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+                        })
+                        .collect();
+                    Edge {
+                        v0: side as u32,
+                        v1: ((side + 1) % 4) as u32,
+                        p0: at(a),
+                        p1: at(b),
+                        mid_points,
+                        edge_id: side as u32,
+                        uv_points: Vec::new(),
+                    }
+                })
+                .collect();
+            triangulate_curved_polygon(1, (CONE, &payload), &Loop { edges }, &coordinates)
+        };
+        assert!(face(10).is_some());
+        assert!(face(MAX_FACE_VERTICES / 4).is_none());
     }
 }

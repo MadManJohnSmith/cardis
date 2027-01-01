@@ -4374,7 +4374,8 @@ def _triangulate_curved_polygon(
             points3[key] = point
             keys.append(key)
             uvs.append((u, v))
-    if len(keys) < 3 or len(set(keys)) != len(keys):
+    # The same bound as the other polygon route: ear clipping is not linear.
+    if not 3 <= len(keys) <= MAX_FACE_VERTICES or len(set(keys)) != len(keys):
         return None
     # The walk must close in (u, v) too: no turn around an axis.
     closing = (

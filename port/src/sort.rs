@@ -85,4 +85,27 @@ mod tests {
             assert_eq!(whole, expected);
         }
     }
+
+    #[test]
+    fn nan_and_equal_keys_order_as_in_the_standard_sort() {
+        let values = [
+            2.0,
+            f64::NAN,
+            -0.0,
+            0.0,
+            -f64::NAN,
+            2.0,
+            f64::INFINITY,
+            -1.0,
+        ];
+        let items: Vec<(f64, usize)> = values.into_iter().cycle().take(100).zip(0..).collect();
+        let mut expected = items.clone();
+        expected.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut sorted = items;
+        sorted.shared_sort_by(|a, b| a.0.total_cmp(&b.0));
+        let bits = |list: &[(f64, usize)]| -> Vec<(u64, usize)> {
+            list.iter().map(|&(v, i)| (v.to_bits(), i)).collect()
+        };
+        assert_eq!(bits(&sorted), bits(&expected));
+    }
 }

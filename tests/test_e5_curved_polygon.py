@@ -67,3 +67,39 @@ def test_a_rim_of_a_cone_is_a_ratio_of_cosines() -> None:
         basis = e5_planar._cone_basis(surface[1])
         assert math.dist(point, e5_planar._cone_point(basis, u, v)) < 1e-12
     assert e5_planar._cosine_9b_points(payload, 5, surface, 0.0, 11.0) is None
+
+
+def test_a_curved_polygon_over_the_vertex_limit_is_refused() -> None:
+    surface = (e5_planar.CONE, _cone())
+    basis = e5_planar._cone_basis(surface[1])
+    corners = [(0.0, 0.0), (5.0, 0.0), (5.0, 2.0), (0.0, 2.0)]
+
+    def face(inner: int):
+        """A rectangle in (u, v) with ``inner`` points on each side."""
+        coordinates = {}
+        edges = []
+        for side, a in enumerate(corners):
+            b = corners[(side + 1) % 4]
+            coordinates[side] = e5_planar._cone_point(basis, *a)
+            mids = tuple(
+                e5_planar._cone_point(
+                    basis,
+                    *(a[i] + step / (inner + 1) * (b[i] - a[i]) for i in (0, 1)),
+                )
+                for step in range(1, inner + 1)
+            )
+            edges.append(
+                e5_planar._Edge(
+                    side,
+                    (side + 1) % 4,
+                    coordinates[side],
+                    e5_planar._cone_point(basis, *b),
+                    mids,
+                    side,
+                )
+            )
+        loop = e5_planar._Face(1, tuple(edges))
+        return e5_planar._triangulate_curved_polygon(1, surface, loop, coordinates)
+
+    assert face(10) is not None
+    assert face(e5_planar.MAX_FACE_VERTICES // 4) is None

@@ -33,8 +33,9 @@
 //! crate docs in ``lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
-/// The ``unknown`` bucket (twin: :data:`catpart.version.UNKNOWN`).
 use crate::sort::SharedSort;
+
+/// The ``unknown`` bucket (twin: :data:`catpart.version.UNKNOWN`).
 pub const UNKNOWN: &str = "unknown";
 /// Primary window (twin: :data:`catpart.version.PRIMARY_WINDOW`) —
 /// 1402/1818 corpus files.
