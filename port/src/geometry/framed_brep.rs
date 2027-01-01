@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::bytes::{f64_le, u32_le};
+use crate::bytes::{f64_le, i16_le, i32_le, u32_le};
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
 use crate::geometry::grid;
 
@@ -105,14 +105,6 @@ fn is_wrapper_surface(cls_low: u8) -> bool {
 
 fn is_pcurve_class(cls_low: u8) -> bool {
     matches!(cls_low, 0x96 | 0x97 | 0x98 | 0x9B | 0xA0 | 0xAA)
-}
-
-fn i32_le(buf: &[u8], off: usize) -> i32 {
-    i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
-}
-
-fn i16_le(buf: &[u8], off: usize) -> i16 {
-    i16::from_le_bytes([buf[off], buf[off + 1]])
 }
 
 fn read_uint_le(bytes: &[u8]) -> u32 {
@@ -236,9 +228,9 @@ fn frame_at(data: &[u8], at: usize, limit: usize) -> Option<Frame> {
     Some((token, data[at + 2], start, end))
 }
 
-fn runs(data: &[u8]) -> Vec<Vec<Frame>> {
+fn runs_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> Vec<Vec<Frame>> {
     let mut out = Vec::new();
-    for (low, high) in grid::regions(data) {
+    for (low, high) in grid::regions_with_blocks(data, blocks) {
         let mut at = low;
         while at < high {
             let mut run = Vec::new();
@@ -1548,14 +1540,20 @@ fn close_parameter(records: &mut OrderedRecords, place: u32, ids: &[u32]) {
     }
 }
 
+#[cfg(test)]
 fn read_framed_records(data: &[u8]) -> OrderedRecords {
+    let blocks = super::store::valid_blocks(data);
+    read_framed_records_with_blocks(data, &blocks)
+}
+
+fn read_framed_records_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> OrderedRecords {
     let mut records = OrderedRecords::new();
     let mut short: HashMap<u32, (Vec<u32>, Vec<u8>)> = HashMap::new();
     let mut short_order: Vec<u32> = Vec::new();
     let mut lines: Vec<u32> = Vec::new();
     let mut base: i64 = 1;
 
-    for run in runs(data) {
+    for run in runs_with_blocks(data, blocks) {
         let tokens: Vec<u32> = run.iter().map(|f| f.0).collect();
         let unique_tokens: HashSet<u32> = tokens.iter().copied().collect();
         let by_id = unique_tokens.len() == tokens.len();
@@ -1739,8 +1737,19 @@ fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
 }
 
 /// Return a mesh for one fully resolved length-framed ``CATPrtCont`` solid.
+#[cfg(test)]
 pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
-    let records = read_framed_records(data);
+    let blocks = super::store::valid_blocks(data);
+    decode_with_blocks(data, &blocks)
+}
+
+/// Return a mesh for one fully resolved length-framed ``CATPrtCont`` solid
+/// using a precomputed [`super::store::valid_blocks`] slice.
+pub(crate) fn decode_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Option<PlanarBodyMesh> {
+    let records = read_framed_records_with_blocks(data, blocks);
     if records.order.is_empty() {
         return None;
     }
