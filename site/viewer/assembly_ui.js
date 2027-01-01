@@ -1984,6 +1984,7 @@ export class AssemblyUI {
 
     /** @type {string} Active display unit for assembly mass properties */
     this.massUnit = DEFAULT_UNIT;
+    this.onUnitChange = typeof options.onUnitChange === "function" ? options.onUnitChange : null;
 
     /** @type {string} Active material preset id for assembly mass properties */
     this.massMaterialId = DEFAULT_MATERIAL_ID;
@@ -2311,6 +2312,7 @@ export class AssemblyUI {
             this.renderMassRollup();
             const selected = this.getSelectedInstance();
             if (selected) this.renderInspector(selected);
+            if (this.onUnitChange) this.onUnitChange(nextUnit);
           },
           onMaterialChange: (nextMatId, nextDensity) => {
             this.massMaterialId = nextMatId;
@@ -2335,6 +2337,23 @@ export class AssemblyUI {
 
     this.massRollupContainer.hidden = false;
     return rollup;
+  }
+
+  /**
+   * Synchronizes the assembly mass properties display unit from an external
+   * unit selector without firing onUnitChange recursively.
+   *
+   * @param {string} nextUnit
+   */
+  setMassUnit(nextUnit) {
+    const normalized = nextUnit || DEFAULT_UNIT;
+    if (this.massUnit === normalized) return;
+    this.massUnit = normalized;
+    if (this.currentDocument) {
+      this.renderMassRollup();
+      const selected = this.getSelectedInstance();
+      if (selected) this.renderInspector(selected);
+    }
   }
 
   /**

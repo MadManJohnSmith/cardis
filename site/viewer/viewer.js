@@ -580,9 +580,10 @@ let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 let cogMarkerGroup = null; // 3D Center of Gravity crosshair pin in Part mode
 let showCogMarker = false;
-let massUnit = DEFAULT_UNIT;
+let displayUnit = DEFAULT_UNIT;
 let massMaterialId = DEFAULT_MATERIAL_ID;
 let massDensityGcm3 = DEFAULT_DENSITY_GCM3;
+let massDensityValid = true;
 let currentMassSummary = null; // latest decoded Part summary for live unit/material updates
 
 function nextLoadEpoch() {
@@ -762,6 +763,9 @@ const assemblyUI = new AssemblyUI({
   onGhostChange: () => {
     requestRender();
   },
+  onUnitChange: (nextUnit) => {
+    setDisplayUnit(nextUnit);
+  },
 
   onSwitchProduct: async (cand) => {
     if (!activeCatalog || !cand) return;
@@ -910,6 +914,15 @@ function syncCogMarker(centroid) {
   requestRender();
 }
 
+function setMassDensityInvalid(invalid) {
+  massDensityValid = !invalid;
+  if (els.massDensity) {
+    els.massDensity.setAttribute("aria-invalid", invalid ? "true" : "false");
+    const wrap = els.massDensity.closest(".mass-density-wrap");
+    if (wrap) wrap.classList.toggle("is-invalid", invalid);
+  }
+}
+
 function clearMassProperties() {
   currentMassSummary = null;
   disposeCogMarker();
@@ -921,6 +934,7 @@ function clearMassProperties() {
   if (els.massWeight) els.massWeight.textContent = "—";
   if (els.massNotice) {
     els.massNotice.hidden = true;
+    els.massNotice.classList.remove("is-error");
     els.massNotice.textContent = "";
   }
   if (els.cogToggle) {
@@ -939,22 +953,33 @@ function renderMassProperties(summary) {
   const mp = summary.mass_properties;
   const bbox = summary.bounding_box || null;
   const valid = Boolean(mp.volume_valid && typeof mp.volume === "number");
+  const densityValid =
+    massDensityValid &&
+    typeof massDensityGcm3 === "number" &&
+    Number.isFinite(massDensityGcm3) &&
+    massDensityGcm3 > 0;
 
   if (els.massPanel) els.massPanel.hidden = false;
-  if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, massUnit);
-  if (els.massArea) els.massArea.textContent = formatArea(mp.surface_area, massUnit);
+  if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, displayUnit);
+  if (els.massArea) els.massArea.textContent = formatArea(mp.surface_area, displayUnit);
 
-  const massGrams = valid ? computeMassGrams(mp.volume, massDensityGcm3) : null;
-  if (els.massVolume) els.massVolume.textContent = valid ? formatVolume(mp.volume, massUnit) : "—";
-  if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, massUnit) : "—";
-  if (els.massWeight) els.massWeight.textContent = valid ? formatMass(massGrams) : "—";
+  const massGrams = valid && densityValid ? computeMassGrams(mp.volume, massDensityGcm3) : null;
+  if (els.massVolume) els.massVolume.textContent = valid ? formatVolume(mp.volume, displayUnit) : "—";
+  if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, displayUnit) : "—";
+  if (els.massWeight) els.massWeight.textContent = valid && densityValid ? formatMass(massGrams) : "—";
 
   if (els.massNotice) {
     if (!valid) {
       els.massNotice.textContent = formatInvalidVolumeNotice(mp.volume_invalid_reason);
+      els.massNotice.classList.remove("is-error");
+      els.massNotice.hidden = false;
+    } else if (!densityValid) {
+      els.massNotice.textContent = t("mass.invalidDensity");
+      els.massNotice.classList.add("is-error");
       els.massNotice.hidden = false;
     } else {
       els.massNotice.hidden = true;
+      els.massNotice.classList.remove("is-error");
       els.massNotice.textContent = "";
     }
   }
@@ -970,9 +995,9 @@ function renderMassProperties(summary) {
   syncCogMarker(valid ? mp.centroid : null);
 
   viewerState.massProperties = {
-    unit: massUnit,
+    unit: displayUnit,
     materialId: massMaterialId,
-    densityGcm3: massDensityGcm3,
+    densityGcm3: densityValid ? massDensityGcm3 : null,
     cogMarkerVisible: showCogMarker && valid,
     massGrams,
     raw: mp,
@@ -1786,11 +1811,12 @@ function renderBodiesPanel() {
 
       infoEl.appendChild(topEl);
 
+      let metricsEl = null;
       if ((comp.boundingBox || comp.dimensions) && Number.isFinite(comp.surfaceArea)) {
-        const metricsEl = document.createElement("div");
+        metricsEl = document.createElement("div");
         metricsEl.className = "body-metrics";
         const bbox = comp.boundingBox || { min: [0, 0, 0], max: comp.dimensions };
-        metricsEl.textContent = `${formatExtents(bbox)} · ${formatArea(comp.surfaceArea)}`;
+        metricsEl.textContent = `${formatExtents(bbox, displayUnit)} · ${formatArea(comp.surfaceArea, displayUnit)}`;
         infoEl.appendChild(metricsEl);
       }
 
@@ -1826,7 +1852,7 @@ function renderBodiesPanel() {
 
       row.appendChild(actionsEl);
       frag.appendChild(row);
-      rows.push({ row, toggle, isoBtn, fitBtn });
+      rows.push({ row, toggle, isoBtn, fitBtn, metricsEl });
     }
 
     const showAllBtn = document.createElement("button");
@@ -1850,6 +1876,10 @@ function renderBodiesPanel() {
     entry.row.setAttribute("aria-selected", isSel ? "true" : "false");
     entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
     entry.isoBtn.setAttribute("aria-pressed", isIso ? "true" : "false");
+    if (entry.metricsEl && (comp.boundingBox || comp.dimensions) && Number.isFinite(comp.surfaceArea)) {
+      const bbox = comp.boundingBox || { min: [0, 0, 0], max: comp.dimensions };
+      entry.metricsEl.textContent = `${formatExtents(bbox, displayUnit)} · ${formatArea(comp.surfaceArea, displayUnit)}`;
+    }
   }
   bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
@@ -1862,7 +1892,7 @@ function updateAssemblySizeReadout() {
     return;
   }
   const b = bboxFromBox3(box);
-  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, displayUnit) : "";
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -1954,13 +1984,11 @@ function bboxFromBox3(box) {
   };
 }
 
-var measureUnit = "mm";
-
 function updateSizeReadout() {
   if (!els.sizeReadout) return;
   const b = (lastExport && lastExport.bbox) ||
     (viewerState.mode === "assembly" ? bboxFromBox3(assemblyScene.catiaBoundingBox) : null);
-  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, displayUnit) : "";
 }
 
 function collectCurrentExport(scope = "entire") {
@@ -3896,25 +3924,52 @@ els.shadingBtn.addEventListener("click", () => {
   publishState();
 });
 
+function setDisplayUnit(nextUnit) {
+  const normalized = normalizeUnit(nextUnit);
+  displayUnit = normalized;
+  if (els.massUnitToggle) {
+    for (const b of els.massUnitToggle.querySelectorAll("button[data-unit]")) {
+      const active = b.getAttribute("data-unit") === displayUnit;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  }
+  if (measureUnitsGroup) {
+    measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.unit === displayUnit));
+    });
+  }
+  if (currentMassSummary) {
+    renderMassProperties(currentMassSummary);
+  }
+  if (assemblyUI && typeof assemblyUI.setMassUnit === "function") {
+    assemblyUI.setMassUnit(displayUnit);
+  }
+  updateSizeReadout();
+  if (typeof renderBodiesPanel === "function") {
+    renderBodiesPanel();
+  }
+  if (typeof renderMeasureList === "function") {
+    renderMeasureList();
+  }
+  if (measuring && activeMeasureId !== null && !pendingPick) {
+    const active = measureEntries.find((e) => e.id === activeMeasureId);
+    if (active) setMeasureStatus(formatMeasurementRow(active, displayUnit), false);
+  }
+  if (typeof setSectionUnit === "function") {
+    setSectionUnit(displayUnit);
+  } else {
+    publishState();
+  }
+}
+
 if (els.massUnitToggle) {
   els.massUnitToggle.addEventListener("click", (ev) => {
     const btn = ev.target && ev.target.closest ? ev.target.closest("button[data-unit]") : null;
     if (!btn) return;
     const nextUnit = btn.getAttribute("data-unit");
-    if (!nextUnit || nextUnit === massUnit) return;
-    massUnit = nextUnit;
-    for (const b of els.massUnitToggle.querySelectorAll("button[data-unit]")) {
-      const active = b.getAttribute("data-unit") === massUnit;
-      b.classList.toggle("active", active);
-      b.setAttribute("aria-pressed", active ? "true" : "false");
-    }
-    if (currentMassSummary) {
-      renderMassProperties(currentMassSummary);
-      publishState();
-    }
-    if (typeof setSectionUnit === "function") {
-      setSectionUnit(massUnit);
-    }
+    if (!nextUnit || nextUnit === displayUnit) return;
+    setDisplayUnit(nextUnit);
   });
 }
 
@@ -3923,6 +3978,7 @@ if (els.massMaterial) {
     massMaterialId = els.massMaterial.value;
     const preset = getMaterialPreset(massMaterialId);
     if (preset && typeof preset.densityGcm3 === "number") {
+      setMassDensityInvalid(false);
       massDensityGcm3 = preset.densityGcm3;
       if (els.massDensity) els.massDensity.value = preset.densityGcm3.toFixed(2);
     }
@@ -3935,15 +3991,20 @@ if (els.massMaterial) {
 
 if (els.massDensity) {
   els.massDensity.addEventListener("input", () => {
-    const parsed = Number.parseFloat(els.massDensity.value);
-    if (Number.isFinite(parsed) && parsed > 0) {
+    const raw = String(els.massDensity.value || "").trim();
+    const parsed = Number.parseFloat(raw);
+    if (raw !== "" && Number.isFinite(parsed) && parsed > 0) {
+      setMassDensityInvalid(false);
       massDensityGcm3 = parsed;
       massMaterialId = "custom";
       if (els.massMaterial) els.massMaterial.value = "custom";
-      if (currentMassSummary) {
-        renderMassProperties(currentMassSummary);
-        publishState();
-      }
+    } else {
+      setMassDensityInvalid(true);
+      massDensityGcm3 = null;
+    }
+    if (currentMassSummary) {
+      renderMassProperties(currentMassSummary);
+      publishState();
     }
   });
 }
@@ -3987,9 +4048,9 @@ if (els.massCopyJson) {
       fileName: viewerState.fileName,
       bbox: currentMassSummary.bounding_box || null,
       massProperties: currentMassSummary.mass_properties || null,
-      unit: massUnit,
+      unit: displayUnit,
       materialId: massMaterialId,
-      densityGcm3: massDensityGcm3,
+      densityGcm3: massDensityValid ? massDensityGcm3 : null,
     });
     const text = JSON.stringify(snapshot, null, 2);
     try {
@@ -5733,7 +5794,7 @@ function removeMeasurement(id) {
 
 function renderMeasureList() {
   if (measureUnitNote) {
-    measureUnitNote.textContent = unitAssumptionNote(measureUnit);
+    measureUnitNote.textContent = unitAssumptionNote(displayUnit);
   }
   if (!measureList || !measureListBox) return;
   const focused = document.activeElement?.closest?.("li.measure-row")?.dataset.measureId;
@@ -5749,7 +5810,7 @@ function renderMeasureList() {
     selectBtn.type = "button";
     selectBtn.className = "measure-select";
     selectBtn.setAttribute("aria-pressed", String(isActive));
-    selectBtn.textContent = formatMeasurementRow(entry, measureUnit);
+    selectBtn.textContent = formatMeasurementRow(entry, displayUnit);
     selectBtn.addEventListener("click", () => setActiveMeasurement(entry.id));
 
     const removeBtn = document.createElement("button");
@@ -5788,21 +5849,7 @@ function clearMeasure() {
 }
 
 function setMeasureUnit(nextUnit) {
-  measureUnit = normalizeUnit(nextUnit);
-  if (measureUnitsGroup) {
-    measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.dataset.unit === measureUnit));
-    });
-  }
-  updateSizeReadout();
-  renderMeasureList();
-  if (measuring && activeMeasureId !== null && !pendingPick) {
-    const active = measureEntries.find((e) => e.id === activeMeasureId);
-    if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit), false);
-  }
-  if (typeof setSectionUnit === "function") {
-    setSectionUnit(measureUnit);
-  }
+  setDisplayUnit(nextUnit);
 }
 
 function appendMeasurement(entry) {
@@ -5816,7 +5863,7 @@ function appendMeasurement(entry) {
   requestRender();
   measureEntries.push(entry);
   renderMeasureList();
-  setMeasureStatus(formatMeasurementRow(entry, measureUnit), false);
+  setMeasureStatus(formatMeasurementRow(entry, displayUnit), false);
 }
 
 function measureAtNdc(ndcX, ndcY) {
