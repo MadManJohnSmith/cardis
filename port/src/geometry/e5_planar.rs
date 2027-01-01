@@ -876,7 +876,7 @@ fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
     e5_tokens::compact(payload, offset, TagMode::E5Planar)
 }
 
-fn references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
+pub(crate) fn references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
     e5_tokens::references(payload, TagMode::E5Planar)
 }
 
