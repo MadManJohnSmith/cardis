@@ -1523,6 +1523,7 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .error-panel a { margin-top: 0; }
 .error-panel .error-report a { color: var(--bad); font-weight: 600; }
 .error-privacy-note { color: var(--ink-faint); font-weight: 400; }
+.error-docs-links { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
 .error-panel .error-docs-link { color: var(--ink-dim); font-weight: 500; }
 .error-panel .error-docs-link:hover { color: var(--ink); }
 .size-readout { font-variant-numeric: tabular-nums; }
@@ -1687,6 +1688,8 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .keys-help dt { font: 600 13px var(--mono); min-width: 64px; color: var(--ink); }
 .keys-help dd { color: var(--ink-dim); font-size: 14px; }
 .keys-help p { margin-top: 8px; font-size: 13px; }
+.keys-help .keys-guide-link { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--card-edge); font-weight: 600; }
+.keys-help .keys-guide-link a { color: var(--accent); }
 .stage:fullscreen { background: var(--bg); padding: 16px; overflow: auto; }
 .stage:fullscreen .scene { height: calc(100vh - 220px); }
 @media (max-width: 720px) {

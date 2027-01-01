@@ -208,14 +208,7 @@ pub fn header_len(data: &[u8], o: usize) -> Option<usize> {
 /// One facet count: a u8, or ``ff`` escaping to a u32le (the P1g form)
 /// — the twin's ``facets.read_count``. Returns ``(value, next_pos)``.
 pub fn read_count(data: &[u8], pos: usize) -> (u32, usize) {
-    if data[pos] == 0xFF {
-        (
-            u32::from_le_bytes([data[pos + 1], data[pos + 2], data[pos + 3], data[pos + 4]]),
-            pos + 5,
-        )
-    } else {
-        (u32::from(data[pos]), pos + 1)
-    }
+    crate::bytes::read_p1g_panicking(data, pos)
 }
 
 /// ``k`` P1g counts from ``base``: ``(counts, byte_length)`` or
