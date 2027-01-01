@@ -184,8 +184,13 @@
   /* Where the site shows each published document (see PROJECT_DOCS and
      FORMAT_DOCS_DIRNAME in scripts/publish_fitness.py). */
   var SITE_DOCS = {
+    "docs/viewer-manual.md": "docs.html#viewer-manual",
+    "docs/supported-formats.md": "docs.html#supported-formats",
+    "docs/cli-reference.md": "docs.html#cli-reference",
+    "docs/troubleshooting.md": "docs.html#troubleshooting",
     "docs/results.md": "results.html",
     "docs/architecture.md": "docs.html#architecture",
+    "docs/cli-and-python.md": "docs.html#cli-and-python",
     "docs/ROADMAP.md": "docs.html#roadmap",
     "docs/exact-step-progress.md": "docs.html#exact-step-progress",
     "docs/releases/v1.0.md": "docs.html#release-1.0",
