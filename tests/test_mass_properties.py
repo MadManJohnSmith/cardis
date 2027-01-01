@@ -223,19 +223,6 @@ def test_three_level_nested_shells_exact_volume_and_centroid() -> None:
     assert all(math.isclose(c, 5.0, abs_tol=1e-9) for c in props["centroid"])
 
 
-def test_many_disjoint_tetrahedra_exact_properties() -> None:
-    count = 1_000
-    v, t = _combine([_regular_tetrahedron(1.0, (m * 10.0, 0.0, 0.0)) for m in range(count)])
-    props = compute_mass_properties_from_flags(v, t, manifold=True, closed=True, oriented=True)
-    assert props["volume_valid"] is True
-    assert props["volume_invalid_reason"] is None
-    assert math.isclose(props["volume"], count * (8.0 / 3.0), abs_tol=1e-7)
-    cx, cy, cz = props["centroid"]
-    assert math.isclose(cx, (count - 1) * 5.0, abs_tol=1e-7)
-    assert math.isclose(cy, 0.0, abs_tol=1e-9)
-    assert math.isclose(cz, 0.0, abs_tol=1e-9)
-
-
 def test_concentric_shells_exceeding_pair_budget_fail_closed() -> None:
     # 100 concentric tetrahedra produce 4,950 > MAX_OVERLAPPING_SHELL_PAIRS (4,096)
     v, t = _combine(
@@ -553,18 +540,6 @@ def test_nested_island_depth_two_exact_properties() -> None:
     expected_c = (8000.0 * 10.0 - 4096.0 * 10.0 + 512.0 * 9.0) / expected_vol
     assert math.isclose(props["volume"], expected_vol, abs_tol=1e-9)
     assert all(math.isclose(c, expected_c, abs_tol=1e-9) for c in props["centroid"])
-
-
-def _regular_tetrahedron(scale: float, offset: tuple[float, float, float]) -> Mesh:
-    ox, oy, oz = offset
-    vertices = [
-        (ox + scale, oy + scale, oz + scale),
-        (ox + scale, oy - scale, oz - scale),
-        (ox - scale, oy + scale, oz - scale),
-        (ox - scale, oy - scale, oz + scale),
-    ]
-    triangles = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
-    return vertices, triangles
 
 
 def test_many_disjoint_tetrahedra_exact_properties() -> None:
