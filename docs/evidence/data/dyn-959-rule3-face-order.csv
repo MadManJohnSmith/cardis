@@ -1,0 +1,13 @@
+key,value
+identity parts,904
+identity parts with the same kernel facts,904
+"identity validate seconds, base",394.3
+"identity validate seconds, new",254.7
+60 s timeout parts measured,20
+"of those, timed on base and new",17
+"of those, same kernel facts",17
+"seconds, base (parts timed on both)",1224.5
+"seconds, new (parts timed on both)",422.4
+runner parts,7
+"runner exact_ok, base",5
+"runner exact_ok, new",6
