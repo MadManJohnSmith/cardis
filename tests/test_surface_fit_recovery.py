@@ -226,7 +226,7 @@ def test_pca_plane_folds_a_minority_while_mean_normal_unfolds() -> None:
     assert folded > 0
     # The repair is bounded to a minority fold.
     assert folded * 4 <= len(triangles)
-    alternates = _unfolded_projection_normals(points, triangles, pca)
+    alternates = _unfolded_projection_normals(triangles, pca)
     assert alternates
     assert any(
         _projection_fold_count(points, triangles, normal) == 0
