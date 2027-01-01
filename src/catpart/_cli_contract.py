@@ -15,11 +15,14 @@ Centralizes:
 from __future__ import annotations
 
 import argparse
+import errno
+import functools
 import importlib.metadata
 import json
 import os
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
@@ -43,6 +46,46 @@ class InputValidationError(ValueError):
         super().__init__(detail)
         self.error_class = error_class
         self.detail = detail
+
+
+def _flush_stdout() -> None:
+    try:
+        sys.stdout.flush()
+    except OSError as exc:
+        # Windows reports a closed pipe as EINVAL instead of EPIPE.
+        if os.name == "nt" and exc.errno == errno.EINVAL:
+            raise BrokenPipeError(str(exc)) from exc
+        raise
+
+
+def quiet_broken_pipe(main: Callable[..., int]) -> Callable[..., int]:
+    """Exit 1 without a traceback when the reader of stdout goes away.
+
+    ``cardis inspect part.CATPart | head`` closes the pipe early.  Stdout is
+    then pointed at the null device so the flush at interpreter shutdown
+    stays silent too.
+    """
+
+    @functools.wraps(main)
+    def wrapper(*args, **kwargs) -> int:
+        try:
+            try:
+                code = main(*args, **kwargs)
+            except SystemExit:
+                _flush_stdout()  # --help and usage errors leave through here
+                raise
+            _flush_stdout()  # a short output fails here, not in main
+            return code
+        except BrokenPipeError:
+            try:
+                devnull = os.open(os.devnull, os.O_WRONLY)
+                os.dup2(devnull, sys.stdout.fileno())
+                os.close(devnull)
+            except (OSError, ValueError):
+                pass  # a replaced stdout has no file descriptor
+            return 1
+
+    return wrapper
 
 
 def package_version() -> str:
