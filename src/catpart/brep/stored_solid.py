@@ -621,8 +621,12 @@ def _offset_nurbs(base: Surface, distance: float) -> Surface | None:
     patch = base.patch or base.frame
     if not isinstance(patch, dict):
         return None
-    u_knots_raw = patch["u_knots"]
-    v_knots_raw = patch["v_knots"]
+    # In the units of ``base.point``: the patch of a revolution has radians
+    # where the record has an arc length.
+    u_knots_raw, v_knots_raw = (
+        [float(k) * (scale or 1.0) for k in patch[key]]
+        for key, scale in zip(("u_knots", "v_knots"), base.scales)
+    )
     u_dom = (float(u_knots_raw[0]), float(u_knots_raw[-1]))
     v_dom = (float(v_knots_raw[0]), float(v_knots_raw[-1]))
     if not (u_dom[0] < u_dom[1] and v_dom[0] < v_dom[1]):
