@@ -1808,14 +1808,21 @@ class _Writer:
 
 
 def _thin(first: Edge, second: Edge) -> list[tuple[int, Point3, Point3]]:
-    """The two vertices of edges side by side, and where each edge ends there."""
+    """The vertices of edges side by side where the two end apart, with both ends.
+
+    Two straight edges can leave one corner together and end apart, a sliver
+    that comes to a point.  With one vertex at each end they are one line.
+    """
     if {first.start, first.end} != {second.start, second.end} or first.start == first.end:
         return []
     ends = second.ends if first.start == second.start else second.ends[::-1]
     pairs = list(zip((first.start, first.end), first.ends, ends))
-    if not all(SAME_POINT_MM < math.dist(a, b) <= VERTEX_TOL_MM for _vertex, a, b in pairs):
+    if not all(math.dist(a, b) <= VERTEX_TOL_MM for _vertex, a, b in pairs):
         return []
-    return pairs
+    apart = [pair for pair in pairs if math.dist(*pair[1:]) > SAME_POINT_MM]
+    if len(apart) < 2 and not (_straight(first) and _straight(second)):
+        return []
+    return apart
 
 
 def _groups(
