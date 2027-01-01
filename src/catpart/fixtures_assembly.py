@@ -1068,6 +1068,10 @@ def parse_129b_frame_records(data: bytes) -> list[dict[str, Any]]:
     return records
 
 
+# Maximum encoded byte length of one run-length float: 1-byte 0xE6 tag + 8-byte IEEE-754 double.
+_RUN_LENGTH_FLOAT_MAX_BYTES = 9
+
+
 def _parse_run_length_floats(stream: bytes, count: int) -> tuple[list[float], int] | None:
     """Decode `count` run-length IEEE-754 values (e8/e7/e9/e6 tags).
 
@@ -1168,7 +1172,10 @@ def parse_position_matrix_records(data: bytes) -> list[dict[str, Any]]:
         else:
             idx = pos + 2
             continue
-        vals = _parse_run_length_floats(data[pos + 2 :], 12)
+        vals = _parse_run_length_floats(
+            data[pos + 2 : pos + 2 + 12 * _RUN_LENGTH_FLOAT_MAX_BYTES],
+            12,
+        )
         if vals is not None:
             values, consumed = vals
             r = [values[0:3], values[3:6], values[6:9]]
@@ -1479,8 +1486,6 @@ class ProductDocCache:
     shared_bodies: set[bytes] | None = None
     refused_docs_count: int | None = None
     _shared_bodies_keys: frozenset[str] | None = None
-    _doc_resolver: Any = None
-    _doc_resolver_key: tuple[frozenset[str], int] | None = None
 
     def pool_for(
         self, key: str, data: bytes | None
@@ -1516,7 +1521,6 @@ def resolve_owned_assembly(
     *,
     cache: ProductDocCache | None = None,
     direct_only: bool = False,
-    max_stage: int = 1,
     resolve_product: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Walk the V5R26 name-table tree under `root` with own(D) attribution.
@@ -1528,12 +1532,11 @@ def resolve_owned_assembly(
     Rows are emitted in table order at each level, so the result follows the
     documents, never a guessed ordinal.
 
-    When `resolve_product` is provided (as in `build_assembly_graph`, backed
-    by the full part+product file index), child names are resolved through it
-    so a part name (e.g. `Bracket-2.CATPart`) can never falsely match an
-    unrelated product (`Bracket.CATProduct`). Otherwise, fallback matching
-    over the product-only `documents` set defaults to `max_stage=1`
-    (case-insensitive and surrounding-whitespace only).
+    `resolve_product` maps a name-table name to a key of `documents` (or None).
+    `build_assembly_graph` passes one backed by the full part+product file
+    index, so a child product that differs from its file stem in case or suffix
+    is still reduced and a part name never matches an unrelated product.
+    Without it the lookup is by exact key, as in the Rust port.
 
     When `cache` is provided, parsed structure pools, name tables, `_Position`
     records, and the W5 law C `shared_bodies` census are reused across calls.
@@ -1541,12 +1544,13 @@ def resolve_owned_assembly(
     A document that does not carry the name-table signature contributes no
     names and its subtree is not descended: the law never invents instances.
     """
-    docs: dict[str, bytes] = {}
-    for key, data in documents.items():
+    def stem_of(key: str) -> str:
         stem = os.path.basename(key)
         if stem.lower().endswith(".catproduct"):
             stem = stem[: -len(".catproduct")]
-        docs[stem] = data
+        return stem
+
+    docs: dict[str, bytes] = {stem_of(key): data for key, data in documents.items()}
 
     active_cache = cache if cache is not None else ProductDocCache()
 
@@ -1575,36 +1579,15 @@ def resolve_owned_assembly(
 
     shared_bodies = active_cache.shared_bodies
 
-    if resolve_product is not None:
-
-        def resolve_doc(name: str) -> str | None:
-            candidate = resolve_product(name)
-            if candidate is None:
-                return None
-            if candidate.lower().endswith(".catproduct"):
-                candidate = candidate[: -len(".catproduct")]
-            return candidate if candidate in docs else None
-
-    else:
-        from catpart.assembly.resolve import Resolver
-
-        resolver_key = (docs_keys, max_stage)
-        if active_cache._doc_resolver_key != resolver_key:
-            active_cache._doc_resolver = Resolver(
-                [f"{stem}.CATProduct" for stem in docs],
-                max_stage=max_stage,
-            )
-            active_cache._doc_resolver_key = resolver_key
-        doc_resolver = active_cache._doc_resolver
-
-        def resolve_doc(name: str) -> str | None:
-            resolution = doc_resolver.resolve(name)
-            if resolution.candidate is None:
-                return None
-            candidate = resolution.candidate
-            if candidate.lower().endswith(".catproduct"):
-                candidate = candidate[: -len(".catproduct")]
-            return candidate if candidate in docs else None
+    def resolve_doc(name: str) -> str | None:
+        if resolve_product is None:
+            return name if name in docs else None
+        candidate = resolve_product(name)
+        if candidate is None:
+            return None
+        # A key of `documents` may be a filename; `docs` is keyed by stem.
+        key = stem_of(candidate)
+        return key if key in docs else None
 
     def table_for(name: str) -> dict[str, Any] | None:
         return active_cache.table_for(name, docs.get(name))
@@ -1620,7 +1603,9 @@ def resolve_owned_assembly(
         child_tables: dict[str, Sequence[str]] = {}
         for child in table["names"]:
             child_key = resolve_doc(child)
-            if child_key is None or child_key == name:
+            if child_key is None or (
+                resolve_product is not None and child_key == name
+            ):
                 continue
             child_table = table_for(child_key)
             if child_table is not None:
@@ -1634,7 +1619,7 @@ def resolve_owned_assembly(
         try:
             for child in own:
                 child_key = resolve_doc(child)
-                if child_key == name:
+                if resolve_product is not None and child_key == name:
                     child_key = None
                 row = {
                     "instance_name": child,
@@ -1652,12 +1637,7 @@ def resolve_owned_assembly(
         finally:
             visiting.remove(name)
 
-    root_stem = os.path.basename(root)
-    if root_stem.lower().endswith(".catproduct"):
-        root_stem = root_stem[: -len(".catproduct")]
-    root_key = root_stem if root_stem in docs else resolve_doc(root)
-    if root_key is not None:
-        visit(root_key, 0, None)
+    visit(root, 0, None)
     if active_cache.refused_docs_count is None:
         active_cache.refused_docs_count = sum(
             1

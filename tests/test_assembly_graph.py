@@ -657,16 +657,34 @@ def test_case_and_whitespace_mismatched_child_products_own_descendants(tmp_path)
     assert ("product:Root.CATProduct", "part:Bolt.CATPart") not in edges
 
 
-def test_resolve_owned_assembly_ambiguous_child_fails_closed():
+def test_ambiguous_child_product_is_not_guessed(tmp_path):
+    # "Dup" matches both Dup_1 and Dup_2, so neither is walked and Widget stays
+    # in the own(D) of Root.
+    _write(tmp_path, "Root.CATProduct", _name_table_product("Root", ["Dup", "Widget"]))
+    _write(tmp_path, "Dup_1.CATProduct", _name_table_product("Dup_1", ["Widget"]))
+    _write(tmp_path, "Dup_2.CATProduct", _name_table_product("Dup_2", ["Widget"]))
+    _write(tmp_path, "Widget.CATPart", fa.generate_synthetic_part("Widget"))
+
+    graph = build_assembly_graph(tmp_path / "Root.CATProduct")
+    edges = {(e["parent"], e["child"]) for e in graph.edges}
+    assert ("product:Root.CATProduct", "part:Widget.CATPart") in edges
+    assert any(
+        u["kind"] == "ambiguous-file" and u["reference"] == "Dup" for u in graph.unresolved
+    )
+
+
+def test_resolve_owned_assembly_accepts_filename_keys():
     docs = {
-        "Root": _name_table_product("Root", ["Dup", "Widget"]),
-        "Dup_1": _name_table_product("Dup_1", ["Widget"]),
-        "Dup_2": _name_table_product("Dup_2", ["Widget"]),
+        "Root.CATProduct": _name_table_product("Root", ["Wheel", "Tire"]),
+        "wheel.CATProduct": _name_table_product("wheel", ["Tire"]),
     }
-    res = fa.resolve_owned_assembly("Root", docs)
-    # Ambiguous stem 'Dup' must not guess either Dup_1 or Dup_2.
-    assert [row["instance_name"] for row in res["instances"]] == ["Dup", "Widget"]
-    assert all(row["child_product"] is None for row in res["instances"])
+    res = fa.resolve_owned_assembly(
+        "Root",
+        docs,
+        direct_only=True,
+        resolve_product=lambda name: "wheel.CATProduct" if name == "Wheel" else None,
+    )
+    assert [row["instance_name"] for row in res["instances"]] == ["Wheel"]
 
 
 def test_part_with_copy_suffix_does_not_match_unrelated_product_and_drop_sibling(tmp_path):

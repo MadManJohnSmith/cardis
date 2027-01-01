@@ -235,7 +235,6 @@ class _FileIndex:
     def __init__(self, root: Path, *, max_stage: int = 4,
                  identity: bool = False) -> None:
         self.root = root
-        self.max_stage = max_stage
         self.by_stem: dict[str, list[_Candidate]] = collections.defaultdict(list)
         paths: list[str] = []
         for path in sorted(root.rglob("*")):
@@ -467,7 +466,6 @@ class _Builder:
                     docs,
                     cache=self._parse_cache,
                     direct_only=True,
-                    max_stage=self.index.max_stage,
                     resolve_product=self._resolve_child_product,
                 )["instances"]
             except Exception as exc:  # a malformed product must not stop the graph
