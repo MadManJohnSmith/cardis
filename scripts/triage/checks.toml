@@ -1102,6 +1102,20 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn983_l2_no_face.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn984_format_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_framed_brep_census.py"
 args = ["--check"]
 corpus_free = true
@@ -4359,6 +4373,20 @@ script = "scripts/triage/recount_dyn802_dyn790_via_collect_all_dict_and_tokenize
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn983_l2_no_face.py"
+args = ["--check"]
+corpus_free = false
+seconds = 60.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn984_format_claims.py"
+args = ["--check"]
+corpus_free = false
+seconds = 100.0
 status = "green"
 
 [[check]]

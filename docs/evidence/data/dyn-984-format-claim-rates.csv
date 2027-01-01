@@ -1,0 +1,37 @@
+claim,measure,passed,of
+(corpus),Dev files with the V5_CFV2 magic,1745,1745
+C4,non-tag34 ASCII runs that are length-prefixed,1036374,30010935
+C5,UTF-16 runs that match a formula,61461,111956
+GE-E1-edge,edge-carrying stores whose edge walk lands exactly,753,849
+GE-E3-unwrapped,composite stores with un-wrapped edge lists,643,889
+GE-N6a-AE,stores where A = 0 exactly when E != 0,1047,1068
+GE-N6a-AE,stores with A = 1,970,1068
+GE-P4-scale,parts with all pool groups at most 1e5,970,995
+GE-P4-scale,pool groups with all components at most 1e5,2033,2090
+GE-P5-facet,parts with strip candidates where a facet parses strictly,612,962
+GE-V7,parts with a 2-0 or 2X-0 tag,25,1377
+PL-C1b-join,non-identity blocks whose GUID joins a name record,14356,16067
+PL-C4b-u16le,framed ASCII runs that are u16le,32702,987181
+TL-emb-before,bare catalogs: every entry region ends before it,225,225
+TL-emb-before,bare catalogs: the last region ends at it,143,225
+TL-emb-padding,embedded catalogs followed by a zero byte,180,1401
+TL-space-flag,"files where every Cont_ entry has space 1, name after the record",1362,1745
+TL-space-flag,"files where every Cont_ entry has space 1, name before the record (2.7)",33,1745
+TL-space-flag,"files where every space-1 entry has a listed name, name after the record",1553,1745
+TL-space-flag,"files where every space-1 entry has a listed name, name before the record (2.7)",33,1745
+TL-walk-ok,extent decoder reads every record,1740,1745
+TL-walk-ok,primary walk completes,1043,1745
+UT-F-nonzero,trailer F is 0,1305,1483
+UT-cnt-high-byte,R19 files that are over 18.6 MB,0,649
+UT-cnt-high-byte,cntB high byte is zero,1712,1745
+UT-cnt-high-byte,files with a high byte that are over 8.9 MB,33,33
+UT-dual-dwords,dual-region headers that are not R19 or R21,146,146
+UT-e0-M-driver,catalogs that keep the M law of tail-catalog.md 2.7,1740,1745
+UT-header-28-32,header bytes 28-31 are zero,1745,1745
+UT-reg-others,the file has one registration block only,0,1480
+UT-reg-others,the trailer's B target is the first registration block,0,1480
+UT-reg-others,the trailer's B target is the last registration block,1475,1480
+UT-reg-tag-meaning,registration tag is M,785,1480
+UT-tag-0x55,tag 0x55 files of unknown version,8,8
+UT-tag-0x55,tag 0x55 files that have no trailer,8,8
+UT-tag-0x55,tail tag is 0x4e,1737,1745
