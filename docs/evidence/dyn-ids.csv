@@ -834,3 +834,4 @@ id,family,note,issue,date,collision
 966,dyn-966-srf05-map-points,docs/evidence/2027-01-01-dyn-966-srf05-map-points.md,829,2027-01-01,
 967,dyn-967-n480-recheck,docs/evidence/2027-01-01-dyn-967-n480-recheck.md,881,2027-01-01,
 969,dyn-969-rust-export-memory,docs/evidence/2027-01-01-dyn-969-rust-export-memory.md,798,2027-01-01,
+982,dyn-982-long-edge-load,docs/evidence/2027-01-01-dyn-982-long-edge-load.md,798,2027-01-01,
