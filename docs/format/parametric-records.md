@@ -11,6 +11,10 @@ that only adds names. Evidence:
 (dyn-42) and their data families
 [`docs/evidence/data/spec-tree-*.csv`](../evidence/data/).
 
+Sections 1 to 6 are about names with a value beside them. The framed writer
+generation stores values another way: section 7, a second decoder
+(`catpart.parametric.scan_typed_values`).
+
 The decoder is stdlib-only (ADR-0002) and lives in
 `src/catpart/parametric/spec_tree.py`; its JSON output is
 `src/catpart/schema/spec-tree-v1.json`.
@@ -131,3 +135,54 @@ package's stdlib validator (`catpart.schema.validate`).
 systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 -- \
   .venv/bin/python -m pytest -q tests/test_spec_tree.py -k corpus
 ```
+
+## 7. Framed object streams: typed values
+
+Evidence:
+[`docs/evidence/2027-01-01-typed-parameter-values.md`](../evidence/2027-01-01-typed-parameter-values.md).
+Decoder: `src/catpart/parametric/typed_values.py`, Python only. It does not
+change `scan_spec_tree`, so the Rust twin and the WASM packages are untouched.
+
+A stream starts with `OSMX <version>` and is a chain of chunks
+`7c <kind> <u32 length>`, where the length includes the six header bytes:
+
+| chunk | content |
+| :--- | :--- |
+| `03` or `0c` | stream header; `0c` is the newer one, whose objects end with an identifier |
+| `04` | object table: `05` chunks back to back, then `de` |
+| `05` | one object: form byte (`02` = literal), a `06` header chunk, a `07` attribute chunk, then the literal |
+| `08`, `0b` | object links and a directory, not decoded; `fe` follows `0b` |
+| `02` | string pool: count, then `<u8 n+1> <n bytes>` or `00 <u32 n> <n bytes>` |
+
+Tokens:
+
+| token | meaning |
+| :--- | :--- |
+| `80 <i32>`, `81`..`d0`, `d1`..`e4 <u8>`, `e8 <u16>`, `e9 <u24>` | integer; `81` is 0 and `d1 00` is 0 |
+| `e6 <f64>`, `e7`, `e8`, `e9` | real; the last three are 1, 0 and -1 |
+| `34`..`fd` | string: pool item `b - 0x34` |
+| `32 <u32 n>` | string: pool item `n - 1` |
+| `fe` | absent value, or the end of a record |
+
+```
+attribute = <name string> <id int> <type word int> <type string> <value | fe> [limits] <fe | string>
+literal   = <flags int> <code int> <is_set int> <type string | fe> <value>
+```
+
+The second byte of the type word, and the code of a literal, is the type:
+
+| code | type | label |
+| :--- | :--- | :--- |
+| `07` | real | established |
+| `08` | truth value (0 or 1, attributes only) | established |
+| `11` | enumeration, `Boolean` included (literals only) | established; the meaning of each number is open |
+| `12` | string | established |
+| `15` | magnitude: a real with a magnitude name such as `LENGTH` (literals only) | established; its unit is a candidate |
+| `1c` | integer | established |
+
+Bit `20` of the type word marks a list: a count, `81`, then the items. Bit
+`10000` adds the limits block. An object with the string attributes `body` and
+`param` is a relation: its expression and its signature.
+
+Open: the owner of a literal, the flags, the links between objects, and the
+older inline layout, which uses the same type codes.
