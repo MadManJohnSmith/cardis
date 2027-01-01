@@ -88,6 +88,11 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
   `"output_path"`, and `"format"` added), continues past individual file
   failures (writing one JSON error line per failure to `stderr`), and exits `1`
   if any file failed.
+- **Input that is not a CATIA V5 file** (plain text, a short file, an empty
+  file): `export` and `render` report `missing-geometry-store`, because their
+  classes describe the search for decodable geometry. The commands that check
+  the header first, such as `properties`, report `not-a-catia-container` or
+  `truncated-header` for the same file. Both behaviours are pinned by tests.
 
 ### `cardis render`
 

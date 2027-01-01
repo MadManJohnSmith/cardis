@@ -1598,6 +1598,23 @@ _STORED_CURVES: contextvars.ContextVar[tuple[Any, ...]] = contextvars.ContextVar
 )
 
 
+#: Where the corners that :func:`_tangent_balance` moved are listed, if anywhere.
+_BALANCED_CORNERS: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar(
+    "balanced_corners", default=None
+)
+
+
+@contextlib.contextmanager
+def record_balanced_corners() -> Iterator[list[int]]:
+    """List the vertices that only the balanced solve kept inside this block."""
+    corners: list[int] = []
+    token = _BALANCED_CORNERS.set(corners)
+    try:
+        yield corners
+    finally:
+        _BALANCED_CORNERS.reset(token)
+
+
 @contextlib.contextmanager
 def with_stored_curves(curves: Sequence[Any]) -> Iterator[None]:
     """Provide stored 3D curves to ``_interpolating_curve_impl`` inside this block."""
@@ -5900,6 +5917,8 @@ def build_shell_topology(
                     f"{shift_limit:.6g}/{residual_limit:.6g} mm)",
                 )
             solution = between
+            if (balanced := _BALANCED_CORNERS.get()) is not None:
+                balanced.append(corner)
         displacement = _norm(_sub(solution, seed))
         if not math.isfinite(displacement):
             raise ExactSolidError(

@@ -6,6 +6,7 @@ Every fixture is built in the test from the record law: no CATIA binaries.
 from __future__ import annotations
 
 import importlib.util
+import tracemalloc
 from pathlib import Path
 
 import catpart.stream_pieces as sp
@@ -499,3 +500,43 @@ def test_parity_fixtures_are_fresh():
     generator = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(generator)
     assert generator.DEFAULT_OUT.read_text(encoding="utf-8") == generator.render()
+
+
+# ---------------------------------------------------------------------------
+# memory
+
+
+def test_the_rebuild_holds_one_copy_of_the_file():
+    nested = build_file(
+        [("A", b"n" * 100_000, [50_000]), ("B", b"m" * 100, [])],
+        layout=[(0, 1), (1, 0), (0, 0)],
+    )
+    data = build_file(
+        [("MainDataStream", nested, [len(nested) // 2]), ("Big", b"o" * 2_000_000, [9])],
+        layout=[(0, 1), (1, 1), (1, 0), (0, 0)],
+    )
+    tracemalloc.start()
+    try:
+        result = sp.rebuild_streams(data)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert result.moved and result.reason is None
+    assert any(line.startswith("nested@") and "moved" in line for line in result.log)
+    assert type(result.data) is bytes
+    # the output, the nested region (twice at most), nothing else of that size
+    assert peak < len(data) + 3 * len(nested)
+
+
+def test_a_nested_rebuild_inside_a_whole_file_leaves_the_input_alone():
+    nested = build_file(
+        [("A", b"n" * 18, [6, 12]), ("B", b"m" * 10, [])],
+        layout=[(0, 2), (1, 0), (0, 0), (0, 1)],
+    )
+    data = bytearray(build_file([("MainDataStream", nested, [])], layout=[(0, 0)]))
+    before = bytes(data)
+    result = sp.rebuild_streams(data)
+    assert result.moved and result.reason is None
+    assert result.log[0] == "outer: whole"
+    assert data == before and result.data != before
+    assert b"n" * 18 in result.data

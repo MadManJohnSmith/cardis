@@ -62,7 +62,11 @@ from typing import Any, Iterable, Sequence
 from catpart.brep import exact_solid
 from catpart.brep.boundary_weld import SNAP_MAX_TOL_MM
 from catpart.brep.curve_index import extract_store_curves
-from catpart.brep.exact_solid import ExactSolidError, keep_tangent_edges
+from catpart.brep.exact_solid import (
+    ExactSolidError,
+    keep_tangent_edges,
+    record_balanced_corners,
+)
 from catpart.brep.exact_types import (
     ALLOWED_ENTITIES,
     ExactStepExport,
@@ -999,7 +1003,8 @@ def emit_exact_step(
     not a refusal, and the metadata says how it ended; the A/B arm ``emit_exact_step_no_stored_surfaces`` turns
     it off.  When it is refused, a last run takes the
     stored B-spline patches before any fit, and keeps the edges between tangent
-    faces on their vertices (#1238).
+    faces on their vertices (#1238).  That run is made too when the second one
+    needed a balanced tangent corner (#846), and wins only if it needs none.
     ``use_facet_repair`` (default on, #1217) runs a part that has facets on a
     stored curved surface once more, with one face for each region of them.
     The first result stays when the writer refuses the second; the A/B arm
@@ -1118,8 +1123,14 @@ def emit_exact_step(
     ) = {} if use_retry_cache else None
 
     def emit_once(**options: Any) -> tuple[ExactStepExport, list[Triangle]]:
-        with keep_tangent_edges(options.get("patches_first", False)):
-            return _emit_from_groups(**options)
+        with (
+            keep_tangent_edges(options.get("patches_first", False)),
+            record_balanced_corners() as balanced,
+        ):
+            export, triangle_list = _emit_from_groups(**options)
+        if balanced and export.refusal is None:
+            export = _with_metadata(export, {"balanced_corners": True})
+        return export, triangle_list
 
     emit = functools.partial(
         emit_once,
@@ -1194,14 +1205,26 @@ def emit_exact_step(
         else:
             # With no stored surface it is the first try again.
             again, again_triangles = export, triangle_list
-        if not budget_exhausted and decoded and not arcs and again.refusal is not None:
+        # A second try that needed a balanced corner was refused without it, and
+        # the next one may write the part with every corner solved the usual way.
+        balanced = again.refusal is None and bool(again.metadata.get("balanced_corners"))
+        if not budget_exhausted and decoded and not arcs and (again.refusal is not None or balanced):
             if _consume_retry_budget():
                 # Only now: these rules can spoil a part that the second try writes (#1291).
-                options["patches_first"] = True
-                second = {"second_refusal": again.refusal} if stored_surfaces else {}
-                again, again_triangles = emit(**options)
-                again = _with_metadata(again, {"patches_first": True, **second})
-            else:
+                third_options = {**options, "patches_first": True}
+                third, third_triangles = emit(**third_options)
+                if not balanced or (
+                    third.refusal is None and not third.metadata.get("balanced_corners")
+                ):
+                    second = (
+                        {"second_refusal": again.refusal}
+                        if stored_surfaces and not balanced
+                        else {}
+                    )
+                    options = third_options
+                    again = _with_metadata(third, {"patches_first": True, **second})
+                    again_triangles = third_triangles
+            elif not balanced:
                 budget_exhausted = True
         if not arcs and again.refusal is not None and again.metadata.get("same_cylinder_faces"):
             join_options = {**options, "join_cylinders": True}

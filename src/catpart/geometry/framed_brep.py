@@ -18,14 +18,16 @@ consumed by :mod:`catpart.geometry.e5_planar`:
   ``0x1ff -> EDGE_USE``).
 
 Any unsupported surface, missing reference, non-manifold edge or open shell
-fails closed inside :func:`e5_planar._decode_records`.
+fails closed inside :func:`e5_planar._decode_records`.  Then
+:mod:`catpart.brep.stored_mesh` cuts the faces of the same solid on the
+surfaces of the exact reader, and it fails closed too.
 """
 
 from __future__ import annotations
 
 import struct
 
-from catpart.brep import framed_solid
+from catpart.brep import framed_solid, stored_mesh
 from catpart.geometry import e5_planar
 from catpart.stream_pieces import in_one_piece
 
@@ -138,4 +140,6 @@ def decode(data) -> e5_planar.PlanarBodyMesh | None:
     if not records:
         return None
     adapted = adapt_records(records)
-    return e5_planar._decode_records(adapted)
+    # A face or a surface that ``e5_planar`` cannot cut stops the whole body
+    # there.  The reader of the exact solid knows more of them.
+    return e5_planar._decode_records(adapted) or stored_mesh.decode(records)

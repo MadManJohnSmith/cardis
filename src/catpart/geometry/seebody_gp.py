@@ -448,7 +448,7 @@ def _scan(data: bytes) -> SeeBodyScan | None:
         if cur is not None:
             pos = cur
 
-    if not all_tris or not mesh.mesh_stats(all_tris).manifold:
+    if not all_tris or not mesh.is_manifold(all_tris):
         return None
     return SeeBodyScan(
         vertices=tuple(all_pts),
