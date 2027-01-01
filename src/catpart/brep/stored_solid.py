@@ -67,6 +67,7 @@ LINE_FORM, ARC_FORM, ELLIPSE_FORM, SPLINE_FORM = 0x96, 0x97, 0x98, 0xA0
 BSPLINE_FORM = 0xAA
 PLANE, CYLINDER, CONE, SPHERE, TORUS = 0xC8, 0xC9, 0xCA, 0xCB, 0xCC
 EXTRUSION, REVOLUTION, NURBS = 0xD2, 0xD3, 0xE7
+OFFSET = 0xD7
 FILLET, RULED = 0xD8, 0xF3
 #: A surface that says how it was made: the first record it names is the surface
 #: itself, and the others are where it came from.  A copy (0xd4), an offset
@@ -318,11 +319,26 @@ def _torus(payload: bytes) -> Surface | None:
         or min(major, minor, *scales) <= 0.0
     ):
         return None
+    turn, tube = values[14:16], values[18:20]
+    return _torus_surface(origin, u_axis, v_axis, w_axis, major, minor, scales, turn, tube)
+
+
+def _torus_surface(
+    origin: Point3,
+    u_axis: Point3,
+    v_axis: Point3,
+    w_axis: Point3,
+    major: float,
+    minor: float,
+    scales: tuple[float, float],
+    turn: tuple[float, float],
+    tube: tuple[float, float],
+) -> Surface | None:
+    """The torus of these radii; ``turn`` and ``tube`` are its limits in radians."""
     patch = None
     if minor >= major:
         # The tube crosses its axis, and STEP has no entity for one side of
         # it.  The limits of the record keep to that side.
-        turn, tube = values[14:16], values[18:20]
         if not (0.0 < turn[1] - turn[0] <= 2.0 * math.pi * (1.0 + 1e-7)) or not (
             0.0 < tube[1] - tube[0] < 2.0 * math.pi
         ):
@@ -492,6 +508,355 @@ def _nurbs(payload: bytes) -> Surface | None:
             tuple(weights[row * columns : (row + 1) * columns]) for row in range(rows)
         )
     return _spline_surface(params)
+
+
+#: Maximum approximation error allowed when materializing an offset NURBS patch.
+_OFFSET_NURBS_TOL_MM = 1e-4
+_OFFSET_NURBS_MAX_GRID = 25
+
+
+def _bspline_basis_row(knots: Sequence[float], degree: int, count: int, t: float) -> list[float]:
+    """Evaluate all ``count`` B-spline basis functions of ``degree`` at ``t``."""
+    row = [0.0] * count
+    if t <= knots[degree]:
+        row[0] = 1.0
+        return row
+    if t >= knots[count]:
+        row[count - 1] = 1.0
+        return row
+    span = bisect.bisect_right(knots, t, degree, count) - 1
+    basis = [1.0]
+    for p in range(1, degree + 1):
+        next_basis = [0.0] * (p + 1)
+        for r in range(p):
+            left_den = knots[span + r + 1] - knots[span + r + 1 - p]
+            if left_den != 0.0:
+                term = basis[r] / left_den
+                next_basis[r] += (knots[span + r + 1] - t) * term
+                next_basis[r + 1] += (t - knots[span + r + 1 - p]) * term
+        basis = next_basis
+    for r, value in enumerate(basis):
+        row[span - degree + r] = value
+    return row
+
+
+def _averaged_knots(params: Sequence[float], degree: int) -> tuple[float, ...]:
+    """Clamped knot vector from parameter values (Piegl & Tiller Eq. 9.8)."""
+    count = len(params)
+    interior = [
+        sum(params[j : j + degree]) / degree for j in range(1, count - degree)
+    ]
+    return (params[0],) * (degree + 1) + tuple(interior) + (params[-1],) * (degree + 1)
+
+
+def _solve_dense(matrix: list[list[float]], rhs: list[list[float]]) -> list[list[float]] | None:
+    """Solve ``matrix * X = rhs`` with partial pivoting; returns ``None`` if singular."""
+    n = len(matrix)
+    m = len(rhs[0])
+    a = [list(row) for row in matrix]
+    b = [list(row) for row in rhs]
+    for col in range(n):
+        pivot = max(range(col, n), key=lambda r: abs(a[r][col]))
+        if abs(a[pivot][col]) <= 1e-14:
+            return None
+        if pivot != col:
+            a[col], a[pivot] = a[pivot], a[col]
+            b[col], b[pivot] = b[pivot], b[col]
+        diag = a[col][col]
+        for row in range(col + 1, n):
+            factor = a[row][col] / diag
+            if factor == 0.0:
+                continue
+            for k in range(col + 1, n):
+                a[row][k] -= factor * a[col][k]
+            for k in range(m):
+                b[row][k] -= factor * b[col][k]
+    out = [[0.0] * m for _ in range(n)]
+    for row in range(n - 1, -1, -1):
+        diag = a[row][row]
+        for k in range(m):
+            total = b[row][k] - sum(a[row][c] * out[c][k] for c in range(row + 1, n))
+            out[row][k] = total / diag
+    return out
+
+
+def _surface_unit_normal(
+    surface: Surface,
+    u: float,
+    v: float,
+    u_dom: tuple[float, float],
+    v_dom: tuple[float, float],
+) -> Point3 | None:
+    """Unit normal of ``surface`` at ``(u, v)`` via finite differences."""
+    u_low, u_high = u_dom
+    v_low, v_high = v_dom
+    du = max((u_high - u_low) * 1e-5, 1e-9)
+    dv = max((v_high - v_low) * 1e-5, 1e-9)
+    if u - du >= u_low and u + du <= u_high:
+        pu0, pu1 = surface.point(u - du, v), surface.point(u + du, v)
+        dp_du = tuple((b - a) / (2.0 * du) for a, b in zip(pu0, pu1))
+    elif u + du <= u_high:
+        pu0, pu1 = surface.point(u, v), surface.point(u + du, v)
+        dp_du = tuple((b - a) / du for a, b in zip(pu0, pu1))
+    else:
+        pu0, pu1 = surface.point(u - du, v), surface.point(u, v)
+        dp_du = tuple((b - a) / du for a, b in zip(pu0, pu1))
+    if v - dv >= v_low and v + dv <= v_high:
+        pv0, pv1 = surface.point(u, v - dv), surface.point(u, v + dv)
+        dp_dv = tuple((b - a) / (2.0 * dv) for a, b in zip(pv0, pv1))
+    elif v + dv <= v_high:
+        pv0, pv1 = surface.point(u, v), surface.point(u, v + dv)
+        dp_dv = tuple((b - a) / dv for a, b in zip(pv0, pv1))
+    else:
+        pv0, pv1 = surface.point(u, v - dv), surface.point(u, v)
+        dp_dv = tuple((b - a) / dv for a, b in zip(pv0, pv1))
+    normal = _cross(dp_du, dp_dv)
+    length = math.sqrt(_dot(normal, normal))
+    if not math.isfinite(length) or length <= 1e-12:
+        return None
+    sign = -1.0 if surface.flipped else 1.0
+    return tuple(sign * component / length for component in normal)
+
+
+def _offset_nurbs(base: Surface, distance: float) -> Surface | None:
+    """Materialize an offset of a NURBS/patched surface as a verified B-spline."""
+    patch = base.patch or base.frame
+    if not isinstance(patch, dict):
+        return None
+    # In the units of ``base.point``: the patch of a revolution has radians
+    # where the record has an arc length.
+    u_knots_raw, v_knots_raw = (
+        [float(k) * (scale or 1.0) for k in patch[key]]
+        for key, scale in zip(("u_knots", "v_knots"), base.scales)
+    )
+    u_dom = (float(u_knots_raw[0]), float(u_knots_raw[-1]))
+    v_dom = (float(v_knots_raw[0]), float(v_knots_raw[-1]))
+    if not (u_dom[0] < u_dom[1] and v_dom[0] < v_dom[1]):
+        return None
+
+    def offset_point(u: float, v: float) -> Point3 | None:
+        normal = _surface_unit_normal(base, u, v, u_dom, v_dom)
+        if normal is None:
+            return None
+        origin = base.point(u, v)
+        shifted = _along(origin, (distance, normal))
+        return shifted if all(map(math.isfinite, shifted)) else None
+
+    u_base = sorted({float(k) for k in u_knots_raw})
+    v_base = sorted({float(k) for k in v_knots_raw})
+    for subdivisions in (1, 2, 4):
+        u_params = _refine_params(u_base, max(subdivisions, 4 if len(u_base) == 2 else subdivisions))
+        v_params = _refine_params(v_base, max(subdivisions, 4 if len(v_base) == 2 else subdivisions))
+        if len(u_params) > _OFFSET_NURBS_MAX_GRID or len(v_params) > _OFFSET_NURBS_MAX_GRID:
+            break
+        u_deg = min(3, len(u_params) - 1)
+        v_deg = min(3, len(v_params) - 1)
+        grid: list[list[Point3]] = []
+        ok = True
+        for u in u_params:
+            row: list[Point3] = []
+            for v in v_params:
+                pt = offset_point(u, v)
+                if pt is None:
+                    ok = False
+                    break
+                row.append(pt)
+            if not ok:
+                break
+            grid.append(row)
+        if not ok:
+            return None
+        u_full = _averaged_knots(u_params, u_deg)
+        v_full = _averaged_knots(v_params, v_deg)
+        a_u = [_bspline_basis_row(u_full, u_deg, len(u_params), u) for u in u_params]
+        a_v = [_bspline_basis_row(v_full, v_deg, len(v_params), v) for v in v_params]
+        rhs_u = [
+            [grid[i][j][axis] for j in range(len(v_params)) for axis in range(3)]
+            for i in range(len(u_params))
+        ]
+        intermediate = _solve_dense(a_u, rhs_u)
+        if intermediate is None:
+            continue
+        rhs_v = [
+            [intermediate[i][3 * j + axis] for i in range(len(u_params)) for axis in range(3)]
+            for j in range(len(v_params))
+        ]
+        solved = _solve_dense(a_v, rhs_v)
+        if solved is None:
+            continue
+        poles = tuple(
+            tuple(
+                (solved[j][3 * i], solved[j][3 * i + 1], solved[j][3 * i + 2])
+                for j in range(len(v_params))
+            )
+            for i in range(len(u_params))
+        )
+        u_unique = sorted(set(u_full))
+        v_unique = sorted(set(v_full))
+        params = {
+            "u_degree": u_deg,
+            "v_degree": v_deg,
+            "control_points": poles,
+            "u_knots": tuple(u_unique),
+            "u_multiplicities": tuple(u_full.count(k) for k in u_unique),
+            "v_knots": tuple(v_unique),
+            "v_multiplicities": tuple(v_full.count(k) for k in v_unique),
+        }
+        candidate = _spline_surface(params)
+        worst = 0.0
+        for i in range(len(u_params) - 1):
+            um = 0.5 * (u_params[i] + u_params[i + 1])
+            for j in range(len(v_params) - 1):
+                vm = 0.5 * (v_params[j] + v_params[j + 1])
+                expected = offset_point(um, vm)
+                if expected is None:
+                    return None
+                worst = max(worst, math.dist(candidate.point(um, vm), expected))
+                if worst > _OFFSET_NURBS_TOL_MM:
+                    break
+            if worst > _OFFSET_NURBS_TOL_MM:
+                break
+        if worst <= _OFFSET_NURBS_TOL_MM:
+            return candidate
+    return None
+
+
+def _refine_params(knots: Sequence[float], subdivisions: int) -> list[float]:
+    """Subdivide each span of ``knots`` into ``subdivisions`` equal steps."""
+    params = [knots[0]]
+    for a, b in zip(knots, knots[1:]):
+        for step in range(1, subdivisions + 1):
+            params.append(a + (b - a) * step / subdivisions)
+    return params
+
+
+def _offset_surface(base: Surface, distance: float) -> Surface | None:
+    """Evaluate an offset of ``base`` by signed ``distance`` mm along its normal."""
+    if not math.isfinite(distance):
+        return None
+    if distance == 0.0:
+        return base
+    sign = -1.0 if base.flipped else 1.0
+    signed_distance = sign * distance
+    if base.kind == PLANE:
+        origin, u_axis, v_axis, w_axis = base.frame
+        shifted = _along(origin, (signed_distance, w_axis))
+        return Surface(
+            PLANE,
+            lambda u, v: _along(shifted, (u, u_axis), (v, v_axis)),
+            (shifted, u_axis, v_axis, w_axis),
+            base.scales,
+            base.flipped,
+        )
+    if base.kind == CYLINDER:
+        origin, u_axis, v_axis, w_axis, radius = base.frame
+        new_radius = radius + signed_distance
+        if new_radius <= 1e-9:
+            return None
+        scale = base.scales[0]
+
+        def cyl_point(u: float, v: float) -> Point3:
+            x, y = new_radius * math.cos(u / scale), new_radius * math.sin(u / scale)
+            return _along(origin, (x, u_axis), (y, v_axis), (v, w_axis))
+
+        return Surface(
+            CYLINDER,
+            cyl_point,
+            (origin, u_axis, v_axis, w_axis, new_radius),
+            base.scales,
+            base.flipped,
+        )
+    if base.kind == SPHERE:
+        origin, u_axis, v_axis, w_axis, radius = base.frame
+        new_radius = radius + signed_distance
+        if new_radius <= 1e-9:
+            return None
+        scale_u, scale_v = base.scales
+
+        def sphere_point(u: float, v: float) -> Point3:
+            lon, lat = u / scale_u, v / scale_v
+            cos_lat = math.cos(lat)
+            return _along(
+                origin,
+                (new_radius * cos_lat * math.cos(lon), u_axis),
+                (new_radius * cos_lat * math.sin(lon), v_axis),
+                (new_radius * math.sin(lat), w_axis),
+            )
+
+        return Surface(
+            SPHERE,
+            sphere_point,
+            (origin, u_axis, v_axis, w_axis, new_radius),
+            base.scales,
+            base.flipped,
+        )
+    if base.kind == CONE:
+        origin, u_axis, v_axis, w_axis, wall, radius = base.frame
+        out, up = math.cos(wall), math.sin(wall)
+        new_origin = _along(origin, (-signed_distance * out, w_axis))
+        new_radius = radius + signed_distance * up
+        if new_radius < -1e-9:
+            return None
+        scale = base.scales[0]
+
+        def cone_point(u: float, v: float) -> Point3:
+            # From ``base.point``, not from ``base.frame``: the frame of a cone
+            # stored from its tip is moved along the axis, and v is not.
+            x, y = up * math.cos(u / scale), up * math.sin(u / scale)
+            return _along(
+                base.point(u, v),
+                (signed_distance * x, u_axis),
+                (signed_distance * y, v_axis),
+                (-signed_distance * out, w_axis),
+            )
+
+        return Surface(
+            CONE,
+            cone_point,
+            (new_origin, u_axis, v_axis, w_axis, wall, max(0.0, new_radius)),
+            base.scales,
+            base.flipped,
+        )
+    if base.kind == TORUS and base.patch is not None:
+        # A torus that crosses its axis stays a torus when it is offset.  Its
+        # patch has the tube along u and the turn along v, not the order of
+        # ``base.point``, and ``base.flipped`` is the side of the patch, so the
+        # side of the record comes from the frame.
+        origin, u_axis, v_axis, w_axis, major, minor = base.frame
+        left_handed = _dot(_cross(u_axis, v_axis), w_axis) < 0.0
+        new_minor = minor + (-distance if left_handed else distance)
+        if new_minor <= 1e-9:
+            return None
+        tube, turn = (
+            (knots[0], knots[-1])
+            for knots in (base.patch["u_knots"], base.patch["v_knots"])
+        )
+        return _torus_surface(
+            origin, u_axis, v_axis, w_axis, major, new_minor, base.scales, turn, tube
+        )
+    if base.kind == TORUS:
+        origin, u_axis, v_axis, w_axis, major, minor = base.frame
+        new_minor = minor + signed_distance
+        if new_minor <= 1e-9 or new_minor >= major:
+            return None
+        scale_u, scale_v = base.scales
+
+        def torus_point(u: float, v: float) -> Point3:
+            angle, around = u / scale_u, v / scale_v
+            ring = major + new_minor * math.cos(around)
+            x, y = ring * math.cos(angle), ring * math.sin(angle)
+            return _along(
+                origin, (x, u_axis), (y, v_axis), (new_minor * math.sin(around), w_axis)
+            )
+
+        return Surface(
+            TORUS,
+            torus_point,
+            (origin, u_axis, v_axis, w_axis, major, new_minor),
+            base.scales,
+            base.flipped,
+        )
+    return _offset_nurbs(base, distance)
 
 
 def _line_form(rest: bytes, surface_id: int) -> Form | None:
@@ -685,10 +1050,27 @@ class Store:
             named = references(payload)
             if named is not None and named[0]:
                 found = self._surface(named[0][0], depth + 1)
+        elif kind == OFFSET and depth < 4:
+            found = self._offset(payload, depth + 1)
         elif kind in (EXTRUSION, REVOLUTION):
             found = self._sweep(kind, payload)
         _need(found is not None, f"surface-0x{kind & 0xFF:02x}")
         return found
+
+    def _offset(self, payload: bytes, depth: int) -> Surface | None:
+        named = references(payload)
+        if named is None or len(named[0]) != 1:
+            return None
+        tail = payload[named[1] :]
+        if len(tail) in (9, 41) and tail[0] in (0, 1):
+            tail = tail[1:]
+        if len(tail) not in (8, 40):
+            return None
+        distance = struct.unpack_from("<d", tail, 0)[0]
+        if not math.isfinite(distance):
+            return None
+        base = self._surface(named[0][0], depth)
+        return _offset_surface(base, distance)
 
     def _profile(self, record_id: int) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
         """A profile: its point at a parameter, its knots, and its B-spline."""
