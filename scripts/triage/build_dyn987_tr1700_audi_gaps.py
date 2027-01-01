@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dyn-986: per TR-1700 product, unmatched faces and the reason on record; the Audi gap.
+"""dyn-987: per TR-1700 product, unmatched faces and the reason on record; the Audi gap.
 
 Reads committed files only. ``--check`` recomputes the outputs and writes nothing.
 """
@@ -15,8 +15,8 @@ from collections import Counter
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parents[2] / "docs/evidence/data"
-PRODUCTS_OUT = "dyn-986-tr1700-products.csv"
-SUMMARY_OUT = "dyn-986-summary.csv"
+PRODUCTS_OUT = "dyn-987-tr1700-products.csv"
+SUMMARY_OUT = "dyn-987-summary.csv"
 STERN = "MD-Medio-Stern"
 
 PRODUCT_HEADER = [
@@ -128,7 +128,7 @@ def main() -> int:
     for name in stale:
         print(f"FAIL {name} differs from a rebuild")
     if not stale:
-        print("PASS dyn-986")
+        print("PASS dyn-987")
     return 1 if stale else 0
 
 

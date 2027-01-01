@@ -3,11 +3,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/triage"))
 
-import build_dyn986_tr1700_audi_gaps as dyn986
+import build_dyn987_tr1700_audi_gaps as dyn987
 
 
 def test_every_oracle_face_is_counted_once():
-    table = dyn986.products()
+    table = dyn987.products()
     assert len(table) == 730
     assert sum(r["matched_faces"] for r in table) == 16921
     assert sum(r["unmatched_faces"] for r in table) == 442668 - 16921
@@ -15,6 +15,6 @@ def test_every_oracle_face_is_counted_once():
 
 
 def test_a_wave6_refusal_is_never_kept_when_faces_match_today():
-    for r in dyn986.products():
+    for r in dyn987.products():
         if r["evidence"] == "old-label":
             assert r["matched_faces"] == 0
