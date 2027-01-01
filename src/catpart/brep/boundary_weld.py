@@ -45,6 +45,7 @@ from catpart.geometry.mesh import DisjointSet, edge_key, edge_uses, signed_volum
 __all__ = [
     "BoundaryWeldResult",
     "SNAP_MAX_TOL_MM",
+    "midpoint_bridge_clusters",
     "snap_boundary_clusters",
     "weld_open_boundaries",
 ]
@@ -567,6 +568,47 @@ def snap_boundary_clusters(
     if not candidates:
         return ()
     return tuple(_grid_clusters(points, candidates, tol_mm))
+
+
+def midpoint_bridge_clusters(
+    vertices: Sequence[tuple[float, float, float]],
+    face_groups: Sequence[FaceGroup],
+    *,
+    max_gap_mm: float = 2.0 * SNAP_MAX_TOL_MM,
+) -> tuple[tuple[frozenset[int], Point], ...]:
+    """Cluster open boundary vertices within ``max_gap_mm`` around their midpoint.
+
+    Each vertex moves at most ``min(0.5 * max_gap_mm, SNAP_MAX_TOL_MM)``
+    (never exceeding ``SNAP_MAX_TOL_MM = 1e-3 mm``).  Vertices belonging to
+    already-closed components are never eligible.  Clusters where any member
+    would move farther than the per-vertex displacement budget are rejected.
+    """
+    if not math.isfinite(max_gap_mm) or not (0.0 < max_gap_mm <= 2.0 * SNAP_MAX_TOL_MM):
+        return ()
+    max_disp = min(0.5 * max_gap_mm, SNAP_MAX_TOL_MM)
+    max_disp_guard = max_disp * (1.0 + 1e-9)
+    points: tuple[Point, ...] = tuple(
+        (float(vertex[0]), float(vertex[1]), float(vertex[2])) for vertex in vertices
+    )
+    records = _flatten(tuple(face_groups))
+    if not records:
+        return ()
+    records = _assign_components(records)
+    reports = _component_reports(records)
+    candidates, _closed = _eligible_boundary_vertices(records, reports)
+    if not candidates:
+        return ()
+    result: list[tuple[frozenset[int], Point]] = []
+    for cluster in _grid_clusters(points, candidates, max_gap_mm * (1.0 + 1e-9)):
+        count = float(len(cluster))
+        mid: Point = (
+            sum(points[index][0] for index in cluster) / count,
+            sum(points[index][1] for index in cluster) / count,
+            sum(points[index][2] for index in cluster) / count,
+        )
+        if all(math.dist(points[index], mid) <= max_disp_guard for index in cluster):
+            result.append((cluster, mid))
+    return tuple(result)
 
 
 def weld_open_boundaries(

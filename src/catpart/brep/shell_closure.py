@@ -31,6 +31,10 @@ which step changed what:
    above ``1e-3 mm`` after the existing weld, the four tube parts keep two
    open ends, and the three weld-closes parts already close a shell in the
    weld and then refuse in surface fitting - so the pass stays opt-in.
+   A second opt-in pass (``bridge_seam_tol_mm``, at most ``2e-3 mm``)
+   moves both sides of a crack to their midpoint, each vertex by at most
+   ``1e-3 mm``; it is reverted unless every component it touches ends
+   closed, manifold, consistently wound and outward.
 5. **planar caps** - every boundary loop of an open component is a
    single planar polyline, so a component is closed by adding one
    triangulated cap per loop *using the existing loop vertices only*.
@@ -73,6 +77,9 @@ from collections.abc import Callable, Iterable, Sequence
 
 from catpart.brep.boundary_weld import (
     SNAP_MAX_TOL_MM,
+    _vertex_fan_count,
+    _vertex_incidence,
+    midpoint_bridge_clusters,
     snap_boundary_clusters,
     weld_open_boundaries,
 )
@@ -89,6 +96,7 @@ __all__ = [
     "PlanarCap",
     "ShellClosureResult",
     "close_shells",
+    "diagnose_open_components",
 ]
 
 Point = tuple[float, float, float]
@@ -987,6 +995,265 @@ def _snap_open_components(
     return _groups_from_flat(snapped, candidate_flat), len(remap), splits
 
 
+def _bridge_accepts(
+    vertices: Sequence[Point],
+    before_groups: Sequence[FaceGroup],
+    closed_before: dict[Triangle, int],
+    after_flat: Sequence[tuple[int, Triangle]],
+    bridged_reps: set[int],
+) -> bool:
+    """Whether a midpoint seam-bridge candidate cleanly closes affected components.
+
+    Every previously closed component must survive bit-identically (preserving
+    ADR-0012 cavity winding), no new non-manifold edge may appear, and every
+    component touched by a bridged vertex must become closed, edge- and
+    vertex-manifold, consistently wound, and positively oriented.
+    """
+    before_flat = _flat_triangles(before_groups)
+    before_uses = _edge_uses(before_flat)
+    _boundary_before, _non_manifold_before, closed_before_count, _ = _stats(
+        vertices, before_flat
+    )
+    after_uses = _edge_uses(after_flat)
+    _boundary_after, _non_manifold_after, closed_after, _oriented_after = _stats(
+        vertices, after_flat
+    )
+    non_manifold_before = {
+        edge for edge, signs in before_uses.items() if len(signs) > 2
+    }
+    non_manifold_after = {
+        edge for edge, signs in after_uses.items() if len(signs) > 2
+    }
+    if not non_manifold_after <= non_manifold_before:
+        return False
+    if closed_after <= closed_before_count:
+        return False
+    if not _multiset_contains(
+        _closed_triangle_multiset(vertices, after_flat), closed_before
+    ):
+        return False
+    after_corners = [triangle for _group, triangle in after_flat]
+    incidence = _vertex_incidence(after_corners)
+    affected_seen = False
+    for report in _component_reports(vertices, after_flat, uses=after_uses):
+        comp_vertices = {
+            corner
+            for position in report.positions
+            for corner in after_flat[position][1]
+        }
+        touched = comp_vertices & bridged_reps
+        if not touched:
+            continue
+        affected_seen = True
+        if (
+            not report.closed
+            or not report.oriented
+            or report.signed_volume <= 0.0
+        ):
+            return False
+        for vertex in touched:
+            if _vertex_fan_count(vertex, after_corners, incidence.get(vertex, ())) > 1:
+                return False
+    return affected_seen
+
+
+def _bridge_open_seams(
+    vertices: Sequence[Point],
+    groups: Sequence[FaceGroup],
+    tol_mm: float,
+    *,
+    max_splits: int = 64,
+) -> tuple[tuple[Point, ...], tuple[FaceGroup, ...], int, int]:
+    """One opt-in midpoint seam-bridging pass for cracks up to ``2 * SNAP_MAX_TOL_MM``.
+
+    Each clustered boundary vertex moves by at most ``SNAP_MAX_TOL_MM``
+    (``1e-3 mm``) toward its cluster midpoint.  Reverts the whole pass unless
+    every affected component becomes closed, manifold, and positively oriented
+    with no collapsed or degenerate triangles.
+    """
+    if not math.isfinite(tol_mm) or not (0.0 < tol_mm <= 2.0 * SNAP_MAX_TOL_MM):
+        return tuple(vertices), tuple(groups), 0, 0
+    flat = _flat_triangles(groups)
+    if not flat:
+        return tuple(vertices), tuple(groups), 0, 0
+    clusters = midpoint_bridge_clusters(vertices, groups, max_gap_mm=tol_mm)
+    if not clusters:
+        return tuple(vertices), tuple(groups), 0, 0
+    new_vertices = list(vertices)
+    remap: dict[int, int] = {}
+    bridged_reps: set[int] = set()
+    moved = 0
+    for cluster, mid in clusters:
+        representative = min(cluster)
+        bridged_reps.add(representative)
+        new_vertices[representative] = mid
+        moved += len(cluster)
+        for member in cluster:
+            if member != representative:
+                remap[member] = representative
+    if not remap:
+        return tuple(vertices), tuple(groups), 0, 0
+    merged_flat: list[tuple[int, Triangle]] = []
+    for group_index, (a, b, c) in flat:
+        triangle = (remap.get(a, a), remap.get(b, b), remap.get(c, c))
+        if len(set(triangle)) != 3:
+            return tuple(vertices), tuple(groups), 0, 0
+        if _triangle_area2(new_vertices, triangle) <= _EPS:
+            return tuple(vertices), tuple(groups), 0, 0
+        merged_flat.append((group_index, triangle))
+    merged_groups = _groups_from_flat(groups, merged_flat)
+    bridged, splits = _resolve_t_junctions(
+        new_vertices, merged_groups, min(tol_mm, SNAP_MAX_TOL_MM), max_splits=max_splits
+    )
+    closed_before = _closed_triangle_multiset(vertices, flat)
+    candidate_flat = _outward_flat(
+        new_vertices, _flat_triangles(bridged), closed_before
+    )
+    if not _bridge_accepts(
+        new_vertices, groups, closed_before, candidate_flat, bridged_reps
+    ):
+        return tuple(vertices), tuple(groups), 0, 0
+    return (
+        tuple(new_vertices),
+        _groups_from_flat(bridged, candidate_flat),
+        moved,
+        splits,
+    )
+
+
+def _is_flat_component(
+    vertices: Sequence[Point],
+    triangles: Sequence[Triangle],
+    tol_mm: float,
+) -> bool:
+    """True when every vertex of ``triangles`` lies in one plane within tolerance."""
+    if not triangles:
+        return True
+    best = 0.0
+    normal: Point | None = None
+    origin: Point | None = None
+    for a, b, c in triangles:
+        pa, pb, pc = vertices[a], vertices[b], vertices[c]
+        u = (pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2])
+        v = (pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2])
+        nx = u[1] * v[2] - u[2] * v[1]
+        ny = u[2] * v[0] - u[0] * v[2]
+        nz = u[0] * v[1] - u[1] * v[0]
+        size = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if size > best:
+            best = size
+            normal = (nx / size, ny / size, nz / size)
+            origin = pa
+    if normal is None or origin is None:
+        return True
+    planar_tol = max(tol_mm, _PLANARITY_REL_TOL * _diagonal(vertices, triangles))
+    corners = {index for triangle in triangles for index in triangle}
+    return all(
+        abs(
+            normal[0] * (vertices[q][0] - origin[0])
+            + normal[1] * (vertices[q][1] - origin[1])
+            + normal[2] * (vertices[q][2] - origin[2])
+        )
+        <= planar_tol
+        for q in corners
+    )
+
+
+def _extract_open_loops(triangles: Sequence[Triangle]) -> list[list[int]]:
+    """Simple cycles of open boundary edges, splitting at pinch vertices."""
+    uses: dict[Edge, int] = defaultdict(int)
+    directed: set[tuple[int, int]] = set()
+    for a, b, c in triangles:
+        for start, end in ((a, b), (b, c), (c, a)):
+            uses[edge_key(start, end)] += 1
+            directed.add((start, end))
+    neighbours: dict[int, list[int]] = defaultdict(list)
+    for start, end in sorted(directed):
+        if uses[edge_key(start, end)] == 1:
+            neighbours[start].append(end)
+            neighbours[end].append(start)
+    loops: list[list[int]] = []
+    for start in list(neighbours):
+        while neighbours[start]:
+            path = [start]
+            position = {start: 0}
+            while neighbours[path[-1]]:
+                here = path[-1]
+                step = neighbours[here].pop()
+                neighbours[step].remove(here)
+                if step in position:
+                    cut = position[step]
+                    loops.append(path[cut:])
+                    for vertex in path[cut + 1 :]:
+                        del position[vertex]
+                    del path[cut + 1 :]
+                else:
+                    position[step] = len(path)
+                    path.append(step)
+    return loops
+
+
+def diagnose_open_components(
+    vertices: Sequence[tuple[float, float, float]],
+    face_groups: Sequence[FaceGroup],
+    *,
+    tol_mm: float = 1e-4,
+) -> dict[str, int]:
+    """Structured closure diagnostics for refusal metadata.
+
+    Counts open components, flat (zero-thickness planar) open components,
+    closed components, planar boundary loops, and non-planar boundary loops.
+    """
+    points: tuple[Point, ...] = tuple(
+        (float(vertex[0]), float(vertex[1]), float(vertex[2])) for vertex in vertices
+    )
+    flat = _flat_triangles(face_groups)
+    if not flat:
+        return {
+            "open_components": 0,
+            "flat_components": 0,
+            "closed_components": 0,
+            "planar_loops": 0,
+            "non_planar_loops": 0,
+        }
+    open_components = 0
+    flat_components = 0
+    closed_components = 0
+    planar_loops = 0
+    non_planar_loops = 0
+    for report in _component_reports(points, flat):
+        if report.closed and report.oriented and abs(report.signed_volume) > _EPS:
+            closed_components += 1
+            continue
+        local_flat = [flat[position] for position in report.positions]
+        local_tris = [triangle for _group, triangle in local_flat]
+        # A volume with no open edge that is still not a solid (non-manifold,
+        # mis-wound) counts as open, so it is never mistaken for a sheet.
+        if report.boundary_edges == 0 and _is_flat_component(points, local_tris, tol_mm):
+            continue
+        open_components += 1
+        planar_tol = max(tol_mm, _PLANARITY_REL_TOL * _diagonal(points, local_tris))
+        if _is_flat_component(points, local_tris, tol_mm):
+            flat_components += 1
+        directed = _directed_boundary(local_flat)
+        loops = _loops_from_directed(directed) if directed is not None else None
+        if loops is None:
+            loops = _extract_open_loops(local_tris)
+        for loop in loops:
+            fit = _plane_fit([points[index] for index in loop])
+            if fit is not None and fit[2] <= planar_tol:
+                planar_loops += 1
+            else:
+                non_planar_loops += 1
+    return {
+        "open_components": open_components,
+        "flat_components": flat_components,
+        "closed_components": closed_components,
+        "planar_loops": planar_loops,
+        "non_planar_loops": non_planar_loops,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Step 5: planar caps
 # ---------------------------------------------------------------------------
@@ -1866,6 +2133,7 @@ class ShellClosureResult:
     planar_caps: tuple[PlanarCap, ...]
     snapped_vertices: int = 0
     snap_t_junction_splits: int = 0
+    bridged_vertices: int = 0
     refused: str | None = None
 
 
@@ -1915,6 +2183,7 @@ def close_shells(
     enable_t_junctions: bool = True,
     allow_planar_caps: bool = False,
     snap_tol_mm: float = 0.0,
+    bridge_seam_tol_mm: float = 0.0,
     max_passes: int = 3,
 ) -> ShellClosureResult:
     """Close what can be closed, fail-closed (see module docstring).
@@ -1973,6 +2242,7 @@ def close_shells(
             enable_t_junctions=enable_t_junctions,
             allow_planar_caps=allow_planar_caps,
             snap_tol_mm=snap_tol_mm,
+            bridge_seam_tol_mm=bridge_seam_tol_mm,
             max_passes=max_passes,
         )
     except Exception as exc:  # noqa: BLE001 - closure is advisory, never a crash
@@ -2003,6 +2273,7 @@ def _close_shells_inner(
     enable_t_junctions: bool,
     allow_planar_caps: bool,
     snap_tol_mm: float,
+    bridge_seam_tol_mm: float,
     max_passes: int,
 ) -> ShellClosureResult:
     boundary_before, non_manifold_before, closed_before, already_closed = (
@@ -2033,6 +2304,7 @@ def _close_shells_inner(
     splits = 0
     snapped = 0
     snap_splits = 0
+    bridged = 0
     caps: list[PlanarCap] = []
     integer_ids = [
         group.face_id for group in groups if isinstance(group.face_id, int)
@@ -2106,6 +2378,20 @@ def _close_shells_inner(
             if "snap" not in steps:
                 steps.append("snap")
 
+    # One opt-in midpoint seam-bridging pass for cracks up to 2 * SNAP_MAX_TOL_MM
+    # (at most SNAP_MAX_TOL_MM displacement per vertex toward the pair midpoint).
+    if bridge_seam_tol_mm > 0.0:
+        bridged_vertices, bridged_groups, new_bridged, new_bridge_splits = (
+            _bridge_open_seams(vertices, current, bridge_seam_tol_mm)
+        )
+        if bridged_groups != current or bridged_vertices != vertices:
+            vertices = bridged_vertices
+            current = bridged_groups
+            bridged = new_bridged
+            snap_splits += new_bridge_splits
+            if "seam-bridge" not in steps:
+                steps.append("seam-bridge")
+
     boundary_after, non_manifold_after, closed_after = _initial_stats(vertices, current)
     improved = (
         non_manifold_after <= non_manifold_before
@@ -2139,4 +2425,5 @@ def _close_shells_inner(
         planar_caps=tuple(caps),
         snapped_vertices=snapped,
         snap_t_junction_splits=snap_splits,
+        bridged_vertices=bridged,
     )

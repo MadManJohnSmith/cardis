@@ -60,7 +60,10 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # the running maximum (docs/evidence/2027-01-01-vertex-upper-bound.md).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
-    "scripts/triage/exact_step_emitter.py": "d207bb96037de4a5000e71b1575c641529829aeb8766fe5bf3c8b2547edd8d14",
+    # Re-pinned per #837: split empty-mesh-no-surface / open-sheet-not-solid
+    # refusals, closure_diagnostics, midpoint seam bridging as a side attempt
+    # that never changes the planar-cap retry.
+    "scripts/triage/exact_step_emitter.py": "9f8ea8744f0825abc551380d9fe5ca440953bcdff46ca0078ff0fb512c0de00d",
     "scripts/triage/exact_step_validate.py": "e28af9855d955585ee68ede3a2cf783e6e35c3ec6c459a9c58c19d5eebe1b724",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }
