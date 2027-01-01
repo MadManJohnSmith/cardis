@@ -91,8 +91,8 @@ use super::errors::{
     UNREADABLE_FILE,
 };
 use super::{
-    composite, display, e5_planar, early_brep, face_gp, facets, framed_brep, grid, mesh, ply, pool,
-    seebody_gp, store, surface, unclassified,
+    big_endian_brep, composite, display, e5_planar, early_brep, face_gp, facets, framed_brep, grid,
+    mesh, ply, pool, seebody_gp, store, surface, unclassified,
 };
 
 /// The summary's schema version (twin: ``EXPORT_SCHEMA_VERSION``).
@@ -1291,6 +1291,8 @@ fn display_fallback(
         .map(|b| (b, WARN_E5_PLANAR_BODY_MESHED))
         .or_else(|| early_brep::decode(data).map(|b| (b, WARN_EARLY_BREP_BODY_MESHED)))
         .or_else(|| framed_brep::decode(data).map(|b| (b, WARN_FRAMED_BREP_BODY_MESHED)))
+        // Some parts hold the E5 stream in big-endian order.
+        .or_else(|| big_endian_brep::decode(data).map(|b| (b, WARN_E5_PLANAR_BODY_MESHED)))
     {
         return Ok(e5_planar_outcome(
             data, previous, scan, grid_scan, body, route,

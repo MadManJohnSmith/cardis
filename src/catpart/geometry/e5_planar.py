@@ -286,6 +286,8 @@ def _decode_body(
                 # A plain wall keeps the strip that it had before this route.
                 if polygon is not None or surface_class == FILLET:
                     triangles = polygon
+            if triangles is None and wall[0] == CONE:
+                triangles = _triangulate_cone_tip(wall, loops[0], coordinates)
             if triangles is None and wall[0] in (CONE, TORUS):
                 notched = _triangulate_curved_polygon(
                     face_id, wall, loops[0], coordinates
@@ -3931,6 +3933,35 @@ def _cone_inward(
         + math.cos(wall_angle) * w_axis[i]
         for i in range(3)
     )  # type: ignore[return-value]
+
+
+def _triangulate_cone_tip(
+    surface: tuple[int, bytes], loop: _Face, coordinates: dict[int, Vec3]
+) -> list[tuple[tuple[str, int, int], ...]] | None:
+    """Fan a cone face that is two rulings and one rim, from the apex.
+
+    u has no meaning at the apex, so no (u, v) route takes this face.
+    Measured on the drill points of the ``CAAMaiUdfForMfgHole`` block.
+    """
+    basis = _cone_basis(surface[1])
+    if basis is None or len(loop.edges) != 3:
+        return None
+    for rim in loop.edges:
+        rulings = [edge for edge in loop.edges if edge is not rim]
+        if any(edge.mid_points for edge in rulings):
+            continue
+        shared = {rulings[0].v0, rulings[0].v1} & {rulings[1].v0, rulings[1].v1}
+        if len(shared) != 1:
+            continue
+        apex = shared.pop()
+        ends = {v for edge in rulings for v in (edge.v0, edge.v1)} - {apex}
+        if apex in (rim.v0, rim.v1) or ends != {rim.v0, rim.v1}:
+            continue
+        if not math.isnan(_cone_uv(basis, coordinates[apex])[0]):
+            continue
+        keys = [key for key, _point, _uv in _edge_entries(rim, coordinates)]
+        return [(("v", apex, 0), a, b) for a, b in itertools.pairwise(keys)]
+    return None
 
 
 def _one_sense(

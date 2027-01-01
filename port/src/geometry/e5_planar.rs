@@ -645,6 +645,9 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
                     triangles = polygon;
                 }
             }
+            if triangles.is_none() && wall.0 == CONE {
+                triangles = triangulate_cone_tip(wall.1, &face.loops[0], &coordinates);
+            }
             if triangles.is_none()
                 && matches!(wall.0, CONE | TORUS)
                 && let Some((notched, inner_points)) =
@@ -806,7 +809,7 @@ fn linked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
     candidates
 }
 
-fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
+pub(crate) fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
     if offset >= payload.len() {
         return None;
     }
@@ -4302,6 +4305,50 @@ fn triangulate_fillet_patch(
         return None;
     }
     Some((triangles, inner))
+}
+
+/// Fan a cone face that is two rulings and one rim, from the apex — the
+/// twin's ``_triangulate_cone_tip``.
+fn triangulate_cone_tip(
+    payload: &[u8],
+    lp: &Loop,
+    coordinates: &Coordinates,
+) -> Option<Vec<[Key; 3]>> {
+    let basis = cone_basis(payload)?;
+    if lp.edges.len() != 3 {
+        return None;
+    }
+    for (index, rim) in lp.edges.iter().enumerate() {
+        let [first, second] = match index {
+            0 => [&lp.edges[1], &lp.edges[2]],
+            1 => [&lp.edges[0], &lp.edges[2]],
+            _ => [&lp.edges[0], &lp.edges[1]],
+        };
+        if !first.mid_points.is_empty() || !second.mid_points.is_empty() {
+            continue;
+        }
+        let near: HashSet<u32> = [first.v0, first.v1].into();
+        let far: HashSet<u32> = [second.v0, second.v1].into();
+        let shared: Vec<u32> = near.intersection(&far).copied().collect();
+        let [apex] = shared[..] else { continue };
+        let ends: HashSet<u32> = near.union(&far).copied().filter(|&v| v != apex).collect();
+        if rim.v0 == apex || rim.v1 == apex || ends != HashSet::from([rim.v0, rim.v1]) {
+            continue;
+        }
+        if !cone_uv(&basis, coordinates.get(&apex)?)[0].is_nan() {
+            continue;
+        }
+        let keys: Vec<Key> = edge_entries(rim, coordinates)?
+            .into_iter()
+            .map(|entry| entry.0)
+            .collect();
+        return Some(
+            keys.windows(2)
+                .map(|pair| [(KEY_VERTEX, apex, 0), pair[0], pair[1]])
+                .collect(),
+        );
+    }
+    None
 }
 
 /// What says which side of a torus, sphere or cone a triangle looks to.
