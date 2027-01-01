@@ -4037,7 +4037,12 @@ def _refine_in_angles(
     flip()
     while True:
         longest, split = limit * (1.0 + 1e-9), None
-        for a, b in owners:
+        # In the order of the triangles, so that a tie is broken the same way.
+        for a, b in (
+            (triangle[i], triangle[(i + 1) % 3])
+            for triangle in triangles.values()
+            for i in range(3)
+        ):
             if (b, a) not in owners:
                 continue
             span = max(
