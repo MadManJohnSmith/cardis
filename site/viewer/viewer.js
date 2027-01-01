@@ -894,7 +894,7 @@ async function loadPartBatchEntry(index, epoch = nextLoadEpoch()) {
     bytes = await entry.getBytes();
   } catch (err) {
     if (isStaleLoad(epoch)) return;
-    resetBeforeDecode("part", entry.name, { resetPartControls: true, preservePartBatch: true });
+    resetBeforeDecode("part", entry.name, { preservePartBatch: true });
     els.canvas.hidden = true;
     const errorClass = (err && err.error_class) || "ingest-error";
     const detail = (err && err.detail) || (err && err.message) || String(err);
@@ -2949,7 +2949,7 @@ function updateDropCompactPrompt(missingPartCount = 0) {
   updateStageDropOverlayCopy();
 }
 
-function resetBeforeDecode(mode, fileName = null, { resetPartControls = false, preservePartBatch = false } = {}) {
+function resetBeforeDecode(mode, fileName = null, { preservePartBatch = false } = {}) {
   if (!preservePartBatch) {
     clearPartBatch();
   }
@@ -2962,10 +2962,10 @@ function resetBeforeDecode(mode, fileName = null, { resetPartControls = false, p
   clearFeatureTree();
   clearScene();
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
-  if (resetPartControls) {
-    showCurves = false;
-    refreshToggles(0);
-  }
+  // Curves belong to the file on screen, whatever mode the next one opens in.
+  showCurves = false;
+  assemblyScene.setCurvesVisible(false);
+  refreshToggles(0);
   viewerState.status = "decoding";
   viewerState.fileName = fileName;
   viewerState.error = null;
@@ -3290,7 +3290,7 @@ async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = fal
     activeCatalog = null;
     clearPartBatch();
   }
-  resetBeforeDecode("part", file.name, { resetPartControls: true, preservePartBatch });
+  resetBeforeDecode("part", file.name, { preservePartBatch });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
   try {

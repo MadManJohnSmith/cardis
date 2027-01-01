@@ -1039,6 +1039,48 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn970_cli_cost.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn972_published_metrics.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn973_srf05_l3_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn974_l2_quality_reasons.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn976_version_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn977_refused_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn978_unfit_c_blockers.py"
 args = ["--check"]
 corpus_free = true

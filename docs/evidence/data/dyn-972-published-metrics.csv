@@ -1,0 +1,29 @@
+metric,value,denominator,published_in,source,command,reason_for_remainder
+"L1 clean-parse, Dev",1745,1751,"README*, results, ROADMAP, supported-formats, site",fitness report 20261226T015858Z-7b6820,python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,"yes, per file: parts CSV"
+"L1 clean-parse, held-out v1",73,73,"results, ROADMAP",same report,python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,at 100%
+"L2 mesh, Dev",1297,1381,"README*, results, supported-formats, site",same report,python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,"yes, per part: parts CSV"
+"L2 mesh, held-out v1",61,61,"README*, results, ROADMAP, site",same report,python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,at 100%
+"L2 mesh, held-out v2",292,319,"README*, results, site",fitness/heldout-v2/history.jsonl,"one read-only run, never repeated (docs/design/heldout-v2.md)","no, by rule ADR-0005: failure classes only"
+"L2 adjusted, Dev",1345,1381,site/grind.html,"same report, field adjusted",python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,"yes, per part: parts CSV"
+L2 ceiling stated for Dev,1333,1381,"README*, results, ROADMAP, site/results",docs/evidence/2026-12-11-dyn-129-l2-l1-ceiling-census.md,dyn-129 census,bound not tight: dyn-948 finds more parts with no model face
+"L2 quality complete, Dev",556,1381,"results, site/results","same report, per-file quality",count files[].l2.quality in the report,no: dup-pin and declined geometry have no per-part proof
+"dup-pin rule, share right on checkable loops (%)",95.6,100,results,docs/evidence/2026-11-12-curve-entry-analysis.md,curve-entry analysis,no
+dup-pin welded loops that can be checked (%),9.6,100,results,docs/evidence/2026-11-12-curve-entry-analysis.md,curve-entry analysis,no
+Audi reference area covered (%),99.98,100,"results, site",docs/evidence/2026-11-29-phase4-fidelity-and-laws.md,reference comparison of that note,"no: the missing reference triangles are counted, not explained per triangle"
+"L2 R18 pass, Dev",14,29,"README*, results, site",same report,python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,"yes, per part: parts CSV (L2)"
+TR-1700 submarine parts exported (2026-11 snapshot),742,757,site/grind.html,docs/evidence/2026-11-25-unsynthesized-findings.md,historical snapshot,"no: dated history, the two snapshots were never reconciled"
+L3 decoded constructs,20,23,"README, results, site",same report,python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,"CRV-04, CRV-05 yes (dyn-913); SRF-05 open, claim of claude-duet-2"
+L3 corpus rate,21659,33166,ROADMAP,docs/evidence/2026-11-18-phase7-close.md,docs/agents/br6-vocabulary-provenance.md (some cells have no generator),no
+"Exact STEP, Dev",1028,1381,"README*, results, exact-step-progress, supported-formats, site",docs/evidence/data/dyn939-dev-parts.csv,python scripts/triage/run_exact_step_dyn939_dev.py --mode fresh,part of the parts only: parts CSV
+"Parity Python and Rust, full corpus",3266,3266,"README*, results, site",fitness/baselines.json,python scripts/fidelity_run.py,"at 100%, dated 2026-11-29"
+"Parity Python and browser WASM, parts",1442,1442,"README*, results, site",fitness/baselines.json,python scripts/wasm_parity.py,"at 100%, dated 2026-11-29"
+"Parity Python and WASM, Dev",1381,1381,"README*, results, site",fitness/baselines.json,python scripts/wasm_parity.py --split dev,"at 100%, dated 2026-12-25"
+"Round-trip byte identity, Dev",1496,1751,results,"same report, per-file roundtrip",python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,fixed on main: docs/evidence/2027-01-01-n84-full-dev-roundtrip.md
+"Round-trip byte identity, held-out v1",73,73,results,same report,python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness,at 100%
+TR-1700 files above half of faces matched,0,9,"results, exact-step-progress, site",docs/evidence/data/n502-issue83-rerun-summary.csv,python scripts/triage/step_oracle_fidelity.py (dyn-859 note),no: one of the files explained (dyn-868)
+TR-1700 faces matched,16921,442668,"results, exact-step-progress, site",docs/evidence/data/n502-issue83-rerun-summary.csv,same run,"no, except MD-Medio-Stern (dyn-868)"
+TR-1700 STEP-part assignments that export,376,710,"results, exact-step-progress, site",docs/evidence/2026-12-21-dyn-859-n502-issue83-rerun.md,same run,no: failure labels only (n501 CSVs)
+Record-set probe,92,92,"results, exact-step-progress, site",docs/evidence/data/dyn81-record-set-exact-summary.csv,python scripts/triage/check_dyn81_csvs.py,"at 100%, not a corpus figure"
+Format claims established,121,159,ROADMAP,docs/format/*.md,python scripts/triage/check_format_claims.py,"no: each row is labelled candidate or open, not proven out of reach"
+Files with a detected CATIA version,1480,1818,"corpus-report, ROADMAP",manifests/corpus-manifest.csv,python -I scripts/triage/backfill_version.py,no: marker searched in the first 64 [derived: search window] KB only
+Files with the V5_CFV2 magic,1818,1824,"corpus-report, ROADMAP",manifests/corpus-manifest.csv,corpus scan,"yes, per file: docs/corpus-report.md"

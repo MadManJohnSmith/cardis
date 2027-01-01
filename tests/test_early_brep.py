@@ -1,8 +1,10 @@
 """Early-V5 B-rep chain framing (N-220, #810)."""
 
+import math
 import struct
 from pathlib import Path
 
+from catpart.brep.stored_surfaces import read_stored_surfaces
 from catpart.fitness.runner import L2_PASS, _score_export
 from catpart.geometry import build_export, e5_planar, early_brep
 from catpart.schema import load_schema
@@ -190,3 +192,18 @@ def test_back_references_that_disagree_fail_closed():
     refs[1] = _refs(folded[loops[0]][1])[0][1]
     folded[loops[1]] = 0x09, early_brep._pack(refs, tail)
     assert early_brep._unfold_back_references(folded) is None
+
+
+def test_stored_surfaces_are_read_from_the_chain_when_there_is_no_e5_stream():
+    # Class 0xC9 is the cylinder: origin, two axes, radius and six limits. With
+    # no references, the E5 payload is the byte 0x80 and then the tail.
+    turn = 2.0 * math.pi * 2.5
+    frame = (5.0, 6.0, 7.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    tail = struct.pack("<16d", *frame, 2.5, 0.0, turn, -9.0, 9.0, 1.0, 1.0)
+    data = minimal_chain() + record(8, 0xC9, tail=tail)
+    assert e5_planar._record_index(data) is None
+
+    (found,) = read_stored_surfaces(data)
+
+    assert found.entity == "CYLINDRICAL_SURFACE"
+    assert found.params["radius"] == 2.5
