@@ -464,7 +464,7 @@ def test_empty_part_keeps_the_path_seam_l2_error(tmp_path: Path) -> None:
         tmp_path / "corpus" / "fixture" / "parts" / "empty-dev.CATPart", tmp_path / "empty.ply"
     )
     l2 = {r["path"]: r for r in report["files"]}["parts/empty-dev.CATPart"]["l2"]
-    assert reference["error_class"] == runner_mod.L2_EXPORT_CRASH
+    assert reference["error_class"] == "missing-geometry-store"
     assert {key: l2[key] for key in reference} == reference
 
 
