@@ -481,43 +481,51 @@ pub fn extended_names<'a>(
         .collect();
     let starts: Vec<usize> = spans.iter().map(|span| span.0).collect();
     let mut out = Vec::new();
+    // End of the last widened name: a suffix of it is not a name.
+    let mut taken = lo;
     for (start, chunk) in ExtendedRuns::new(data) {
         let end = start + chunk;
-        if chunk < EXTENDED_MIN_IDENTIFIER + 1 || start < lo + 1 {
+        if chunk < EXTENDED_MIN_IDENTIFIER + 1 || start < lo || end > hi {
             continue;
         }
-        let anchor = start - 1;
-        if anchor < lo {
-            continue;
+        // The length byte precedes the run, unless it is itself a widened
+        // name byte (space = 32, `(` = 40) and so sits inside the run.
+        let inside = (start..end).filter(|&i| data[i] == b' ' || data[i] == b'(');
+        for anchor in start.checked_sub(1).into_iter().chain(inside) {
+            if anchor < taken {
+                continue;
+            }
+            let begin = anchor + 1;
+            let length = usize::from(data[anchor]);
+            if !(MIN_LEN..=MAX_LEN).contains(&length) || anchor + length > end {
+                continue;
+            }
+            let run = &data[begin..anchor + length];
+            if !run.iter().any(|&byte| is_extra_name_byte(byte)) {
+                continue;
+            }
+            let index = starts.partition_point(|&value| value <= begin);
+            if index >= 1 && spans[index - 1].1 > begin {
+                continue;
+            }
+            if index < spans.len() && spans[index].0 < begin + run.len() {
+                continue;
+            }
+            if run.iter().filter(|&&byte| is_name_byte(byte)).count() < EXTENDED_MIN_IDENTIFIER {
+                continue;
+            }
+            if anchor + length < hi && is_name_byte(data[anchor + length]) {
+                continue;
+            }
+            let Some(text) = name_text(run) else {
+                continue;
+            };
+            if chain_neighbour(data, begin, length, lo, hi).is_none() {
+                continue;
+            }
+            taken = anchor + length;
+            out.push((begin, length, run, text));
         }
-        let length = usize::from(data[anchor]);
-        if !(MIN_LEN..=MAX_LEN).contains(&length) || anchor + length > end {
-            continue;
-        }
-        let run = &data[start..anchor + length];
-        if !run.iter().any(|&byte| is_extra_name_byte(byte)) {
-            continue;
-        }
-        let index = starts.partition_point(|&value| value <= start);
-        if index >= 1 && spans[index - 1].1 > start {
-            continue;
-        }
-        if index < spans.len() && spans[index].0 < start + run.len() {
-            continue;
-        }
-        if run.iter().filter(|&&byte| is_name_byte(byte)).count() < EXTENDED_MIN_IDENTIFIER {
-            continue;
-        }
-        if anchor + length < hi && is_name_byte(data[anchor + length]) {
-            continue;
-        }
-        let Some(text) = name_text(run) else {
-            continue;
-        };
-        if chain_neighbour(data, start, length, lo, hi).is_none() {
-            continue;
-        }
-        out.push((start, length, run, text));
     }
     out
 }
