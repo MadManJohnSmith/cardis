@@ -272,3 +272,25 @@ def test_e0b_dup_pin_planar_shared_fold_and_partial_salvage() -> None:
     assert pin3["triangles"] == []
     assert pin3["tri_face_ids"] == []
 
+
+
+def _notched_cap():
+    """A planar curve-entry fan with one triangle on an edge that is full."""
+    coords = [(0.0, 0.0, 0.0), (2.0, 0.0, 0.0), (1.0, 1.0, 0.0), (1.0, -1.0, 0.0),
+              (0.0, 2.0, 0.0), (-1.0, 2.0, 0.0)]  # fmt: skip
+    elements = [(0, p) for p in coords] + [(1, None)]
+    rank = {i: i for i in range(len(coords))}
+    placed = [(0, 1, 2), (1, 0, 3)]
+    # 0x4C fan (0, 1, 2), (0, 2, 4), (0, 4, 5): the first is refused on (0, 1).
+    dropped = [(0x4C, (0.0, 0.0, 1.0), (0, 1, 2, 4, 5, 6))]
+    return elements, coords, rank, dropped, placed
+
+
+def test_whole_curve_loops_refuses_a_loop_that_only_partly_fits() -> None:
+    """A B-rep cannot fill the notch of a partly welded face (65329ee154d0)."""
+    mesh_pin = composite._e0b_dup_pin(*_notched_cap())
+    assert mesh_pin["loops"] == 1 and mesh_pin["triangles_declined"] > 0
+    with composite.whole_curve_loops():
+        brep_pin = composite._e0b_dup_pin(*_notched_cap())
+    assert (brep_pin["loops"], brep_pin["refused"], brep_pin["triangles"]) == (0, 1, [])
+    assert composite._e0b_dup_pin(*_notched_cap()) == mesh_pin

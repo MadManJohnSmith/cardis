@@ -70,9 +70,11 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # Re-pinned for b4367e2d05b1 (2027-01-01): a stored-surface run that needed a
 # balanced tangent corner also runs patches first. Rules and tolerances are
 # unchanged.
+# Re-pinned for 65329ee154d0 (2027-01-01): the emitter takes curve-entry loops
+# whole or not at all. Rules and tolerances are unchanged.
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
-    "scripts/triage/exact_step_emitter.py": "43160436df36aa311b3a4a7f98d923a155ae14df7cdf4340b049e763f0456cc1",
+    "scripts/triage/exact_step_emitter.py": "e23c4178c3c77a8fae01d0eab7cc0f5f97fee45c335ea1e986691c9cc50de123",
     "scripts/triage/exact_step_validate.py": "4f92246c4042054debd9e65ac19c5e2c9f18350dd422552ed647e2bcb5ca7e57",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }

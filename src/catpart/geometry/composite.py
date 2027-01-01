@@ -240,6 +240,8 @@ import operator
 import os
 import re
 import struct
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from catpart.geometry.errors import ExportError
 from catpart.geometry.facets import (
@@ -2002,6 +2004,24 @@ class _FaceTracker:
         return face_id
 
 
+_WHOLE_CURVE_LOOPS = ContextVar("whole_curve_loops", default=False)
+
+
+@contextmanager
+def whole_curve_loops():
+    """Weld curve-entry loops whole or not at all inside this block.
+
+    The mesh keeps the triangles of a loop that only partly fits (#1484).  A
+    B-rep takes its face outlines from that mesh, and the notch that a refused
+    triangle leaves cannot be filled: its third edge already has two uses.
+    """
+    token = _WHOLE_CURVE_LOOPS.set(True)
+    try:
+        yield
+    finally:
+        _WHOLE_CURVE_LOOPS.reset(token)
+
+
 def _e0b_dup_pin(
     elements, points, written_rank, dropped, triangles, *, track_faces=False, face_ids=None
 ):
@@ -2123,7 +2143,7 @@ def _e0b_dup_pin(
         if not guard.admit(tris):
             welds = (welded_triangles, welded_faces if track_faces else None)
             rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
-            if rest is None:
+            if rest is None and not _WHOLE_CURVE_LOOPS.get():
                 admitted, partial_refused = guard.admit_partial(
                     tris, require_boundary=True
                 )
