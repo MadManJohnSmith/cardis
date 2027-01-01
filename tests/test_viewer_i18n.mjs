@@ -14,7 +14,6 @@ import {
   createInspectorElement,
   createStatusDescriptionsElement,
   createSummaryBarElement,
-  renderInspectorHtml,
 } from "../site/viewer/assembly_ui.js";
 
 function makeMockDoc(lang) {
@@ -191,26 +190,24 @@ test("assembly_ui DOM builders localize badges, summary bar, and inspector in Sp
     /Placed at its 3D position|Placed at the assembly origin|Part file not found|Position could not be read/,
   );
 
-  const prevDoc = globalThis.document;
-  globalThis.document = esDoc;
-  try {
-    const html = renderInspectorHtml({
+  const placedInspectorEl = createInspectorElement(
+    {
       instance_name: "Plate_1",
       part_number: "plate.CATPart",
       placement_status: STATUS_PLACED,
       pairing_rule: "triple",
       object_tag: 0x33,
       transform: [1, 2, 3, 1, 0, 0, 0],
-    });
-    assert.match(html, /Detalles técnicos/);
-    assert.match(html, /Regla de unión/);
-    assert.match(html, /Clasificación/);
-    assert.match(html, /Etiqueta de objeto/);
-    assert.doesNotMatch(html, /Technical details|Pairing Rule|Classification|Object Tag/);
-  } finally {
-    if (prevDoc === undefined) delete globalThis.document;
-    else globalThis.document = prevDoc;
-  }
+    },
+    {},
+    esDoc,
+  );
+  const placedInspectorText = collectText(placedInspectorEl);
+  assert.match(placedInspectorText, /Detalles técnicos/);
+  assert.match(placedInspectorText, /Regla de unión/);
+  assert.match(placedInspectorText, /Clasificación/);
+  assert.match(placedInspectorText, /Etiqueta de objeto/);
+  assert.doesNotMatch(placedInspectorText, /Technical details|Pairing Rule|Classification|Object Tag/);
 });
 
 test("i18n translates file kind, framed feature-name note, and incomplete assembly errors", () => {

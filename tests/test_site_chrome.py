@@ -159,3 +159,16 @@ def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
         assert footer is not None, path
         assert '<p class="foot-head">' in footer.group(0), path
         assert "<h4" not in footer.group(0), path
+
+
+def test_viewers_link_to_user_guide_and_troubleshooting_docs() -> None:
+    chrome = _module()
+    for path in chrome.VIEWERS:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert 'href="../docs.html#viewer-manual"' in text, f"{path} missing viewer-manual link"
+        assert 'href="../docs.html#supported-formats"' in text, f"{path} missing supported-formats link"
+        assert 'href="../docs.html#troubleshooting"' in text, f"{path} missing troubleshooting link"
+        assert 'class="error-docs-link" href="../docs.html#format/README"' not in text, (
+            f"{path} still points .error-docs-link to format/README"
+        )
+        assert "es/docs.html" not in text, f"{path} must not link to non-existent es/docs.html"
