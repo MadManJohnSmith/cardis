@@ -10,7 +10,7 @@
 */
 
 import * as THREE from "./three.module.min.js";
-import { UNITS, normalizeUnit } from "./measure.js";
+import { getUnitConfig, normalizeUnit } from "./mass_properties.js";
 
 const STATUS_PLACED = "placed";
 const STATUS_IDENTITY = "identity";
@@ -43,7 +43,7 @@ export function resolveExportScale(options = {}) {
     };
   }
   const unit = normalizeUnit(options && options.unit ? options.unit : "mm");
-  return { unit, scaleFactor: UNITS[unit].factorFromMm };
+  return { unit, scaleFactor: getUnitConfig(unit).lengthFactor };
 }
 
 const FORMAT_META = {

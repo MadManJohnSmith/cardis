@@ -9,98 +9,60 @@
    from assumed millimetre file units and label the assumption explicitly. */
 
 import * as THREE from "./three.module.min.js";
+import {
+  DEFAULT_DECIMALS,
+  DEFAULT_UNIT,
+  MAX_DECIMALS,
+  MIN_DECIMALS,
+  UNIT_CONFIG,
+  convertArea,
+  convertLength,
+  convertVolume,
+  normalizeDecimals,
+  normalizeUnit,
+} from "./mass_properties.js";
+
+export {
+  DEFAULT_DECIMALS,
+  DEFAULT_UNIT,
+  MAX_DECIMALS,
+  MIN_DECIMALS,
+  convertArea,
+  convertLength,
+  convertVolume,
+  normalizeDecimals,
+  normalizeUnit,
+};
 
 export const MEASURE_MODES = ["distance", "angle", "parallel"];
 
-export const DEFAULT_UNIT = "mm";
-export const DEFAULT_DECIMALS = 2;
-export const MIN_DECIMALS = 1;
-export const MAX_DECIMALS = 6;
-
-export const UNITS = {
-  mm: {
-    id: "mm",
-    label: "mm",
-    areaLabel: "mm²",
-    volumeLabel: "mm³",
-    factorFromMm: 1,
-    areaFactorFromMm2: 1,
-    volumeFactorFromMm3: 1,
-  },
-  cm: {
-    id: "cm",
-    label: "cm",
-    areaLabel: "cm²",
-    volumeLabel: "cm³",
-    factorFromMm: 0.1,
-    areaFactorFromMm2: 0.01,
-    volumeFactorFromMm3: 0.001,
-  },
-  m: {
-    id: "m",
-    label: "m",
-    areaLabel: "m²",
-    volumeLabel: "m³",
-    factorFromMm: 0.001,
-    areaFactorFromMm2: 1e-6,
-    volumeFactorFromMm3: 1e-9,
-  },
-  in: {
-    id: "in",
-    label: "in",
-    areaLabel: "in²",
-    volumeLabel: "in³",
-    factorFromMm: 1 / 25.4,
-    areaFactorFromMm2: 1 / (25.4 * 25.4),
-    volumeFactorFromMm3: 1 / (25.4 * 25.4 * 25.4),
-  },
-};
+export const UNITS = Object.fromEntries(
+  Object.entries(UNIT_CONFIG).map(([id, cfg]) => [
+    id,
+    { id: cfg.id, label: cfg.label, factorFromMm: cfg.lengthFactor },
+  ]),
+);
 
 export const PARALLEL_TOLERANCE_DEG = 2.0;
 
 export const EXPLODED_VIEW_WARNING =
   "; the exploded view moves parts apart, so set it to 0 to measure between parts";
 
-export function normalizeUnit(unit) {
-  return Object.prototype.hasOwnProperty.call(UNITS, unit) ? unit : DEFAULT_UNIT;
-}
-
-export function normalizeDecimals(decimals, fallback = DEFAULT_DECIMALS) {
-  const n = Number(decimals);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(MAX_DECIMALS, Math.max(MIN_DECIMALS, Math.round(n)));
-}
-
-export function convertLength(valueMm, unit = "mm") {
-  const u = UNITS[normalizeUnit(unit)];
-  return valueMm * u.factorFromMm;
-}
-
-export function convertArea(valueMm2, unit = "mm") {
-  const u = UNITS[normalizeUnit(unit)];
-  return valueMm2 * u.areaFactorFromMm2;
-}
-
-export function convertVolume(valueMm3, unit = "mm") {
-  const u = UNITS[normalizeUnit(unit)];
-  return valueMm3 * u.volumeFactorFromMm3;
-}
-
 export function formatNumber(v, sigFigs = 5, decimals = null) {
   if (!Number.isFinite(v)) return "0";
+  const clean = Math.abs(v) < 1e-12 ? 0 : v;
   if (decimals !== null && decimals !== undefined) {
     const d = normalizeDecimals(decimals);
-    const normalized = Math.abs(v) < 1e-12 ? 0 : v;
-    return normalized.toLocaleString("en-US", {
+    return clean.toLocaleString("en-US", {
       minimumFractionDigits: d,
       maximumFractionDigits: d,
     });
   }
-  const rounded = Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(sigFigs));
+  const rounded = clean === 0 ? 0 : Number(clean.toPrecision(sigFigs));
   return rounded.toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
 
-export function formatLength(valueMm, unit = "mm", decimals = null) {
+export function formatLength(valueMm, unit = DEFAULT_UNIT, decimals = null) {
   const u = normalizeUnit(unit);
   return `${formatNumber(convertLength(valueMm, u), 5, decimals)} ${u}`;
 }
@@ -110,14 +72,14 @@ export function formatAngle(deg) {
   return `${deg.toFixed(1)}°`;
 }
 
-export function unitAssumptionNote(unit = "mm") {
+export function unitAssumptionNote(unit = DEFAULT_UNIT) {
   const u = normalizeUnit(unit);
   return u === "mm"
     ? "Assumed file units: mm"
     : "Converted from assumed file units: mm";
 }
 
-export function formatSizeReadout(bbox, unit = "mm", decimals = null) {
+export function formatSizeReadout(bbox, unit = DEFAULT_UNIT, decimals = null) {
   if (!bbox || !bbox.min || !bbox.max) return "";
   const u = normalizeUnit(unit);
   const dims = bbox.max
@@ -215,7 +177,7 @@ export function computeParallelClearance(
 /**
  * Human-readable monospace summary line for a stored measurement record.
  */
-export function formatMeasurementRow(entry, unit = "mm", decimals = null) {
+export function formatMeasurementRow(entry, unit = DEFAULT_UNIT, decimals = null) {
   const u = normalizeUnit(unit);
   const warn = entry.exploded ? EXPLODED_VIEW_WARNING : "";
   if (entry.type === "distance") {
@@ -235,21 +197,58 @@ export function formatMeasurementRow(entry, unit = "mm", decimals = null) {
   return "";
 }
 
+export const CENTER_RETICLE_NDC = Object.freeze({ x: 0, y: 0 });
+
+/**
+ * Convert viewport client coordinates within `rect` into Three.js
+ * normalized device coordinates ([-1, 1] x [-1, 1]), or `null` if the
+ * canvas rect is degenerate.
+ */
+export function clientToNdc(clientX, clientY, rect) {
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  return {
+    x: ((clientX - rect.left) / rect.width) * 2 - 1,
+    y: -((clientY - rect.top) / rect.height) * 2 + 1,
+  };
+}
+
+/**
+ * Configure `raycaster` from normalized device coordinates `(ndcX, ndcY)`
+ * for both perspective and orthographic cameras, and return intersections
+ * against `target`.
+ */
+export function raycastObjectAtNdc(
+  raycaster,
+  ndcX,
+  ndcY,
+  camera,
+  target,
+  ndcVec = new THREE.Vector2(),
+) {
+  if (!raycaster || !camera || !target) return [];
+  ndcVec.set(ndcX, ndcY);
+  raycaster.setFromCamera(ndcVec, camera);
+  if (camera.isOrthographicCamera) {
+    raycaster.ray.origin.set(ndcVec.x, ndcVec.y, -1).unproject(camera);
+  }
+  return raycaster.intersectObject(target, true);
+}
+
 /**
  * Live status prompt for the active measurement mode and pick step.
  */
 export function measurePrompt(mode, step) {
   if (mode === "angle") {
     return step === 0
-      ? "Face angle: click a first face on the model"
-      : "Face angle: now click a second face";
+      ? "Face angle: click a first face on the model, or focus the 3D view and press Enter or Space"
+      : "Face angle: now click a second face, or press Enter or Space (Esc to cancel)";
   }
   if (mode === "parallel") {
     return step === 0
-      ? "Parallel faces: click a first face on the model"
-      : "Parallel faces: now click a second parallel face";
+      ? "Parallel faces: click a first face on the model, or focus the 3D view and press Enter or Space"
+      : "Parallel faces: now click a second parallel face, or press Enter or Space (Esc to cancel)";
   }
   return step === 0
-    ? "Distance: click a first point on the model"
-    : "Distance: now click a second point";
+    ? "Distance: click a first point on the model, or focus the 3D view and press Enter or Space"
+    : "Distance: now click a second point, or press Enter or Space (Esc to cancel)";
 }

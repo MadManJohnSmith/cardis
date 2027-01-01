@@ -10,17 +10,21 @@ import {
 import {
   AssemblyUI,
   createInspectorElement,
-  createMinimalDocument,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./helpers/mock_dom.mjs";
+import * as geometryMetricsModule from "../site/viewer/geometry_metrics.js";
 import {
   computeComponentMetrics,
   computeGeometryMetrics,
-  formatArea,
   formatClosureLabel,
   formatDimensions,
-  formatSizeReadout,
-  formatVolume,
 } from "../site/viewer/geometry_metrics.js";
+import {
+  formatArea,
+  formatExtents,
+  formatVolume,
+} from "../site/viewer/mass_properties.js";
+import { formatSizeReadout } from "../site/viewer/measure.js";
 
 /**
  * Builds an indexed box mesh [ox, ox+sx] x [oy, oy+sy] x [oz, oz+sz]
@@ -71,8 +75,9 @@ test("unit cube (closed manifold) computes exact dimensions, surface area, and v
   assert.equal(metrics.closureStatus, "closed-manifold");
   assert.equal(metrics.volumeUnavailableReason, null);
   assert.equal(formatDimensions(metrics.dimensions), "1.0 × 1.0 × 1.0 mm");
-  assert.equal(formatArea(metrics.surfaceArea), "6.0 mm²");
-  assert.equal(formatVolume(metrics), "1.0 mm³");
+  assert.equal(formatExtents(metrics.boundingBox, "mm"), "1.0 × 1.0 × 1.0 mm");
+  assert.equal(formatArea(metrics.surfaceArea, "mm"), "6.0 mm²");
+  assert.equal(formatVolume(metrics.volume, "mm"), "1.0 mm³");
   assert.equal(formatClosureLabel(metrics.closureStatus), "Closed manifold");
 });
 
@@ -103,7 +108,6 @@ test("open shell computes accurate dimensions and surface area and guards volume
   assert.equal(metrics.volume, null, "open shell must never report a signed volume");
   assert.equal(metrics.closureStatus, "open-shell");
   assert.equal(metrics.volumeUnavailableReason, "open shell");
-  assert.equal(formatVolume(metrics), "Unavailable (open shell)");
   assert.equal(formatClosureLabel(metrics.closureStatus), "Open shell");
 });
 
@@ -115,12 +119,12 @@ test("non-manifold and unverified meshes guard volume explicitly", async () => {
   });
   assert.equal(nonManifold.volume, null);
   assert.equal(nonManifold.closureStatus, "non-manifold");
-  assert.equal(formatVolume(nonManifold), "Unavailable (non-manifold mesh)");
+  assert.equal(nonManifold.volumeUnavailableReason, "non-manifold mesh");
 
   const unverified = await computeGeometryMetrics(vertices, triangles, {});
   assert.equal(unverified.volume, null);
   assert.equal(unverified.closureStatus, "unverified");
-  assert.equal(formatVolume(unverified), "Unavailable (closure unverified)");
+  assert.equal(unverified.volumeUnavailableReason, "closure unverified");
 });
 
 test("multi-component mesh computes accurate per-component dimensions and surface area", async () => {
@@ -175,11 +179,14 @@ test("chunked passes yield between triangle slices", async () => {
 });
 
 test("formatSizeReadout matches viewer toolbar convention", () => {
+  assert.equal("formatSizeReadout" in geometryMetricsModule, false);
+  assert.equal("formatArea" in geometryMetricsModule, false);
+  assert.equal("formatVolume" in geometryMetricsModule, false);
   assert.equal(
-    formatSizeReadout([142.5, 86, 34.2]),
-    "size 142.5 × 86 × 34.2 (file units, most likely mm)",
+    formatSizeReadout({ min: [0, 0, 0], max: [142.5, 86, 34.2] }, "mm"),
+    "size 142.5 × 86 × 34.2 mm (assumed file units: mm)",
   );
-  assert.equal(formatSizeReadout([NaN, 1, 2]), "");
+  assert.equal(formatSizeReadout(null, "mm"), "");
 });
 
 test("GeometryPool caches computed metrics once per unique part across repeated instances", async () => {
@@ -248,6 +255,7 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
   const openMetrics = {
     vertexCount: 8,
     triangleCount: 10,
+    boundingBox: { min: [0, 0, 0], max: [10, 20, 30] },
     dimensions: [10, 20, 30],
     surfaceArea: 1900,
     volume: null,
@@ -255,130 +263,103 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
     volumeUnavailableReason: "open shell",
   };
 
-  // 1. DOM element renderer
+  // 1. DOM element renderer (fallback metrics without summary.mass_properties withholds volume)
   const doc = createMinimalDocument();
   const el = createInspectorElement(instance, { metrics: openMetrics }, doc);
-  assert.ok(el.innerHTML.includes("Geometry"));
-  assert.ok(el.innerHTML.includes("Vertices"));
-  assert.ok(el.innerHTML.includes("Triangles"));
+  assert.ok(el.innerHTML.includes("Geometric &amp; mass properties"));
   assert.ok(el.innerHTML.includes("10.0 × 20.0 × 30.0 mm"));
   assert.ok(el.innerHTML.includes("1,900.0 mm²"));
-  assert.ok(el.innerHTML.includes("Unavailable (open shell)"));
+  assert.ok(el.innerHTML.includes("Open shell"));
+  assert.ok(!el.innerHTML.includes("mm³"), "fallback path must withhold volume");
+  assert.ok(!el.innerHTML.includes("inspector-geometry"));
 
-  // 2. Full AssemblyUI + AssemblyScene integration
-  const scene = new AssemblyScene(null);
+  // 2. Resolved part WITH summary.mass_properties skips ensurePartMetrics completely
+  const sceneWithMass = new AssemblyScene(null);
   const { vertices, triangles } = makeBoxMesh(2, 4, 6);
-  scene.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
+  sceneWithMass.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
     vertex_count: 8,
     triangle_count: 12,
-    mesh: { manifold: true, closed: true },
+    bounding_box: { min: [0, 0, 0], max: [2, 4, 6] },
+    mass_properties: {
+      surface_area: 88,
+      volume: 48,
+      centroid: [1, 2, 3],
+      volume_valid: true,
+      volume_invalid_reason: null,
+    },
   });
-  scene.addInstance(instance);
+  sceneWithMass.addInstance(instance);
+
+  let ensureCalledWithMass = 0;
+  const origEnsure = sceneWithMass.ensurePartMetrics.bind(sceneWithMass);
+  sceneWithMass.ensurePartMetrics = (...args) => {
+    ensureCalledWithMass += 1;
+    return origEnsure(...args);
+  };
 
   const treeContainer = doc.createElement("div");
   const inspectorContainer = doc.createElement("div");
-  const ui = new AssemblyUI({
+  const uiWithMass = new AssemblyUI({
     document: doc,
     treeContainer,
     inspectorContainer,
-    scene,
+    scene: sceneWithMass,
   });
-  ui.setAssembly({
+  uiWithMass.setAssembly({
     product_name: "Test.CATProduct",
     instances: [instance],
   });
 
-  ui.selectInstance("Bracket.1");
-  // Wait for async ensurePartMetrics to resolve and refresh the inspector
-  await scene.ensurePartMetrics("Bracket");
+  uiWithMass.selectInstance("Bracket.1");
   await new Promise((resolve) => setTimeout(resolve, 10));
 
-  const rendered = inspectorContainer.innerHTML;
-  assert.ok(rendered.includes("Geometry"), "inspector must render Geometry section");
-  assert.ok(rendered.includes("2.0 × 4.0 × 6.0 mm"), "inspector must show dimensions");
-  assert.ok(rendered.includes("88.0 mm²"), "inspector must show surface area");
-  assert.ok(rendered.includes("48.0 mm³"), "inspector must show enclosed volume");
+  assert.equal(ensureCalledWithMass, 0, "resolved part with summary.mass_properties must skip ensurePartMetrics");
+  assert.equal(sceneWithMass.getPartMetrics("Bracket"), null);
+  const renderedMass = inspectorContainer.innerHTML;
+  assert.ok(renderedMass.includes("Geometric &amp; mass properties"));
+  assert.ok(!renderedMass.includes("inspector-geometry"));
+  assert.ok(renderedMass.includes("2.0 × 4.0 × 6.0 mm"));
+  assert.ok(renderedMass.includes("88.0 mm²"));
+  assert.ok(renderedMass.includes("48.0 mm³"));
+  sceneWithMass.dispose();
 
-  scene.dispose();
-});
-
-test("formatDimensions, formatArea, and formatVolume convert across mm, cm, m, in with decimals", () => {
-  assert.equal(formatDimensions([25.4, 50.8, 76.2], true, "in", 2), "1.00 × 2.00 × 3.00 in");
-  assert.equal(formatDimensions([100, 200, 300], true, "m", 3), "0.100 × 0.200 × 0.300 m");
-  assert.equal(formatDimensions([10, 20, 30], true, "cm", 1), "1.0 × 2.0 × 3.0 cm");
-  assert.equal(formatArea(25.4 * 25.4, "in", 2), "1.00 in²");
-  assert.equal(formatArea(1_000_000, "m", 3), "1.000 m²");
-  assert.equal(formatVolume({ volume: 25.4 ** 3 }, "in", 2), "1.00 in³");
-  assert.equal(formatVolume({ volume: 1_000_000_000 }, "m", 4), "1.0000 m³");
-});
-
-test("Instance Inspector converts geometry & translation units, renders Export selected button, and updates via setDisplayUnits", async () => {
-  const instance = {
-    instance_name: "Bracket.1",
-    part_number: "Bracket",
-    placement_status: STATUS_PLACED,
-    pairing_rule: "triple",
-    transform: [25.4, 50.8, 0, 1, 0, 0, 0],
-  };
-  const metrics = {
-    vertexCount: 8,
-    triangleCount: 12,
-    dimensions: [25.4, 50.8, 76.2],
-    surfaceArea: 25.4 * 25.4 * 22,
-    volume: 25.4 ** 3 * 6,
-    closureStatus: "closed",
-    volumeUnavailableReason: null,
-  };
-
-  const doc = createMinimalDocument();
-  const html = createInspectorElement(instance, { metrics, unit: "in", decimals: 2 }, doc).innerHTML;
-  assert.ok(html.includes("inspector-export-btn"), "inspector header must include Export selected button");
-  assert.ok(html.includes("Export selected"));
-  assert.ok(html.includes("1.00 × 2.00 × 3.00 in"));
-  assert.ok(html.includes("22.00 in²"));
-  assert.ok(html.includes("6.00 in³"));
-  assert.ok(html.includes("Translation (in)"));
-  assert.ok(html.includes("1.00"));
-  assert.ok(html.includes("2.00"));
-
-  const scene = new AssemblyScene(null);
-  const { vertices, triangles } = makeBoxMesh(100, 200, 300);
-  scene.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
+  // 4. Predecoded flat-assembly part WITHOUT summary.mass_properties runs fallback and withholds volume
+  const flatScene = new AssemblyScene(null);
+  flatScene.registerGeometry("FlatBracket", buildBufferGeometry(vertices, triangles), null, {
     vertex_count: 8,
     triangle_count: 12,
-    mesh: { manifold: true, closed: true },
   });
-  scene.addInstance(instance);
+  const flatInst = {
+    instance_name: "FlatBracket",
+    part_number: "FlatBracket",
+    placement_status: STATUS_PLACED,
+    vertex_count: 8,
+    triangle_count: 12,
+  };
+  flatScene.addInstance(flatInst);
 
-  const treeContainer = doc.createElement("div");
-  const inspectorContainer = doc.createElement("div");
-  let exportedInstanceId = null;
-  const ui = new AssemblyUI({
+  const flatInspector = doc.createElement("div");
+  const flatUi = new AssemblyUI({
     document: doc,
-    treeContainer,
-    inspectorContainer,
-    scene,
-    onExportSelected: (inst) => {
-      exportedInstanceId = inst?.instance_name ?? null;
-    },
+    treeContainer: doc.createElement("div"),
+    inspectorContainer: flatInspector,
+    scene: flatScene,
   });
-  ui.setAssembly({ product_name: "Test.CATProduct", instances: [instance] });
-  ui.selectInstance("Bracket.1");
-  await scene.ensurePartMetrics("Bracket");
+  flatUi.setAssembly({
+    product_name: "FlatPreview",
+    flat_preview: true,
+    instances: [flatInst],
+  });
+
+  flatUi.selectInstance("FlatBracket");
+  await flatScene.ensurePartMetrics("FlatBracket");
   await new Promise((resolve) => setTimeout(resolve, 10));
 
-  ui.setDisplayUnits("m", 3);
-  const rendered = inspectorContainer.innerHTML;
-  assert.ok(rendered.includes("0.100 × 0.200 × 0.300 m"), "setDisplayUnits must refresh dimensions in m");
-  assert.ok(rendered.includes("Translation (m)"), "setDisplayUnits must refresh translation unit header");
-  assert.ok(rendered.includes("Export selected"), "Export selected button must persist after unit refresh");
+  const flatRendered = flatInspector.innerHTML;
+  assert.ok(flatRendered.includes("Geometric &amp; mass properties"));
+  assert.ok(flatRendered.includes("2.0 × 4.0 × 6.0 mm"), "fallback must show extents");
+  assert.ok(flatRendered.includes("88.0 mm²"), "fallback must show surface area");
+  assert.ok(!flatRendered.includes("48.0 mm³"), "fallback must not fabricate volume");
 
-  // Verify onExportSelected callback is wired on the inspector header button
-  const exportBtn = inspectorContainer.querySelector(".inspector-export-btn");
-  if (exportBtn) {
-    exportBtn.click();
-    assert.equal(exportedInstanceId, "Bracket.1");
-  }
-
-  scene.dispose();
+  flatScene.dispose();
 });

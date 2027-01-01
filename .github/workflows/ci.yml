@@ -63,17 +63,21 @@ jobs:
       - name: Ruff
         run: ruff check .
 
-  tests:
-    name: tests (pytest, synthetic fixtures)
+  tests-matrix:
+    name: tests (pytest, py${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install package
         run: python -m pip install -e '.[test]'
@@ -110,6 +114,22 @@ jobs:
           cargo build --release --locked --bin fidelity-cli
       - name: Pytest
         run: python -m pytest -n auto -q
+
+  tests:
+    name: tests (pytest, synthetic fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: tests-matrix
+    if: always()
+    steps:
+      - name: Verify all Python test matrix legs passed
+        env:
+          MATRIX_RESULT: ${{ needs.tests-matrix.result }}
+        run: |
+          if [ "$MATRIX_RESULT" != "success" ]; then
+            echo "tests-matrix did not succeed (result: $MATRIX_RESULT)"
+            exit 1
+          fi
 
   evidence:
     name: evidence (committed checks, no corpus)
@@ -213,8 +233,16 @@ jobs:
         run: |
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install Python test dependencies for parity and freshness gates
+        run: python -m pip install -e '.[test]'
       - name: Test (fixture-free micro tests)
         working-directory: port
+        env:
+          SPEC_TREE_PARITY_REQUIRE: "1"
         run: cargo test --locked
       - name: wasm-pack build --target web (spec §7 step 6; the committed
           pkg/ is port/pkg/ + site/viewer/pkg/ — owner decision 2026-11-13)
@@ -247,11 +275,6 @@ jobs:
           }
       - name: Viewer tests under Node (tests/*.mjs)
         run: node --test tests/*.mjs
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      - name: Install Python test dependencies for parity and freshness gates
-        run: python -m pip install -e '.[test]'
       - name: WASM freshness check (source digest, pkg sync, JS/TS bindings)
         run: python scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
       - name: Synthetic Python / Native Rust / WASM product parity (#1302)

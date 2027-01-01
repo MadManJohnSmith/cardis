@@ -85,6 +85,7 @@ const viewerState = {
   mode: "part",
   fileName: null,
   error: null,
+  projection: "perspective",
   view: null,
   cut: null,
 };
@@ -102,9 +103,13 @@ try {
 
 renderer.setClearColor(0x111214);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const perspCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
+let camera = perspCamera;
+let projectionMode = "perspective";
 scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
-scene.add(camera);
+scene.add(perspCamera);
+scene.add(orthoCamera);
 const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
 camera.add(key);
@@ -142,17 +147,38 @@ async function ensureWasmReady() {
 }
 
 function publishState() {
+  viewerState.projection = projectionMode;
   viewerState.view = orbit.readout();
   window.viewer = viewerState;
+}
+
+function setProjection(mode) {
+  const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
+  if (nextMode === projectionMode) return;
+  const nextCamera = nextMode === "orthographic" ? orthoCamera : perspCamera;
+  nextCamera.add(key);
+  nextCamera.add(key.target);
+  camera = nextCamera;
+  projectionMode = nextMode;
+  const aspect = Math.max(window.innerWidth, 1) / Math.max(window.innerHeight, 1);
+  if (camera.isPerspectiveCamera) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+  orbit.setCamera(camera, { aspect, fov: perspCamera.fov });
+  requestRender();
+  publishState();
 }
 
 function resize() {
   const w = Math.max(window.innerWidth, 1);
   const h = Math.max(window.innerHeight, 1);
+  const aspect = w / h;
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(window.devicePixelRatio || 1);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  perspCamera.aspect = aspect;
+  perspCamera.updateProjectionMatrix();
+  orbit.setAspect(aspect);
   orbit.update();
   requestRender();
 }
@@ -190,6 +216,12 @@ function applyViewAndCut() {
   const v = viewRaw.split(",").map(Number);
   if (v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+  }
+  const projRaw = String(hashState.proj || query.get("proj") || "").trim().toLowerCase();
+  if (projRaw === "ortho" || projRaw === "orthographic") {
+    setProjection("orthographic");
+  } else if (projRaw === "persp" || projRaw === "perspective" || !projRaw) {
+    setProjection("perspective");
   }
   const cutRaw = hashState.cut || query.get("cut") || "";
   const decodedCut = decodeSectionCut(cutRaw);

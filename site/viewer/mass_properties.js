@@ -23,6 +23,9 @@ export const MATERIAL_PRESETS = [
 export const DEFAULT_MATERIAL_ID = "aluminum-6061";
 export const DEFAULT_DENSITY_GCM3 = 2.70;
 export const DEFAULT_UNIT = "mm";
+export const DEFAULT_DECIMALS = 2;
+export const MIN_DECIMALS = 1;
+export const MAX_DECIMALS = 6;
 
 export const UNIT_CONFIG = {
   mm: {
@@ -57,7 +60,7 @@ export const UNIT_CONFIG = {
     lengthFactor: 0.001,
     areaFactor: 1e-6,
     volumeFactor: 1e-9,
-    lengthDecimals: 3,
+    lengthDecimals: 4,
     areaDecimals: 4,
     volumeDecimals: 6,
   },
@@ -75,8 +78,35 @@ export const UNIT_CONFIG = {
   },
 };
 
+export function normalizeUnit(unit) {
+  return Object.prototype.hasOwnProperty.call(UNIT_CONFIG, unit)
+    ? unit
+    : DEFAULT_UNIT;
+}
+
+export function normalizeDecimals(decimals) {
+  if (decimals === null || decimals === undefined || decimals === "") {
+    return DEFAULT_DECIMALS;
+  }
+  const n = Math.round(Number(decimals));
+  if (!Number.isFinite(n)) return DEFAULT_DECIMALS;
+  return Math.min(MAX_DECIMALS, Math.max(MIN_DECIMALS, n));
+}
+
 export function getUnitConfig(unit) {
-  return UNIT_CONFIG[unit] || UNIT_CONFIG[DEFAULT_UNIT];
+  return UNIT_CONFIG[normalizeUnit(unit)];
+}
+
+export function convertLength(valueMm, unit = DEFAULT_UNIT) {
+  return valueMm * getUnitConfig(unit).lengthFactor;
+}
+
+export function convertArea(valueMm2, unit = DEFAULT_UNIT) {
+  return valueMm2 * getUnitConfig(unit).areaFactor;
+}
+
+export function convertVolume(valueMm3, unit = DEFAULT_UNIT) {
+  return valueMm3 * getUnitConfig(unit).volumeFactor;
 }
 
 export function getMaterialPreset(id) {
@@ -115,36 +145,46 @@ function fmtNum(value, decimals) {
   });
 }
 
-export function formatExtents(bbox, unit = DEFAULT_UNIT) {
+function resolveDecimals(decimals, fallback) {
+  return decimals === null || decimals === undefined
+    ? fallback
+    : normalizeDecimals(decimals);
+}
+
+export function formatExtents(bbox, unit = DEFAULT_UNIT, decimals = null) {
   if (!bbox || !Array.isArray(bbox.min) || !Array.isArray(bbox.max)) return "—";
   const cfg = getUnitConfig(unit);
+  const d = resolveDecimals(decimals, cfg.lengthDecimals);
   const dx = Math.abs(Number(bbox.max[0]) - Number(bbox.min[0])) * cfg.lengthFactor;
   const dy = Math.abs(Number(bbox.max[1]) - Number(bbox.min[1])) * cfg.lengthFactor;
   const dz = Math.abs(Number(bbox.max[2]) - Number(bbox.min[2])) * cfg.lengthFactor;
   if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return "—";
-  return `${fmtNum(dx, cfg.lengthDecimals)} × ${fmtNum(dy, cfg.lengthDecimals)} × ${fmtNum(dz, cfg.lengthDecimals)} ${cfg.label}`;
+  return `${fmtNum(dx, d)} × ${fmtNum(dy, d)} × ${fmtNum(dz, d)} ${cfg.label}`;
 }
 
-export function formatArea(areaMm2, unit = DEFAULT_UNIT) {
+export function formatArea(areaMm2, unit = DEFAULT_UNIT, decimals = null) {
   if (typeof areaMm2 !== "number" || !Number.isFinite(areaMm2)) return "—";
   const cfg = getUnitConfig(unit);
-  return `${fmtNum(areaMm2 * cfg.areaFactor, cfg.areaDecimals)} ${cfg.areaLabel}`;
+  const d = resolveDecimals(decimals, cfg.areaDecimals);
+  return `${fmtNum(areaMm2 * cfg.areaFactor, d)} ${cfg.areaLabel}`;
 }
 
-export function formatVolume(volumeMm3, unit = DEFAULT_UNIT) {
+export function formatVolume(volumeMm3, unit = DEFAULT_UNIT, decimals = null) {
   if (typeof volumeMm3 !== "number" || !Number.isFinite(volumeMm3)) return "—";
   const cfg = getUnitConfig(unit);
-  return `${fmtNum(volumeMm3 * cfg.volumeFactor, cfg.volumeDecimals)} ${cfg.volumeLabel}`;
+  const d = resolveDecimals(decimals, cfg.volumeDecimals);
+  return `${fmtNum(volumeMm3 * cfg.volumeFactor, d)} ${cfg.volumeLabel}`;
 }
 
-export function formatPoint(pointMm, unit = DEFAULT_UNIT) {
+export function formatPoint(pointMm, unit = DEFAULT_UNIT, decimals = null) {
   if (!Array.isArray(pointMm) || pointMm.length < 3) return "—";
   const cfg = getUnitConfig(unit);
+  const d = resolveDecimals(decimals, cfg.lengthDecimals);
   const x = Number(pointMm[0]) * cfg.lengthFactor;
   const y = Number(pointMm[1]) * cfg.lengthFactor;
   const z = Number(pointMm[2]) * cfg.lengthFactor;
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return "—";
-  return `(${fmtNum(x, cfg.lengthDecimals)}, ${fmtNum(y, cfg.lengthDecimals)}, ${fmtNum(z, cfg.lengthDecimals)}) ${cfg.label}`;
+  return `(${fmtNum(x, d)}, ${fmtNum(y, d)}, ${fmtNum(z, d)}) ${cfg.label}`;
 }
 
 export function formatMass(grams) {

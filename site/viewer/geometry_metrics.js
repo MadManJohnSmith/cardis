@@ -7,15 +7,6 @@
    triangles, using chunked frame-yielding passes like cadviews.js so large
    meshes never block main-thread rendering frames. */
 
-import {
-  UNITS,
-  convertArea,
-  convertLength,
-  convertVolume,
-  normalizeDecimals,
-  normalizeUnit,
-} from "./measure.js";
-
 const DEFAULT_CHUNK = 250000;
 
 function defaultScheduleFrame(cb) {
@@ -361,19 +352,10 @@ export async function computeComponentMetrics(
  * Formats a scalar geometric value with clean engineering precision.
  *
  * @param {number} value
- * @param {number|null} [decimals=null]
  * @returns {string}
  */
-export function formatMetricNumber(value, decimals = null) {
+export function formatMetricNumber(value) {
   if (!Number.isFinite(value)) return "—";
-  if (decimals !== null && decimals !== undefined) {
-    const d = normalizeDecimals(decimals);
-    const normalized = Math.abs(value) < 1e-12 ? 0 : value;
-    return normalized.toLocaleString("en-US", {
-      minimumFractionDigits: d,
-      maximumFractionDigits: d,
-    });
-  }
   const abs = Math.abs(value);
   if (abs === 0) return "0.0";
   if (abs >= 1000) {
@@ -392,54 +374,16 @@ export function formatMetricNumber(value, decimals = null) {
 }
 
 /**
- * Formats X × Y × Z dimensions converted from assumed millimetres.
+ * Formats X × Y × Z dimensions.
  *
  * @param {number[]} dims
  * @param {boolean} [includeUnit=true]
- * @param {string} [unit="mm"]
- * @param {number|null} [decimals=null]
  * @returns {string}
  */
-export function formatDimensions(dims, includeUnit = true, unit = "mm", decimals = null) {
+export function formatDimensions(dims, includeUnit = true) {
   if (!Array.isArray(dims) || dims.length < 3) return "—";
-  const u = normalizeUnit(unit);
-  const text = dims
-    .slice(0, 3)
-    .map((v) => formatMetricNumber(convertLength(v, u), decimals))
-    .join(" × ");
-  return includeUnit ? `${text} ${UNITS[u].label}` : text;
-}
-
-/**
- * Formats surface area converted from assumed mm².
- *
- * @param {number} area
- * @param {string} [unit="mm"]
- * @param {number|null} [decimals=null]
- * @returns {string}
- */
-export function formatArea(area, unit = "mm", decimals = null) {
-  if (!Number.isFinite(area)) return "—";
-  const u = normalizeUnit(unit);
-  return `${formatMetricNumber(convertArea(area, u), decimals)} ${UNITS[u].areaLabel}`;
-}
-
-/**
- * Formats guarded enclosed volume or explicit unavailability notice.
- *
- * @param {{ volume: number|null, volumeUnavailableReason?: string|null }} metrics
- * @param {string} [unit="mm"]
- * @param {number|null} [decimals=null]
- * @returns {string}
- */
-export function formatVolume(metrics, unit = "mm", decimals = null) {
-  if (!metrics) return "—";
-  if (metrics.volume !== null && Number.isFinite(metrics.volume)) {
-    const u = normalizeUnit(unit);
-    return `${formatMetricNumber(convertVolume(metrics.volume, u), decimals)} ${UNITS[u].volumeLabel}`;
-  }
-  const reason = metrics.volumeUnavailableReason || "open shell";
-  return `Unavailable (${reason})`;
+  const text = dims.slice(0, 3).map((v) => formatMetricNumber(v)).join(" × ");
+  return includeUnit ? `${text} mm` : text;
 }
 
 /**
@@ -459,20 +403,4 @@ export function formatClosureLabel(status) {
     default:
       return "Unverified";
   }
-}
-
-/**
- * Formats the compact toolbar #size-readout string matching Part Mode's convention.
- *
- * @param {number[]} dims - [dx, dy, dz]
- * @returns {string}
- */
-export function formatSizeReadout(dims) {
-  if (!Array.isArray(dims) || dims.length < 3) return "";
-  if (!dims.every((v) => Number.isFinite(v))) return "";
-  return (
-    "size " +
-    dims.slice(0, 3).map((v) => Number(v.toPrecision(4))).join(" × ") +
-    " (file units, most likely mm)"
-  );
 }

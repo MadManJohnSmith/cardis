@@ -8,10 +8,8 @@ import {
   defaultExportUnitForFormat,
   exportSceneToBytes,
 } from "./export.js";
-import { normalizeUnit } from "./measure.js";
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { normalizeUnit } from "./mass_properties.js";
+import { createOverlayController } from "./overlay_controller.js";
 
 /**
  * Yields to the browser so the active "Exporting…" state paints before
@@ -42,10 +40,10 @@ export function formatScopeSummary(scene) {
     return `${tris} · ${scene.includedCount.toLocaleString("en")} of ${scene.totalCount.toLocaleString("en")} bodies`;
   }
   const scopeLabel =
-    scene.scope === "visible"
-      ? "visible only"
-      : scene.scope === "selected"
-        ? "selected only"
+    scene.scope === "selected"
+      ? "selected only"
+      : scene.scope === "visible"
+        ? "visible only"
         : "entire model";
   return `${tris} · ${scopeLabel}`;
 }
@@ -59,6 +57,8 @@ export function formatScopeSummary(scene) {
  * @param {(scope: "entire"|"visible"|"selected") => ReturnType<import("./export.js").collectExportScene>|null} opts.collectScene
  * @param {() => boolean} [opts.hasSelection]
  * @param {(blob: Blob, filename: string) => void} [opts.triggerDownload]
+ * @param {ReturnType<import("./overlay_controller.js").createOverlayController>|null} [opts.overlayController]
+ * @param {string} [opts.dialogId="export"]
  */
 export function createExportDialog({
   modal,
@@ -66,6 +66,8 @@ export function createExportDialog({
   collectScene,
   hasSelection = null,
   triggerDownload = defaultTriggerDownload,
+  overlayController = null,
+  dialogId = "export",
 }) {
   if (!modal) {
     return {
@@ -76,7 +78,7 @@ export function createExportDialog({
     };
   }
 
-  const card = modal.querySelector(".export-dialog-card");
+  const controller = overlayController || createOverlayController();
   const closeBtn = modal.querySelector("#export-close");
   const cancelBtn = modal.querySelector("#export-cancel");
   const confirmBtn = modal.querySelector("#export-confirm");
@@ -88,10 +90,11 @@ export function createExportDialog({
   const formatInputs = Array.from(modal.querySelectorAll('input[name="export-format"]'));
   const scopeInputs = Array.from(modal.querySelectorAll('input[name="export-scope"]'));
   const selectedScopeInput = scopeInputs.find((i) => i.value === "selected") || null;
+  const entireScopeInput = scopeInputs.find((i) => i.value === "entire") || scopeInputs[0] || null;
 
   let busy = false;
-  let lastTrigger = triggerBtn || null;
   let unitManuallyOverridden = false;
+  let pendingInitialScope = null;
 
   function selectedFormat() {
     const checked = formatInputs.find((i) => i.checked);
@@ -110,45 +113,52 @@ export function createExportDialog({
     return defaultExportUnitForFormat(selectedFormat());
   }
 
-  function setExportUnitValue(unit) {
+  function setUnitForFormat(format, force = false) {
     if (!unitSelect) return;
-    unitSelect.value = normalizeUnit(unit);
+    if (!force && unitManuallyOverridden) return;
+    unitSelect.value = defaultExportUnitForFormat(format);
   }
 
-  function canUseSelectedScope() {
+  function selectionAvailable() {
     if (typeof hasSelection === "function") {
       return Boolean(hasSelection());
     }
-    if (!collectScene) return false;
-    const probe = collectScene("selected");
+    if (!selectedScopeInput) return false;
+    const probe = collectScene ? collectScene("selected") : null;
     return Boolean(probe && probe.triangleCount > 0);
   }
 
   function syncSelectedScopeAvailability() {
     if (!selectedScopeInput) return;
-    const available = canUseSelectedScope();
+    const available = selectionAvailable();
     selectedScopeInput.disabled = busy || !available;
-    const labelEl =
-      typeof selectedScopeInput.closest === "function"
-        ? selectedScopeInput.closest(".export-scope-option")
-        : null;
-    if (labelEl && labelEl.classList) {
-      labelEl.classList.toggle("is-disabled", !available);
-    }
-    if (!available && selectedScopeInput.checked) {
-      const entireInput = scopeInputs.find((i) => i.value === "entire");
-      if (entireInput) entireInput.checked = true;
+    const label = selectedScopeInput.closest ? selectedScopeInput.closest("label") : null;
+    if (label && label.classList) {
+      label.classList.toggle("is-disabled", !available);
     }
     if (scopeHintEl) {
       scopeHintEl.textContent = available
         ? ""
-        : "Select a part or body to enable Selected only.";
+        : "Select a part or body first to enable Selected only.";
       scopeHintEl.hidden = available;
+    }
+    if (!available && selectedScopeInput.checked && entireScopeInput) {
+      selectedScopeInput.checked = false;
+      entireScopeInput.checked = true;
+    }
+  }
+
+  function setScopeValue(scope) {
+    if (!scope) return;
+    const target = scopeInputs.find((i) => i.value === scope);
+    if (!target || target.disabled) return;
+    for (const input of scopeInputs) {
+      input.checked = input === target;
     }
   }
 
   function isOpen() {
-    return !modal.hidden;
+    return controller.isDialogOpen(dialogId);
   }
 
   function setError(msg) {
@@ -169,13 +179,13 @@ export function createExportDialog({
       input.disabled = busy;
     }
     if (unitSelect) unitSelect.disabled = busy;
+    if (!busy) {
+      syncSelectedScopeAvailability();
+    }
     if (closeBtn) closeBtn.disabled = busy;
     if (cancelBtn) cancelBtn.disabled = busy;
     if (confirmBtn) confirmBtn.disabled = busy;
     modal.setAttribute("aria-busy", busy ? "true" : "false");
-    if (!busy) {
-      syncSelectedScopeAvailability();
-    }
   }
 
   function refresh() {
@@ -191,10 +201,10 @@ export function createExportDialog({
           : "0 triangles";
       }
       setError(
-        scope === "visible"
-          ? "No visible triangles to export. Show at least one part or switch to Entire model."
-          : scope === "selected"
-            ? "No selected triangles to export. Select a part or switch to Entire model."
+        scope === "selected"
+          ? "No exportable triangles in the current selection. Select a part or switch to Entire model."
+          : scope === "visible"
+            ? "No visible triangles to export. Show at least one part or switch to Entire model."
             : "No exportable triangles are currently loaded.",
       );
       if (confirmBtn) confirmBtn.disabled = true;
@@ -208,38 +218,42 @@ export function createExportDialog({
     if (confirmBtn) confirmBtn.disabled = busy;
   }
 
-  function open(invoker = null, opts = {}) {
-    if (invoker) lastTrigger = invoker;
-    unitManuallyOverridden = false;
-    setExportUnitValue(
-      opts && opts.unit ? opts.unit : defaultExportUnitForFormat(selectedFormat()),
-    );
-    if (opts && opts.scope) {
-      const target = scopeInputs.find((i) => i.value === opts.scope);
-      if (target) target.checked = true;
-    }
-    modal.hidden = false;
-    setStatusText("");
-    setError("");
-    refresh();
-    // Move focus to the checked format radio or close button for keyboard navigation
-    const focusTarget =
+  controller.registerDialog(dialogId, {
+    element: modal,
+    defaultTrigger: triggerBtn || null,
+    isBusy: () => busy,
+    getInitialFocus: () =>
       formatInputs.find((i) => i.checked) ||
       closeBtn ||
-      confirmBtn;
-    if (focusTarget && typeof focusTarget.focus === "function") {
-      focusTarget.focus();
-    }
+      confirmBtn,
+    onBeforeOpen: () => {
+      unitManuallyOverridden = false;
+      setUnitForFormat(selectedFormat(), true);
+      syncSelectedScopeAvailability();
+      if (pendingInitialScope) {
+        setScopeValue(pendingInitialScope);
+        pendingInitialScope = null;
+      }
+      setStatusText("");
+      setError("");
+    },
+    onOpen: () => {
+      refresh();
+    },
+    onClose: () => {
+      pendingInitialScope = null;
+      setStatusText("");
+      setError("");
+    },
+  });
+
+  function open(invoker = null, opts = {}) {
+    pendingInitialScope = opts && opts.scope ? opts.scope : null;
+    controller.openDialog(dialogId, invoker || triggerBtn || null);
   }
 
   function close() {
-    if (busy || !isOpen()) return;
-    modal.hidden = true;
-    setStatusText("");
-    setError("");
-    if (lastTrigger && typeof lastTrigger.focus === "function") {
-      lastTrigger.focus();
-    }
+    controller.closeDialog(dialogId);
   }
 
   async function onConfirm() {
@@ -280,9 +294,7 @@ export function createExportDialog({
   }
   for (const input of formatInputs) {
     input.addEventListener("change", () => {
-      if (!unitManuallyOverridden) {
-        setExportUnitValue(defaultExportUnitForFormat(selectedFormat()));
-      }
+      setUnitForFormat(selectedFormat(), false);
       setError("");
       refresh();
     });
@@ -291,45 +303,12 @@ export function createExportDialog({
     unitSelect.addEventListener("change", () => {
       unitManuallyOverridden = true;
       setError("");
+      refresh();
     });
   }
   if (closeBtn) closeBtn.addEventListener("click", close);
   if (cancelBtn) cancelBtn.addEventListener("click", close);
   if (confirmBtn) confirmBtn.addEventListener("click", onConfirm);
-
-  // Backdrop click closes the modal
-  modal.addEventListener("click", (ev) => {
-    if (ev.target === modal) close();
-  });
-
-  // Keyboard handling: Escape to close, Tab/Shift+Tab focus trap
-  modal.addEventListener("keydown", (ev) => {
-    if (!isOpen()) return;
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      close();
-      return;
-    }
-    if (ev.key === "Tab") {
-      const container = card || modal;
-      const focusable = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
-        (el) => !el.hidden && el.offsetParent !== null,
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (ev.shiftKey) {
-        if (document.activeElement === first || !container.contains(document.activeElement)) {
-          ev.preventDefault();
-          last.focus();
-        }
-      } else if (document.activeElement === last || !container.contains(document.activeElement)) {
-        ev.preventDefault();
-        first.focus();
-      }
-    }
-  });
 
   return { isOpen, open, close, refresh };
 }
