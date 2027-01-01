@@ -32,22 +32,28 @@ manifest.
 |---|---|---|
 | 10 | yes | `empty-geometry-store` |
 | 10 | yes | `missing-geometry-store`, 4 of them not CATIA files |
-| 3 | yes | now `exact_ok` |
-| 6 | yes | now export; Rule 3 volume fails |
+| 9 | yes | now `exact_ok` |
 | 5 | no | `empty-geometry-store` |
-| 3 | no | `missing-geometry-store` |
+| 2 | no | `missing-geometry-store` |
+| 1 | no | now `exact_ok` |
 
-- 9 of the 29 have a mesh now and are no longer `export-failed`. Their vertices
-  are on the faces; the 6 that fail differ only in volume
-  (`rel_volume_err`). That is Rule 3 work, not export work.
-- 28 parts still fail at the export. None has a solid body, in the E5 records
+- 9 of the 29 have a mesh now and are no longer `export-failed`. All 9 pass
+  the exact metric.
+- 27 parts still fail at the export. None has a solid body, in the E5 records
   or in the framed records.
-- 4 of the 28 are not CATIA files.
+- 4 of the 27 are not CATIA files.
 - Some have framed records with shells but no lump, so no volume. One,
   `05fe6c233d50`, has 2 curved surfaces there.
 - Rule 3 (ADR-0006) compares the solid with the mesh that the file stores, and
   fails closed without one. With no mesh and no stored solid, a writer change
-  cannot make any of the 28 `exact_ok`.
+  cannot make any of the 27 `exact_ok`.
+
+**Correction (2027-01-01, [dyn-953](2027-01-01-dyn-953-rule3-shell-followup.md)).**
+The first version said that 6 of these parts fail the Rule 3 volume test. The
+builder had taken the verdict of `exact_step_emitter.py --validate`, which does
+not apply the volume tolerance that each export declares. The official runner
+passes all 6. The table was rebuilt with the runner at `dfbbf360`, which also
+finds `ca047ae9ad9e` `exact_ok` (it was `missing-geometry-store`).
 
 ## Limits
 

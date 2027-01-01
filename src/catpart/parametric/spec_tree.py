@@ -62,7 +62,7 @@ _EXTENDED_BYTE_SET = frozenset(NAME_CHARS_EXTENDED)
 #: Length bytes in ``MIN_LEN..MAX_LEN`` that also belong to
 #: :data:`NAME_CHARS_EXTENDED` (``0x20`` = space / 31-byte name,
 #: ``0x28`` = ``(`` / 39-byte name) and can be absorbed into a regex run.
-_EXTENDED_LENGTH_BYTES = (0x20, 0x28)
+_LENGTH_IN_RUN_RE = re.compile(rb"[ (]")
 #: A widened name keeps at least this many identifier bytes: a run made of
 #: binary float payload cannot be mistaken for a name by its high bytes.
 EXTENDED_MIN_IDENTIFIER = 4
@@ -296,9 +296,13 @@ def extended_names(data, old_names, lo: int = 0, hi: int | None = None):
     for match in NAME_RE_EXTENDED.finditer(data, lo, hi):
         m_start, m_end = match.span()
         anchors = [m_start - 1]
-        for pos in range(m_start, m_end):
-            if data[pos] in _EXTENDED_LENGTH_BYTES:
-                anchors.append(pos)
+        # Search the run only when it holds one: most runs are binary noise.
+        chunk = match.group()
+        if 32 in chunk or 40 in chunk:
+            anchors += [
+                found.start()
+                for found in _LENGTH_IN_RUN_RE.finditer(data, m_start, m_end)
+            ]
         for anchor in anchors:
             if anchor < lo or anchor < last_end:
                 continue
@@ -308,6 +312,10 @@ def extended_names(data, old_names, lo: int = 0, hi: int | None = None):
             run_end = anchor + length
             if run_end > hi:
                 continue
+            if run_end > m_end and (
+                m_end >= len(data) or data[m_end] not in _EXTENDED_BYTE_SET
+            ):
+                continue  # the run is maximal: the frame cannot fit
             if run_end > m_end and not all(
                 byte in _EXTENDED_BYTE_SET for byte in data[m_end:run_end]
             ):

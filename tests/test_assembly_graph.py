@@ -760,3 +760,186 @@ def test_flatten_summarize_and_diff_graphs_stop_at_occurrence_cap(tmp_path, monk
     assert summary["leaves"] == len(leaves)
     diff = diff_graphs(graph, graph)
     assert diff["summary"]["identical"] is True
+
+
+# ---------------------------------------------------------------------------
+# CATPart rejection, CLI options, and readable unresolved summary
+
+
+def test_build_assembly_graph_rejects_catpart_by_suffix_and_container_table(tmp_path):
+    from catpart._cli_contract import ERROR_UNSUPPORTED_PART, InputValidationError
+
+    part_bytes = fa.generate_synthetic_part("Bracket")
+    part_path = _write(tmp_path, "bracket.CATPart", part_bytes)
+    with pytest.raises(InputValidationError) as excinfo:
+        build_assembly_graph(part_path)
+    assert excinfo.value.error_class == ERROR_UNSUPPORTED_PART
+    assert ".CATPart" in excinfo.value.detail
+    assert "cardis inspect" in excinfo.value.detail
+    assert "cardis export" in excinfo.value.detail
+
+    # Extensionless / renamed CATPart with CATPrtCont in container table.
+    renamed_path = _write(tmp_path, "renamed_part_blob", part_bytes)
+    with pytest.raises(InputValidationError) as renamed_exc:
+        build_assembly_graph(renamed_path)
+    assert renamed_exc.value.error_class == ERROR_UNSUPPORTED_PART
+
+    # Synthetic 32-byte V5_CFV2 header with .CATPart suffix is still rejected.
+    minimal_part = _write(tmp_path, "minimal.catpart", b"V5_CFV2\x00" + b"\x00" * 24)
+    with pytest.raises(InputValidationError) as min_exc:
+        build_assembly_graph(minimal_part)
+    assert min_exc.value.error_class == ERROR_UNSUPPORTED_PART
+
+    # Synthetic 32-byte V5_CFV2 header with .CATProduct suffix stays allowed (KIND_UNKNOWN).
+    minimal_product = _write(tmp_path, "minimal.CATProduct", b"V5_CFV2\x00" + b"\x00" * 24)
+    graph = build_assembly_graph(minimal_product, resolve_parts=False)
+    assert graph.root == "product:minimal.CATProduct"
+
+
+def test_build_assembly_graph_rejects_negative_max_depth_before_traversal(tmp_path):
+    # Even a missing file must fail upfront with ValueError rather than walking or reading.
+    missing = tmp_path / "DoesNotExist.CATProduct"
+    with pytest.raises(ValueError, match="non-negative"):
+        build_assembly_graph(missing, max_depth=-1)
+
+    product = _write(tmp_path, "Empty.CATProduct", b"V5_CFV2\x00" + b"\x00" * 24)
+    with pytest.raises(ValueError, match="non-negative"):
+        build_assembly_graph(product, max_depth=-5)
+
+    # max_depth=0 is valid.
+    graph = build_assembly_graph(product, resolve_parts=False, max_depth=0)
+    assert graph.root == "product:Empty.CATProduct"
+
+
+def test_cli_rejects_catpart_and_renamed_catpart(tmp_path, capsys):
+    from catpart._cli_contract import ERROR_UNSUPPORTED_PART
+
+    part_bytes = fa.generate_synthetic_part("Bracket")
+    part_path = _write(tmp_path, "bracket.CATPart", part_bytes)
+
+    # Plain-text mode
+    code = cli_main([str(part_path)])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert ".CATPart" in captured.err
+    assert "cardis inspect" in captured.err
+    assert "cardis export" in captured.err
+
+    # --json mode
+    code = cli_main([str(part_path), "--json"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    err = json.loads(captured.err)
+    assert err["error_class"] == ERROR_UNSUPPORTED_PART
+    assert "cardis inspect" in err["detail"]
+    assert "cardis export" in err["detail"]
+
+    # Renamed / extensionless file with CATPrtCont
+    renamed = _write(tmp_path, "PDM_98765", part_bytes)
+    code = cli_main([str(renamed), "--json"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    err = json.loads(captured.err)
+    assert err["error_class"] == ERROR_UNSUPPORTED_PART
+
+
+def test_cli_resolution_flag_and_invalid_choice(tmp_path, capsys):
+    # Renamed part whose internal identity-block document name is "Historical_Widget".
+    _write(
+        tmp_path,
+        "PDM_Renamed.CATPart",
+        fa.build_catfile(
+            records=fa.KIND_RECORDS["part"],
+            identity_name2="Historical_Widget.CATPart",
+        ),
+    )
+    root = _write(
+        tmp_path,
+        "Root.CATProduct",
+        _nested_product("Root", "Historical_Widget", (0.0, 0.0, 0.0)),
+    )
+
+    # Default (normalised) cannot resolve renamed PDM file.
+    code = cli_main([str(root), "--no-parts", "--json"])
+    assert code == 0
+    doc_norm = json.loads(capsys.readouterr().out)
+    assert any(u["kind"] == "missing-file" for u in doc_norm["unresolved"])
+
+    # --resolution identity resolves it.
+    code = cli_main([str(root), "--no-parts", "--resolution", "identity", "--json"])
+    assert code == 0
+    doc_ident = json.loads(capsys.readouterr().out)
+    assert doc_ident["unresolved"] == []
+    assert any(n["id"] == "part:PDM_Renamed.CATPart" for n in doc_ident["nodes"])
+
+    # --resolution exact succeeds.
+    code = cli_main([str(root), "--no-parts", "--resolution", "exact", "--json"])
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["schema_version"] == 1
+
+    # Invalid --resolution exits with code 2 from argparse.
+    with pytest.raises(SystemExit) as caught:
+        cli_main([str(root), "--resolution", "magic"])
+    assert caught.value.code == 2
+
+
+def test_cli_max_depth_validation(tmp_path, capsys):
+    root = _write(tmp_path, "Empty.CATProduct", b"V5_CFV2\x00" + b"\x00" * 24)
+
+    # Negative --max-depth exits 2 at parse time before walking.
+    with pytest.raises(SystemExit) as caught:
+        cli_main([str(root), "--max-depth", "-1"])
+    assert caught.value.code == 2
+    assert "non-negative" in capsys.readouterr().err
+
+    # --max-depth 0 succeeds with exit code 0.
+    code = cli_main([str(root), "--max-depth", "0"])
+    assert code == 0
+    assert "root product:Empty.CATProduct" in capsys.readouterr().out
+
+
+def test_cli_human_summary_formats_unresolved_and_hints(tmp_path, capsys):
+    root = _write(
+        tmp_path,
+        "Root.CATProduct",
+        _nested_product("Root", "Ghost", (0.0, 0.0, 0.0)),
+    )
+
+    # Missing file under default resolution recommends both --resolution identity and --json.
+    code = cli_main([str(root), "--no-parts"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "  unresolved 1 missing-file" in out
+    assert "{" not in out and "}" not in out
+    assert "--resolution identity" in out
+    assert "--json" in out
+
+    # Already using --resolution identity omits the redundant --resolution identity hint.
+    code = cli_main([str(root), "--no-parts", "--resolution", "identity"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "  unresolved 1 missing-file" in out
+    assert "--resolution identity" not in out
+    assert "--json" in out
+
+    # Non-missing unresolved kind (empty-mesh) recommends --json without --resolution identity.
+    _write(
+        tmp_path,
+        "Hollow.CATPart",
+        fa.build_catfile(records=fa.KIND_RECORDS["part"], identity_name2="Hollow"),
+    )
+    hollow_root = _write(
+        tmp_path,
+        "HollowRoot.CATProduct",
+        _nested_product("HollowRoot", "Hollow", (0.0, 0.0, 0.0)),
+    )
+    code = cli_main([str(hollow_root)])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "  unresolved 1 empty-mesh" in out
+    assert "{" not in out and "}" not in out
+    assert "--resolution identity" not in out
+    assert "--json" in out

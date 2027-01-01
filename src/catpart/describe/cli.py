@@ -24,6 +24,7 @@ from catpart._cli_contract import (
     build_parser,
     emit_error,
     validate_catia_file,
+    quiet_broken_pipe,
 )
 from catpart.byte_map import LAYER_STORAGE, DocumentByteMap, map_document_bytes
 from catpart.describe.describe import (
@@ -91,6 +92,7 @@ def _byte_map_text(byte_map: DocumentByteMap, *, max_tokens: int) -> str:
     return text
 
 
+@quiet_broken_pipe
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the describer.  Returns the process exit code."""
     parser = build_parser(

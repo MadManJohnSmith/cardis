@@ -1075,3 +1075,43 @@ fn export_truncated_catprtcont_pool_wrapper_returns_classified_error() {
     assert_eq!(error_class(&err), "missing-geometry-store");
     assert!(!error_detail(&err).is_empty());
 }
+
+#[wasm_bindgen_test]
+fn wrapping_store_header_offset_returns_malformed_store_header() {
+    // 300-byte buffer: valid 64-byte CB0001..CB__END tail at [0..64),
+    // CATStdCont block at [64..116), V5_CFV2\0 header at j=200 with
+    // d8n = 0x100000000 - j (wraps j + d8n to 0 on 32-bit wasm32).
+    let mut buf = vec![0u8; 300];
+    let mut tail = Vec::new();
+    tail.extend_from_slice(b"CATIA_V5 CB0001\x00");
+    tail.extend_from_slice(&[0u8; 12]);
+    for dword in [1u32, 0, 0xE7, 0xE7, 0, 0, 64] {
+        tail.extend_from_slice(&dword.to_be_bytes());
+    }
+    tail.extend_from_slice(b"CB__END\x00");
+    assert_eq!(tail.len(), 64);
+    buf[..64].copy_from_slice(&tail);
+
+    let block = b"CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00\x34\x0aCATStdCont";
+    buf[64..64 + block.len()].copy_from_slice(block);
+
+    let j = 200usize;
+    let d8n = 0u32.wrapping_sub(j as u32);
+    let d12n = 64u32;
+    buf[j..j + 8].copy_from_slice(b"V5_CFV2\x00");
+    buf[j + 8..j + 12].copy_from_slice(&d8n.to_be_bytes());
+    buf[j + 12..j + 16].copy_from_slice(&d12n.to_be_bytes());
+    buf[j + 16..j + 24].copy_from_slice(&[0xff; 8]);
+    buf[j + 24..j + 32].copy_from_slice(&[0x00; 8]);
+
+    let export_err = decode_export(&buf).unwrap_err();
+    assert_eq!(error_class(&export_err), "malformed-store-header");
+    assert!(!error_detail(&export_err).is_empty());
+
+    let part = decode_part(&buf);
+    let part_export = Reflect::get(&part, &JsValue::from_str("export")).unwrap();
+    let part_export_err = Reflect::get(&part, &JsValue::from_str("exportError")).unwrap();
+    assert!(part_export.is_null());
+    assert_eq!(error_class(&part_export_err), "malformed-store-header");
+    assert!(!error_detail(&part_export_err).is_empty());
+}

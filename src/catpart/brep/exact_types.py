@@ -28,6 +28,7 @@ from typing import Any
 __all__ = [
     "ALLOWED_ENTITIES",
     "METRIC_ALLOWED_ENTITIES",
+    "MAX_CHORD_VOLUME_TOL_REL",
     "FACE_GROUP_PROVENANCES",
     "SURFACE_PROVENANCES",
     "FaceGroup",
@@ -85,6 +86,12 @@ FACE_GROUP_PROVENANCES: frozenset[str] = frozenset(
 #: Surface-fit provenances carried by ``ADVANCED_FACE`` names of the
 #: exact exporter: ``face[<id>] (decoded|fitted) rms=<x> max=<y>``.
 SURFACE_PROVENANCES: frozenset[str] = frozenset({"decoded", "fitted"})
+
+#: Upper ceiling on the declared chord-height relative volume tolerance
+#: (ADR-0006 Rule 3).  A tolerance >= 1.0 is vacuous (any positive solid
+#: volume below 2x the mesh volume would pass).  Calibrated on Dev: all
+#: valid curved parts sit below 0.25 (max observed 0.222).
+MAX_CHORD_VOLUME_TOL_REL: float = 0.25  # metric-constant: ADR-0006
 
 _UNIT_TOL = 1e-6
 
@@ -518,8 +525,10 @@ class ExactStepExport:
             object.__setattr__(self, "faces", tuple(self.faces))
         _integer(self.shell_count, "shell_count", minimum=0)
         tol = _num(self.chord_vol_tol_rel, "chord_vol_tol_rel")
-        if tol <= 0.0:
-            raise ValueError(f"chord_vol_tol_rel: expected > 0, got {self.chord_vol_tol_rel!r}")
+        if tol <= 0.0 or tol >= 1.0:
+            raise ValueError(
+                f"chord_vol_tol_rel: expected 0 < tol < 1, got {self.chord_vol_tol_rel!r}"
+            )
         if self.refusal is not None:
             if not isinstance(self.refusal, str) or not self.refusal:
                 raise ValueError("refusal: expected a non-empty str or None")

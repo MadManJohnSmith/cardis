@@ -3,11 +3,11 @@
 - **Review Target**: Ticket P6-R15 (commit `f31baa7` on `main`)
 - **Reviewer**: Independent Review Sub-Agent
 - **Date**: 2026-11-16
-- **Evidence Note Reviewed**: [`docs/evidence/2026-11-16-r15-position-probe.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-r15-position-probe.md)
-- **Triage Script Reviewed**: [`scripts/triage/p6_r15_position_probe.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p6_r15_position_probe.py)
+- **Evidence Note Reviewed**: [`docs/evidence/2026-11-16-r15-position-probe.md`](2026-11-16-r15-position-probe.md)
+- **Triage Script Reviewed**: [`scripts/triage/p6_r15_position_probe.py`](../../scripts/triage/p6_r15_position_probe.py)
 - **Claims CSVs Reviewed**:
-  - [`docs/evidence/data/p6-r15-position-claims.csv`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/data/p6-r15-position-claims.csv)
-  - [`docs/evidence/data/p6-r15-position-files-claims.csv`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/data/p6-r15-position-files-claims.csv)
+  - [`docs/evidence/data/p6-r15-position-claims.csv`](data/p6-r15-position-claims.csv)
+  - [`docs/evidence/data/p6-r15-position-files-claims.csv`](data/p6-r15-position-files-claims.csv)
 - **Independent Verification Code**: `~/.local/state/catpart-parser/r15-review/independent_verifier.py`
 - **Verification Summary Artifact**: `~/.local/state/catpart-parser/r15-review/independent_summary.json`
 
@@ -166,7 +166,7 @@ All 3 R23 placed files carry zero ctorproxy records but carry valid `8d 81` matr
 
 ### Finding F1 (Non-Blocking): Scope of Sequential Instance Binding and Probe Lookback Ceiling
 
-In Section 7 of [`docs/evidence/2026-11-16-r15-position-probe.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-r15-position-probe.md), the evidence note states:
+In Section 7 of [`docs/evidence/2026-11-16-r15-position-probe.md`](2026-11-16-r15-position-probe.md), the evidence note states:
 > *"The object serialization is strictly sequential: 1. Object start marker (`ea <id>`), 2. `_InstanceName` attribute (`\x0d_InstanceName\x80 ... <name>`), 3. Followed immediately by `_Position` attribute (`\x0a_Position\x80 ... 8d 81 <12-stream>`). The position belongs to the instance that contains it."*
 
 An exhaustive byte-level inspection of all 45 R15 placed files reveals that while the **conceptual finding is correct** (transforms are inline component attributes, not detached index tables), the structural layout exhibits four distinct patterns:
@@ -193,7 +193,7 @@ flowchart TD
 4. **Non-Product / Raw Shape Objects (7 files)**: In files like `5d2cf490aa507fc5`, the container is `MaterialDataCont` and objects are raw shapes (e.g., `Shape 1`, `cyl`) where positions are serialized without the `_InstanceName` tag.
 
 **Consequence for Census CSV**:
-In [`scripts/triage/p6_r15_position_probe.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p6_r15_position_probe.py), the helper `decode_r15_position()` hardcodes a backward search slice:
+In [`scripts/triage/p6_r15_position_probe.py`](../../scripts/triage/p6_r15_position_probe.py), the helper `decode_r15_position()` hardcodes a backward search slice:
 ```python
 lookback = data[max(0, idx - 400) : idx]
 ```
@@ -227,7 +227,7 @@ The probe script's `--selftest` mode was independently executed and analyzed:
 All 13 pins pass cleanly.
 
 ### 5.2 CSV Hygiene
-- Checked with [`scripts/triage/check_claims_csv_quoting.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/check_claims_csv_quoting.py):
+- Checked with [`scripts/triage/check_claims_csv_quoting.py`](../../scripts/triage/check_claims_csv_quoting.py):
   - 47 CSV files checked across repo (12,646 rows).
   - Every row parses at exact header width without shifts or trailing comma issues.
 - Direct row-width validation:
