@@ -495,7 +495,7 @@ def test_typed_value_lists_are_capped_and_large_groups_stay_bounded(monkeypatch)
     from catpart.diff import version_diff
 
     monkeypatch.setattr(version_diff, "MAX_TYPED_ENTRIES", 5)
-    monkeypatch.setattr(version_diff, "MAX_MATCHER_CELLS", 100)
+    monkeypatch.setattr(version_diff, "MAX_TYPED_CELLS", 100)
 
     def many(shift):
         s = Stream()
