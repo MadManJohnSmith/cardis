@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Build the dyn-959 CSV and the Result table of its note (issue #872).
+"""Build the dyn-964 CSV and the Result table of its note (issue #872).
 
 Scaffolded by scripts/agents/new_note.py.  Fill in FIELDS and build(); the
 rest writes and checks the outputs:
 
-* docs/evidence/data/dyn-959-emitter-speed.csv
+* docs/evidence/data/dyn-964-emitter-speed.csv
 * the table between the markers under Result in
-  docs/evidence/2027-01-01-dyn-959-emitter-speed.md
+  docs/evidence/2027-01-01-dyn-964-emitter-speed.md
 
 Run::
 
-    python scripts/triage/build_dyn959_emitter_speed.py          # write both
-    python scripts/triage/build_dyn959_emitter_speed.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn964_emitter_speed.py          # write both
+    python scripts/triage/build_dyn964_emitter_speed.py --check  # recompute, compare, write nothing
 
 After changing build(), re-probe the registry entry::
 
-    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn959_emitter_speed.py
+    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn964_emitter_speed.py
 """
 
 from __future__ import annotations
@@ -27,14 +27,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2027-01-01-dyn-959-emitter-speed.md"
-CSV = ROOT / "docs/evidence/data/dyn-959-emitter-speed.csv"
-BEGIN = "<!-- dyn-959:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-959:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2027-01-01-dyn-964-emitter-speed.md"
+CSV = ROOT / "docs/evidence/data/dyn-964-emitter-speed.csv"
+BEGIN = "<!-- dyn-964:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-964:result-table:end -->"
 
 FIELDS = ("measure", "base", "head")
-SLOW = ROOT / "docs/evidence/data/dyn-959-slow.csv"
-IDENTITY = ROOT / "docs/evidence/data/dyn-959-identity.csv"
+SLOW = ROOT / "docs/evidence/data/dyn-964-slow.csv"
+IDENTITY = ROOT / "docs/evidence/data/dyn-964-identity.csv"
 LIMIT_S = 300.0
 
 
@@ -116,13 +116,13 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-959: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(f"dyn-964: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
             return 1
-        print(f"dyn-959: ok, {len(rows)} row(s)")
+        print(f"dyn-964: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-959: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(f"dyn-964: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
     return 0
 
 

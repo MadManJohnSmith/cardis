@@ -990,7 +990,7 @@ seconds = 0.0
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn959_emitter_speed.py"
+script = "scripts/triage/build_dyn964_emitter_speed.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0

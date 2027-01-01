@@ -1,10 +1,10 @@
 ---
 sources:
-  - docs/evidence/data/dyn-959-emitter-speed.csv
-  - docs/evidence/data/dyn-959-slow.csv
-  - docs/evidence/data/dyn-959-identity.csv
+  - docs/evidence/data/dyn-964-emitter-speed.csv
+  - docs/evidence/data/dyn-964-slow.csv
+  - docs/evidence/data/dyn-964-identity.csv
 ---
-# dyn-959: faster exact emitter, same bytes (2027-01-01)
+# dyn-964: faster exact emitter, same bytes (2027-01-01)
 
 Issue #872.
 
@@ -27,12 +27,12 @@ projection keeps basis values it already computed, the ranking of store pairs
 and their full check stop at the first point that rules a pair out, and the
 distance to a stored quadric or torus does less work for each point.
 
-`scripts/triage/build_dyn959_emitter_speed.py` writes
-`docs/evidence/data/dyn-959-emitter-speed.csv` and the table under Result from
+`scripts/triage/build_dyn964_emitter_speed.py` writes
+`docs/evidence/data/dyn-964-emitter-speed.csv` and the table under Result from
 the two run files; `--check` recomputes both and writes nothing.
 
 ```sh
-python scripts/triage/build_dyn959_emitter_speed.py --check
+python scripts/triage/build_dyn964_emitter_speed.py --check
 ```
 
 ## Result
@@ -42,7 +42,7 @@ python scripts/triage/build_dyn959_emitter_speed.py --check
 scripts/agents/check_note_figures.py checks the integers >= 10, fractions
 and percentages here; tag any other one [derived: <formula>].  A negative
 result is a result: state it. -->
-<!-- dyn-959:result-table:begin (written by the builder from the CSV; do not edit) -->
+<!-- dyn-964:result-table:begin (written by the builder from the CSV; do not edit) -->
 | measure | base | head |
 |---|---|---|
 | slow parts run | 13 | 13 |
@@ -52,7 +52,7 @@ result is a result: state it. -->
 | sample parts with the same output |  | 478 |
 | sample parts with another output |  | 0 |
 | sample parts stopped before they ended |  | 6 |
-<!-- dyn-959:result-table:end -->
+<!-- dyn-964:result-table:end -->
 
 More of the slow parts end inside the cap, and no compared output changes.
 No part is shown to become exact. Three of the parts that now end in time
@@ -72,7 +72,7 @@ A Dev part whose STEP text, mesh or metadata differs between the two sides.
 
 ## Sources
 
-- `docs/evidence/data/dyn-959-emitter-speed.csv` (generated)
-- `scripts/triage/build_dyn959_emitter_speed.py`
+- `docs/evidence/data/dyn-964-emitter-speed.csv` (generated)
+- `scripts/triage/build_dyn964_emitter_speed.py`
 - `docs/adr/0008-honest-negative-evidence-policy.md`
 - Issue #872
