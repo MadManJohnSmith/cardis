@@ -1,8 +1,8 @@
 # CB0001 Catalog Census: Independent Verification Report (2026-11-16)
 
 **Target Ticket**: Phase 6 Follow-on Decode Lead: CB0001 Catalog Census (#46 / Spec F #45).  
-**Committed Target**: [`6e39608`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-cb0001-catalog-census.md)  
-**Deliverable Verified**: [docs/evidence/2026-11-16-cb0001-catalog-census.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-cb0001-catalog-census.md), [scripts/triage/p6_cb0001_catalog_census.py](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p6_cb0001_catalog_census.py), [docs/evidence/data/p6-cb0001-catalog-claims.csv](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/data/p6-cb0001-catalog-claims.csv), and [docs/evidence/data/p6-cb0001-catalog-files-claims.csv](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/data/p6-cb0001-catalog-files-claims.csv).  
+**Committed Target**: [`6e39608`](2026-11-16-cb0001-catalog-census.md)  
+**Deliverable Verified**: [docs/evidence/2026-11-16-cb0001-catalog-census.md](2026-11-16-cb0001-catalog-census.md), [scripts/triage/p6_cb0001_catalog_census.py](../../scripts/triage/p6_cb0001_catalog_census.py), [docs/evidence/data/p6-cb0001-catalog-claims.csv](data/p6-cb0001-catalog-claims.csv), and [docs/evidence/data/p6-cb0001-catalog-files-claims.csv](data/p6-cb0001-catalog-files-claims.csv).  
 **Review Method**: Independent verification walker (`scripts/triage/test_cb0001_review_independent.py`) written without importing the child decoder.
 
 ---

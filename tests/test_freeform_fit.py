@@ -173,11 +173,16 @@ def _normal_spread_deg(triangles: list[tuple[Point, Point, Point]]) -> float:
     return spread
 
 
+#: These tests check what is fitted or why it is refused, not how fast: on a
+#: loaded machine the default wall-clock budget ran out first ("over-budget").
+NO_CLOCK_S = 600.0
+
+
 @pytest.fixture(scope="module")
 def fillet_fixture():
     vertices, triangles = _grid_mesh(_canal, 25, 300)
     group = _group(triangles)
-    attempt = analyze_freeform_group(vertices, group)
+    attempt = analyze_freeform_group(vertices, group, time_budget_s=NO_CLOCK_S)
     return vertices, triangles, group, attempt
 
 
@@ -185,14 +190,14 @@ def fillet_fixture():
 def saddle_fixture():
     vertices, triangles = _grid_mesh(_saddle, 200, 48)
     group = _group(triangles)
-    return vertices, triangles, group, analyze_freeform_group(vertices, group)
+    return vertices, triangles, group, analyze_freeform_group(vertices, group, time_budget_s=NO_CLOCK_S)
 
 
 @pytest.fixture(scope="module")
 def dome_fixture():
     vertices, triangles = _grid_mesh(_dome, 60, 90)
     group = _group(triangles)
-    return vertices, triangles, group, analyze_freeform_group(vertices, group)
+    return vertices, triangles, group, analyze_freeform_group(vertices, group, time_budget_s=NO_CLOCK_S)
 
 
 def test_variable_radius_blend_folds_the_planar_graph(fillet_fixture):
@@ -231,7 +236,7 @@ def test_doubly_curved_saddle_fits(saddle_fixture):
     assert attempt.surface is not None
     assert attempt.chart == "pca-normal"
     assert attempt.max_mm <= TOL_MM * TARGET_RATIO
-    assert fit_freeform_group(vertices, group) is not None
+    assert fit_freeform_group(vertices, group, time_budget_s=NO_CLOCK_S) is not None
 
 
 def test_spherical_dome_fits(dome_fixture):
@@ -243,7 +248,7 @@ def test_spherical_dome_fits(dome_fixture):
     assert attempt.surface is not None
     assert attempt.chart == "spherical-polar"
     assert attempt.max_mm <= TOL_MM * TARGET_RATIO
-    assert fit_freeform_group(vertices, group) is not None
+    assert fit_freeform_group(vertices, group, time_budget_s=NO_CLOCK_S) is not None
 
 
 def test_sharp_crease_is_refused_fail_closed():
@@ -269,7 +274,9 @@ def test_disconnected_patch_is_refused_fail_closed():
 
 def test_noisy_patch_is_refused_fail_closed():
     vertices, triangles = _grid_mesh(_noisy_dome, 60, 90)
-    attempt = analyze_freeform_group(vertices, _group(triangles))
+    attempt = analyze_freeform_group(
+        vertices, _group(triangles), time_budget_s=NO_CLOCK_S
+    )
     assert attempt.surface is None
     assert attempt.refusal in {"residual", "sharp-crease", "fold"}
 

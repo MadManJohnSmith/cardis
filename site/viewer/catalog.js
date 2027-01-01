@@ -295,6 +295,14 @@ export class VirtualFileCatalog {
       if (e.extension === ".catpart" || !e.extension) return e;
     }
 
+    // A dot in a part number is part of the name: try the whole of it before
+    // the stem, which drops the text after the last dot.
+    const whole =
+      this.byExactName.get(clean + ".CATPart") ||
+      this.byExactName.get(clean + ".catpart") ||
+      this.byLowerName.get(lowerClean + ".catpart");
+    if (whole) return whole;
+
     // 3. Exact stem match
     if (this.exactStems.has(stem)) {
       const e = this.exactStems.get(stem);
@@ -341,11 +349,8 @@ export class VirtualFileCatalog {
     // 8. If clean ends with .catpart case-insensitively, check stripped stem
     if (lowerClean.endsWith(".catpart")) {
       const stripped = clean.slice(0, -8);
-      if (this.exactStems.has(stripped)) {
-        return this.exactStems.get(stripped);
-      }
-      if (this.lowerStems.has(stripped.toLowerCase())) {
-        return this.lowerStems.get(stripped.toLowerCase());
+      for (const e of [this.exactStems.get(stripped), this.lowerStems.get(stripped.toLowerCase())]) {
+        if (e && (e.extension === ".catpart" || !e.extension)) return e;
       }
     }
 

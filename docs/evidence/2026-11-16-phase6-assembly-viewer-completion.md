@@ -2,9 +2,9 @@
 
 **Date**: 2026-11-16  
 **Status**: CLOSED & VERIFIED  
-**Target Spec**: Spec F #45 ([`docs/specs/phase6-assembly-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase6-assembly-viewer-spec.md))  
-**Declared Bar**: Option 2 Placed-Assembly Bar ([`docs/evidence/2026-11-14-p4-assembly-bar.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md))  
-**Head Commit**: [`1d3f445`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/viewer.html) on `main`  
+**Target Spec**: Spec F #45 ([`docs/specs/phase6-assembly-viewer-spec.md`](../specs/phase6-assembly-viewer-spec.md))  
+**Declared Bar**: Option 2 Placed-Assembly Bar ([`docs/evidence/2026-11-14-p4-assembly-bar.md`](2026-11-14-p4-assembly-bar.md))  
+**Head Commit**: [`1d3f445`](../../site/viewer/viewer.html) on `main`  
 **Gate Status**: 100% Green (`scripts/check.sh` &rarr; 405 pytests, 150 cargo tests, 10 wasm-pack node tests, clean clippy & ruff)
 
 ---
@@ -17,14 +17,14 @@ All 7 implementation tickets (P3-V0 through P3-V6) and all supporting research/r
 
 | Ticket | Scope | Implementation Commit | Independent Review Report | Review Commit & Verdict |
 | :--- | :--- | :--- | :--- | :--- |
-| **P3-V0** | Rust Product Structure Core (Framing & Pairing) | [`6cfd9ec`](file:///home/alan/Documents/Repos/catpart-parser/port/src/product/framing.rs) | [`docs/evidence/2026-11-16-p3-v0-core-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v0-core-review.md) | [`0efe73f`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v0-core-review.md) (PASS W/ FINDINGS) |
-| **P3-V1** | Rust Transform Record Decoder & Binding Engine | [`d0a58eb`](file:///home/alan/Documents/Repos/catpart-parser/port/src/product/transforms.rs) | [`docs/evidence/2026-11-16-p3-v1-transforms-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v1-transforms-review.md) | [`9ce5f75`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v1-transforms-review.md) (PASS W/ FINDINGS) |
-| **P3-V2** | WASM Boundary & Glue Packaging | [`4603aba`](file:///home/alan/Documents/Repos/catpart-parser/port/src/wasm_boundary.rs) | [`docs/evidence/2026-11-16-p3-v2-wasm-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v2-wasm-review.md) | [`fb77774`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v2-wasm-review.md) (PASS W/ FINDINGS) |
-| **P3-V3** | Multi-File Ingestion & Virtual File Catalog | [`267402a`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/catalog.js) | [`docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md) | [`50b41c2`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md) (PASS W/ FINDINGS) |
-| **P3-V4** | 3D Spatial Assembly Placement & Scene Graph | [`8ef8e0c`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_scene.js) | [`docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md) | [`50b41c2`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md) (PASS W/ FINDINGS) |
-| **P3-V5** | Assembly UI & Classification Tree | [`2c3eb4b`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js) | [`docs/evidence/2026-11-16-p3-v5-assembly-ui-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v5-assembly-ui-review.md) | [`ddfc256`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v5-assembly-ui-review.md) (PASS W/ FINDINGS) |
-| **P3-V6** | Headless Playwright Acceptance Suite | [`a2693d7`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py) | [`docs/evidence/2026-11-16-p3-v6-acceptance-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v6-acceptance-review.md) | [`1d8151b`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p3-v6-acceptance-review.md) (PASS W/ FINDINGS) |
-| **Fixtures** | Synthetic Multi-File Assembly Generator | [`6a02373`](file:///home/alan/Documents/Repos/catpart-parser/src/catpart/fixtures_assembly.py) | Verified in P3-V4, P3-V5, P3-V6 | Self-contained test suite (`12/12` passed) |
+| **P3-V0** | Rust Product Structure Core (Framing & Pairing) | [`6cfd9ec`](../../port/src/product/framing.rs) | [`docs/evidence/2026-11-16-p3-v0-core-review.md`](2026-11-16-p3-v0-core-review.md) | [`0efe73f`](2026-11-16-p3-v0-core-review.md) (PASS W/ FINDINGS) |
+| **P3-V1** | Rust Transform Record Decoder & Binding Engine | [`d0a58eb`](../../port/src/product/transforms.rs) | [`docs/evidence/2026-11-16-p3-v1-transforms-review.md`](2026-11-16-p3-v1-transforms-review.md) | [`9ce5f75`](2026-11-16-p3-v1-transforms-review.md) (PASS W/ FINDINGS) |
+| **P3-V2** | WASM Boundary & Glue Packaging | [`4603aba`](../../port/src/wasm_boundary.rs) | [`docs/evidence/2026-11-16-p3-v2-wasm-review.md`](2026-11-16-p3-v2-wasm-review.md) | [`fb77774`](2026-11-16-p3-v2-wasm-review.md) (PASS W/ FINDINGS) |
+| **P3-V3** | Multi-File Ingestion & Virtual File Catalog | [`267402a`](../../site/viewer/catalog.js) | [`docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md`](2026-11-16-viewer-assembly-pipeline-review.md) | [`50b41c2`](2026-11-16-viewer-assembly-pipeline-review.md) (PASS W/ FINDINGS) |
+| **P3-V4** | 3D Spatial Assembly Placement & Scene Graph | [`8ef8e0c`](../../site/viewer/assembly_scene.js) | [`docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md`](2026-11-16-viewer-assembly-pipeline-review.md) | [`50b41c2`](2026-11-16-viewer-assembly-pipeline-review.md) (PASS W/ FINDINGS) |
+| **P3-V5** | Assembly UI & Classification Tree | [`2c3eb4b`](../../site/viewer/assembly_ui.js) | [`docs/evidence/2026-11-16-p3-v5-assembly-ui-review.md`](2026-11-16-p3-v5-assembly-ui-review.md) | [`ddfc256`](2026-11-16-p3-v5-assembly-ui-review.md) (PASS W/ FINDINGS) |
+| **P3-V6** | Headless Playwright Acceptance Suite | [`a2693d7`](../../scripts/assembly_viewer_acceptance.py) | [`docs/evidence/2026-11-16-p3-v6-acceptance-review.md`](2026-11-16-p3-v6-acceptance-review.md) | [`1d8151b`](2026-11-16-p3-v6-acceptance-review.md) (PASS W/ FINDINGS) |
+| **Fixtures** | Synthetic Multi-File Assembly Generator | [`6a02373`](../../src/catpart/fixtures_assembly.py) | Verified in P3-V4, P3-V5, P3-V6 | Self-contained test suite (`12/12` passed) |
 
 ---
 
@@ -63,4 +63,4 @@ The Phase 6 implementation strictly enforces Clause 3 of the pre-committed Optio
 
 ## 4. Operational Sign-Off
 
-Phase 6 stands fully complete, committed, and green. The web viewer at [`site/viewer/`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/) supports seamless drag-and-drop loading of standalone `.CATPart` files, `.CATProduct` multi-file trees, and `.zip` archives directly within modern web browsers with zero server component.
+Phase 6 stands fully complete, committed, and green. The web viewer at [`site/viewer/`](../../site/viewer) supports seamless drag-and-drop loading of standalone `.CATPart` files, `.CATProduct` multi-file trees, and `.zip` archives directly within modern web browsers with zero server component.
