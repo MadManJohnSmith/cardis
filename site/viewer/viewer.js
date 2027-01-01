@@ -5047,19 +5047,6 @@ function currentSectionState() {
   return sectionState;
 }
 
-function viewLink({ includeCamera = true, includeCut = true } = {}) {
-  if (!shareSource) return "";
-  return buildDirectLink({
-    pageUrl: location.href,
-    shareSource,
-    pose: orbit.pose(),
-    cut: currentSectionState(),
-    projection: projectionMode,
-    includeCamera,
-    includeCut,
-  });
-}
-
 function refreshShareModalFields() {
   if (!shareSource || !shareDirectLink || !shareEmbedCode) return;
   const includeCamera = shareIncludeCamera ? shareIncludeCamera.checked : true;

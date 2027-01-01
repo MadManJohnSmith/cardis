@@ -25,11 +25,8 @@ import {
   STATUS_UNDECODABLE,
   createBasisMatrix,
   createBasisInverseMatrix,
-  transformPointBasis,
   composeCatiaMatrix,
   catiaToThreeMatrix,
-  composeThreeMatrix,
-  decomposeTransform,
   normalizePartNumber,
   buildBufferGeometry,
   buildCurvesGroup,
@@ -79,7 +76,7 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
 
   // Test vector mapping: (x, y, z) -> (x, z, -y)
   const p1 = new THREE.Vector3(10, 20, 30);
-  const p1_three = transformPointBasis(p1, B);
+  const p1_three = p1.clone().applyMatrix4(B);
   assertVector3Close(p1_three, new THREE.Vector3(10, 30, -20), "(10, 20, 30) -> (10, 30, -20)");
 
   // Inverse mapping: (x, z, -y) -> (x, y, z)
@@ -88,15 +85,15 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
 
   // Pure axes test:
   // CATIA +X (right) -> Three +X (right)
-  const right = transformPointBasis(new THREE.Vector3(1, 0, 0), B);
+  const right = new THREE.Vector3(1, 0, 0).applyMatrix4(B);
   assertVector3Close(right, new THREE.Vector3(1, 0, 0), "CATIA +X maps to Three +X");
 
   // CATIA +Y (forward/in-depth) -> Three -Z (into screen)
-  const fwd = transformPointBasis(new THREE.Vector3(0, 1, 0), B);
+  const fwd = new THREE.Vector3(0, 1, 0).applyMatrix4(B);
   assertVector3Close(fwd, new THREE.Vector3(0, 0, -1), "CATIA +Y maps to Three -Z");
 
   // CATIA +Z (up) -> Three +Y (up)
-  const up = transformPointBasis(new THREE.Vector3(0, 0, 1), B);
+  const up = new THREE.Vector3(0, 0, 1).applyMatrix4(B);
   assertVector3Close(up, new THREE.Vector3(0, 1, 0), "CATIA +Z maps to Three +Y");
 
   console.log("  ✓ Basis Transformation B = R_X(-pi/2) and inverse verified");
@@ -135,14 +132,17 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   // 5. Combined translation + rotation round-trip
   const original7 = [10.0, 20.0, 30.0, s2, 0, s2, 0]; // 90 deg around Y
   const mCombined = composeCatiaMatrix(original7);
-  const decomp = decomposeTransform(mCombined);
-  assertClose(decomp[0], 10.0, "round-trip tx");
-  assertClose(decomp[1], 20.0, "round-trip ty");
-  assertClose(decomp[2], 30.0, "round-trip tz");
-  assertClose(Math.abs(decomp[3]), s2, "round-trip qw");
-  assertClose(decomp[4], 0.0, "round-trip qx");
-  assertClose(Math.abs(decomp[5]), s2, "round-trip qy");
-  assertClose(decomp[6], 0.0, "round-trip qz");
+  const decompPos = new THREE.Vector3();
+  const decompQuat = new THREE.Quaternion();
+  const decompScale = new THREE.Vector3();
+  mCombined.decompose(decompPos, decompQuat, decompScale);
+  assertClose(decompPos.x, 10.0, "round-trip tx");
+  assertClose(decompPos.y, 20.0, "round-trip ty");
+  assertClose(decompPos.z, 30.0, "round-trip tz");
+  assertClose(Math.abs(decompQuat.w), s2, "round-trip qw");
+  assertClose(decompQuat.x, 0.0, "round-trip qx");
+  assertClose(Math.abs(decompQuat.y), s2, "round-trip qy");
+  assertClose(decompQuat.z, 0.0, "round-trip qz");
 
   // 6. Non-normalized quaternion guard (e.g. [0, 0, 0, 2, 0, 0, 0])
   const mUnnorm = composeCatiaMatrix([0, 0, 0, 2.0, 0, 0, 0]);

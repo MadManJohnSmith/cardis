@@ -13,7 +13,6 @@ import {
   formatSectionCut,
   formatViewPose,
   parseContentDispositionFilename,
-  parseUrlList,
   parseViewerHash,
   sanitizeFilename,
   validateRemoteModelUrl,
@@ -41,24 +40,6 @@ test("validateRemoteModelUrl allows https and localhost/127.0.0.1 http, rejects 
       `expected invalid-url-scheme for ${bad}`,
     );
   }
-});
-
-test("parseUrlList parses multi-line URLs and ignores blank lines", () => {
-  const urls = parseUrlList(`
-    https://example.com/asm.CATProduct
-
-    https://example.com/part1.CATPart
-    https://example.com/part2.CATPart
-  `);
-  assert.deepEqual(urls, [
-    "https://example.com/asm.CATProduct",
-    "https://example.com/part1.CATPart",
-    "https://example.com/part2.CATPart",
-  ]);
-  assert.throws(
-    () => parseUrlList("   \n\n  "),
-    (err) => err instanceof RemoteFetchError && err.error_class === "invalid-url-scheme",
-  );
 });
 
 test("filename derivation and sanitization handles Content-Disposition and path traversal", () => {

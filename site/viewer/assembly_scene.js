@@ -103,21 +103,6 @@ export function createBasisInverseMatrix() {
   );
 }
 
-/**
- * Transforms a 3D coordinate from CATIA space to Three.js space using basis matrix B.
- *
- * @param {THREE.Vector3|number[]} p
- * @param {THREE.Matrix4} [B]
- * @returns {THREE.Vector3}
- */
-export function transformPointBasis(p, B = null) {
-  const basis = B || createBasisMatrix();
-  const v = Array.isArray(p)
-    ? new THREE.Vector3(p[0], p[1], p[2])
-    : p.clone();
-  return v.applyMatrix4(basis);
-}
-
 // --- 2. Transform Composition & Quaternion Pipeline ---------------------------
 
 /**
@@ -171,32 +156,6 @@ export function catiaToThreeMatrix(mCatia, B = null, B_inv = null) {
   const basis = B || createBasisMatrix();
   const basisInv = B_inv || createBasisInverseMatrix();
   return new THREE.Matrix4().multiplyMatrices(basis, mCatia).multiply(basisInv);
-}
-
-/**
- * Directly composes a Three.js-basis matrix from a CATIA 7-tuple:
- *   [tx, ty, tz, qw, qx, qy, qz]
- *
- * @param {number[]} transform
- * @returns {THREE.Matrix4}
- */
-export function composeThreeMatrix(transform) {
-  const mCatia = composeCatiaMatrix(transform);
-  return catiaToThreeMatrix(mCatia);
-}
-
-/**
- * Decomposes a Matrix4 into [tx, ty, tz, qw, qx, qy, qz] (w-first quaternion).
- *
- * @param {THREE.Matrix4} matrix
- * @returns {number[]} 7-tuple
- */
-export function decomposeTransform(matrix) {
-  const pos = new THREE.Vector3();
-  const quat = new THREE.Quaternion();
-  const scale = new THREE.Vector3();
-  matrix.decompose(pos, quat, scale);
-  return [pos.x, pos.y, pos.z, quat.w, quat.x, quat.y, quat.z];
 }
 
 /**

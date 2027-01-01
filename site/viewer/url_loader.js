@@ -79,25 +79,6 @@ export function validateRemoteModelUrl(raw) {
 }
 
 /**
- * Parses a multi-line text input into an array of validated URL href strings.
- * Blank lines are ignored. Throws RemoteFetchError if no URLs are provided or
- * any line fails scheme/format validation.
- *
- * @param {string} text
- * @returns {string[]}
- */
-export function parseUrlList(text) {
-  const lines = String(text || "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length === 0) {
-    throw new RemoteFetchError("invalid-url-scheme", "Please enter at least one HTTPS URL.");
-  }
-  return lines.map((line) => validateRemoteModelUrl(line).href);
-}
-
-/**
  * Sanitizes a filename derived from Content-Disposition or a URL path.
  * Strips directory components, control characters, and unsafe characters.
  *
