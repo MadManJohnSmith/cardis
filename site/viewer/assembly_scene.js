@@ -19,6 +19,7 @@ import {
   computeGeometryMetrics,
   deriveGeometryMetricsFromSummary,
 } from "./geometry_metrics.js";
+import { computeXrayEdgeOpacity } from "./display_snapshot.js";
 
 // --- Classification Status Constants (Spec §3.2 & §6.2) -----------------------
 
@@ -915,8 +916,20 @@ export class AssemblyScene {
     /** @type {string|null} ID of instance kept solid while others are ghosted */
     this.ghostedTargetId = null;
 
-    /** @type {Map<THREE.Object3D, THREE.Material>} Original material references saved while ghosting */
+    /** @type {Map<THREE.Object3D, THREE.Material>} Original material references saved while ghosting or X-raying */
     this._savedMaterials = new Map();
+
+    /** @type {Map<THREE.Material, THREE.Material>} Cached translucent X-ray clones keyed by shared base material */
+    this._xrayMaterialCache = new Map();
+
+    /** @type {boolean} Global X-ray translucency mode */
+    this.xrayEnabled = Boolean(options.xrayEnabled);
+
+    /** @type {number} Active X-ray / ghost opacity in [0.1, 0.9] */
+    this.xrayOpacity =
+      typeof options.xrayOpacity === "number" && Number.isFinite(options.xrayOpacity)
+        ? Math.max(0.1, Math.min(0.9, options.xrayOpacity))
+        : 0.3;
 
     /** @type {THREE.MeshStandardMaterial} Shared translucent material for ghosted instances */
     this.ghostMaterial = new THREE.MeshStandardMaterial({
@@ -924,7 +937,7 @@ export class AssemblyScene {
       metalness: 0.05,
       roughness: 0.75,
       transparent: true,
-      opacity: 0.18,
+      opacity: this.xrayOpacity,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -933,7 +946,7 @@ export class AssemblyScene {
     this.ghostEdgesMaterial = new THREE.LineBasicMaterial({
       color: 0x94a3b8,
       transparent: true,
-      opacity: 0.25,
+      opacity: computeXrayEdgeOpacity(true, this.xrayOpacity),
     });
 
     /** @type {boolean} Global wireframe state */
@@ -951,7 +964,7 @@ export class AssemblyScene {
     this.edgesMaterial = new THREE.LineBasicMaterial({
       color: 0x1c1d20,
       transparent: true,
-      opacity: 0.85,
+      opacity: computeXrayEdgeOpacity(this.xrayEnabled, this.xrayOpacity),
     });
 
     /** @type {boolean} Global curves visibility state */
@@ -1114,6 +1127,10 @@ export class AssemblyScene {
       mesh.name = `${instanceName}__mesh`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      if (isPlacedSpatial && this.xrayEnabled && !this.ghostedTargetId) {
+        this._savedMaterials.set(mesh, mat);
+        mesh.material = this._getXrayMaterial(mat);
+      }
       instanceGroup.add(mesh);
 
       // The crease-edge overlay: a LineSegments child sharing the
@@ -2091,7 +2108,91 @@ export class AssemblyScene {
   }
 
   /**
-   * Restores all mesh and edge materials swapped during ghosting without
+   * Returns the un-swapped base material for an instance child mesh or edge line.
+   *
+   * @param {THREE.Object3D} obj
+   * @returns {THREE.Material|null}
+   */
+  getOriginalMaterial(obj) {
+    if (!obj) return null;
+    return this._savedMaterials.get(obj) || obj.material || null;
+  }
+
+  /**
+   * Returns a cached translucent X-ray clone of a shared GeometryPool material
+   * without mutating the original material.
+   *
+   * @param {THREE.Material} baseMat
+   * @returns {THREE.Material}
+   * @private
+   */
+  _getXrayMaterial(baseMat) {
+    let xrayMat = this._xrayMaterialCache.get(baseMat);
+    if (!xrayMat) {
+      xrayMat = typeof baseMat.clone === "function" ? baseMat.clone() : this.ghostMaterial;
+      if (xrayMat !== this.ghostMaterial) {
+        this._xrayMaterialCache.set(baseMat, xrayMat);
+      }
+    }
+    if (xrayMat && xrayMat !== this.ghostMaterial) {
+      xrayMat.transparent = true;
+      xrayMat.opacity = this.xrayOpacity;
+      xrayMat.depthWrite = false;
+      xrayMat.side = THREE.DoubleSide;
+      if ("wireframe" in xrayMat) {
+        xrayMat.wireframe = this.wireframe;
+      }
+      xrayMat.needsUpdate = true;
+    }
+    return xrayMat;
+  }
+
+  /**
+   * Syncs shading/color properties from original materials to cached X-ray clones
+   * (e.g. after toggling Native colors or Even shading while X-ray is active).
+   */
+  syncXrayMaterialProperties() {
+    for (const [baseMat, xrayMat] of this._xrayMaterialCache.entries()) {
+      if (!baseMat || !xrayMat) continue;
+      if (xrayMat.color && baseMat.color) xrayMat.color.copy(baseMat.color);
+      if ("vertexColors" in xrayMat && "vertexColors" in baseMat) {
+        xrayMat.vertexColors = baseMat.vertexColors;
+      }
+      if ("metalness" in xrayMat && "metalness" in baseMat) {
+        xrayMat.metalness = baseMat.metalness;
+      }
+      if ("roughness" in xrayMat && "roughness" in baseMat) {
+        xrayMat.roughness = baseMat.roughness;
+      }
+      if ("flatShading" in xrayMat && "flatShading" in baseMat) {
+        xrayMat.flatShading = baseMat.flatShading;
+      }
+      if ("wireframe" in xrayMat) {
+        xrayMat.wireframe = this.wireframe;
+      }
+      xrayMat.transparent = true;
+      xrayMat.opacity = this.xrayOpacity;
+      xrayMat.depthWrite = false;
+      xrayMat.needsUpdate = true;
+    }
+  }
+
+  /**
+   * Disposes and clears all cached X-ray cloned materials.
+   *
+   * @private
+   */
+  _disposeXrayMaterials() {
+    for (const xrayMat of this._xrayMaterialCache.values()) {
+      if (xrayMat && typeof xrayMat.dispose === "function") {
+        xrayMat.dispose();
+      }
+    }
+    this._xrayMaterialCache.clear();
+  }
+
+  /**
+   * Restores all mesh and edge materials swapped during ghosting or X-ray without
    * mutating shared geometry pool materials.
    *
    * @private
@@ -2106,6 +2207,99 @@ export class AssemblyScene {
       }
     }
     this._savedMaterials.clear();
+  }
+
+  /**
+   * Re-applies active Ghost Others or global X-ray materials cleanly on top of
+   * restored original GeometryPool materials.
+   *
+   * @private
+   */
+  _applyDisplayMaterials() {
+    this._restoreGhostedMaterials();
+
+    if (this.ghostMaterial) {
+      this.ghostMaterial.opacity = this.xrayOpacity;
+      this.ghostMaterial.wireframe = this.wireframe;
+      this.ghostMaterial.needsUpdate = true;
+    }
+    if (this.ghostEdgesMaterial) {
+      this.ghostEdgesMaterial.opacity = computeXrayEdgeOpacity(true, this.xrayOpacity);
+    }
+
+    if (this.ghostedTargetId) {
+      if (this.edgesMaterial) {
+        this.edgesMaterial.opacity = 0.85;
+      }
+      for (const inst of this.instances.values()) {
+        if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
+        if (inst.name === this.ghostedTargetId) continue;
+
+        inst.traverse((child) => {
+          if (child.isMesh) {
+            if (!this._savedMaterials.has(child)) {
+              this._savedMaterials.set(child, child.material);
+            }
+            child.material = this.ghostMaterial;
+          } else if (child.name && child.name.endsWith("__edges")) {
+            if (!this._savedMaterials.has(child)) {
+              this._savedMaterials.set(child, child.material);
+            }
+            child.material = this.ghostEdgesMaterial;
+          }
+        });
+      }
+      return;
+    }
+
+    if (this.xrayEnabled && this.xrayOpacity < 1) {
+      if (this.edgesMaterial) {
+        this.edgesMaterial.opacity = computeXrayEdgeOpacity(true, this.xrayOpacity);
+      }
+      for (const inst of this.instances.values()) {
+        if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
+        inst.traverse((child) => {
+          if (child.isMesh && child.material) {
+            if (!this._savedMaterials.has(child)) {
+              this._savedMaterials.set(child, child.material);
+            }
+            child.material = this._getXrayMaterial(child.material);
+          }
+        });
+      }
+      return;
+    }
+
+    if (this.edgesMaterial) {
+      this.edgesMaterial.opacity = 0.85;
+    }
+  }
+
+  /**
+   * Enables or disables global X-ray translucency and updates the active opacity
+   * (also synced with Ghost Others unselected instances).
+   *
+   * @param {boolean} enabled
+   * @param {number} [opacity01] - Opacity in [0.1, 0.9]
+   */
+  setXray(enabled, opacity01) {
+    this.xrayEnabled = Boolean(enabled);
+    if (typeof opacity01 === "number" && Number.isFinite(opacity01)) {
+      this.xrayOpacity = Math.max(0.1, Math.min(0.9, opacity01));
+    }
+    this._applyDisplayMaterials();
+  }
+
+  /**
+   * Updates the configured X-ray / ghost opacity without toggling global X-ray on.
+   *
+   * @param {number} opacity01 - Opacity in [0.1, 0.9]
+   */
+  setXrayOpacity(opacity01) {
+    if (typeof opacity01 === "number" && Number.isFinite(opacity01)) {
+      this.xrayOpacity = Math.max(0.1, Math.min(0.9, opacity01));
+    }
+    this._applyDisplayMaterials();
   }
 
   /**
@@ -2131,40 +2325,19 @@ export class AssemblyScene {
       return this.clearGhosting();
     }
 
-    this._restoreGhostedMaterials();
     this.ghostedTargetId = instanceId;
-    this.ghostMaterial.wireframe = this.wireframe;
-
-    for (const inst of this.instances.values()) {
-      if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
-      if (inst.name === instanceId) continue;
-
-      inst.traverse((child) => {
-        if (child.isMesh) {
-          if (!this._savedMaterials.has(child)) {
-            this._savedMaterials.set(child, child.material);
-          }
-          child.material = this.ghostMaterial;
-        } else if (child.name && child.name.endsWith("__edges")) {
-          if (!this._savedMaterials.has(child)) {
-            this._savedMaterials.set(child, child.material);
-          }
-          child.material = this.ghostEdgesMaterial;
-        }
-      });
-    }
-
+    this._applyDisplayMaterials();
     return this.ghostedTargetId;
   }
 
   /**
-   * Clears active ghosting and restores original materials on all instances.
+   * Clears active ghosting and restores the active X-ray or opaque state on all instances.
    *
    * @returns {null}
    */
   clearGhosting() {
-    this._restoreGhostedMaterials();
     this.ghostedTargetId = null;
+    this._applyDisplayMaterials();
     return null;
   }
 
@@ -2195,6 +2368,11 @@ export class AssemblyScene {
     this.wireframe = !!wireframe;
     if (this.ghostMaterial) {
       this.ghostMaterial.wireframe = this.wireframe;
+    }
+    for (const xrayMat of this._xrayMaterialCache.values()) {
+      if (xrayMat && "wireframe" in xrayMat) {
+        xrayMat.wireframe = this.wireframe;
+      }
     }
     for (const origMat of this._savedMaterials.values()) {
       if (origMat && "wireframe" in origMat) {
@@ -2282,7 +2460,18 @@ export class AssemblyScene {
         for (const inst of matchingInstances) {
           const edgesName = `${inst.name}__edges`;
           if (inst.children.some((child) => child.name === edgesName)) continue;
-          const edgesLine = new THREE.LineSegments(entry.edges, this.edgesMaterial);
+          const isGhostedInst =
+            Boolean(this.ghostedTargetId) &&
+            inst.userData &&
+            inst.userData.isPlacedSpatial &&
+            inst.name !== this.ghostedTargetId;
+          const edgesLine = new THREE.LineSegments(
+            entry.edges,
+            isGhostedInst ? this.ghostEdgesMaterial : this.edgesMaterial,
+          );
+          if (isGhostedInst) {
+            this._savedMaterials.set(edgesLine, this.edgesMaterial);
+          }
           edgesLine.name = edgesName;
           edgesLine.visible = this.edgesEnabled;
           inst.add(edgesLine);
@@ -2393,7 +2582,9 @@ export class AssemblyScene {
   clear() {
     this._sceneGeneration += 1;
     this._cancelEdgeBuild();
-    this.clearGhosting();
+    this._restoreGhostedMaterials();
+    this.ghostedTargetId = null;
+    this._disposeXrayMaterials();
     for (const inst of this.instances.values()) {
       this.root.remove(inst);
     }

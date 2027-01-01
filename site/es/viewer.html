@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 8f4040d5f792ee9d">
+<meta name="cardis:translation-of" content="viewer/viewer.html a30da423b4b93d38">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -114,6 +114,7 @@
       <div class="controls">
         <button id="edges-toggle" type="button" aria-pressed="true" disabled>Aristas</button>
         <button id="wire-toggle" type="button" aria-pressed="false" disabled>Alambre</button>
+        <button id="xray-toggle" type="button" aria-pressed="false" title="Alternar translucidez de rayos X (X)" disabled>Rayos X</button>
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curvas encima</button>
         <button id="shading-toggle" type="button" aria-pressed="false" disabled>Sombreado uniforme</button>
         <button id="material-toggle" type="button" aria-pressed="true" disabled>Colores originales</button>
@@ -151,6 +152,14 @@
                 <span id="display-edge-angle-value" class="display-angle-value">28°</span>
               </div>
               <input type="range" id="display-edge-angle" class="display-angle-slider" min="0" max="90" step="1" value="28" aria-label="Umbral de ángulo de pliegue en grados">
+            </div>
+            <div class="display-group display-group-sep">
+              <div class="display-row">
+                <label class="display-label-head" for="display-opacity">Opacidad</label>
+                <span id="display-opacity-value" class="display-angle-value">100%</span>
+              </div>
+              <input type="range" id="display-opacity" class="display-angle-slider" min="10" max="100" step="5" value="100" aria-label="Porcentaje de opacidad del modelo">
+              <span class="display-shortcut-hint">Atajo: X · [ / ]</span>
             </div>
           </div>
         </div>
@@ -283,6 +292,8 @@
           <div><dt>1–7</dt><dd>Vistas iso, frente, atrás, arriba, abajo, izquierda y derecha</dd></div>
           <div><dt>O</dt><dd>Proyección ortográfica / perspectiva</dd></div>
           <div><dt>W</dt><dd>Alambre</dd></div>
+          <div><dt>X</dt><dd>Translucidez de rayos X</dd></div>
+          <div><dt>[ / ]</dt><dd>Reducir o aumentar la opacidad en pasos de 10%</dd></div>
           <div><dt>E</dt><dd>Aristas</dd></div>
           <div><dt>A</dt><dd>Ejes de origen</dd></div>
           <div><dt>S</dt><dd>Corte de sección</dd></div>
