@@ -484,6 +484,7 @@ function mountMassCopyJsonHarness({
     },
   };
 
+  sandbox.isSpanish = () => sandbox.document.documentElement.lang === "es";
   vm.runInNewContext(extractMassCopyJsonBlock(), sandbox);
   return {
     btn,
