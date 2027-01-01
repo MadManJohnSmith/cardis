@@ -1116,6 +1116,13 @@ seconds = 0.5
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn987_tr1700_audi_gaps.py"
 args = ["--check"]
 corpus_free = true
@@ -4394,6 +4401,13 @@ script = "scripts/triage/scan_dyn984_format_claims.py"
 args = ["--check"]
 corpus_free = false
 seconds = 100.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = false
+seconds = 120.0
 status = "green"
 
 [[check]]
