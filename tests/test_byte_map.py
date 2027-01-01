@@ -360,7 +360,7 @@ def _wide_parameter(pad: int) -> bytes:
             + b"\xe6" + struct.pack("<d", 12.5) + b"\x00" * 40)
 
 
-@pytest.mark.parametrize("pad", [0, 23])
+@pytest.mark.parametrize("pad", [0, 23, 31])
 def test_widened_parameter_name_is_measured_in_bytes(pad: int) -> None:
     data = build_catpart(payload=_wide_parameter(pad))
     document = map_document_bytes(data)
