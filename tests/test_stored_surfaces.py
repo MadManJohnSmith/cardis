@@ -1122,12 +1122,19 @@ def _halves(radius: float = 2.0, **change):
 
 
 def test_one_cylinder_with_two_origins_is_one_face() -> None:
-    groups, fitted = _halves()
+    groups, fitted = _halves(max_mm=5e-4, rms_mm=2e-4)
     joined, fits, count = stored.join_same_cylinders(groups, fitted)
     assert count == 1
     assert [len(group.triangles) for group in joined] == [4 * SEGMENTS]
     assert set(fits) == {(0, 0)}
     assert set(fitted) == {(0, 0), (1, 0)}  # the caller's map stays
+    assert (fits[(0, 0)].max_mm, fits[(0, 0)].rms_mm) == (5e-4, 2e-4)  # the worse one
+
+
+def test_faces_of_one_cylinder_with_two_colours_stay_two_faces() -> None:
+    groups, fitted = _halves()
+    groups = [groups[0], dataclasses.replace(groups[1], rgb=(255, 0, 0))]
+    assert stored.join_same_cylinders(groups, fitted) == (tuple(groups), fitted, 0)
 
 
 @pytest.mark.parametrize(
@@ -1176,3 +1183,31 @@ def test_a_part_refused_on_such_an_edge_gets_a_last_try(
     assert export.refusal is None, export.metadata
     assert export.metadata["first_refusal"] == "unfitted-faces"
     assert export.metadata["same_cylinder_faces"] == 1
+
+    # A road after the retries that writes the part keeps it: the joined try
+    # is not run, so it cannot change that output or delay it.
+    stored_solid = dataclasses.replace(export, metadata={})
+    monkeypatch.setattr(emitter, "framed_solid_step", lambda *_args: stored_solid)
+    asked: list[bool] = []
+    emit_from_groups = emitter._emit_from_groups
+
+    def spy(**options):
+        asked.append(options.get("join_cylinders", False))
+        return emit_from_groups(**options)
+
+    monkeypatch.setattr(emitter, "_emit_from_groups", spy)
+    written = emitter.emit_exact_step(part)[0]
+    assert written.metadata["road"] == "framed_solids"
+    assert asked and not any(asked)
+
+    # A joined try that is refused leaves the result of the tries before it.
+    monkeypatch.setattr(emitter, "framed_solid_step", lambda *_args: emitter._refusal("none"))
+
+    def refuse_joined(**options):
+        if options.get("join_cylinders"):
+            return emitter._refusal("joined-refused"), []
+        return emit_from_groups(**options)
+
+    monkeypatch.setattr(emitter, "_emit_from_groups", refuse_joined)
+    kept = emitter.emit_exact_step(part)[0]
+    assert kept.refusal == "unfitted-faces"
