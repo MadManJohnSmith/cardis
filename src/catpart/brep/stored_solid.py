@@ -33,7 +33,7 @@ import itertools
 import math
 import struct
 import types
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 
 from catpart.brep import exact_solid, framed_sweeps, spline_geometry
 from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
@@ -1040,6 +1040,14 @@ def _circle(edge: Edge) -> Circle | None:
     return Circle(centre, axis, tuple(p - c for p, c in zip(start, centre)), radius)
 
 
+def _circle_distance(circle: Circle, point: Point3) -> float:
+    """Distance from ``point`` to the analytic circle locus, in mm."""
+    offset = tuple(p - c for p, c in zip(point, circle.centre))
+    height = _dot(offset, circle.axis)
+    across = math.sqrt(max(0.0, _dot(offset, offset) - height * height))
+    return math.hypot(height, across - circle.radius)
+
+
 def _straight(edge: Edge) -> bool:
     if edge.form.kind == LINE_FORM and edge.surface.kind == PLANE:
         return True
@@ -1068,7 +1076,13 @@ def _derivative(edge: Edge, t: float) -> Point3:
     return tuple((y - x) / (2.0 * step) for x, y in zip(a, b))
 
 
-def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
+def _fitted_curve(
+    edge: Edge,
+    start: Point3,
+    end: Point3,
+    *,
+    blend: bool = True,
+) -> dict:
     """A cubic B-spline along the edge, as close as ``CURVE_TOL_MM``."""
     low, high = sorted((edge.t_start, edge.t_end))
     inside = {*edge.form.knots}
@@ -1100,12 +1114,59 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
             middle = t0 + h / 2.0
             waiting.append((middle, edge.point(middle), _derivative(edge, middle)))
         _need(len(nodes) + len(waiting) <= MAX_SEGMENTS, "edge-with-too-many-segments")
+    # Smoothly blend any corner-projection endpoint shift along the curve so the
+    # written cubic starts at ``start`` and ends at ``end`` without a tangent hook,
+    # then verify the final blended curve stays on ``edge.surface``.
+    t_first, t_last = nodes[0][0], nodes[-1][0]
+    span = t_last - t_first
+    delta_start = tuple(s - p for s, p in zip(start, nodes[0][1]))
+    delta_end = tuple(e - p for e, p in zip(end, nodes[-1][1]))
+    if blend and (any(delta_start) or any(delta_end)) and abs(span) > 0.0:
+        slope = tuple((b - a) / span for a, b in zip(delta_start, delta_end))
+        nodes = [
+            (
+                t,
+                tuple(
+                    x + (1.0 - (t - t_first) / span) * a + ((t - t_first) / span) * b
+                    for x, a, b in zip(p, delta_start, delta_end)
+                ),
+                tuple(v + s for v, s in zip(d, slope)),
+            )
+            for t, p, d in nodes
+        ]
+        if max(math.hypot(*delta_start), math.hypot(*delta_end)) > CURVE_TOL_MM:
+            edge_surface = _face_surface(edge.surface, True)
+            end_gap = max(
+                _surface_gap(edge_surface, start),
+                _surface_gap(edge_surface, end),
+            )
+            _need(end_gap <= RULE_3_MM, "edge-off-surface")
+            seg_count = len(nodes) - 1
+            stride = max(1, seg_count // 16) if edge.surface.kind == NURBS else 1
+            sampled_segments = sorted(
+                {0, seg_count - 1, *range(0, seg_count, stride)}
+            )
+            for idx in sampled_segments:
+                t0, p0, d0 = nodes[idx]
+                t1, p1, d1 = nodes[idx + 1]
+                h = t1 - t0
+                for x in (0.25, 0.5, 0.75):
+                    a, b = (1.0 + 2.0 * x) * (1.0 - x) ** 2, x * (1.0 - x) ** 2
+                    c, d = x * x * (3.0 - 2.0 * x), x * x * (x - 1.0)
+                    cubic = tuple(
+                        a * p0[i] + b * h * d0[i] + c * p1[i] + d * h * d1[i]
+                        for i in range(3)
+                    )
+                    _need(
+                        _surface_gap(edge_surface, cubic) <= RULE_3_MM,
+                        "edge-off-surface",
+                    )
     # The parameter of the written curve is close to its length.
     length = sum(math.dist(a[1], b[1]) for a, b in zip(nodes, nodes[1:]))
     _need(length > 1e-9, "edge-of-no-length")
     scale = length / (nodes[-1][0] - nodes[0][0])
     poles = [start]
-    for index, ((t0, p0, d0), (t1, p1, d1)) in enumerate(zip(nodes, nodes[1:])):
+    for _index, ((t0, p0, d0), (t1, p1, d1)) in enumerate(zip(nodes, nodes[1:])):
         h = (t1 - t0) / 3.0
         poles.append(_along(p0, (h, d0)))
         poles.append(_along(p1, (-h, d1)))
@@ -1120,11 +1181,18 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
     }
 
 
-def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
+def _patch_line(
+    edge: Edge,
+    start_point: Point3 | None = None,
+    end_point: Point3 | None = None,
+) -> tuple[dict, bool] | None:
     """An edge that is a parameter line of its patch: the exact curve, and its way.
 
     The curve is the row of poles that the patch has at that parameter, cut to
-    the edge.
+    the edge.  When projected corner endpoints ``start_point`` and ``end_point``
+    are given, the curve is accepted only if its ends match them within
+    ``CURVE_TOL_MM``, and the clamped end poles are snapped to the projected
+    corners.
     """
     if edge.form.kind != LINE_FORM or edge.surface.kind != NURBS:
         return None
@@ -1191,10 +1259,121 @@ def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
     }
     if max(heavy) - min(heavy) > 1e-12 * max(heavy):
         curve["weights"] = heavy
-    return curve, speed * (edge.t_end - edge.t_start) > 0.0
+    forward = speed * (edge.t_end - edge.t_start) > 0.0
+    if start_point is not None and end_point is not None:
+        c_start, c_end = (start_point, end_point) if forward else (end_point, start_point)
+        poles = curve["control_points"]
+        if max(math.dist(poles[0], c_start), math.dist(poles[-1], c_end)) > CURVE_TOL_MM:
+            return None
+        poles[0] = c_start
+        poles[-1] = c_end
+    return curve, forward
 
 
 # -- the text ----------------------------------------------------------------
+
+
+def _surface_gap(surface: FaceSurface, point: Point3) -> float:
+    """Unsigned geometric distance from ``point`` to ``surface`` without normals."""
+    params = surface.params
+    if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        return spline_geometry.surface_nearest(
+            params, point, span_seeds=True, descend=True
+        )[3]
+    if surface.entity == "PLANE":
+        origin, normal = params["origin"], params["normal"]
+        return abs(_dot(tuple(p - o for p, o in zip(point, origin)), normal))
+    if surface.entity == "SPHERICAL_SURFACE":
+        return abs(math.dist(point, params["center"]) - float(params["radius"]))
+    origin, axis = params["origin"], params["axis"]
+    offset = tuple(p - o for p, o in zip(point, origin))
+    height = _dot(offset, axis)
+    across = math.sqrt(max(0.0, _dot(offset, offset) - height * height))
+    if surface.entity == "CYLINDRICAL_SURFACE":
+        return abs(across - float(params["radius"]))
+    if surface.entity == "TOROIDAL_SURFACE":
+        return abs(
+            math.hypot(across - float(params["major_radius"]), height)
+            - float(params["minor_radius"])
+        )
+    semi = float(params["semi_angle"])
+    return abs((across - float(params["radius"])) * math.cos(semi) - height * math.sin(semi))
+
+
+def _is_spindle_torus(surface: FaceSurface) -> bool:
+    """True when ``surface`` is a horn/spindle torus refused by ``exact_solid._torus_equation``."""
+    if surface.entity != "TOROIDAL_SURFACE":
+        return False
+    major = float(surface.params.get("major_radius", float("nan")))
+    minor = float(surface.params.get("minor_radius", float("nan")))
+    return (
+        not math.isfinite(major)
+        or not math.isfinite(minor)
+        or major <= minor * (1.0 + exact_solid.TORUS_MIN_RING_MARGIN)
+    )
+
+
+def _project_corner(
+    surfaces: Sequence[FaceSurface], seed: Point3, vertex: int
+) -> Point3:
+    """Project ``seed`` onto the exact intersection of ``surfaces`` under ADR-0007.
+
+    Enforces the fixed ``2e-3`` mm displacement budget from
+    :mod:`catpart.brep.exact_solid`.  For full-rank (``rank >= 3``) corners,
+    floors the residual gate at ``RULE_3_MM`` (``1e-3`` mm) because decoded
+    store surfaces carry ``max_mm = 0.0`` while CATIA B-rep faces may
+    legitimately disagree by up to ``RULE_3_MM`` (e.g. a ``1e-4`` mm face
+    mismatch 100 mm from the origin).  For underdetermined (``rank < 3``)
+    corners (such as near-tangent cylinder-plane contacts), requires the
+    strict ADR-0007 fit-aware residual limit without the ``RULE_3_MM`` floor
+    so tangential drift up to ~0.06 mm is not silently accepted.  Fails closed
+    with a named ``corner-refit-*`` refusal when a corner cannot be reconciled.
+    """
+    if not surfaces:
+        return seed
+    shift_limit = exact_solid._corner_shift_limit(seed)
+    strict_residual_limit = exact_solid._corner_residual_limit(surfaces, seed)
+    residual_limit = max(strict_residual_limit, RULE_3_MM)
+    spindle_tori = tuple(s for s in surfaces if _is_spindle_torus(s))
+    solvable = tuple(s for s in surfaces if not _is_spindle_torus(s)) if spindle_tori else surfaces
+    refusal: str | None = None
+    point = seed
+    solved: exact_solid._CornerSolve | None = None
+    if solvable:
+        solved = exact_solid._solve_tangent_corner(
+            exact_solid._solve_corner(solvable, seed, vertex),
+            solvable,
+            seed,
+            vertex,
+            shift_limit,
+            residual_limit,
+        )
+        effective_residual_limit = (
+            residual_limit if solved.rank >= 3 else strict_residual_limit
+        )
+        point, refusal, _action = exact_solid._accept_corner_refit(
+            solved, seed, shift_limit, effective_residual_limit
+        )
+        if refusal is None and spindle_tori:
+            if not all(
+                _surface_gap(torus, point) <= effective_residual_limit
+                for torus in spindle_tori
+            ):
+                refusal = "corner-refit-residual-exceeded"
+    else:
+        refusal = "corner-refit-non-finite"
+    if refusal is not None:
+        # Singular parameterizations (cone apex, collapsed NURBS patch corner,
+        # horn/spindle torus) or non-descending B-spline nearest searches can
+        # fail gradient evaluation even when ``seed`` already lies on every
+        # incident surface.
+        if (solved is None or solved.failure is not None) and all(
+            _surface_gap(surface, seed) <= strict_residual_limit for surface in surfaces
+        ):
+            return seed
+        raise Unread(refusal)
+    _need(all(map(math.isfinite, point)), "corner-refit-non-finite")
+    return point
 
 
 class _Writer:
@@ -1203,6 +1382,9 @@ class _Writer:
         self.arena = StepEntityArena(name)
         #: A corner is a vertex of the store and a number, see ``place_vertices``.
         self.points: dict[tuple[int, int], Point3] = {}
+        #: Corners kept at ``seed`` under the ADR-0007 stored-solid fallback.
+        self.fallback_corners: set[tuple[int, int]] = set()
+        self.fallback_max_gap_mm: float = 0.0
         #: The corner at the start and at the end of an edge.
         self.ends: dict[int, tuple[tuple[int, int], tuple[int, int]]] = {}
         self._steps: collections.Counter = collections.Counter()
@@ -1211,8 +1393,65 @@ class _Writer:
         self.faces: list[FaceSurface] = []
         self.shells = 0
 
-    def place_vertices(self, edge_ids: set[int], loops: Sequence[Sequence[int]]) -> None:
-        """Each vertex goes to the middle of the ends of its edges.
+    def _group_surfaces(
+        self,
+        group_edges: Sequence[int],
+        edge_surfaces: Mapping[int, Sequence[int]] | None,
+        seed: Point3 | None = None,
+    ) -> tuple[FaceSurface, ...]:
+        """Collect unique incident stored surfaces for one vertex group."""
+        seen: set[int] = set()
+        found: list[FaceSurface] = []
+
+        def add_surface(surface_id: int) -> bool:
+            if surface_id in seen:
+                return True
+            try:
+                surface = self.store.surface(surface_id)
+            except Unread:
+                return False
+            seen.add(surface_id)
+            found.append(_face_surface(surface, True))
+            return True
+
+        for edge_id in group_edges:
+            curve_id = self.store.ends(edge_id)[0]
+            lump_sids = (
+                set(edge_surfaces.get(edge_id, ())) if edge_surfaces is not None else set()
+            )
+            form_surfaces: list[int] = []
+            extra_forms: list[int] = []
+            for form_id in self.store.forms(curve_id):
+                try:
+                    form = self.store.form(form_id)
+                except Unread:
+                    continue
+                if not lump_sids or form.surface_id in lump_sids:
+                    if add_surface(form.surface_id) and form.surface_id not in form_surfaces:
+                        form_surfaces.append(form.surface_id)
+                elif form.surface_id not in extra_forms:
+                    extra_forms.append(form.surface_id)
+            if len(form_surfaces) < 2 and seed is not None:
+                for surface_id in extra_forms:
+                    try:
+                        surface = self.store.surface(surface_id)
+                    except Unread:
+                        continue
+                    if _surface_gap(_face_surface(surface, True), seed) <= RULE_3_MM:
+                        if add_surface(surface_id) and surface_id not in form_surfaces:
+                            form_surfaces.append(surface_id)
+            if len(form_surfaces) < 2 and edge_surfaces is not None:
+                for surface_id in edge_surfaces.get(edge_id, ()):
+                    add_surface(surface_id)
+        return tuple(found)
+
+    def place_vertices(
+        self,
+        edge_ids: set[int],
+        loops: Sequence[Sequence[int]],
+        edge_surfaces: Mapping[int, Sequence[int]] | None = None,
+    ) -> None:
+        """Project each vertex group onto the exact intersection of its incident surfaces.
 
         The store joins two corners that are a micrometre apart, and leaves
         out the edge between them.  A side of a letter one micrometre high then
@@ -1235,9 +1474,39 @@ class _Writer:
                 _groups([point for _e, _s, point in ends], apart.get(vertex, ()))
             ):
                 points = [ends[i][2] for i in group]
-                middle = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
-                _need(all(math.dist(middle, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
-                self.points[vertex, number] = middle
+                seed = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
+                _need(all(math.dist(seed, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
+                group_edges = [ends[i][0] for i in group]
+                surfaces = self._group_surfaces(group_edges, edge_surfaces, seed)
+                try:
+                    projected = _project_corner(surfaces, seed, vertex)
+                except Unread:
+                    projected = None
+                    if len(points) > 1 and surfaces:
+                        best_end = min(
+                            points, key=lambda p: max(_surface_gap(s, p) for s in surfaces)
+                        )
+                        try:
+                            projected = _project_corner(surfaces, best_end, vertex)
+                        except Unread:
+                            projected = None
+                    if projected is None:
+                        # CATIA V4/V5 stored B-reps can carry a 1e-3..5e-2 mm
+                        # vertex tolerance on migrated or NURBS/torus corners
+                        # whose mesh still passes Rule 3 (ADR-0007 addendum).
+                        # Keep ``seed`` as an unresolved fallback corner when
+                        # every incident surface is within VERTEX_TOL_MM.
+                        if surfaces:
+                            gaps = [_surface_gap(s, seed) for s in surfaces]
+                            if all(gap <= VERTEX_TOL_MM for gap in gaps):
+                                projected = seed
+                                self.fallback_corners.add((vertex, number))
+                                self.fallback_max_gap_mm = max(
+                                    self.fallback_max_gap_mm, max(gaps)
+                                )
+                        if projected is None:
+                            raise
+                self.points[vertex, number] = projected
                 placed.update({ends[i][:2]: (vertex, number) for i in group})
         for edge_id in edge_ids:
             self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
@@ -1257,19 +1526,35 @@ class _Writer:
 
     def _write_edge(self, edge: Edge) -> int:
         arena = self.arena
-        start, end = (self.points[corner] for corner in self.ends[edge.record_id])
+        start_corner, end_corner = self.ends[edge.record_id]
+        start, end = self.points[start_corner], self.points[end_corner]
+        has_fallback = (
+            start_corner in self.fallback_corners or end_corner in self.fallback_corners
+        )
+        circle = _circle(edge)
+        circle_tol = VERTEX_TOL_MM if has_fallback else CURVE_TOL_MM
         if _straight(edge):
             _need(math.dist(start, end) > 1e-7, "edge-of-no-length")
             curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
-        elif (circle := _circle(edge)) is not None:
+        elif (
+            circle is not None
+            and max(_circle_distance(circle, start), _circle_distance(circle, end))
+            <= circle_tol
+        ):
             curve = arena.circle(circle.centre, circle.axis, circle.radius, circle.towards)
-        elif (line := _patch_line(edge)) is not None:
+        elif (
+            line := _patch_line(
+                edge, None if has_fallback else start, None if has_fallback else end
+            )
+        ) is not None:
             curve, forward = line
             return arena.edge_curve(
                 start, end, arena.b_spline_curve_with_knots(**curve), forward
             )
         else:
-            curve = arena.b_spline_curve_with_knots(**_fitted_curve(edge, start, end))
+            curve = arena.b_spline_curve_with_knots(
+                **_fitted_curve(edge, start, end, blend=not has_fallback)
+            )
         return arena.edge_curve(start, end, curve)
 
     def surface(self, record_id: int) -> int:
@@ -1419,6 +1704,20 @@ def _loops(store: Store, lumps: Sequence[Lump]) -> list[list[int]]:
     ]
 
 
+def _edge_surfaces(store: Store, lumps: Sequence[Lump]) -> dict[int, tuple[int, ...]]:
+    """Surface record IDs of the faces in ``lumps`` incident to each edge."""
+    incident: dict[int, list[int]] = collections.defaultdict(list)
+    for lump in lumps:
+        for face in sorted(_lump_faces(lump)):
+            ids = store.topology.parts(face, FACE)[0]
+            surface_id = ids[0]
+            for loop in ids[1:]:
+                for edge_id, _sense in store.topology.loop(loop):
+                    if surface_id not in incident[edge_id]:
+                        incident[edge_id].append(surface_id)
+    return {edge_id: tuple(surface_ids) for edge_id, surface_ids in incident.items()}
+
+
 class _FaceBox:
     """A face with the box where its points can be."""
 
@@ -1528,7 +1827,7 @@ def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tup
         taken |= faces
         left.update(found)
         known.add(corners)
-    if not shown or any(distance > CORNER_TOL_MM for distance in left.values()):
+    if not shown or any(distance > RULE_3_MM for distance in left.values()):
         raise reason or Unread("mesh-with-no-body")
     return shown
 
@@ -1568,7 +1867,7 @@ def _box_of(boxes: Sequence[_FaceBox], used: Sequence[Point3]) -> _FaceBox | Non
     """The first box that all these points are on, unless another is closer."""
     # Every n-th vertex can be on the same rim, so these only go first.
     sample = used[:: max(1, len(used) // 24)]
-    found, best = None, CORNER_TOL_MM
+    found, best = None, RULE_3_MM
     for box in boxes:
         patch = isinstance(box.surface.frame, dict)
         if patch and found is not None and best <= RULE_3_MM:
@@ -1603,7 +1902,18 @@ def _on_faces(
     for triangle in triangles:
         box = _box_of(boxes, [points[i] for i in triangle])
         if box is None:
-            near = all(min(box.gap(points[i]) for box in boxes) <= CORNER_TOL_MM for i in triangle)
+            near = all(
+                any(
+                    box.gap(points[i])
+                    <= (
+                        CORNER_TOL_MM
+                        if isinstance(box.surface.frame, dict)
+                        else RULE_3_MM
+                    )
+                    for box in boxes
+                )
+                for i in triangle
+            )
             _need(near, "mesh-face-on-no-stored-face")
         apart.setdefault(id(box), (box, []))[1].append(triangle)
     yield from apart.values()
@@ -1740,15 +2050,23 @@ def stored_solid_step(
         tolerance = _volume_tolerance(store, bodies, vertices, groups)
         writer = _Writer(store, name)
         for lumps in bodies:
-            writer.place_vertices(set().union(*map(_lump_edges, lumps)), _loops(store, lumps))
+            writer.place_vertices(
+                set().union(*map(_lump_edges, lumps)),
+                _loops(store, lumps),
+                _edge_surfaces(store, lumps),
+            )
             for lump in lumps:
                 writer.lump(lump)
+        metadata: dict[str, object] = {"stored_solids": len(writer.arena._solid_refs)}
+        if writer.fallback_corners:
+            metadata["corner_refit_fallbacks"] = len(writer.fallback_corners)
+            metadata["corner_refit_fallback_max_gap_mm"] = writer.fallback_max_gap_mm
         return ExactStepExport(
             step_text=writer.arena.render(),
             faces=tuple(writer.faces),
             shell_count=writer.shells,
             chord_vol_tol_rel=tolerance,
-            metadata={"stored_solids": len(writer.arena._solid_refs)},
+            metadata=metadata,
         )
     except TimeoutError:
         # The limit of the runner for one part.
