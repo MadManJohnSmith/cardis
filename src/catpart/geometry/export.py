@@ -432,6 +432,54 @@ def _export_routes(data, *, track_faces: bool = False):
     return _surface_fallback(data, None, result[:3], spans, track_faces=track_faces)
 
 
+def _walk_candidates(
+    data,
+    blocks: list[tuple[int, str]],
+    cands: list[int],
+    container: str,
+    d8_outer: int,
+    first_error: ExportError | None,
+    located: bool,
+    spans: list[tuple[int, int]] | None,
+    *,
+    track_faces: bool,
+    record_sets: bool,
+):
+    """One probe family's candidate walk.
+
+    ``first_error`` keeps the first classification across the whole
+    search; a decoded store ends the search with a non-``None`` result.
+    """
+    for ordinal, blk in enumerate(cands):
+        try:
+            span = store.locate_store(
+                data, blk, blocks, d8_outer, container=container
+            )
+        except ExportError as exc:
+            if first_error is None:
+                first_error = exc
+            continue
+        if span is None:
+            continue
+        located = True
+        if spans is not None:
+            spans.append((span.body_lo, span.body_hi))
+        try:
+            result = _export_store(
+                data,
+                span,
+                ordinal,
+                track_faces=track_faces,
+                record_sets=record_sets,
+            )
+        except ExportError as exc:
+            if first_error is None:
+                first_error = _recovered_error(exc, span, data)
+            continue
+        return result, located, first_error
+    return None, located, first_error
+
+
 def _export_store_data(
     data,
     spans: list[tuple[int, int]] | None = None,
@@ -466,26 +514,19 @@ def _export_store_data(
     seebody = [b for b, nm in blocks if nm == "CATSeeBodyCont"]
     first_error: ExportError | None = None
     located = False
-    for ordinal, blk in enumerate(stdcont):
-        try:
-            span = store.locate_store(data, blk, blocks, d8_outer)
-        except ExportError as exc:
-            if first_error is None:
-                first_error = exc
-            continue
-        if span is None:
-            continue
-        located = True
-        if spans is not None:
-            spans.append((span.body_lo, span.body_hi))
-        try:
-            result = _export_store(
-                data, span, ordinal, track_faces=track_faces, record_sets=record_sets
-            )
-        except ExportError as exc:
-            if first_error is None:
-                first_error = _recovered_error(exc, span, data)
-            continue
+    result, located, first_error = _walk_candidates(
+        data,
+        blocks,
+        stdcont,
+        store.CONTAINER_STDCONT,
+        d8_outer,
+        first_error,
+        located,
+        spans,
+        track_faces=track_faces,
+        record_sets=record_sets,
+    )
+    if result is not None:
         return result
     if not located and first_error is None:
         # Stage 3a recovery extension (#34): probe the non-CATStdCont
@@ -498,32 +539,19 @@ def _export_store_data(
             (store.CONTAINER_XDOCLINK, xdoclink),
             (store.CONTAINER_SEEBODY, seebody),
         ):
-            for ordinal, blk in enumerate(cands):
-                try:
-                    span = store.locate_store(
-                        data, blk, blocks, d8_outer, container=tag
-                    )
-                except ExportError as exc:
-                    if first_error is None:
-                        first_error = exc
-                    continue
-                if span is None:
-                    continue
-                located = True
-                if spans is not None:
-                    spans.append((span.body_lo, span.body_hi))
-                try:
-                    result = _export_store(
-                        data,
-                        span,
-                        ordinal,
-                        track_faces=track_faces,
-                        record_sets=record_sets,
-                    )
-                except ExportError as exc:
-                    if first_error is None:
-                        first_error = _recovered_error(exc, span, data)
-                    continue
+            result, located, first_error = _walk_candidates(
+                data,
+                blocks,
+                cands,
+                tag,
+                d8_outer,
+                first_error,
+                located,
+                spans,
+                track_faces=track_faces,
+                record_sets=record_sets,
+            )
+            if result is not None:
                 return result
         if not located and first_error is None:
             # Stage 12 recovery extension (#34, 2026-11-13): the final
@@ -536,34 +564,21 @@ def _export_store_data(
             # families found nothing; the block's own name travels on
             # the summary (``store_recovery.container_name``).
             others = [
-                (b, nm) for b, nm in blocks if nm not in store.NAMED_PROBE_CONTAINERS
+                b for b, nm in blocks if nm not in store.NAMED_PROBE_CONTAINERS
             ]
-            for ordinal, (blk, _nm) in enumerate(others):
-                try:
-                    span = store.locate_store(
-                        data, blk, blocks, d8_outer, container=store.CONTAINER_OTHER
-                    )
-                except ExportError as exc:
-                    if first_error is None:
-                        first_error = exc
-                    continue
-                if span is None:
-                    continue
-                located = True
-                if spans is not None:
-                    spans.append((span.body_lo, span.body_hi))
-                try:
-                    result = _export_store(
-                        data,
-                        span,
-                        ordinal,
-                        track_faces=track_faces,
-                        record_sets=record_sets,
-                    )
-                except ExportError as exc:
-                    if first_error is None:
-                        first_error = _recovered_error(exc, span, data)
-                    continue
+            result, located, first_error = _walk_candidates(
+                data,
+                blocks,
+                others,
+                store.CONTAINER_OTHER,
+                d8_outer,
+                first_error,
+                located,
+                spans,
+                track_faces=track_faces,
+                record_sets=record_sets,
+            )
+            if result is not None:
                 return result
         if not located and first_error is None:
             if not stdcont:
