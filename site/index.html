@@ -174,6 +174,7 @@
 <span class="p">$ </span><span class="cmd">cardis inspect model.CATPart</span>           <span class="c"># file details</span>
 <span class="p">$ </span><span class="cmd">cardis export model.CATPart -o m.glb</span>   <span class="c"># PLY/STL/OBJ/GLB</span>
 <span class="p">$ </span><span class="cmd">cardis export ./parts -r --output-dir out/</span>
+<span class="p">$ </span><span class="cmd">cardis render model.CATPart -o out.png</span> <span class="c"># 2D PNG preview</span>
 <span class="p">$ </span><span class="cmd">cardis describe model.CATPart</span>          <span class="c"># summary</span>
 <span class="p">$ </span><span class="cmd">cardis diff A.CATPart B.CATPart --json</span> <span class="c"># what changed</span>
 <span class="p">$ </span><span class="cmd">cardis assembly model.CATProduct</span>       <span class="c"># assembly graph</span></pre></div>
@@ -186,6 +187,7 @@
             <tr><td class="us"><a href="viewer/viewer.html">Browser viewer</a></td><td>A part or an assembly in 3D</td></tr>
             <tr><td class="us"><code>cardis inspect</code></td><td>The file's details as JSON</td></tr>
             <tr><td class="us"><code>cardis export</code></td><td>A 3D mesh (PLY, STL, OBJ, or GLB), single file or batch directory, plus an export report</td></tr>
+            <tr><td class="us"><code>cardis render</code></td><td>A 2D PNG preview image (single file or batch directory) and a JSON summary</td></tr>
             <tr><td class="us"><code>cardis describe</code></td><td>Units, size, features, parameters and assembly parts</td></tr>
             <tr><td class="us"><code>cardis diff</code></td><td>What changed between two versions of a file</td></tr>
             <tr><td class="us"><code>cardis assembly</code></td><td>Assembly graph: nodes, transforms, constraints and unresolved parts</td></tr>

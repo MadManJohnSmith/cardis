@@ -26,6 +26,7 @@ PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
         f"Export decoded geometry as {EXPORT_FORMAT_LIST} "
         "(single file or batch directory export) and emit a JSON summary",
     ),
+    ("render", "Render decoded geometry to a 2D PNG image and emit a JSON summary"),
     ("describe", "Describe a .CATPart/.CATProduct as prompt text or describe-v1 JSON"),
     ("diff", "Compare two .CATPart/.CATProduct documents"),
     ("assembly", "Build the assembly graph of a .CATProduct"),
@@ -35,7 +36,7 @@ PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
 PUBLIC_SUBCOMMAND_NAMES: tuple[str, ...] = tuple(name for name, _ in PUBLIC_SUBCOMMANDS)
 
 #: Pre-unification subcommands that retain ``cardis-*`` / ``catpart-*`` aliases.
-LEGACY_ALIAS_SUBCOMMANDS: tuple[str, ...] = ("inspect", "export", "describe", "diff")
+LEGACY_ALIAS_SUBCOMMANDS: tuple[str, ...] = ("inspect", "export", "render", "describe", "diff")
 
 #: Prefixes used for legacy hyphenated console script aliases in ``pyproject.toml``.
 LEGACY_ALIAS_PREFIXES: tuple[str, ...] = ("cardis-", "catpart-")
