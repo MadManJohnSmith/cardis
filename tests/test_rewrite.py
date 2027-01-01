@@ -22,7 +22,7 @@ from fixtures_gen import (
     registration_block,
     storage_property_block,
 )
-from catpart import containers, header, rewrite, trailer
+from catpart import containers, header, rewrite, tail_catalog, trailer
 from catpart.cli import main_rewrite
 
 CB0001 = b"CATIA_V5 CB0001\x00"
@@ -48,11 +48,14 @@ def _entry(seq: int, x: int, y: int, name: str) -> bytes:
     return bytes(hdr84) + xrec + bytes(fil87) + _name_field(name)
 
 
-def build_document(drop: tuple[str, ...] = (), break_entry: str | None = None) -> bytes:
+def build_document(
+    drop: tuple[str, ...] = (), break_entry: str | None = None, stream: bytes = b""
+) -> bytes:
     """A CATIA V5-shaped document whose tail catalog tiles [64, dword8).
 
     ``drop`` leaves the named catalog entries out; ``break_entry`` clears
-    that entry's xrec flag so the primary walk stops there.
+    that entry's xrec flag so the primary walk stops there. ``stream`` is
+    appended to the stream territory after ``OSMX``.
     """
     head = b"V5_CFV2\x00" + bytes(8) + b"\xff" * 8 + bytes(8) + bytes(32)
     ges = FILL * 24
@@ -62,7 +65,7 @@ def build_document(drop: tuple[str, ...] = (), break_entry: str | None = None) -
         block1 += container_record(name, parent, stream_id=1 + 5 * i, index=i + 1,
                                    guid=bytes(15) + bytes([i + 1]))
     block1 += FILL * 24
-    block2 = storage_property_block(b"CGMGeom") + FILL * 32 + b"OSMX" + FILL * 64
+    block2 = storage_property_block(b"CGMGeom") + FILL * 32 + b"OSMX" + FILL * 64 + stream
     reg = registration_block() + FILL * 8
     body = head + ges + idx + block1 + block2 + reg
     d8 = len(body)
@@ -187,6 +190,61 @@ def test_broken_walk_resyncs_with_candidate_entries() -> None:
     primary, _ = rewrite.walk_catalog(data[d8:], resync=False)
     assert [e.name for e in primary] == ["GesToler"]
     assert rewrite.plan_rewrite(data).gaps[0].structure == rewrite.STRUCT_TAIL
+
+
+def _embedded_outer(stream: bytes) -> tuple[bytes, int]:
+    """An outer document whose only unnamed bytes are its stream territory."""
+    data = build_document(drop=("Cont_0_1ae0_6991af79_dba",), stream=stream)
+    return data, data.find(b"OSMX") + 4 + 64
+
+
+def test_nested_document_catalog_and_regions_are_claimed_from_its_header() -> None:
+    inner = build_document()
+    data, at = _embedded_outer(inner)
+    start = at + int.from_bytes(inner[8:12], "big")
+    (found,) = tail_catalog.find_embedded_catalogs(data, int.from_bytes(data[8:12], "big"))
+    assert (found.start, found.end, found.base, found.nested) == (start, at + len(inner), at, True)
+    plan = rewrite.plan_rewrite(data)
+    named = [s for s in plan.spans if s.kind == "embedded_catalog_region"]
+    assert named and {s.claim for s in named} == {"TL-emb-nested"}
+    assert min(s.start for s in named) == at + 64
+    # OSMX, the filler and the nested 64-byte header are all that stays unnamed.
+    assert [(g.start, g.end) for g in plan.gaps] == [(data.find(b"OSMX"), at + 64)]
+
+
+def test_bare_embedded_catalog_and_zero_run_are_claimed(tmp_path: Path) -> None:
+    inner = build_document()
+    catalog = inner[int.from_bytes(inner[8:12], "big") :]
+    data, at = _embedded_outer(catalog + bytes(100))
+    plan = rewrite.plan_rewrite(data)
+    spans = {s.kind: s for s in plan.spans if s.kind.startswith("embedded_catalog")}
+    assert (spans["embedded_catalog"].start, spans["embedded_catalog"].end) == (at, at + len(catalog))
+    assert spans["embedded_catalog_padding"].length == 100
+    assert spans["embedded_catalog_padding"].confidence == rewrite.CONFIDENCE_CANDIDATE
+    assert spans["embedded_catalog_region"].claim == "TL-emb-before"
+    assert spans["embedded_catalog_region"].confidence == rewrite.CONFIDENCE_CANDIDATE
+
+
+def test_embedded_magic_without_a_matching_trailer_is_not_claimed() -> None:
+    inner = build_document()
+    catalog = bytearray(inner[int.from_bytes(inner[8:12], "big") :])
+    catalog[-12:-8] = (len(catalog) + 1).to_bytes(4, "big")  # G off by one
+    data, _ = _embedded_outer(bytes(catalog))
+    assert tail_catalog.find_embedded_catalogs(data, int.from_bytes(data[8:12], "big")) == []
+
+
+def test_many_magics_and_markers_are_searched_in_one_pass() -> None:
+    """A damaged body repeating both markers must not cost a search per magic."""
+    data = (CB0001 + b"CB__END\x00") * 20_000
+    calls = []
+
+    class Counted(bytes):
+        def find(self, *args):  # type: ignore[override]
+            calls.append(args[0])
+            return super().find(*args)
+
+    assert tail_catalog.find_embedded_catalogs(Counted(data), len(data)) == []
+    assert len(calls) < 3 * 20_000
 
 
 def test_not_a_catia_container_is_refused(tmp_path: Path) -> None:

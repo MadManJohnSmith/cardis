@@ -1783,7 +1783,9 @@ class _Writer:
                 self.arena.face_bound(loop) if bounds else self.arena.face_outer_bound(loop)
             )
         read = self.store.surface(ids[0])
-        same = (own * sense == 1) != read.flipped
+        # ``own`` turns the edges only.  In the sense too, it contradicts the
+        # loop, and a reader then takes the rest of a torus (dyn-943).
+        same = (sense == 1) != read.flipped
         self.faces.append(_face_surface(read, same))
         return self.arena.advanced_face(len(self.faces), "decoded", bounds, surface, same)
 
