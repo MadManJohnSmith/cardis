@@ -3874,6 +3874,24 @@ def _build_edge_curve_ladder(
             surface_a, surface_b, points, v_start, v_end
         )
     except ExactSolidError:
+        # The conic misses a vertex, so a reader trims it between two other
+        # points of it, which on a thin ellipse can be the long way round
+        # (dyn-943).  A chord inside the fit envelope is the faithful edge.
+        direction = _unit(_sub(v_end, v_start))
+        envelope = max(SPLINE_SURFACE_TOLERANCE_MM, surface_a.max_mm, surface_b.max_mm)
+        if (
+            curve.kind == "ELLIPSE"
+            and direction is not None
+            and _sampled_line_on_surfaces(v_start, v_end, surface_a, surface_b)
+            <= envelope
+        ):
+            return EdgeCurveGeometry(
+                kind="LINE",
+                start=v_start,
+                end=v_end,
+                closed=False,
+                direction=direction,
+            )
         return curve
 
 
