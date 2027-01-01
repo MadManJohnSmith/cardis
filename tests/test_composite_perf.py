@@ -25,6 +25,7 @@ import math
 import random
 import statistics
 import struct
+import sys
 import time
 
 import pytest
@@ -460,14 +461,25 @@ def test_benchmark_table_slots_speedup():
 
 
 def test_benchmark_loop_triangles_speedup():
+    """The margin is thin (about 0.8 against 0.9), so compare best CPU times.
+
+    The median of wall-time pairs still reached 0.935 on a loaded machine.
+    Alternating the calls shares the load, ``thread_time`` leaves out the
+    wait for a core and the minimum drops the slowed samples.
+    """
     rng = random.Random(59_200)
     points = [(rng.uniform(-10, 10), rng.uniform(-10, 10), rng.uniform(-10, 10)) for _ in range(400)]
     idxs = list(range(400))
-    ratio = _median_ratio(
-        lambda: ref_loop_triangles(0x42, idxs, points),
-        lambda: _loop_triangles(0x42, idxs, points),
-        201,
-    )
+    clock = time.perf_counter if sys.platform == "win32" else time.thread_time
+    best_old = best_new = math.inf
+    for _ in range(201):
+        start = clock()
+        ref_loop_triangles(0x42, idxs, points)
+        best_old = min(best_old, clock() - start)
+        start = clock()
+        _loop_triangles(0x42, idxs, points)
+        best_new = min(best_new, clock() - start)
+    ratio = best_new / best_old
     assert ratio < 0.9, f"_loop_triangles not faster: new/old={ratio:.3f}"
 
 
