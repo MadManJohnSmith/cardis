@@ -2594,6 +2594,13 @@ dialog.export-modal {
 .mass-density-wrap:focus-within {
   border-color: var(--accent);
 }
+.mass-density-wrap.is-invalid {
+  border-color: var(--bad, #dc2626);
+  background: rgba(220, 38, 38, 0.08);
+}
+.mass-density-wrap.is-invalid:focus-within {
+  border-color: var(--bad, #dc2626);
+}
 .mass-density-input {
   width: 48px;
   border: none;
@@ -2665,6 +2672,10 @@ dialog.export-modal {
   line-height: 1.45;
 }
 .mass-notice[hidden] { display: none; }
+.mass-notice.is-error {
+  border-color: rgba(220, 38, 38, 0.45);
+  background: rgba(220, 38, 38, 0.1);
+}
 .mass-actions {
   display: flex;
   align-items: center;

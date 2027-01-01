@@ -757,7 +757,7 @@
               <option value="custom">Custom</option>
             </select>
             <div class="mass-density-wrap">
-              <input id="mass-density" class="mass-density-input" type="number" step="0.01" min="0.01" value="2.70" aria-label="Material density in g/cm3">
+              <input id="mass-density" class="mass-density-input" type="number" step="0.01" min="0.01" value="2.70" aria-label="Material density in g/cm3" aria-invalid="false">
               <span class="mass-density-unit">g/cm³</span>
             </div>
           </div>
@@ -796,7 +796,6 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="gate-body">Mesh check</button></h2>
           <div id="gate-body" class="fold-body">
             <p class="lede">Checks that the decoded mesh is valid and ready to inspect.</p>
-            <details class="tech-details"><summary>Technical details</summary><p class="dim">The in-browser gate mirrors <code>_score_export</code> exactly — same check order, same constants (spec §3.4).</p></details>
             <div id="gate" class="gate"><p class="dim">no file loaded</p></div>
           </div>
         </div>
@@ -806,7 +805,6 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="feature-body">Feature tree</button></h2>
           <div id="feature-body" class="fold-body">
             <p class="lede">Parametric feature names found in this part (a name list, not 3D geometry). Click a row to see its count and details.</p>
-            <details class="tech-details"><summary>Technical details</summary><p class="dim">Named from the writer's length-framed feature-type records. Clicking a row shows its first byte offset in the file.</p></details>
             <div id="feature-tree" class="feature-tree"></div>
             <div id="feature-detail" class="feature-detail" hidden></div>
           </div>
@@ -827,7 +825,6 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="meta-body">File details</button></h2>
           <div id="meta-body" class="fold-body">
             <p class="lede">Basic properties read from the opened CATIA file.</p>
-            <details class="tech-details"><summary>Technical details</summary><p class="dim">The schema-v1 inspect document (spec §2.3).</p></details>
             <div id="meta" class="meta"><p class="dim">no file loaded</p></div>
           </div>
         </div>
