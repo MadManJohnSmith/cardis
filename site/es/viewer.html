@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 42939d5e107b22bb">
+<meta name="cardis:translation-of" content="viewer/viewer.html c8f0495baf2b1325">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -354,13 +354,18 @@
               </label>
             </div>
             <div class="snapshot-display-bar">
-              <span class="snapshot-label">Fondo del visor</span>
-              <div class="snapshot-swatches" role="group" aria-label="Fondo del visor">
+              <span class="snapshot-label">Fondo de la captura</span>
+              <div class="snapshot-swatches" role="group" aria-label="Fondo de la captura">
                 <button type="button" class="display-swatch-btn" data-snap-bg="theme" aria-pressed="true"><span class="swatch-dot swatch-theme" aria-hidden="true"></span>Tema</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="dark" aria-pressed="false"><span class="swatch-dot swatch-dark" aria-hidden="true"></span>Oscuro</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="light" aria-pressed="false"><span class="swatch-dot swatch-light" aria-hidden="true"></span>Claro</button>
                 <button type="button" class="display-swatch-btn" data-snap-bg="white" aria-pressed="false"><span class="swatch-dot swatch-white" aria-hidden="true"></span>Blanco</button>
+                <label class="display-color-pill" for="snapshot-bg-color">
+                  <input type="color" id="snapshot-bg-color" value="#111214" aria-label="Color de fondo personalizado para la captura">
+                  <span>Color</span>
+                </label>
               </div>
+              <p class="snapshot-bg-note">Se aplica solo a esta captura. Cancelar mantiene sin cambios tu visor actual.</p>
             </div>
           </div>
         </div>
@@ -634,10 +639,13 @@
             <input id="share-include-camera" type="checkbox" checked>
             <span>Incluir ángulo de cámara actual</span>
           </label>
-          <label class="share-check">
-            <input id="share-include-cut" type="checkbox">
-            <span>Incluir corte de sección</span>
-          </label>
+          <div class="share-cut-option">
+            <label class="share-check">
+              <input id="share-include-cut" type="checkbox" aria-describedby="share-cut-hint">
+              <span>Incluir corte de sección</span>
+            </label>
+            <p id="share-cut-hint" class="share-option-hint" hidden>Activa Corte de sección en la barra de herramientas para incluir un plano de corte.</p>
+          </div>
         </div>
         <div class="modal-field">
           <label for="share-direct-link">Enlace directo</label>

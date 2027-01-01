@@ -2741,10 +2741,15 @@ dialog.snapshot-dialog::backdrop {
   padding-top: 12px;
   border-top: 1px solid var(--card-edge);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
+}
+.snapshot-bg-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-dim);
 }
 .snapshot-foot {
   display: flex;
@@ -2884,11 +2889,16 @@ dialog.snapshot-dialog::backdrop {
 .share-options {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px 24px;
   padding-bottom: 16px;
   margin-bottom: 18px;
   border-bottom: 1px solid var(--card-edge);
+}
+.share-cut-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .share-check {
   display: inline-flex;
@@ -2899,11 +2909,24 @@ dialog.snapshot-dialog::backdrop {
   color: var(--ink);
   cursor: pointer;
 }
+.share-check.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 .share-check input[type="checkbox"] {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
   cursor: pointer;
+}
+.share-check input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+.share-option-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-dim);
 }
 
 .modal-field {

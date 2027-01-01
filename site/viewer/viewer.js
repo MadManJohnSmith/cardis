@@ -4106,9 +4106,6 @@ function syncDisplayControls() {
     document.querySelectorAll("[data-bg-preset]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.bgPreset === displaySettings.backgroundPreset));
     });
-    document.querySelectorAll("[data-snap-bg]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === displaySettings.backgroundPreset));
-    });
     document.querySelectorAll("[data-light-preset]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.lightPreset === displaySettings.lightingPreset));
     });
@@ -4219,9 +4216,9 @@ if (displayToggle && displayPopover) {
 document.addEventListener("cardis-theme", () => {
   if (displaySettings.backgroundPreset === "theme") {
     applyBackground();
-    if (snapshotDialog && snapshotDialog.open) {
-      updateSnapshotPreview();
-    }
+  }
+  if (snapshotDialog && snapshotDialog.open && snapshotBackgroundPreset === "theme") {
+    updateSnapshotPreview();
   }
 });
 if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
@@ -4229,9 +4226,9 @@ if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
   const onSchemeChange = () => {
     if (displaySettings.backgroundPreset === "theme") {
       applyBackground();
-      if (snapshotDialog && snapshotDialog.open) {
-        updateSnapshotPreview();
-      }
+    }
+    if (snapshotDialog && snapshotDialog.open && snapshotBackgroundPreset === "theme") {
+      updateSnapshotPreview();
     }
   };
   if (colorSchemeMedia && typeof colorSchemeMedia.addEventListener === "function") {
@@ -4254,9 +4251,33 @@ const snapshotWidthInput = document.getElementById("snapshot-width");
 const snapshotHeightInput = document.getElementById("snapshot-height");
 const snapshotLockAspect = document.getElementById("snapshot-lock-aspect");
 const snapshotTransparent = document.getElementById("snapshot-transparent");
+const snapshotBgColorInput = document.getElementById("snapshot-bg-color");
 
 let snapshotPreset = "current";
 let snapshotAspectRatio = 16 / 9;
+let snapshotBackgroundPreset = displaySettings.backgroundPreset;
+let snapshotCustomBackground = displaySettings.customBackground;
+
+function getSnapshotBackgroundColor() {
+  return resolveBackgroundColor(
+    snapshotBackgroundPreset,
+    snapshotCustomBackground,
+    getActiveThemeName(),
+  );
+}
+
+function syncSnapshotBackgroundControls() {
+  if (snapshotDialog && typeof snapshotDialog.querySelectorAll === "function") {
+    snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === snapshotBackgroundPreset));
+    });
+  }
+  if (snapshotBgColorInput) {
+    snapshotBgColorInput.value = snapshotCustomBackground;
+    const pill = snapshotBgColorInput.closest ? snapshotBgColorInput.closest(".display-color-pill") : null;
+    if (pill) pill.classList.toggle("active", snapshotBackgroundPreset === "custom");
+  }
+}
 
 function getWebGLLimits() {
   const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
@@ -4288,9 +4309,10 @@ function getSelectedSnapshotDimensions() {
   );
 }
 
-function renderOffscreenFrame(width, height, transparent, captureFn) {
+function renderOffscreenFrame(width, height, transparent, captureFn, backgroundColor = resolvedBackground) {
   const limits = getWebGLLimits();
   const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  const clearBg = sanitizeHexColor(backgroundColor, resolvedBackground);
   isCapturingSnapshot = true;
   try {
     renderer.setPixelRatio(1);
@@ -4301,12 +4323,12 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
     orbit.setAspect(aspect);
     orbit.update();
     if (transparent) {
-      renderer.setClearColor(resolvedBackground, 0);
+      renderer.setClearColor(clearBg, 0);
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(0);
       }
     } else {
-      renderer.setClearColor(resolvedBackground, 1);
+      renderer.setClearColor(clearBg, 1);
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(1);
       }
@@ -4328,15 +4350,16 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
   }
 }
 
-function captureSnapshotDataUrl(width, height, transparent) {
+function captureSnapshotDataUrl(width, height, transparent, backgroundColor = resolvedBackground) {
   return renderOffscreenFrame(width, height, transparent, () => {
     return typeof els.canvas.toDataURL === "function" ? els.canvas.toDataURL("image/png") : "";
-  });
+  }, backgroundColor);
 }
 
-function captureSnapshotBlob(width, height, transparent) {
+function captureSnapshotBlob(width, height, transparent, backgroundColor = resolvedBackground) {
   const limits = getWebGLLimits();
   const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  const clearBg = sanitizeHexColor(backgroundColor, resolvedBackground);
   isCapturingSnapshot = true;
   return new Promise((resolve) => {
     let restored = false;
@@ -4362,12 +4385,12 @@ function captureSnapshotBlob(width, height, transparent) {
       orbit.setAspect(aspect);
       orbit.update();
       if (transparent) {
-        renderer.setClearColor(resolvedBackground, 0);
+        renderer.setClearColor(clearBg, 0);
         if (typeof renderer.setClearAlpha === "function") {
           renderer.setClearAlpha(0);
         }
       } else {
-        renderer.setClearColor(resolvedBackground, 1);
+        renderer.setClearColor(clearBg, 1);
         if (typeof renderer.setClearAlpha === "function") {
           renderer.setClearAlpha(1);
         }
@@ -4407,7 +4430,12 @@ function updateSnapshotPreview() {
   }
   if (snapshotPreviewImg) {
     const previewDims = computePreviewDimensions(dims.width, dims.height, 640);
-    const dataUrl = captureSnapshotDataUrl(previewDims.width, previewDims.height, transparent);
+    const dataUrl = captureSnapshotDataUrl(
+      previewDims.width,
+      previewDims.height,
+      transparent,
+      getSnapshotBackgroundColor(),
+    );
     if (dataUrl) {
       snapshotPreviewImg.src = dataUrl;
     }
@@ -4459,7 +4487,9 @@ function openSnapshotDialog() {
     return;
   }
   setSnapshotStatus("");
-  syncDisplayControls();
+  snapshotBackgroundPreset = displaySettings.backgroundPreset;
+  snapshotCustomBackground = displaySettings.customBackground;
+  syncSnapshotBackgroundControls();
   if (snapshotPreset === "current") {
     selectSnapshotPreset("current");
   } else {
@@ -4493,9 +4523,23 @@ if (snapshotDialog) {
     });
     snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        setBackgroundPreset(btn.dataset.snapBg);
+        snapshotBackgroundPreset = btn.dataset.snapBg;
+        syncSnapshotBackgroundControls();
+        setSnapshotStatus("");
+        updateSnapshotPreview();
       });
     });
+  }
+  if (snapshotBgColorInput) {
+    const onSnapshotCustomBg = () => {
+      snapshotBackgroundPreset = "custom";
+      snapshotCustomBackground = sanitizeHexColor(snapshotBgColorInput.value, snapshotCustomBackground);
+      syncSnapshotBackgroundControls();
+      setSnapshotStatus("");
+      updateSnapshotPreview();
+    };
+    snapshotBgColorInput.addEventListener("input", onSnapshotCustomBg);
+    snapshotBgColorInput.addEventListener("change", onSnapshotCustomBg);
   }
   const onDimChange = (axis) => {
     snapshotPreset = "custom";
@@ -4537,7 +4581,12 @@ if (snapshotDialog) {
       const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
       snapshotDownloadBtn.disabled = true;
       try {
-        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        const blob = await captureSnapshotBlob(
+          dims.width,
+          dims.height,
+          transparent,
+          getSnapshotBackgroundColor(),
+        );
         if (!blob) {
           setSnapshotStatus("Could not render snapshot.");
           return;
@@ -4571,7 +4620,12 @@ if (snapshotDialog) {
           setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
           return;
         }
-        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        const blob = await captureSnapshotBlob(
+          dims.width,
+          dims.height,
+          transparent,
+          getSnapshotBackgroundColor(),
+        );
         if (!blob) {
           setSnapshotStatus("Could not render snapshot.");
           return;
@@ -5137,6 +5191,7 @@ const shareLocalClose = document.getElementById("share-local-close");
 const shareOpenUrlBtn = document.getElementById("share-open-url-btn");
 const shareIncludeCamera = document.getElementById("share-include-camera");
 const shareIncludeCut = document.getElementById("share-include-cut");
+const shareCutHint = document.getElementById("share-cut-hint");
 const shareDirectLink = document.getElementById("share-direct-link");
 const shareEmbedCode = document.getElementById("share-embed-code");
 const shareCopyLink = document.getElementById("share-copy-link");
@@ -5207,7 +5262,7 @@ function viewLink({ includeCamera = true, includeCut = true } = {}) {
 function refreshShareModalFields() {
   if (!shareSource || !shareDirectLink || !shareEmbedCode) return;
   const includeCamera = shareIncludeCamera ? shareIncludeCamera.checked : true;
-  const includeCut = shareIncludeCut ? shareIncludeCut.checked : false;
+  const includeCut = shareIncludeCut ? !shareIncludeCut.disabled && shareIncludeCut.checked : false;
   const pose = orbit.pose();
   const cut = currentSectionState();
   const direct = buildDirectLink({
@@ -5289,7 +5344,20 @@ function openShareModal(triggerEl = shareBtn) {
     if (shareModalHosted) shareModalHosted.hidden = false;
     if (shareModalLocal) shareModalLocal.hidden = true;
     if (shareIncludeCut) {
-      shareIncludeCut.checked = Boolean(encodeSectionCut(sectionState));
+      const sectionToggleActive = !sectionBtn || sectionBtn.getAttribute("aria-pressed") === "true";
+      const hasActiveCut = sectionToggleActive && Boolean(encodeSectionCut(sectionState));
+      shareIncludeCut.disabled = !hasActiveCut;
+      shareIncludeCut.checked = hasActiveCut;
+      const cutLabel = shareIncludeCut.closest ? shareIncludeCut.closest(".share-check") : null;
+      if (cutLabel) cutLabel.classList.toggle("is-disabled", !hasActiveCut);
+      if (shareCutHint) {
+        shareCutHint.hidden = hasActiveCut;
+        if (hasActiveCut) {
+          shareIncludeCut.removeAttribute("aria-describedby");
+        } else {
+          shareIncludeCut.setAttribute("aria-describedby", shareCutHint.id);
+        }
+      }
     }
     refreshShareModalFields();
   } else {
