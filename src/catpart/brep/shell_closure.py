@@ -1450,7 +1450,7 @@ def _caps_with_openings(
         starts = [0]
         for ring in rings:
             starts.append(starts[-1] + len(ring))
-        spans = [list(range(a, b)) for a, b in zip(starts, starts[1:])]
+        spans = [list(range(a, b)) for a, b in itertools.pairwise(starts)]
         if _rings_cross(points, spans):
             continue
         triangulation = _triangulate_with_holes(points, spans[0], spans[1:])
