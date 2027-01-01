@@ -24,7 +24,7 @@ relaxes a tolerance.  The OCCT validator stays the final gate.
 
 from __future__ import annotations
 
-import bisect
+import heapq
 import math
 from collections.abc import Sequence
 from typing import Any
@@ -54,23 +54,27 @@ def _radial(
 
 
 def cylinder_residual(
-    points, origin: Point3, axis: Point3, radius: float, *, over: float = math.inf
+    points, origin: Point3, axis: Point3, radius: float, bound: float = math.inf
 ) -> float:
     """Largest ``| |radial| - radius |`` over ``points``.
 
-    The search stops at a point past ``over``: the answer is then only some
-    number that is past it too.
+    The scan stops at the first point past ``bound``, and then returns a value
+    above ``bound`` that need not be the largest.
     """
     ox, oy, oz = origin
     ax, ay, az = axis
+    sqrt = math.sqrt
     worst = 0.0
-    for px, py, pz in points:
-        dx, dy, dz = px - ox, py - oy, pz - oz
+    for point in points:
+        dx = point[0] - ox
+        dy = point[1] - oy
+        dz = point[2] - oz
         h = dx * ax + dy * ay + dz * az
-        away = abs(math.sqrt(max(0.0, dx * dx + dy * dy + dz * dz - h * h)) - radius)
-        if away > worst:
-            worst = away
-            if worst > over:
+        squared = dx * dx + dy * dy + dz * dz - h * h
+        off = abs((sqrt(squared) if squared > 0.0 else 0.0) - radius)
+        if off > worst:
+            worst = off
+            if worst > bound:
                 break
     return worst
 
@@ -81,26 +85,29 @@ def cone_residual(
     axis: Point3,
     radius: float,
     semi_angle: float,
-    *,
-    over: float = math.inf,
+    bound: float = math.inf,
 ) -> float:
     """Largest perpendicular distance to the cone ``r(h) = radius + h tan(a)``.
 
-    ``over`` is the one of :func:`cylinder_residual`.
+    ``bound`` works as in :func:`cylinder_residual`.
     """
     tan_a = math.tan(semi_angle)
     cos_a = math.cos(semi_angle)
     ox, oy, oz = origin
     ax, ay, az = axis
+    sqrt = math.sqrt
     worst = 0.0
-    for px, py, pz in points:
-        dx, dy, dz = px - ox, py - oy, pz - oz
+    for point in points:
+        dx = point[0] - ox
+        dy = point[1] - oy
+        dz = point[2] - oz
         h = dx * ax + dy * ay + dz * az
-        r = math.sqrt(max(0.0, dx * dx + dy * dy + dz * dz - h * h))
-        away = abs((r - (radius + h * tan_a)) * cos_a)
-        if away > worst:
-            worst = away
-            if worst > over:
+        squared = dx * dx + dy * dy + dz * dz - h * h
+        r = sqrt(squared) if squared > 0.0 else 0.0
+        off = abs((r - (radius + h * tan_a)) * cos_a)
+        if off > worst:
+            worst = off
+            if worst > bound:
                 break
     return worst
 
@@ -154,39 +161,45 @@ def _exact_surface(
     """The best exact pair surface within ``tol_mm``, and the ranked seed axes."""
     subset = _rank_subset(points)
     ranked: list[tuple[float, int, str, Any]] = []
-    # Only the pairs within the tolerance and the SEED_TOP nearest ones are used,
-    # so a pair stops at the first point that puts it past both.
-    nearest: list[float] = []
-    over = math.inf
-    for order, seed in enumerate((*cylinders, *cones)):
-        if order < len(cylinders):
-            kind = "cyl"
-            residual = cylinder_residual(
-                subset, seed.origin, seed.axis, seed.radius, over=over
-            )
-        else:
-            kind = "cone"
-            residual = cone_residual(
-                subset, seed.origin, seed.axis, seed.radius, seed.semi_angle, over=over
-            )
-        if residual > over:
-            continue
+    # A pair is of use when it is one of the ``SEED_TOP`` closest (an axis seed)
+    # or within ``tol_mm`` (a candidate), so its scan can stop past both.
+    closest: list[float] = []  # max-heap, negated, of the SEED_TOP residuals
+    bound = math.inf
+
+    def rank(residual: float, order: int, kind: str, seed: Any) -> float:
+        if residual > bound:
+            return bound
         ranked.append((residual, order, kind, seed))
-        bisect.insort(nearest, residual)
-        if len(nearest) >= SEED_TOP:
-            del nearest[SEED_TOP:]
-            over = max(tol_mm, nearest[-1])
+        if len(closest) < SEED_TOP:
+            heapq.heappush(closest, -residual)
+        elif residual < -closest[0]:
+            heapq.heapreplace(closest, -residual)
+        return max(tol_mm, -closest[0]) if len(closest) == SEED_TOP else math.inf
+
+    for order, seed in enumerate(cylinders):
+        residual = cylinder_residual(
+            subset, seed.origin, seed.axis, seed.radius, bound
+        )
+        bound = rank(residual, order, "cyl", seed)
+    for order, seed in enumerate(cones, len(cylinders)):
+        residual = cone_residual(
+            subset, seed.origin, seed.axis, seed.radius, seed.semi_angle, bound
+        )
+        bound = rank(residual, order, "cone", seed)
     ranked.sort(key=lambda item: (item[0], item[1]))
     axes = [item[3].axis for item in ranked[:SEED_TOP]]
     best: tuple[float, int, str, Any] | None = None
     for residual, order, kind, seed in ranked:
         if residual > tol_mm:
             break
+        limit = tol_mm if best is None else min(tol_mm, best[0])
         if kind == "cyl":
-            full = cylinder_residual(points, seed.origin, seed.axis, seed.radius)
+            full = cylinder_residual(
+                points, seed.origin, seed.axis, seed.radius, limit
+            )
         else:
             full = cone_residual(
-                points, seed.origin, seed.axis, seed.radius, seed.semi_angle
+                points, seed.origin, seed.axis, seed.radius, seed.semi_angle, limit
             )
         if full <= tol_mm and (best is None or (full, order) < (best[0], best[1])):
             best = (full, order, kind, seed)

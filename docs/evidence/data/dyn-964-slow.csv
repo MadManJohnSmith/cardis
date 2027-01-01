@@ -1,0 +1,14 @@
+sha12,base_cpu_s,head_cpu_s,same_step_mesh_metadata,refusal,head_rule1,head_rule2,head_rule3,validation_end
+19be2c11ec1b,32.8,30.6,true,,,,,
+e8d9a35806f5,486.0,405.3,true,,,,,
+34aebc45ad63,,,,,,,,
+80aad8d83204,314.3,219.0,true,no-closed-shell,,,,
+64d646b1dbf7,302.4,160.1,true,,true,false,false,worker_timeout
+f4a5df2adceb,312.4,193.8,true,,true,false,false,worker_timeout
+086a4effaab7,326.2,275.8,true,,true,false,false,worker_timeout
+19a3c1ccac91,,,,,,,,
+5689954c867a,471.6,482.3,true,unfitted-faces,,,,
+6dc601c83817,452.8,461.4,true,unfitted-faces,,,,
+e48e2ee05ca5,,,,,,,,
+4d1b6c35efc8,,,,,,,,
+50cd280f35dc,355.3,274.9,true,,true,true,false,rule3
