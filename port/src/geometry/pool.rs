@@ -101,17 +101,21 @@ pub fn scan_pool_groups(
     body_lo: usize,
     body_hi: usize,
 ) -> Result<(Vec<PoolGroup>, Vec<Vec<u8>>), ExportError> {
+    let hi = body_hi.min(data.len());
     let mut groups: Vec<PoolGroup> = Vec::new();
     let mut kinds: Vec<Vec<u8>> = Vec::new();
-    for o in find_all(data, FULL_WRAP, body_lo, body_hi) {
+    for o in find_all(data, FULL_WRAP, body_lo, hi) {
         let sub_kind = super::store::slice_clamped(data, o + 8, o + 10).to_vec();
         kinds.push(sub_kind.clone());
         if sub_kind != POOL_SUBKIND {
             continue;
         }
-        let b10 = data[o + 10]; // past-EOF here is the twin's IndexError (an unclassified crash)
+        if o + 10 >= hi {
+            continue; // G2: truncated wrapper at boundary is not an established group
+        }
+        let b10 = data[o + 10];
         let (cnt, mut q) = if b10 == 0xFF {
-            if o + 15 > body_hi {
+            if o + 15 > hi {
                 continue; // G2: an insane wrapper is not an established group
             }
             let cnt = u32::from_le_bytes([data[o + 11], data[o + 12], data[o + 13], data[o + 14]]);
@@ -119,11 +123,11 @@ pub fn scan_pool_groups(
         } else {
             (u32::from(b10), o + 11)
         };
-        if !(1..=MAX_COUNT).contains(&cnt) || q + 15 * cnt.min(4) as usize > body_hi {
+        if !(1..=MAX_COUNT).contains(&cnt) || q + 15 * cnt.min(4) as usize > hi {
             continue; // G2's count sanity: not an established group
         }
         let mut vertices: Vec<(f64, f64, f64)> = Vec::new();
-        while vertices.len() < cnt as usize && q + 15 <= body_hi && data[q..q + 3] == VREC[..] {
+        while vertices.len() < cnt as usize && q + 15 <= hi && data[q..q + 3] == VREC[..] {
             // THE widening point (spec §2.2): f32 load, exact widen to
             // f64 once; everything downstream is f64.
             let x = f32::from_le_bytes([data[q + 3], data[q + 4], data[q + 5], data[q + 6]]) as f64;
@@ -287,5 +291,39 @@ mod tests {
         let (groups, kinds) = scan_pool_groups(&data, 0, group.len()).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(kinds.len(), 1);
+    }
+
+    #[test]
+    fn truncated_wrapper_at_eof_skips_safely_and_records_subkind() {
+        let mut data = Vec::new();
+        data.extend_from_slice(FULL_WRAP);
+        data.extend_from_slice(POOL_SUBKIND);
+        // Exact EOF right after POOL_SUBKIND (o + 10 == hi).
+        let (groups, kinds) = scan_pool_groups(&data, 0, data.len()).unwrap();
+        assert!(groups.is_empty());
+        assert_eq!(kinds, vec![POOL_SUBKIND.to_vec()]);
+
+        // Oversized body_hi clamps to data.len() without panicking.
+        let (groups, kinds) = scan_pool_groups(&data, 0, data.len() + 64).unwrap();
+        assert!(groups.is_empty());
+        assert_eq!(kinds, vec![POOL_SUBKIND.to_vec()]);
+    }
+
+    #[test]
+    fn export_data_on_truncated_catprtcont_pool_wrapper_returns_classified_error() {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"V5_CFV2\x00");
+        payload.extend_from_slice(&[0u8; 24]);
+        payload.extend_from_slice(b"\x34\x12CATStorageProperty");
+        payload.extend_from_slice(b"CATUnicodeString\xa0\x02\x00\x00\x00\x00\x34");
+        payload.push(b"CATPrtCont".len() as u8);
+        payload.extend_from_slice(b"CATPrtCont");
+        payload.extend_from_slice(b"\x01\x01\x01\x02\x01\x00");
+        payload.extend_from_slice(FULL_WRAP);
+        payload.extend_from_slice(POOL_SUBKIND);
+        assert_eq!(payload.len(), 102);
+
+        let err = crate::geometry::export::export_data(&payload).unwrap_err();
+        assert_eq!(err.error_class, "missing-geometry-store");
     }
 }
