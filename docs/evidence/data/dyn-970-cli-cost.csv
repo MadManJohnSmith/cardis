@@ -1,0 +1,4 @@
+command,parts,cpu_s_before,cpu_s_after,rss_mb_before,rss_mb_after,outputs_differ
+properties,12,24.1,24.9,887,887,0
+render,12,26.7,27.0,887,887,0
+diff,12,200.8,185.4,1322,1322,0
