@@ -62,6 +62,7 @@ import {
 } from "./assembly_ui.js";
 import {
   enLangAttr,
+  isSpanish,
   setEnglishLang,
   t,
 } from "./i18n_helper.js";
@@ -3961,7 +3962,7 @@ if (els.cogToggle) {
 if (els.massCopyJson) {
   const defaultMassCopyLabel =
     els.massCopyJson.textContent ||
-    (document.documentElement && document.documentElement.lang === "es" ? "Copiar JSON" : "Copy JSON");
+    (isSpanish() ? "Copiar JSON" : "Copy JSON");
   let massCopyResetTimer = 0;
 
   const setMassCopyFeedback = (buttonLabel, statusMessage) => {
@@ -3981,7 +3982,7 @@ if (els.massCopyJson) {
 
   els.massCopyJson.addEventListener("click", async () => {
     if (!currentMassSummary) return;
-    const isEs = Boolean(document.documentElement && document.documentElement.lang === "es");
+    const isEs = isSpanish();
     const snapshot = buildMassPropertiesSnapshot({
       fileName: viewerState.fileName,
       bbox: currentMassSummary.bounding_box || null,
