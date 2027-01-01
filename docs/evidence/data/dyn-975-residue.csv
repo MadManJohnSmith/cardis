@@ -1,0 +1,7 @@
+sha12,group,before,after,reason,measure
+c7697f19d643,stored-solid,no-closed-shell,exact_ok,the reader of #1736 returns its spline records,rel_volume_err 2.73e-05
+4e6b486b9e25,stored-solid,no-closed-shell,no-closed-shell,one mesh vertex of no triangle is off every stored surface and Rule 3 measures every vertex,0.103 mm from the nearest of 14 surfaces read
+f3bf7fb88aa3,stored-solid,no-closed-shell,open-sheet-not-solid,the mesh is flat at z=30000 and no stored body has all of its vertices on a face,348 of 868 vertices off every body face; up to 55 mm
+f2096cf22029,stored-solid,timeout,no-closed-shell,stored faces include offsets of B-spline surfaces (0xd7) and no read body has all corners in the mesh,437 s with the limit raised
+07d3c70bcaa6,invalid-brep,validation_failed,exact_ok,two edges left the border of their stored patch (fixed here),BRepCheck wire failures before
+d665cd12f7be,invalid-brep,validation_failed,exact_ok,two edges left the border of their stored patch (fixed here),BRepCheck wire failures before
