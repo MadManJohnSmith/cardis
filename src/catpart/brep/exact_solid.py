@@ -70,6 +70,8 @@ from catpart.brep.exact_types import (
     FaceSurface,
 )
 from catpart.brep.quadric_intersections import (
+    _COLLINEAR_DOT,
+    _svd_correction,
     intersect_analytic_pair as _intersect_analytic_pair,
     signed_distance as _quadric_signed_distance,
     solve_corner_svd as _solve_corner_svd,
@@ -209,6 +211,8 @@ CORNER_FIT_ENVELOPE_ROUNDING = True
 #: distances (the planar 3x3 refit is the linear special case).
 CORNER_GN_RESIDUAL_MM = 1.0e-11
 _CORNER_GN_MAX_ITERATIONS = 80
+#: Steps of the middle solve of a refused tangent corner (:func:`_tangent_balance`).
+_CORNER_BALANCE_ITERATIONS = 8
 _SPLINE_MAX_DATA_POINTS = 400
 
 _UNIT_MM = "MM"
@@ -986,6 +990,49 @@ def _solve_tangent_corner(
             if residual <= residual_limit and on_line <= residual_limit:
                 return dataclasses.replace(solved, residual_mm=residual)
     return usual
+
+
+def _tangent_balance(
+    surfaces: Sequence[FaceSurface],
+    seed: Point,
+    shift_limit: float,
+    residual_limit: float,
+) -> Point | None:
+    """A point between two surfaces that touch at a refused corner, or ``None``.
+
+    The solve keeps one of two parallel normals and so corrects one of the two
+    surfaces only.  The corner stays on that one and far from the other, where a
+    point in the middle is inside the limit for both.  Only a corner with such
+    a pair is solved again, and against the same two limits.
+    """
+    point = seed
+    for _ in range(_CORNER_BALANCE_ITERATIONS):
+        pairs: list[tuple[Point, list[float]]] = []
+        for surface in surfaces:
+            value, normal = _signed_distance_gradient(surface, point)
+            for row, values in pairs:
+                along = _dot(row, normal)
+                if abs(along) > _COLLINEAR_DOT:
+                    values.append(math.copysign(1.0, along) * value)
+                    break
+            else:
+                pairs.append((normal, [value]))
+        if len(pairs) == len(surfaces):
+            return None
+        correction, _rank = _svd_correction(
+            [row for row, _values in pairs],
+            [0.5 * (min(values) + max(values)) for _row, values in pairs],
+            CORNER_REFIT_RANK_TOL,
+        )
+        point = _add(point, correction)
+        if _norm(_sub(point, seed)) > shift_limit:
+            return None
+        if all(
+            abs(_signed_distance_gradient(surface, point)[0]) <= residual_limit
+            for surface in surfaces
+        ):
+            return point
+    return None
 
 
 def _accept_corner_refit(
@@ -5824,13 +5871,16 @@ def build_shell_topology(
         if refusal is not None and not _seed_on_surfaces(
             surfaces, seed, residual_limit
         ):
-            raise ExactSolidError(
-                refusal,
-                f"vertex {corner}: refit {action} "
-                f"(shift {solved.shift_mm:.6g} mm, "
-                f"residual {solved.residual_mm:.6g} mm; limits "
-                f"{shift_limit:.6g}/{residual_limit:.6g} mm)",
-            )
+            between = _tangent_balance(surfaces, seed, shift_limit, residual_limit)
+            if between is None:
+                raise ExactSolidError(
+                    refusal,
+                    f"vertex {corner}: refit {action} "
+                    f"(shift {solved.shift_mm:.6g} mm, "
+                    f"residual {solved.residual_mm:.6g} mm; limits "
+                    f"{shift_limit:.6g}/{residual_limit:.6g} mm)",
+                )
+            solution = between
         displacement = _norm(_sub(solution, seed))
         if not math.isfinite(displacement):
             raise ExactSolidError(
