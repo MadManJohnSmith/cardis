@@ -58,6 +58,11 @@ _EXTRA_NAME_CHARS = b" ()" + bytes(range(0x80, 0x100))
 NAME_CHARS_EXTENDED = NAME_CHARS.replace(b"-", b"") + _EXTRA_NAME_CHARS + b"-"
 NAME_RE_EXTENDED = re.compile(b"[" + NAME_CHARS_EXTENDED + b"]{5,64}")
 _NAME_BYTE_SET = frozenset(NAME_CHARS)
+_EXTENDED_BYTE_SET = frozenset(NAME_CHARS_EXTENDED)
+#: Length bytes in ``MIN_LEN..MAX_LEN`` that also belong to
+#: :data:`NAME_CHARS_EXTENDED` (``0x20`` = space / 31-byte name,
+#: ``0x28`` = ``(`` / 39-byte name) and can be absorbed into a regex run.
+_EXTENDED_LENGTH_BYTES = (0x20, 0x28)
 #: A widened name keeps at least this many identifier bytes: a run made of
 #: binary float payload cannot be mistaken for a name by its high bytes.
 EXTENDED_MIN_IDENTIFIER = 4
@@ -287,33 +292,47 @@ def extended_names(data, old_names, lo: int = 0, hi: int | None = None):
         hi = len(data)
     spans = [(offset, offset + length - 1) for offset, length, _ in old_names]
     starts = [span[0] for span in spans]
+    last_end = lo
     for match in NAME_RE_EXTENDED.finditer(data, lo, hi):
-        start, end = match.span()
-        anchor = start - 1
-        if anchor < lo:
-            continue
-        length = data[anchor]
-        if not MIN_LEN <= length <= MAX_LEN or anchor + length > end:
-            continue
-        run = data[start : anchor + length]
-        stripped = run.translate(None, NAME_CHARS)
-        if not stripped:
-            continue  # the identifier law already covers this run
-        index = bisect.bisect_right(starts, start) - 1
-        if index >= 0 and spans[index][1] > start:
-            continue  # inside an identifier frame
-        if index + 1 < len(spans) and spans[index + 1][0] < start + len(run):
-            continue  # an identifier frame starts inside this run
-        if len(run) - len(stripped) < EXTENDED_MIN_IDENTIFIER:
-            continue
-        if anchor + length < hi and data[anchor + length] in _NAME_BYTE_SET:
-            continue  # the identifier run continues: not a whole name
-        text = _name_text(run)
-        if text is None:
-            continue
-        if _chain_neighbour(data, start, length, lo, hi) is None:
-            continue
-        yield start, length, run, text
+        m_start, m_end = match.span()
+        anchors = [m_start - 1]
+        for pos in range(m_start, m_end):
+            if data[pos] in _EXTENDED_LENGTH_BYTES:
+                anchors.append(pos)
+        for anchor in anchors:
+            if anchor < lo or anchor < last_end:
+                continue
+            length = data[anchor]
+            if not MIN_LEN <= length <= MAX_LEN:
+                continue
+            run_end = anchor + length
+            if run_end > hi:
+                continue
+            if run_end > m_end and not all(
+                byte in _EXTENDED_BYTE_SET for byte in data[m_end:run_end]
+            ):
+                continue
+            start = anchor + 1
+            run = data[start:run_end]
+            stripped = run.translate(None, NAME_CHARS)
+            if not stripped:
+                continue  # the identifier law already covers this run
+            index = bisect.bisect_right(starts, start) - 1
+            if index >= 0 and spans[index][1] > start:
+                continue  # inside an identifier frame
+            if index + 1 < len(spans) and spans[index + 1][0] < run_end:
+                continue  # an identifier frame starts inside this run
+            if len(run) - len(stripped) < EXTENDED_MIN_IDENTIFIER:
+                continue
+            if run_end < hi and data[run_end] in _NAME_BYTE_SET:
+                continue  # the identifier run continues: not a whole name
+            text = _name_text(run)
+            if text is None:
+                continue
+            if _chain_neighbour(data, start, length, lo, hi) is None:
+                continue
+            last_end = run_end
+            yield start, length, run, text
 
 
 def _feature_type(run: bytes) -> str | None:
