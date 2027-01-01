@@ -1176,3 +1176,19 @@ def test_a_part_refused_on_such_an_edge_gets_a_last_try(
     assert export.refusal is None, export.metadata
     assert export.metadata["first_refusal"] == "unfitted-faces"
     assert export.metadata["same_cylinder_faces"] == 1
+
+    # A road after the retries that writes the part keeps it: the joined try
+    # is not run, so it cannot change that output or delay it.
+    stored_solid = dataclasses.replace(export, metadata={})
+    monkeypatch.setattr(emitter, "framed_solid_step", lambda *_args: stored_solid)
+    asked: list[bool] = []
+    emit_from_groups = emitter._emit_from_groups
+
+    def spy(**options):
+        asked.append(options.get("join_cylinders", False))
+        return emit_from_groups(**options)
+
+    monkeypatch.setattr(emitter, "_emit_from_groups", spy)
+    written = emitter.emit_exact_step(part)[0]
+    assert written.metadata["road"] == "framed_solids"
+    assert asked and not any(asked)
