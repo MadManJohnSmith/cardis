@@ -124,6 +124,39 @@ def test_stage_keys_are_cumulative() -> None:
     assert keys[4] == "foobar"
 
 
+def test_stage4_preserves_unicode_and_never_collides_on_empty_key() -> None:
+    # #1301.8: unrelated CJK, Cyrillic and punctuation-only names must never
+    # collapse to "" and collide at stage 4.
+    assert stage_keys("零_件")[4] == "零件"
+    assert stage_keys("Деталь-А")[4] == "детальа"
+    assert stage_keys("___")[4] == ""
+
+    resolver = Resolver(["零件.CATPart", "Деталь.CATPart", "___.CATPart"])
+    assert resolver.resolve("螺丝").status == ABSENT
+    assert resolver.resolve("Болт").status == ABSENT
+    assert resolver.resolve("---").status == ABSENT
+
+    # Exact matches on non-ASCII and punctuation-only stems still resolve.
+    assert resolver.resolve("零件").status == EXACT
+    assert resolver.resolve("Деталь").status == EXACT
+    assert resolver.resolve("___").status == EXACT
+
+    # Separator-only differences on non-ASCII names still normalise cleanly.
+    sep_resolver = Resolver(["零_件.CATPart", "Деталь-А.CATPart"])
+    cjk_hit = sep_resolver.resolve("零 件")
+    assert (cjk_hit.status, cjk_hit.rule, cjk_hit.candidate) == (
+        NORMALISED, "separator", "零_件.CATPart"
+    )
+    cyr_hit = sep_resolver.resolve("Деталь А")
+    assert (cyr_hit.status, cyr_hit.rule, cyr_hit.candidate) == (
+        NORMALISED, "separator", "Деталь-А.CATPart"
+    )
+
+    # Copy-suffix stripping that produces an empty key must not collide either.
+    copy_resolver = Resolver(["_1.CATPart"])
+    assert copy_resolver.resolve("_2").status == ABSENT
+
+
 def test_reference_name_strips_only_the_catia_extension() -> None:
     assert reference_name("a/b/C.Part.CATPart") == "a/b/C.Part"
     assert reference_name("  a/b/C.CATProduct ") == "a/b/C"

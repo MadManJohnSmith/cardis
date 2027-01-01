@@ -74,7 +74,7 @@ SOURCE_ROOT_PART_NUMBER = "root-part-number"
 _EXTENSION = re.compile(r"\.(?:catpart|catproduct)$", re.IGNORECASE)
 _INSTANCE_ORDINAL = re.compile(r"\.\d+$")
 _COPY_SUFFIX = re.compile(r"(?:\(\d+\)|[ _-]v\d+|[ _-]\d+)$", re.IGNORECASE)
-_NON_ALNUM = re.compile(r"[^a-z0-9]+")
+_NON_ALNUM = re.compile(r"[\W_]+")
 
 #: Stage labels, in ladder order (index == stage number).
 STAGE_RULES = ("", "whitespace", "instance-ordinal", "copy-suffix", "separator")
@@ -217,8 +217,10 @@ class Resolver:
             by_name = stage_keys(basename)
             by_path = stage_keys(name)
             for stage in range(len(STAGE_RULES)):
-                self._names[stage][by_name[stage]].append(path)
-                self._full[stage][by_path[stage]].append(path)
+                if by_name[stage]:
+                    self._names[stage][by_name[stage]].append(path)
+                if by_path[stage]:
+                    self._full[stage][by_path[stage]].append(path)
         for index in self._names + self._full:
             for key in index:
                 index[key] = sorted(set(index[key]))
@@ -257,6 +259,8 @@ class Resolver:
             stages = stage_keys(name)[: self.max_stage + 1]
             index = self._names
         for stage, key in enumerate(stages):
+            if not key:
+                continue
             candidates = index[stage].get(key) or []
             if not candidates:
                 continue
