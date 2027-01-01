@@ -56,6 +56,11 @@ pub const EXTRA_NAME_CHARS: &[u8] = b" ()\x80\x81\x82\x83\x84\x85\x86\x87\x88\x8
 /// binary float payload cannot be mistaken for a name by its high bytes.
 pub const EXTENDED_MIN_IDENTIFIER: usize = 4;
 
+/// Length bytes in `MIN_LEN..=MAX_LEN` that also belong to the widened
+/// charset (`0x20` = space / 31-byte name, `0x28` = `(` / 39-byte name)
+/// and can be absorbed into an extended run.
+const EXTENDED_LENGTH_BYTES: [u8; 2] = [0x20, 0x28];
+
 /// The shortest accepted name (the length byte counts the name plus one).
 pub const MIN_LEN: usize = 4;
 
@@ -475,49 +480,78 @@ pub fn extended_names<'a>(
     lo: usize,
     hi: usize,
 ) -> Vec<(usize, usize, &'a [u8], String)> {
+    let hi = hi.min(data.len());
+    if lo >= hi {
+        return Vec::new();
+    }
     let spans: Vec<(usize, usize)> = old
         .iter()
         .map(|&(offset, length, _)| (offset, offset + length - 1))
         .collect();
     let starts: Vec<usize> = spans.iter().map(|span| span.0).collect();
     let mut out = Vec::new();
-    for (start, chunk) in ExtendedRuns::new(data) {
-        let end = start + chunk;
-        if chunk < EXTENDED_MIN_IDENTIFIER + 1 || start < lo + 1 {
+    let mut last_end = lo;
+    for (rel_start, chunk) in ExtendedRuns::new(&data[lo..hi]) {
+        if chunk < EXTENDED_MIN_IDENTIFIER + 1 {
             continue;
         }
-        let anchor = start - 1;
-        if anchor < lo {
-            continue;
+        let m_start = lo + rel_start;
+        let m_end = m_start + chunk;
+        let mut anchors = Vec::new();
+        if let Some(prev) = m_start.checked_sub(1) {
+            anchors.push(prev);
         }
-        let length = usize::from(data[anchor]);
-        if !(MIN_LEN..=MAX_LEN).contains(&length) || anchor + length > end {
-            continue;
+        for (offset, &byte) in data[m_start..m_end].iter().enumerate() {
+            if EXTENDED_LENGTH_BYTES.contains(&byte) {
+                anchors.push(m_start + offset);
+            }
         }
-        let run = &data[start..anchor + length];
-        if !run.iter().any(|&byte| is_extra_name_byte(byte)) {
-            continue;
+        for anchor in anchors {
+            if anchor < lo || anchor < last_end {
+                continue;
+            }
+            let length = usize::from(data[anchor]);
+            if !(MIN_LEN..=MAX_LEN).contains(&length) {
+                continue;
+            }
+            let run_end = anchor + length;
+            if run_end > hi {
+                continue;
+            }
+            if run_end > m_end
+                && !data[m_end..run_end]
+                    .iter()
+                    .all(|&byte| is_extended_name_byte(byte))
+            {
+                continue;
+            }
+            let start = anchor + 1;
+            let run = &data[start..run_end];
+            if !run.iter().any(|&byte| is_extra_name_byte(byte)) {
+                continue;
+            }
+            let index = starts.partition_point(|&value| value <= start);
+            if index >= 1 && spans[index - 1].1 > start {
+                continue;
+            }
+            if index < spans.len() && spans[index].0 < run_end {
+                continue;
+            }
+            if run.iter().filter(|&&byte| is_name_byte(byte)).count() < EXTENDED_MIN_IDENTIFIER {
+                continue;
+            }
+            if run_end < hi && is_name_byte(data[run_end]) {
+                continue;
+            }
+            let Some(text) = name_text(run) else {
+                continue;
+            };
+            if chain_neighbour(data, start, length, lo, hi).is_none() {
+                continue;
+            }
+            last_end = run_end;
+            out.push((start, length, run, text));
         }
-        let index = starts.partition_point(|&value| value <= start);
-        if index >= 1 && spans[index - 1].1 > start {
-            continue;
-        }
-        if index < spans.len() && spans[index].0 < start + run.len() {
-            continue;
-        }
-        if run.iter().filter(|&&byte| is_name_byte(byte)).count() < EXTENDED_MIN_IDENTIFIER {
-            continue;
-        }
-        if anchor + length < hi && is_name_byte(data[anchor + length]) {
-            continue;
-        }
-        let Some(text) = name_text(run) else {
-            continue;
-        };
-        if chain_neighbour(data, start, length, lo, hi).is_none() {
-            continue;
-        }
-        out.push((start, length, run, text));
     }
     out
 }
@@ -1089,5 +1123,46 @@ mod tests {
         assert_eq!(tree.items[0].name, "Hole Depth1");
         assert_eq!(tree.items[0].kind, ItemKind::Parameter);
         assert_eq!(tree.items[0].value, Some(2.5));
+    }
+
+    #[test]
+    fn widened_31_byte_and_39_byte_names_frame_and_decode() {
+        // #1301.4: length bytes 0x20 (32 -> 31-byte name) and 0x28 (40 -> 39-byte
+        // name) belong to the widened charset and must not be lost inside a run.
+        let name31 = "Surface contact assembly item 1";
+        assert_eq!(name31.len(), 31);
+        let name39 = "Contact surfacique assembly item (0001)";
+        assert_eq!(name39.len(), 39);
+        let utf8_31 = "Pièce principale assemblage 01";
+        assert_eq!(utf8_31.len(), 31);
+        let utf8_39 = "Parallélisme assemblage pièce (00001)";
+        assert_eq!(utf8_39.len(), 39);
+
+        // Standalone in a name table (length byte at buffer start).
+        for name in [name31, name39, utf8_31, utf8_39] {
+            let mut buf = framed(name);
+            buf.extend_from_slice(b"\x06_Name");
+            let tree = scan_spec_tree(&buf);
+            let names: Vec<_> = tree.iter().map(|item| item.name.as_str()).collect();
+            assert_eq!(names, vec![name, "_Name"]);
+            assert_eq!(tree.items[0].offset, 1);
+        }
+
+        // Preceded by another extended name in the same run (tests in-run anchors).
+        let mut chained = b"\x08Shape 1".to_vec();
+        chained.extend_from_slice(&framed(utf8_31));
+        chained.extend_from_slice(&framed(utf8_39));
+        chained.extend_from_slice(b"\x06_Name");
+        let tree = scan_spec_tree(&chained);
+        let names: Vec<_> = tree.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, vec!["Shape 1", utf8_31, utf8_39, "_Name"]);
+
+        // fe-marked 31-byte widened parameter decodes its e6 value.
+        let param_buf = parameter(name31, 7.5, &SKELETON);
+        let param_tree = scan_spec_tree(&param_buf);
+        assert_eq!(param_tree.items.len(), 1);
+        assert_eq!(param_tree.items[0].name, name31);
+        assert_eq!(param_tree.items[0].kind, ItemKind::Parameter);
+        assert_eq!(param_tree.items[0].value, Some(7.5));
     }
 }

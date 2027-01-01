@@ -27,9 +27,10 @@ def _strip_yaml_comment_and_quotes(value: str) -> str:
 def parse_job_steps(workflow_text: str, job_id: str) -> list[dict[str, object]]:
     """Parse steps of ``jobs.<job_id>.steps`` using only the Python standard library.
 
-    Returns a list of step dicts with ``name`` (str), ``env`` (dict[str, str]),
-    and ``run`` (str). Follows the stdlib-only convention in
-    ``tests/test_workflow_timeouts.py`` (PyYAML is not in the ``[test]`` extra).
+    Returns a list of step dicts with ``name`` (str), ``uses`` (str),
+    ``env`` (dict[str, str]), and ``run`` (str). Follows the stdlib-only
+    convention in ``tests/test_workflow_timeouts.py`` (PyYAML is not in the
+    ``[test]`` extra).
     """
     steps: list[dict[str, object]] = []
     in_jobs = False
@@ -132,7 +133,7 @@ def parse_job_steps(workflow_text: str, job_id: str) -> list[dict[str, object]]:
             step_indent = indent
 
         if indent == step_indent and stripped.startswith("- "):
-            current_step = {"name": "", "env": {}, "run": ""}
+            current_step = {"name": "", "uses": "", "env": {}, "run": ""}
             steps.append(current_step)
             in_env = False
             env_indent = None
@@ -142,6 +143,8 @@ def parse_job_steps(workflow_text: str, job_id: str) -> list[dict[str, object]]:
                 key, val = match.group(1), match.group(2).strip()
                 if key == "name":
                     current_step["name"] = _strip_yaml_comment_and_quotes(val)
+                elif key == "uses":
+                    current_step["uses"] = _strip_yaml_comment_and_quotes(val)
                 elif key == "run":
                     if _BLOCK_SCALAR_RE.match(val):
                         run_block_indent = indent
@@ -177,6 +180,8 @@ def parse_job_steps(workflow_text: str, job_id: str) -> list[dict[str, object]]:
         key, val = match.group(1), match.group(2).strip()
         if key == "name":
             current_step["name"] = _strip_yaml_comment_and_quotes(val)
+        elif key == "uses":
+            current_step["uses"] = _strip_yaml_comment_and_quotes(val)
         elif key == "env":
             in_env = True
             env_indent = None
@@ -299,23 +304,32 @@ def find_check_script_parity_gaps(ci_text: str, check_sh_text: str) -> list[str]
 
     for env_var, target in parity_gates:
         match_idx = -1
+        matched_line = ""
         for idx, line in enumerate(active_lines):
-            if re.search(rf"\b{re.escape(env_var)}=1\b", line) and "pytest" in line:
-                if not target or target in line:
+            if not re.search(rf"\b{re.escape(env_var)}=1\b", line):
+                continue
+            if target:
+                if "pytest" in line and target in line:
                     match_idx = idx
+                    matched_line = line
                     break
+            elif "cargo test" in line or "pytest" in line:
+                match_idx = idx
+                matched_line = line
+                break
         if match_idx == -1:
             desc = f"{env_var}=1 ({target})" if target else f"{env_var}=1"
             gaps.append(f"scripts/check.sh is missing strict CI parity gate: {desc}")
             continue
         if cargo_build_idx >= 0 and match_idx < cargo_build_idx:
             gaps.append(f"scripts/check.sh runs {env_var}=1 before cargo build.")
-        if wasm_build_idx >= 0 and match_idx < wasm_build_idx:
-            gaps.append(f"scripts/check.sh runs {env_var}=1 before wasm-pack build.")
-        if freshness_idx >= 0 and match_idx < freshness_idx:
-            gaps.append(
-                f"scripts/check.sh runs {env_var}=1 before scripts/check_wasm_freshness.py."
-            )
+        if target or "pytest" in matched_line:
+            if wasm_build_idx >= 0 and match_idx < wasm_build_idx:
+                gaps.append(f"scripts/check.sh runs {env_var}=1 before wasm-pack build.")
+            if freshness_idx >= 0 and match_idx < freshness_idx:
+                gaps.append(
+                    f"scripts/check.sh runs {env_var}=1 before scripts/check_wasm_freshness.py."
+                )
 
     return gaps
 
@@ -346,10 +360,32 @@ def test_check_script_matches_ci_port_job() -> None:
 
     gates = extract_ci_port_parity_gates(ci_text)
     assert gates == [
+        ("SPEC_TREE_PARITY_REQUIRE", ""),
         ("PRODUCT_PARITY_REQUIRE", "tests/test_product_parity.py"),
         ("GEOMETRY_PARITY_REQUIRE", "tests/test_geometry_parity.py"),
         ("BYTE_MAP_PARITY_REQUIRE", "tests/test_byte_map_rust_parity.py"),
     ], f"Unexpected CI port parity gates: {gates}"
+
+    steps = parse_job_steps(ci_text, "port")
+    setup_python_idx = next(
+        (i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/setup-python@")),
+        -1,
+    )
+    pip_install_idx = next(
+        (i for i, step in enumerate(steps) if "pip install -e '.[test]'" in str(step.get("run", ""))),
+        -1,
+    )
+    cargo_test_idx = next(
+        (i for i, step in enumerate(steps) if "cargo test --locked" in str(step.get("run", ""))),
+        -1,
+    )
+    assert setup_python_idx >= 0, "CI port job is missing actions/setup-python"
+    assert pip_install_idx >= 0, "CI port job is missing pip install -e '.[test]'"
+    assert cargo_test_idx >= 0, "CI port job is missing cargo test --locked"
+    assert setup_python_idx < pip_install_idx < cargo_test_idx, (
+        "CI port job must set up Python and install catpart before cargo test --locked: "
+        f"setup_python={setup_python_idx}, pip_install={pip_install_idx}, cargo_test={cargo_test_idx}"
+    )
 
     gaps = find_check_script_parity_gaps(ci_text, check_sh_text)
     assert not gaps, "CI port / scripts/check.sh drift detected:\n- " + "\n- ".join(gaps)
@@ -374,6 +410,11 @@ def test_guard_rejects_missing_parity_flag_in_check_script() -> None:
     degraded_check = check_sh_text.replace("PRODUCT_PARITY_REQUIRE=1 ", "")
     gaps = find_check_script_parity_gaps(ci_text, degraded_check)
     assert any("PRODUCT_PARITY_REQUIRE=1" in g for g in gaps), gaps
+
+    # Simulate removing SPEC_TREE_PARITY_REQUIRE=1 from scripts/check.sh.
+    degraded_spec = check_sh_text.replace("SPEC_TREE_PARITY_REQUIRE=1 ", "")
+    spec_gaps = find_check_script_parity_gaps(ci_text, degraded_spec)
+    assert any("SPEC_TREE_PARITY_REQUIRE=1" in g for g in spec_gaps), spec_gaps
 
     # Simulate adding a brand-new strict parity gate to CI's port job.
     augmented_ci = (
@@ -433,5 +474,6 @@ def test_doc_guard_rejects_missing_rebuild_or_parity_reference() -> None:
     gaps = find_doc_parity_gaps(ci_text, minimal_doc, "AGENTS.md")
     assert any("scripts/rebuild_wasm.sh" in g for g in gaps), gaps
     assert any("scripts/check_wasm_freshness.py" in g for g in gaps), gaps
+    assert any("SPEC_TREE_PARITY_REQUIRE=1" in g for g in gaps), gaps
     assert any("PRODUCT_PARITY_REQUIRE=1" in g for g in gaps), gaps
     assert any("BYTE_MAP_PARITY_REQUIRE=1" in g for g in gaps), gaps

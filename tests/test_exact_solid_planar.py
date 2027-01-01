@@ -32,6 +32,7 @@ from catpart.brep.exact_solid import (
     extract_face_boundary_loops,
     render_exact_solid_step,
 )
+from timing_guard import best_seconds
 
 OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 OCC_AVAILABLE = OCC_PYTHON.is_file()
@@ -885,10 +886,6 @@ def _watertight_torus(n_faces: int) -> tuple[list[Point], list[FaceGroup]]:
 
 def test_extract_closed_components_scales_linearly_with_face_count() -> None:
     """Guard against O(F * T) face-group scanning regressions."""
-    import gc
-    import sys
-    import time
-
     # Warm up allocator / bytecode caches on a small mesh.
     warm_v, warm_g = _watertight_torus(100)
     extract_closed_components(warm_v, warm_g)
@@ -896,31 +893,10 @@ def test_extract_closed_components_scales_linearly_with_face_count() -> None:
     small_v, small_g = _watertight_torus(500)
     large_v, large_g = _watertight_torus(2500)
 
-    # Best of several alternating samples with the garbage collector off:
-    # its passes grow with the whole test process's heap, not with this
-    # code. CPU time of this thread, because a long sample is preempted more
-    # often than a short one and wall time then inflates the ratio under load
-    # (#1644). Windows keeps wall time: its thread clock ticks every 16 ms.
-    clock = time.perf_counter if sys.platform == "win32" else time.thread_time
-    t_small = t_large = float("inf")
-    collecting = gc.isenabled()
-    try:
-        for _ in range(5):
-            gc.collect()
-            gc.disable()
-            t0 = clock()
-            small_res = extract_closed_components(small_v, small_g)
-            t_small = min(t_small, clock() - t0)
-
-            t0 = clock()
-            large_res = extract_closed_components(large_v, large_g)
-            t_large = min(t_large, clock() - t0)
-            gc.enable()
-    finally:
-        if collecting:
-            gc.enable()
-        else:
-            gc.disable()
+    (t_small, t_large), (small_res, large_res) = best_seconds(
+        lambda: extract_closed_components(small_v, small_g),
+        lambda: extract_closed_components(large_v, large_g),
+    )
 
     assert len(small_res.solids) == 1 and not small_res.excluded
     assert len(small_res.solids[0].outer.faces) == 500
@@ -1046,6 +1022,214 @@ def test_extract_closed_components_face_grouping_deterministic_equivalence() -> 
     assert export_a.metadata["sha256"] == hashlib.sha256(
         export_a.step_text.encode("utf-8")
     ).hexdigest()
+
+
+def _subdivided_box_shell(
+    origin: tuple[float, float, float],
+    size: float,
+    divs: int = 1,
+    *,
+    inward: bool = False,
+) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
+    """Closed box shell with ``12 * divs * divs`` triangles."""
+    x0, y0, z0 = origin
+    verts: list[tuple[float, float, float]] = []
+    vmap: dict[tuple[int, int, int], int] = {}
+
+    def vid(ix: int, iy: int, iz: int) -> int:
+        key = (ix, iy, iz)
+        index = vmap.get(key)
+        if index is None:
+            index = len(verts)
+            vmap[key] = index
+            verts.append(
+                (
+                    x0 + size * ix / divs,
+                    y0 + size * iy / divs,
+                    z0 + size * iz / divs,
+                )
+            )
+        return index
+
+    tris: list[tuple[int, int, int]] = []
+
+    def add_quad(a: int, b: int, c: int, d: int) -> None:
+        if inward:
+            tris.append((a, c, b))
+            tris.append((a, d, c))
+        else:
+            tris.append((a, b, c))
+            tris.append((a, c, d))
+
+    for i in range(divs):
+        for j in range(divs):
+            add_quad(vid(i, j, 0), vid(i, j + 1, 0), vid(i + 1, j + 1, 0), vid(i + 1, j, 0))
+            add_quad(
+                vid(i, j, divs), vid(i + 1, j, divs), vid(i + 1, j + 1, divs), vid(i, j + 1, divs)
+            )
+            add_quad(vid(i, 0, j), vid(i + 1, 0, j), vid(i + 1, 0, j + 1), vid(i, 0, j + 1))
+            add_quad(
+                vid(i, divs, j), vid(i, divs, j + 1), vid(i + 1, divs, j + 1), vid(i + 1, divs, j)
+            )
+            add_quad(vid(0, i, j), vid(0, i, j + 1), vid(0, i + 1, j + 1), vid(0, i + 1, j))
+            add_quad(
+                vid(divs, i, j), vid(divs, i + 1, j), vid(divs, i + 1, j + 1), vid(divs, i, j + 1)
+            )
+    return verts, tris
+
+
+def test_shell_contains_precomputed_bbox_matches_default() -> None:
+    """``_shell_contains`` accepts optional precomputed bounds and matches 4-arg behavior."""
+    from catpart.brep.exact_solid import _bbox, _bbox_strictly_contains, _shell_contains
+
+    vertices: list[tuple[float, float, float]] = []
+
+    def add_box(
+        origin: tuple[float, float, float], size: float, *, inward: bool = False
+    ) -> tuple[list[tuple[int, int, int]], tuple[tuple[float, float, float], tuple[float, float, float]]]:
+        v, t = _subdivided_box_shell(origin, size, divs=1, inward=inward)
+        offset = len(vertices)
+        vertices.extend(v)
+        shifted = [(a + offset, b + offset, c + offset) for a, b, c in t]
+        bbox = _bbox(vertices, [corner for tri in shifted for corner in tri])
+        return shifted, bbox
+
+    outer, outer_bbox = add_box((0.0, 0.0, 0.0), 10.0, inward=False)
+    inner, inner_bbox = add_box((2.0, 2.0, 2.0), 6.0, inward=True)
+    touching, touching_bbox = add_box((0.0, 2.0, 2.0), 6.0, inward=True)
+    disjoint, disjoint_bbox = add_box((20.0, 0.0, 0.0), 6.0, inward=True)
+
+    assert _bbox_strictly_contains(outer_bbox[0], outer_bbox[1], inner_bbox[0], inner_bbox[1])
+    assert not _bbox_strictly_contains(
+        outer_bbox[0], outer_bbox[1], touching_bbox[0], touching_bbox[1]
+    )
+    assert not _bbox_strictly_contains(
+        outer_bbox[0], outer_bbox[1], disjoint_bbox[0], disjoint_bbox[1]
+    )
+
+    for candidate, candidate_bbox, expected in (
+        (inner, inner_bbox, True),
+        (touching, touching_bbox, False),
+        (disjoint, disjoint_bbox, False),
+    ):
+        legacy = _shell_contains(vertices, outer, candidate, -216.0)
+        precomputed = _shell_contains(
+            vertices,
+            outer,
+            candidate,
+            -216.0,
+            outer_bbox=outer_bbox,
+            inner_bbox=candidate_bbox,
+        )
+        assert legacy is expected
+        assert precomputed is expected
+
+
+def test_group_solids_precomputed_bbox_edge_cases() -> None:
+    """Disjoint bodies, nested cavities, touching bounds, and orphan voids group identically."""
+    vertices: list[tuple[float, float, float]] = []
+    groups: list[FaceGroup] = []
+
+    def append_box(
+        origin: tuple[float, float, float], size: float, *, inward: bool = False
+    ) -> None:
+        v, t = _subdivided_box_shell(origin, size, divs=1, inward=inward)
+        offset = len(vertices)
+        vertices.extend(v)
+        groups.append(
+            FaceGroup(
+                face_id=len(groups),
+                component_id=0,
+                triangles=tuple((a + offset, b + offset, c + offset) for a, b, c in t),
+                provenance="record",
+            )
+        )
+
+    # Disjoint solid A with cavity A_void
+    append_box((0.0, 0.0, 0.0), 10.0, inward=False)
+    append_box((2.0, 2.0, 2.0), 6.0, inward=True)
+    # Concentric solids B_outer > B_inner > B_void (void must attach to B_inner)
+    append_box((30.0, 0.0, 0.0), 20.0, inward=False)
+    append_box((34.0, 4.0, 4.0), 12.0, inward=False)
+    append_box((36.0, 6.0, 6.0), 8.0, inward=True)
+    # Solid C with a negative shell touching x=70 plane (strict inequality rejects containment)
+    append_box((70.0, 0.0, 0.0), 10.0, inward=False)
+    append_box((70.0, 2.0, 2.0), 6.0, inward=True)
+    # Orphan negative shell D with no overlapping positive shell
+    append_box((100.0, 0.0, 0.0), 4.0, inward=True)
+
+    extraction = extract_closed_components(vertices, groups)
+    assert len(extraction.solids) == 4
+    by_origin_x = {round(solid.outer.bbox_min[0]): solid for solid in extraction.solids}
+    assert sorted(by_origin_x) == [0, 30, 34, 70]
+    assert len(by_origin_x[0].voids) == 1
+    assert round(by_origin_x[0].voids[0].bbox_min[0]) == 2
+    assert len(by_origin_x[30].voids) == 0
+    assert len(by_origin_x[34].voids) == 1
+    assert round(by_origin_x[34].voids[0].bbox_min[0]) == 36
+    assert len(by_origin_x[70].voids) == 0
+
+    assert len(extraction.excluded) == 2
+    assert all(item.reason == "void-without-outer" for item in extraction.excluded)
+
+
+def test_group_solids_scales_linearly_with_disjoint_bodies() -> None:
+    """Guard against O(N^2 * T) pairwise bbox/triangle scans in ``_group_solids``."""
+    from catpart.brep.exact_solid import _group_solids
+
+    def build_disjoint_bodies(count: int, divs: int = 4) -> tuple[list[tuple[float, float, float]], list[FaceGroup]]:
+        verts: list[tuple[float, float, float]] = []
+        face_groups: list[FaceGroup] = []
+        for idx in range(count):
+            ox = idx * 20.0
+            for origin, size, inward in (
+                ((ox, 0.0, 0.0), 10.0, False),
+                ((ox + 2.0, 2.0, 2.0), 6.0, True),
+            ):
+                v, t = _subdivided_box_shell(origin, size, divs=divs, inward=inward)
+                off = len(verts)
+                verts.extend(v)
+                face_groups.append(
+                    FaceGroup(
+                        face_id=len(face_groups),
+                        component_id=0,
+                        triangles=tuple((a + off, b + off, c + off) for a, b, c in t),
+                        provenance="record",
+                    )
+                )
+        return verts, face_groups
+
+    def extract_shells(count: int):
+        v, g = build_disjoint_bodies(count)
+        res = extract_closed_components(v, g)
+        shells = [shell for solid in res.solids for shell in (solid.outer, *solid.voids)]
+        return v, shells
+
+    # Warm up allocator / bytecode caches.
+    warm_v, warm_shells = extract_shells(5)
+    _group_solids(warm_shells, warm_v)
+
+    small_v, small_shells = extract_shells(20)
+    large_v, large_shells = extract_shells(80)
+
+    (t_small, t_large), results = best_seconds(
+        lambda: _group_solids(small_shells, small_v),
+        lambda: _group_solids(large_shells, large_v),
+    )
+    (small_solids, small_orphans), (large_solids, large_orphans) = results
+
+    assert len(small_solids) == 20 and not small_orphans
+    assert all(len(solid.voids) == 1 for solid in small_solids)
+    assert len(large_solids) == 80 and not large_orphans
+    assert all(len(solid.voids) == 1 for solid in large_solids)
+
+    # 4x more bodies (16x more pairs): precomputed AABB filtering scales ~4x;
+    # O(N^2 * T) recomputing _bbox on every pair scaled ~14x-16x.
+    ratio = t_large / max(t_small, 1e-6)
+    assert ratio < 9.0, (
+        f"_group_solids scaled {ratio:.2f}x from 20+20 to 80+80 shells "
+        f"({t_small * 1000:.1f} ms -> {t_large * 1000:.1f} ms); expected near-linear scaling"
+    )
 
 
 if __name__ == "__main__":
