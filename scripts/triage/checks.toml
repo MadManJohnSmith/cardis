@@ -1494,6 +1494,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn940_no_mesh_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/dyn890_nested_solids.py"
 args = ["--check"]
 corpus_free = true
