@@ -219,51 +219,71 @@ fn exponent_table_like(data: &[u8], start: usize, triples: usize) -> bool {
     seen >= 4 && largest / smallest <= 1.0 + 1e-3
 }
 
+/// Whether the 12-byte f32le triple at `off` sits in the run envelope (the
+/// twin's `_f32_run_triple_ok`).
+fn f32_run_triple_ok(data: &[u8], off: usize) -> bool {
+    let x = f32_le_widen(data, off);
+    let y = f32_le_widen(data, off + 4);
+    let z = f32_le_widen(data, off + 8);
+    x.is_finite()
+        && y.is_finite()
+        && z.is_finite()
+        && F32_RUN_FLOOR < x.abs()
+        && x.abs() < F32_RUN_CEIL
+        && F32_RUN_FLOOR < y.abs()
+        && y.abs() < F32_RUN_CEIL
+        && F32_RUN_FLOOR < z.abs()
+        && z.abs() < F32_RUN_CEIL
+}
+
+/// Find the next occurrence of `F32_RUN_TAG` inside `data[start..end]`.
+fn find_f32_run_tag(data: &[u8], start: usize, end: usize) -> Option<usize> {
+    if start + 2 > end {
+        return None;
+    }
+    data[start..end]
+        .windows(2)
+        .position(|pair| pair == F32_RUN_TAG)
+        .map(|rel| start + rel)
+}
+
 /// Maximal 12-byte-stride f32 point runs in `[lo, hi)` as
 /// `(start, triples)` (the twin's `_f32_point_runs`).
 fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
-    let size = hi.saturating_sub(lo);
-    if size < 12 {
+    let hi = hi.min(data.len());
+    let min_start = lo.max(4);
+    if hi < min_start + 12 * F32_RUN_MIN_TRIPLES {
         return Vec::new();
     }
-    let mut ok = vec![0u8; size - 11];
-    for (offset, flag) in ok.iter_mut().enumerate() {
-        let o = lo + offset;
-        let x = f32_le_widen(data, o);
-        let y = f32_le_widen(data, o + 4);
-        let z = f32_le_widen(data, o + 8);
-        *flag = (x.is_finite()
-            && y.is_finite()
-            && z.is_finite()
-            && F32_RUN_FLOOR < x.abs()
-            && x.abs() < F32_RUN_CEIL
-            && F32_RUN_FLOOR < y.abs()
-            && y.abs() < F32_RUN_CEIL
-            && F32_RUN_FLOOR < z.abs()
-            && z.abs() < F32_RUN_CEIL) as u8;
-    }
     let mut runs = Vec::new();
-    let mut offset = 0usize;
-    while offset < ok.len() {
-        if ok[offset] == 1 && (offset < 12 || ok[offset - 12] == 0) {
+    let mut search_pos = min_start - 4;
+    let search_end = hi - 12 * F32_RUN_MIN_TRIPLES - 2;
+    let last_triple_start = hi - 12;
+    while search_pos < search_end {
+        let Some(tag_pos) = find_f32_run_tag(data, search_pos, search_end) else {
+            break;
+        };
+        let start = tag_pos + 4;
+        if data[start - 1] == 0x01
+            && (data[start - 2] as usize) >= F32_RUN_MIN_TRIPLES
+            && (start - lo < 12 || !f32_run_triple_ok(data, start - 12))
+        {
             let mut length = 0usize;
-            let start = offset;
-            let mut cursor = offset;
-            while cursor < ok.len() && ok[cursor] == 1 {
+            let mut cursor = start;
+            while cursor <= last_triple_start && f32_run_triple_ok(data, cursor) {
                 length += 1;
                 cursor += 12;
             }
-            offset += 1; // a refused run must not hide one that starts inside it
             if length >= F32_RUN_MIN_TRIPLES
-                && let Some(framed) = framed_run(data, lo + start, length)
+                && let Some(framed) = framed_run(data, start, length)
                 && !exponent_table_like(data, framed.0, framed.1)
             {
                 runs.push(framed);
-                offset = cursor;
+                search_pos = cursor - 4;
+                continue;
             }
-        } else {
-            offset += 1;
         }
+        search_pos = tag_pos + 1;
     }
     runs
 }
@@ -1584,6 +1604,69 @@ mod tests {
             flat.extend_from_slice(&0.0f32.to_le_bytes());
         }
         assert!(f32_point_runs(&flat, 0, flat.len()).is_empty());
+    }
+
+    #[test]
+    fn f32_point_runs_edge_cases_and_back_to_back() {
+        let make_run = |base: f32, count: usize| -> Vec<u8> {
+            let mut buf = vec![0x52, 0x00, count as u8, 0x01];
+            for i in 1..=count {
+                buf.extend_from_slice(&(base + i as f32).to_le_bytes());
+                buf.extend_from_slice(&(base + 2.0 * i as f32).to_le_bytes());
+                buf.extend_from_slice(&(base + 3.0 * i as f32).to_le_bytes());
+            }
+            buf
+        };
+
+        // Empty and short buffers (< 12 bytes, < 40 bytes from lo=0)
+        assert!(f32_point_runs(&[], 0, 0).is_empty());
+        let short11 = [0x52, 0x00, 3, 0x01, 0, 0, 0, 0, 0, 0, 0];
+        assert!(f32_point_runs(&short11, 0, short11.len()).is_empty());
+        assert!(f32_point_runs(&[0u8; 39], 0, 39).is_empty());
+
+        // Frame preceding lo (tag_pos = lo - 4 when lo >= 4)
+        let mut pre_lo = vec![0u8; 12];
+        pre_lo.extend_from_slice(&make_run(10.0, 4));
+        assert_eq!(f32_point_runs(&pre_lo, 16, pre_lo.len()), vec![(16, 4)]);
+
+        // Refused framed candidate (too few triples) followed by a valid run
+        let valid = make_run(20.0, 3);
+        let mut too_short = vec![0x52, 0x00, 5, 0x01];
+        for v in [1.0f32, 2.0, 3.0] {
+            too_short.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut seq = too_short.clone();
+        seq.extend_from_slice(&valid);
+        assert_eq!(
+            f32_point_runs(&seq, 0, seq.len()),
+            vec![(too_short.len() + 4, 3)]
+        );
+
+        // Nested 52 00 tag immediately inside a refused header
+        let mut nested = vec![0x52, 0x00, 0x52, 0x00, 3, 0x01];
+        nested.extend_from_slice(&valid[4..]);
+        assert_eq!(f32_point_runs(&nested, 0, nested.len()), vec![(6, 3)]);
+
+        // Declared count smaller than actual maximal run length, followed by valid run
+        let mut under_declared = vec![0x52, 0x00, 3, 0x01];
+        under_declared.extend_from_slice(&make_run(5.0, 4)[4..]);
+        let mut seq2 = under_declared.clone();
+        seq2.extend_from_slice(&[0u8; 4]);
+        seq2.extend_from_slice(&valid);
+        assert_eq!(
+            f32_point_runs(&seq2, 0, seq2.len()),
+            vec![(under_declared.len() + 8, 3)]
+        );
+
+        // Back-to-back framed runs
+        let run1 = make_run(10.0, 3);
+        let run2 = make_run(50.0, 4);
+        let mut b2b = run1.clone();
+        b2b.extend_from_slice(&run2);
+        assert_eq!(
+            f32_point_runs(&b2b, 0, b2b.len()),
+            vec![(4, 3), (run1.len() + 4, 4)]
+        );
     }
 
     /// One CATStorageProperty storage block named `name` (the
