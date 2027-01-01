@@ -50,14 +50,9 @@
 //! inspect seam's short-buffer refusal classifies as
 //! ``not-catia-container`` (the Python runner's label for the
 //! documented non-container refusal — ``runner.py::_classify_file``;
-//! see the ``inspect`` module header). One boundary-specific arm: an EMPTY
-//! buffer on ``decode_export`` — the twin's ``mmap`` refuses an empty
-//! file with an unclassified ``ValueError`` (the native CLI mirrors it
-//! with a panic, exiting the 0/1 seam contract) — is classified
-//! ``crash`` here instead, because the viewer must display a failure,
-//! never a blank screen (§5) and a wasm trap is not a classified
-//! error. The ``detail`` prose is never compared byte-wise (§3.2) and
-//! cites the violated claim.
+//! see the ``inspect`` module header). An EMPTY
+//! buffer on ``decode_export`` is ``missing-geometry-store``, the
+//! class the twin's export gives an empty file.
 //!
 //! # The typed arrays (§2.3) and the one narrowing
 //!
@@ -82,15 +77,14 @@ use wasm_bindgen::prelude::*;
 
 use js_sys::{Array, Float32Array, Object, Uint8Array, Uint32Array};
 
-use crate::geometry::errors::IO_ERROR;
+use crate::geometry::errors::{IO_ERROR, MISSING_GEOMETRY_STORE};
 use crate::geometry::export::{ExportOutcome, export_data};
 use crate::geometry::properties::compute_mass_properties_from_flags;
 // The "crash" class: the Python side's own classification for an
 // exception raised while producing an output (``runner.py::
 // _classify_file``); the inspect module owns the constant with the
-// citation. Used here for the boundary's own failure arms (a summary
-// that cannot serialize; ``decode_export``'s empty-file arm, the twin's
-// unclassified ValueError — same runner classification).
+// citation. Used here for the boundary's own failure arm (a summary
+// that cannot serialize).
 use crate::inspect::{INSPECT_CRASH, build_inspect_document};
 use crate::product::parse_product;
 use serde::Serialize;
@@ -333,14 +327,9 @@ fn pack_export_outcome(
 
 fn decode_export_inner(bytes: &[u8], omit_display_arrays: bool) -> Result<JsValue, JsValue> {
     if bytes.is_empty() {
-        // The twin's mmap refuses an empty file with an unclassified
-        // ValueError (the native CLI mirrors it with a panic); here it
-        // classifies as the crash class so the viewer displays it
-        // (module header).
         return Err(classified_error(
-            INSPECT_CRASH,
-            "empty buffer: the twin's mmap refuses an empty file \
-             (unclassified ValueError; the crash class)",
+            MISSING_GEOMETRY_STORE,
+            "empty file (0 bytes)",
         ));
     }
     let outcome =

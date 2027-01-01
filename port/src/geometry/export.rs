@@ -760,19 +760,16 @@ fn feature_tree_block(data: &[u8]) -> Option<FeatureTreeBlock> {
 /// partial output.
 ///
 /// The twin mmaps the file read-only; the port reads the bytes (the
-/// decode is a pure function of the file's content). The twin's
-/// ``mmap`` refuses an EMPTY file with an unclassified ``ValueError``
-/// (a traceback exit, no error-class JSON); the port mirrors the
-/// crash — a panic exits outside the 0/1 seam contract and is recorded
-/// as a harness-level failure, never a match (§3.2). No corpus part
-/// reaches it (the accepted run carries no crash rows).
+/// decode is a pure function of the file's content). An empty file is
+/// refused with the twin's class and detail.
 pub fn build_export(path: &str, out_path: &str) -> Result<ExportSummary, ExportError> {
     let data = std::fs::read(path)
         .map_err(|err| ExportError::new(UNREADABLE_FILE, format!("{path}: {err}")))?;
     if data.is_empty() {
-        // The twin's mmap empty-file ValueError — unclassified there,
-        // a crash here (never a Fidelity match, §3.2).
-        panic!("catpart-export: the twin's mmap refuses an empty file (unclassified ValueError)");
+        return Err(ExportError::new(
+            MISSING_GEOMETRY_STORE,
+            format!("empty file (0 bytes): {path}"),
+        ));
     }
     let outcome = export_data(&data)?;
     let mut fh = std::fs::File::create(out_path)
@@ -2898,9 +2895,10 @@ mod tests {
     }
 
     #[test]
-    fn empty_file_panics_like_the_twin_mmap() {
-        let result = std::panic::catch_unwind(|| build_export("/dev/null", "/dev/null"));
-        assert!(result.is_err(), "the twin's empty-file ValueError arm");
+    fn empty_file_is_refused_like_the_twin() {
+        let err = build_export("/dev/null", "/dev/null").expect_err("an empty file");
+        assert_eq!(err.error_class, MISSING_GEOMETRY_STORE);
+        assert_eq!(err.detail, "empty file (0 bytes): /dev/null");
     }
 
     #[test]

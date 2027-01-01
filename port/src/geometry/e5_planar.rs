@@ -5024,6 +5024,9 @@ fn segment_blocked(start: &V2, end: &V2, polygon: &[V2], endpoint_index: usize) 
 }
 
 /// Ear-clip, retrying rotations when the result is missing or has a sliver.
+/// The twin's ``_EAR_CLIP_RETRY_BUDGET``: rotations times squared size.
+const EAR_CLIP_RETRY_BUDGET: usize = 16_000_000;
+
 fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
     let mut result = ear_clip_once(points, vertex_ids);
     let scale = max_with_one(
@@ -5081,7 +5084,10 @@ fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
             return result;
         }
     }
-    for rotation in 1..n {
+    let rotations = (EAR_CLIP_RETRY_BUDGET / n.saturating_mul(n).max(1))
+        .max(1)
+        .min(n.saturating_sub(1));
+    for rotation in 1..=rotations {
         if let Some(rotated) = ear_clip_once_from(points, vertex_ids, rotation) {
             if clean(&rotated) {
                 return Some(rotated);

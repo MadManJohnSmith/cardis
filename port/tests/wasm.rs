@@ -320,14 +320,11 @@ fn export_classified_failures_match_the_twin_vocabulary() {
 }
 
 #[wasm_bindgen_test]
-fn export_empty_buffer_classifies_crash() {
-    // The twin's mmap refuses an empty file with an unclassified
-    // ValueError; the boundary classifies it (the runner's crash
-    // class) so the viewer displays it — never a blank screen, never a
-    // wasm trap (the module header).
+fn export_empty_buffer_classifies_missing_store() {
+    // The twin refuses an empty file with this class and detail.
     let err = decode_export(&[]).unwrap_err();
-    assert_eq!(error_class(&err), "crash");
-    assert!(!error_detail(&err).is_empty());
+    assert_eq!(error_class(&err), "missing-geometry-store");
+    assert_eq!(error_detail(&err), "empty file (0 bytes)");
 }
 
 #[wasm_bindgen_test]
