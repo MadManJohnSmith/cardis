@@ -132,6 +132,7 @@ def test_cardis_console_scripts_version_and_prefix(tmp_path: Path) -> None:
         "cardis-export",
         "cardis-describe",
         "cardis-diff",
+        "cardis-properties",
     ):
         proc = subprocess.run(
             [tool, "--version"], capture_output=True, text=True, timeout=60

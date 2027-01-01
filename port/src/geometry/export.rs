@@ -808,28 +808,30 @@ pub fn export_data(data: &[u8]) -> Result<ExportOutcome, ExportError> {
 
 /// Every export route of [`export_data`] (without the ``quality`` block).
 fn export_routes(data: &[u8]) -> Result<ExportOutcome, ExportError> {
+    let blocks = store::valid_blocks(data);
     let mut spans: Vec<(usize, usize)> = Vec::new();
-    match export_store_data_collect(data, &mut spans) {
+    match export_store_data_collect(data, &blocks, &mut spans) {
         Ok(outcome) => {
             if !outcome.triangles.is_empty() {
                 return Ok(outcome);
             }
-            surface_fallback(data, None, Some(outcome), &spans)
+            surface_fallback(data, &blocks, None, Some(outcome), &spans)
         }
-        Err(exc) => surface_fallback(data, Some(exc), None, &spans),
+        Err(exc) => surface_fallback(data, &blocks, Some(exc), None, &spans),
     }
 }
 
 /// The exact-surface route for a part with no facet triangles.
 fn surface_fallback(
     data: &[u8],
+    blocks: &[(usize, String)],
     original: Option<ExportError>,
     previous: Option<ExportOutcome>,
     spans: &[(usize, usize)],
 ) -> Result<ExportOutcome, ExportError> {
-    let scan = surface::scan_part(data, surface::TOLERANCE_FRACTION);
+    let scan = surface::scan_part_with_blocks(data, surface::TOLERANCE_FRACTION, blocks);
     if scan.candidates == 0 {
-        return grid_fallback(data, original, previous, spans);
+        return grid_fallback(data, blocks, original, previous, spans);
     }
     let frame_detail = if scan.e5_candidates > 0 {
         format!(
@@ -989,13 +991,14 @@ fn surface_fallback(
 /// triangulated.
 fn grid_fallback(
     data: &[u8],
+    blocks: &[(usize, String)],
     original: Option<ExportError>,
     previous: Option<ExportOutcome>,
     spans: &[(usize, usize)],
 ) -> Result<ExportOutcome, ExportError> {
-    let scan = grid::scan_part(data);
+    let scan = grid::scan_part_with_blocks(data, blocks);
     if !scan.has_mesh() {
-        return face_gp_fallback(data, original, previous, spans, &scan);
+        return face_gp_fallback(data, blocks, original, previous, spans, &scan);
     }
     let vertices = scan.vertices.clone();
     let triangles = scan.triangles.clone();
@@ -1074,6 +1077,7 @@ fn grid_fallback(
 /// unchanged: every pre-face-gp output is byte-identical.
 fn face_gp_fallback(
     data: &[u8],
+    blocks: &[(usize, String)],
     original: Option<ExportError>,
     previous: Option<ExportOutcome>,
     spans: &[(usize, usize)],
@@ -1081,7 +1085,7 @@ fn face_gp_fallback(
 ) -> Result<ExportOutcome, ExportError> {
     let scan = match face_gp::scan_part(data) {
         Some(scan) => scan,
-        None => return seebody_fallback(data, original, previous, spans, grid_scan),
+        None => return seebody_fallback(data, blocks, original, previous, spans, grid_scan),
     };
 
     let vertices = scan.vertices.clone();
@@ -1167,6 +1171,7 @@ fn face_gp_fallback(
 /// display-carrier route with its summary unchanged.
 fn seebody_fallback(
     data: &[u8],
+    blocks: &[(usize, String)],
     original: Option<ExportError>,
     previous: Option<ExportOutcome>,
     spans: &[(usize, usize)],
@@ -1174,7 +1179,7 @@ fn seebody_fallback(
 ) -> Result<ExportOutcome, ExportError> {
     let scan = match seebody_gp::scan_part(data) {
         Some(scan) => scan,
-        None => return display_fallback(data, original, previous, spans, grid_scan),
+        None => return display_fallback(data, blocks, original, previous, spans, grid_scan),
     };
     Ok(seebody_export(scan, previous, Some(grid_scan)))
 }
@@ -1277,6 +1282,7 @@ fn seebody_export(
 /// success when the store path returned one.
 fn display_fallback(
     data: &[u8],
+    blocks: &[(usize, String)],
     original: Option<ExportError>,
     previous: Option<ExportOutcome>,
     spans: &[(usize, usize)],
@@ -1286,11 +1292,13 @@ fn display_fallback(
         .as_ref()
         .map(|outcome| outcome.vertices.clone())
         .unwrap_or_default();
-    let scan = display::scan_part(data, spans, &pool_vertices);
-    if let Some((body, route)) = e5_planar::decode(data)
+    let scan = display::scan_part_with_blocks(data, spans, &pool_vertices, blocks);
+    if let Some((body, route)) = e5_planar::decode_with_blocks(data, blocks)
         .map(|b| (b, WARN_E5_PLANAR_BODY_MESHED))
         .or_else(|| early_brep::decode(data).map(|b| (b, WARN_EARLY_BREP_BODY_MESHED)))
-        .or_else(|| framed_brep::decode(data).map(|b| (b, WARN_FRAMED_BREP_BODY_MESHED)))
+        .or_else(|| {
+            framed_brep::decode_with_blocks(data, blocks).map(|b| (b, WARN_FRAMED_BREP_BODY_MESHED))
+        })
         // Some parts hold the E5 stream in big-endian order.
         .or_else(|| big_endian_brep::decode(data).map(|b| (b, WARN_E5_PLANAR_BODY_MESHED)))
     {
@@ -1511,16 +1519,17 @@ fn e5_planar_outcome(
 /// probe order — the display fallback walks exactly those regions, the
 /// same bytes the exporter already trusted.
 pub fn export_store_data(data: &[u8]) -> Result<ExportOutcome, ExportError> {
+    let blocks = store::valid_blocks(data);
     let mut spans: Vec<(usize, usize)> = Vec::new();
-    export_store_data_collect(data, &mut spans)
+    export_store_data_collect(data, &blocks, &mut spans)
 }
 
 fn export_store_data_collect(
     data: &[u8],
+    blocks: &[(usize, String)],
     spans: &mut Vec<(usize, usize)>,
 ) -> Result<ExportOutcome, ExportError> {
     let d8_outer = outer_dword8(data);
-    let blocks = store::valid_blocks(data);
     let stdcont: Vec<usize> = blocks
         .iter()
         .filter(|(_, nm)| nm == "CATStdCont")
@@ -1540,7 +1549,7 @@ fn export_store_data_collect(
     let mut located = false;
     if let Some(outcome) = walk_candidates(
         data,
-        &blocks,
+        blocks,
         &stdcont,
         store::CONTAINER_STDCONT,
         d8_outer,
@@ -1563,7 +1572,7 @@ fn export_store_data_collect(
         ] {
             if let Some(outcome) = walk_candidates(
                 data,
-                &blocks,
+                blocks,
                 cands,
                 tag,
                 d8_outer,
@@ -1591,7 +1600,7 @@ fn export_store_data_collect(
                 .collect();
             if let Some(outcome) = walk_candidates(
                 data,
-                &blocks,
+                blocks,
                 &others,
                 store::CONTAINER_OTHER,
                 d8_outer,
@@ -2911,5 +2920,59 @@ mod tests {
             last_pos = pos;
         }
         assert_eq!(summary.mesh, mesh_block(&stats));
+    }
+
+    #[test]
+    fn fallback_export_and_standalone_decoders_scan_valid_blocks_once() {
+        let mut data = vec![0x20u8; 4096];
+        data[0..8].copy_from_slice(store::V5_CFV2);
+        let total = data.len() as u32;
+        data[8..12].copy_from_slice(&total.to_be_bytes());
+        let mut pos = 64usize;
+        for name in ["CATStdCont", "CATPrtCont", "CATSeeBodyCont"] {
+            data[pos..pos + 2].copy_from_slice(store::BLOCK_TAG);
+            data[pos + 2..pos + 20].copy_from_slice(store::STORAGE_WORD);
+            let ustr = pos + 24;
+            data[ustr..ustr + 16].copy_from_slice(b"CATUnicodeString");
+            data[ustr + 16..ustr + 22].copy_from_slice(&[0xa0, 0x02, 0x00, 0x00, 0x00, 0x00]);
+            data[ustr + 22] = 0x34;
+            data[ustr + 23] = name.len() as u8;
+            data[ustr + 24..ustr + 24 + name.len()].copy_from_slice(name.as_bytes());
+            pos += 512;
+        }
+
+        store::reset_valid_blocks_calls();
+        let first = export_data(&data);
+        assert_eq!(store::valid_blocks_calls(), 1);
+        assert!(first.is_err());
+
+        store::reset_valid_blocks_calls();
+        let second = export_data(&data);
+        assert_eq!(store::valid_blocks_calls(), 1);
+        assert_eq!(first.unwrap_err(), second.unwrap_err());
+
+        store::reset_valid_blocks_calls();
+        let _ = export_store_data(&data);
+        assert_eq!(store::valid_blocks_calls(), 1);
+
+        store::reset_valid_blocks_calls();
+        let _ = surface::scan_part(&data, surface::TOLERANCE_FRACTION);
+        assert_eq!(store::valid_blocks_calls(), 1);
+
+        store::reset_valid_blocks_calls();
+        let _ = surface::decode_exact_surfaces(&data);
+        assert_eq!(store::valid_blocks_calls(), 1);
+
+        store::reset_valid_blocks_calls();
+        let _ = grid::scan_part(&data);
+        assert_eq!(store::valid_blocks_calls(), 1);
+
+        store::reset_valid_blocks_calls();
+        let _ = display::scan_part(&data, &[], &[]);
+        assert_eq!(store::valid_blocks_calls(), 1);
+
+        store::reset_valid_blocks_calls();
+        let _ = e5_planar::decode(&data);
+        assert_eq!(store::valid_blocks_calls(), 1);
     }
 }

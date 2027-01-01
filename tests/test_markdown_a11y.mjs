@@ -229,3 +229,31 @@ test("setActiveLink sets aria-current='page' only on the active #toc link", () =
   assert.equal(linkB.classList.contains("active"), true);
   assert.equal(linkB.getAttribute("aria-current"), "page");
 });
+
+test("renderMarkdown wraps fenced code blocks in .codebox.md-codebox with localized copy button", () => {
+  const enDoc = { documentElement: { lang: "en" } };
+  const esDoc = { documentElement: { lang: "es" } };
+
+  const enHtml = MD.renderMarkdown("```bash\ncardis-inspect model.CATPart --json\n```", { document: enDoc });
+  assert.match(enHtml, /<div class="codebox md-codebox">/);
+  assert.match(enHtml, /<div class="md-code-head">/);
+  assert.match(enHtml, /<span class="lang">bash<\/span>/);
+  assert.match(enHtml, /<button class="copy" type="button" aria-label="Copy bash code">Copy<\/button>/);
+  assert.match(enHtml, /<pre class="md-code"[^>]*><code>cardis-inspect model\.CATPart --json<\/code><\/pre>/);
+  assert.doesNotMatch(enHtml, /<pre class="md-code"[^>]*><span class="lang">/);
+
+  const esHtml = MD.renderMarkdown("```python\nprint(1)\n```", { document: esDoc });
+  assert.match(esHtml, /<button class="copy" type="button" aria-label="Copiar código python">Copiar<\/button>/);
+});
+
+test("stripMarkdown removes formatting tokens while preserving readable text and identifiers", () => {
+  assert.equal(
+    MD.stripMarkdown("| `V5_CFV2\\0` | **1,480/1,818 = 81.4%** | [Details](docs/results.md) |"),
+    "V5_CFV2\\0 · 1,480/1,818 = 81.4% · Details"
+  );
+  assert.equal(
+    MD.stripMarkdown("> **Note:** _italic_ and *emphasis* with `inline_code`"),
+    "Note: italic and emphasis with inline_code"
+  );
+  assert.equal(MD.stripMarkdown("### `header` and **1,818/1,824**"), "header and 1,818/1,824");
+});
