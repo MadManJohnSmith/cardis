@@ -1,16 +1,16 @@
 ---
 sources:
-  - docs/evidence/data/dyn-976-parity-all-dev.csv
+  - docs/evidence/data/dyn-979-parity-all-dev.csv
 ---
 
-# Python, native Rust and shipped WASM over every Dev part (dyn-976, 2027-01-01)
+# Python, native Rust and shipped WASM over every Dev part (dyn-979, 2027-01-01)
 
 Base `e814a16d`. Every `kind=part`, `split=dev` manifest row (1381 files, each one's sha256
 checked against the manifest). No held-out file was opened (ADR-0005). The native binary and the
 test bridge were built from that commit; the WASM side is the committed `site/viewer/pkg`, whose
 source digest `scripts/check_wasm_freshness.py` accepts for it.
 
-Per-part rows: `docs/evidence/data/dyn-976-parity-all-dev.csv`.
+Per-part rows: `docs/evidence/data/dyn-979-parity-all-dev.csv`.
 
 ## Compared
 
