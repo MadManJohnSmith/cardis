@@ -132,7 +132,6 @@ pub const CONTAINER_OTHER: &str = "other-container";
 pub const TAIL_LAW_SHIPPED: &str = "shipped";
 pub const TAIL_LAW_OVERSHOOT: &str = "overshoot";
 pub const TAIL_LAW_PADDED: &str = "padded";
-pub const TAIL_LAW_SELF_NAMED: &str = "self-named";
 
 /// The doc-type names the export seam's named probe families cover
 /// (stage 3a + the shipped law). Every other valid block name belongs
@@ -528,47 +527,6 @@ pub fn locate_store(
     // A CB0001 that validates as neither tail form is an embedded
     // document's own outer-style catalog (G1 N10), not a stream store.
     Ok(None)
-}
-
-/// Fail-closed secondary probe for self-named-tail catalogs (#810) — the
-/// twin's :func:`catpart.geometry.store.locate_self_named_stores`.
-pub fn locate_self_named_stores(
-    data: &[u8],
-    blocks: &[(usize, String)],
-    d8_outer: usize,
-) -> Vec<StoreSpan> {
-    let size = data.len();
-    let mut spans = Vec::new();
-    for (blk, nm) in blocks {
-        let blk = *blk;
-        if NAMED_PROBE_CONTAINERS.contains(&nm.as_str()) {
-            continue;
-        }
-        let rend = probe_region(blk, blocks, d8_outer, size);
-        if blk + HDRLESS_BODY >= rend {
-            continue;
-        }
-        for cb in find_all(data, CB0001, blk + HDRLESS_BODY, rend) {
-            let Some(end) = find(data, CB_END, cb, rend) else {
-                continue;
-            };
-            let tail = slice_clamped(data, cb, end + 8);
-            if !validate_catalog_tail(tail) {
-                continue;
-            }
-            spans.push(StoreSpan {
-                block_start: blk,
-                origin: blk,
-                origin_kind: ORIGIN_KIND_BLOCK,
-                body_lo: blk + HDRLESS_BODY,
-                body_hi: cb,
-                catalog_len: tail.len(),
-                container: CONTAINER_OTHER,
-                tail_law: TAIL_LAW_SELF_NAMED,
-            });
-        }
-    }
-    spans
 }
 
 #[cfg(test)]

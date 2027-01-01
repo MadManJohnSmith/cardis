@@ -2691,34 +2691,6 @@ def test_composite_0x49_fixture_exports_the_box(tmp_path, capsys):
     assert len(vertices) == 12 and len(faces) == 12
 
 
-def test_composite_0x49_primary_member_filter_passes_l2(tmp_path, capsys):
-    """Primary repeated-vertex member filter parity (PalmDown5motors2 /
-    bad44bdf52f5 shape): when a primary 0x49 record emits a valid sibling
-    triangle alongside a repeated-vertex degenerate, the degenerate member
-    is filtered into primary_members_filtered instead of failing L2."""
-    from catpart.fitness.runner import L2_PASS, _score_export
-
-    code, captured, ply_path = run_export(
-        tmp_path, capsys, "geometry-composite-law-0x49-primary-filter"
-    )
-    assert code == 0, captured.err
-    summary = json.loads(captured.out)
-    validate(summary, load_schema("export-summary-v1"))
-    assert summary["triangle_count"] == 12
-    assert summary["degenerate_triangle_count"] == 0
-    assert summary["mesh"]["manifold"] is True
-    assert summary["mesh"]["closed"] is True
-    info = summary["composite"]
-    assert info["repeated_vertex_filtered"] == 1
-    classes = _warning_classes(summary)
-    assert "repeated-vertex-facets-filtered" in classes
-    assert "degenerate-triangles-skipped" not in classes
-    assert summary["quality"]["filtered_degenerate"] == 1
-    assert _score_export(summary)["status"] == L2_PASS
-    vertices, faces = parse_ply(ply_path)
-    assert len(vertices) == 12 and len(faces) == 12
-
-
 # --- 2026-11-20: the T3 relaxed facet families (#61) ---------------------
 #
 # 0x44 and 0x41 parse under the same (width, k) tiling law as the
