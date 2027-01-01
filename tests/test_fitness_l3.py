@@ -57,7 +57,6 @@ BR3_CLAIMS = "docs/evidence/data/br3-curves-claims.csv"
 BR4_CLAIMS = "docs/evidence/data/br4-quadrics-claims.csv"
 BR5_CLAIMS = "docs/evidence/data/br5-cgm-nurbs-claims.csv"
 SHELL_CLAIMS = "docs/evidence/data/br6-shell-claims.csv"
-TORUS_CLAIMS = "docs/evidence/data/dyn-856-srf05-claims.csv"
 ARTIFACTS = (
     VOCABULARY_PATH,
     BR2_CLAIMS,
@@ -65,7 +64,6 @@ ARTIFACTS = (
     BR4_CLAIMS,
     BR5_CLAIMS,
     SHELL_CLAIMS,
-    TORUS_CLAIMS,
     "docs/evidence/data/br7-srf08-claims.csv",
     "docs/evidence/data/dyn-832-crv08-claims.csv",
     "docs/evidence/data/dyn-912-stored-profiles-claims.csv",
@@ -155,9 +153,9 @@ def test_real_repo_headline_is_the_frozen_denominator_coverage() -> None:
         "exact": "23/23",
     }
     assert document["by_outcome"] == {
-        "decoded": 21,
+        "decoded": 20,
         "documented-negative": 2,
-        "documented-open": 0,
+        "documented-open": 1,
         "candidate": 0,
         "pending-merge": 0,
     }
@@ -200,7 +198,7 @@ def test_real_repo_construct_verdicts_are_the_committed_ones() -> None:
     assert outcomes["SRF-02"] == DECODED
     assert outcomes["SRF-03"] == DECODED
     assert outcomes["SRF-04"] == DECODED
-    assert outcomes["SRF-05"] == DECODED
+    assert outcomes["SRF-05"] == DOCUMENTED_OPEN
     assert outcomes["SRF-06"] == DECODED
     assert outcomes["SRF-07"] == DECODED
     assert outcomes["SRF-08"] == DECODED
@@ -290,8 +288,8 @@ def test_scoring_is_deterministic() -> None:
 def test_summary_reports_headline_outcomes_and_corpus_rate() -> None:
     summary = render_summary(score_l3(REPO_ROOT))
     assert "23/23 resolved" in summary
-    assert "decoded 21" in summary
-    assert "documented-open 0" in summary
+    assert "decoded 20" in summary
+    assert "documented-open 1" in summary
     assert "candidate 0" in summary
     assert "documented-negative 2" in summary
     assert "pending-merge 0" in summary

@@ -122,7 +122,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 17b1f5f136f1537890e7eb7d60959829333f5f4e8b327630d77e7b9fbb324bcb,CATIA/CATIA_vol/Usinage/Gabarit_trou_maintien_propu.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 17dca565dc361627812e4bbb2530d130b6eee4654a9bf4b39d067374020044f1,spidar300/robot/cad/Pata/Femur_lateral.CATPart,,no-index,0,0,0,0,,0,0,0,0
 1806b46f94cc79e1f71ead401f9479525b031997984943d0854182b851755490,CATIA/CATIA_vol/Usinage/Gabarit_Trous_Para_Elec_Alpha.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-18a5e736be72bf2d0254db30ae3f059613efd7dbb063b4a16d5e754e7e05b94c,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment3_2.CATPart,,no-index,0,0,0,0,,0,0,0,0
+18a5e736be72bf2d0254db30ae3f059613efd7dbb063b4a16d5e754e7e05b94c,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment3_2.CATPart,,ok,2,2,2,2,9.99201e-16,2,0,0,0
 18ad2b498a3971110369f34e9bf88f6fe1088c1343c0147b055b77cfded4af7c,CATIA/CATIA_vol/Carte_elec_finales/L0806~L0806_L2.0-W1.6-H1.0~U5Q5.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 18bb4ca6a3e1fe671784fe7b69563819574f83337d311bb9b9e0491ec771cdc2,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/Tape001-2004_01_28-12_47_01_135.CATPart,fail,ok,0,0,0,0,,0,0,0,0
 18d5ae4f7385cef706d92c9f1e04a8e545106226bb09a4c896b3d58f1447c0a0,CATIA/CATIA_vol/Carte_elec_finales/SOD-123_L2.7-W1.6-LS3.7-RD-1~SOD-123_L2.7-W1.6-LS3.7-RD-1~U5Q5.CATPart,pass,ok,0,0,0,0,,0,0,0,0
@@ -250,7 +250,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 30723c587ed5894434575e0f65d4b9409dc9891a59b114423634fee900ddc3f4,sample/CAACommonLayoutItf.edu/InputData/HangerModel/Z03000-D10-M0005.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 30cad0a34553d5da8554fd4d41f64d440ea0814714f2cbc2a2e825ec0f797c3f,CATIA/catia_lucas/SP02_ALPHA/SP02_ALPHA_Cage_Para.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 31146b4448387e68e29c67ca9bd11b17b06dfa90ecca850a06db41731a426c83,sample/CAAProductStructureE5i.edu/InputData/StartingPS/AutoAccessAPI_PartocheCAA.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-314092359a7c42b0047924f79ec3096f8cb1ec07249e78e6037a6d7199a9d454,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiDumpToolPath123.CATPart,,no-index,0,0,0,0,,0,0,0,0
+314092359a7c42b0047924f79ec3096f8cb1ec07249e78e6037a6d7199a9d454,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiDumpToolPath123.CATPart,,ok,0,0,0,0,,0,0,0,0
 318bc80a8b7ef59e9ac3c56950727b911e72c42200f1a5e516d29ebe405010b5,sample/CAACommonLayoutItf.edu/InputData/HangerModel/Z03000-D10-M0021.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 31cc8df87fa4d9021acff9f5d48fd7bd3e674e38d090735f57e9206ada34d696,CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/SP02_ALPHA5_SEPA2_LOQUET.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 321f6e7c86836fb30c0e790ee9638f607fbee5cfc71cd87bc74befa8c8135ab5,diseño_3d/lengua/tensor/presionado.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
@@ -385,7 +385,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 4a21610fa101a9584d7da6f9589a2c66ce82a2c2835d06fdc92d461b429f2892,CATIA/catia_lucas/SEPARATION/SP02_ALPHA5_SEPA2_PRINCIPALE_1.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 4a3255399d4eb4c0761d6255371bdb3a15fb6ab5ac69d38a415b6ff98fb5935a,CATIA/CATIA_vol/Carte_elec_finales/HDR-F-2.54_1X3~HDR-M-2.54_1x3_1~U5Q5.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 4a32f59c1e637acdea3aaf9177bb032c40c7d4edd22f1b12d426548a8649d61b,CATIA/CATIA_vol/Carte_elec_finales/SOT-23-3_L2.9-W1.6-P1.90-LS2.8-BR~SOT-23-3L_L2.9-W1.6-H1.1-LS2.8-P0.95~U5Q5.CATPart,fail,ok,60,60,60,60,8.09351e-13,132,0,240,240
-4a3f8ef2bd1f2af20a5da27257f3cc53b937401391793b72f5d4dbd49ca21d07,online/CAAScdAniUseCases/samples/Crankshaft.CATPart,,no-index,0,0,0,0,,0,0,0,0
+4a3f8ef2bd1f2af20a5da27257f3cc53b937401391793b72f5d4dbd49ca21d07,online/CAAScdAniUseCases/samples/Crankshaft.CATPart,,ok,0,0,0,0,,0,0,0,0
 4a56bca546979019a66d22b3f21f24fa21e1134729afb2c1fe8847f96df603bc,diseño_3d/lengua/tensor/presionador.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 4abf3eeaf892be4486f989631d3047512ad755774661bb801a401b9a05822cc5,CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/CONN-TH_3P-P2.50_B3B-XH-AM-LF-SN~CONN-TH_XH2.50-LI-3P~Of2H.CATPart,fail,ok,0,0,0,0,,0,0,0,0
 4ad53b87c35a77e7dc204b344dfb60d6dbbf717e0982dff8180829c1942362c8,CATIA/CATIA_vol/SP02_ALPHA5_SEPA2_MINI_RESSORTS.CATPart,pass,ok,0,0,0,0,,0,0,0,0
@@ -423,7 +423,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 4ff38edc16bb184278b5945007cdef5c0238ee9e13a91778fd63e2c7548fde65,sample/CAACommonLayoutItf.edu/InputData/HangerModel/Z03000-D10-M0022.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 4ff7b61bf8c693205a8e5cce44d4da0ffa9a205ccd480fb52383746eb13f0432,CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/Composant31.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 5045d4abf82b954a0162a81d47e7dd6f9fb43a7188fb28664ddfabf29d1ccb6a,CAAStructureInterfaces.edu/CNext/resources/graphic/Shape_Ref_007.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-505a36f64a44262d4dd146077280a77bfa53501f673c9a688795665a30a39783,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Support2.CATPart,,no-index,0,0,0,0,,0,0,0,0
+505a36f64a44262d4dd146077280a77bfa53501f673c9a688795665a30a39783,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Support2.CATPart,,ok,0,0,0,0,,0,0,0,0
 505bbe1fbc701219fdd8733599d25ee5fdcbd60ef946f41453bc2c0c5a32e155,CATIA/catia_lucas/SP02_BETA/SP02_BETA_Trappe_Parachute.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 507fdc4b92860fc19489cb612d131daaa8960adfc17f56de1dc1aa678e3b88ae,CATIA/CATIA_vol/Sepa_beta_Finale/SP02_BETA5_SEPA2_PRINCIPALE.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 508ae884d67b6828f9462ce23970498c6892e171c544acb413bffce8eff2a3f4,02_MakingRessources/_CAO/CONTROL_BOARD/ControlBoard_CI/100nF.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
@@ -434,7 +434,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 50dd3e533e41ab8298664e5c82c2be9645df21c82371a7c5c61ee1897771c985,CATIA/CATIA_vol/Cartes Electroniques/HDR-F-2.54_1X2~HDR-F-2.54_1x2~eucq.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 50ef4e9af9a9ddfc4d9b5a13e5b29f30e32acf58aee03860968a267839c09bf3,CAAxPDMInterfaces.edu/InputData/CAAOmbPart1ForSamplePDM.CATPart,,ok,0,0,0,0,,0,0,0,0
 5110dfec8ac30a2e51ebced9dbf8ad5231199513923a91e9a4ad787eb1d49ba7,CATIA/CATIA_vol/SP02_BETA/Bout_Test_Tube.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-5122a961966ccb8e1513b2b07c036cf6aecce38cb15c126b2b52d6d6f0584caf,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment4_2.CATPart,,no-index,0,0,0,0,,0,0,0,0
+5122a961966ccb8e1513b2b07c036cf6aecce38cb15c126b2b52d6d6f0584caf,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment4_2.CATPart,,ok,4,4,4,4,2.22045e-16,4,0,0,0
 512987185a249a6ec74bbfe18378b56f495bc6e89387af8e4c0670b1aac41bb7,3DjiexiCAA/tests/fixtures/catia_r21/partdesign_holes_stale.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 51497b3de3bc86f0084bce6da6ab1d0742828b0b9d5dc850e9ad12846a7b4805,sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecConnectCases/Case1/Part7.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 517784e2c8ed869a544f34671715f39b047579851c92515b0ce6e293ff338225,CATIA/old_catia/CATIA3/SP02_Alpha_BAS.CATPart,pass,ok,0,0,0,0,,0,0,0,0
@@ -450,7 +450,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 530674d3eb8bbe0878456d914922b6bb48a4be3bd7ca95e6e43e3d9094d3025a,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/backshell_F.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 530b2c4aa71df3134254ab3bd6a2436793d9866b1d6b7df206b232a2b7c6aff4,sample/CAAProductStructure.edu/CNext/resources/graphic/CAAPstBlockMovable_link.CATPart,,ok,0,0,0,0,,0,0,0,0
 5310c0320d94b8995d701fd521a86c91a66f4700bb1ebb80f8aaab3b6cb7285f,sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Equipment.CATPart,,ok,0,0,0,0,,0,0,0,0
-531350af90bc75c9004f6342a3859c2227d25b43a4981e427bcea74c8887f556,sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/P_Ve_6b52067b_1c44_419bd454_4adf.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
+531350af90bc75c9004f6342a3859c2227d25b43a4981e427bcea74c8887f556,sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/P_Ve_6b52067b_1c44_419bd454_4adf.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 53565372e0c59534567f8e4fce62be62a0bb6a21f71166e696f00f9b7591b826,sample/CAAMechanicalModeler.edu/InputData/CAAMmrImportWithClientId_Org.CATPart,,ok,0,0,0,0,,0,0,0,0
 53d96aad3d19723d8b12e933dcb0d891753b485fd643633ac45a63e88cd165bf,diseño_3d/mecanismos/movimiento_labios/manguera.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,,no-index,0,0,0,0,,0,0,0,0
@@ -474,7 +474,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 56e6607fdf5972368db6a8d903c7fd0a3ef1003cc1c2474499c8af7fcefde783,CATIA/CATIA_vol/Carte_elec_finales/SW-TH_SS-12D07-X-X~SW-TH_SS-12D07-X-X~7Q6T_1.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 5753d3679b17e3e6eae01e865be8b554e93644880211490c51dfb2fac023551e,CATIA/CATIA_vol/Carte_elec_finales/R0805~R0805_L2.0-W1.3-H0.6~iaXJ.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 57681043979ca92cd6d401923c027fde145299a765de796719127878d9d2b6c7,sample/CAAMechanicalModeler.edu/InputData/CAACombinedCurve.CATPart,,ok,0,0,0,0,,0,0,0,0
-57b5c1dd0c315970f439306e046ef52d6d90cb0b9e47b03fa203b9bec89b921f,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_FConnector.CATPart,,no-index,0,0,0,0,,0,0,0,0
+57b5c1dd0c315970f439306e046ef52d6d90cb0b9e47b03fa203b9bec89b921f,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_FConnector.CATPart,,ok,4,4,4,4,1.55431e-15,16,0,8,8
 57c3fb49ea61453d096dac7a02f895f6dddeb3edb07a23a246b39695fa5ca95c,CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/SP02_ALPHA5_SEPA2_RETENUE_ROULEMENT2.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 57d4b85846f5b26124ef217b58bd58e72898aba38b624d6f174e8bb5327cd515,CATIA/CATIA_vol/Carte_elec_finales/SW-TH_XKB_SS-12M11XX~SW-TH_XKB_SS-12M11XX~iaXJ.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 57dbf12722134b37b33ca42e1d190013bf0bc275c93a9e7f32e57fc89d84ca97,online/CAAScdSfdUseCases/samples/CAASfdCreateStiffener.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
@@ -549,7 +549,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 64224b8b403a6c5e6e58b8e076fb982aa3294c9141bcc9537827198d37e98110,CATIA/CATIA_vol/Cartes Electroniques/Board~eucq.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 6489ed166ecf9de0f4141f83f3f9141603503510a1f52818c115d8768b3820f2,02_MakingRessources/_CAO/SYSTEM/LedStrips_WireControl_final.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 64d646b1dbf71e4cc4d1fea5d0c011c2cee0118d87d91369c0b0e3aa6eaadae2,CATIA/CATIA_vol/SP02_BETA5_SEPA2_PRINCIPALE.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-6523a7144defd69d6301f4954da1c685db03fea1984f975fa6fb2f7d52646e36,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_clamp1.CATPart,,no-index,0,0,0,0,,0,0,0,0
+6523a7144defd69d6301f4954da1c685db03fea1984f975fa6fb2f7d52646e36,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_clamp1.CATPart,,ok,0,0,0,0,,0,0,0,0
 65329ee154d099f98a450e74eaa262f97e40b1e4be266eeed699097029615d94,spidar300/robot/cad/Electronica/Camara.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 65564a9bbcafb35b46bed9360538bd629a6111b0d74f7b78a0676bec7a23e908,online/CAAScdSddUseCases/samples/OpeningCreationData/WT18x179.5.CATPart,,no-index,0,0,0,0,,0,0,0,0
 65eb023d5fbe050cae07830a7439c8ade1170935e7479f29ec2761bc95d1f45d,CATIA/catia_lucas/SP02_BETA/Pointe-Coiffe.CATPart,pass,ok,1,1,1,1,6.21725e-15,7,5,4,4
@@ -685,7 +685,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 81cbaef95eb85c2f9ee594c0e5e80ed59ffd35e87f99a3a707d0c042fbbc48c1,CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_AF/SP02_ALPHA_AF_BLOC_BAGUE0.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 81d20b311608560485d89c047f01967ca22d532569703086f562b4c05d9fbd82,3DjiexiCAA/tests/caa_completion/fixtures_manual/product_fta_backups/version_fta_v1_scaffold_20260805_134440.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 81f730b6066f8d4fae910ffb66308e9f08bcb87d78873330ff5229ca09e7e5e8,online/CAAScdStrUseCases/samples/EditCoping/Part1.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
-822815ea745e984c8177b80426129097337d176ba2bb24702e36b5a4dec5b32e,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Support1.CATPart,,no-index,0,0,0,0,,0,0,0,0
+822815ea745e984c8177b80426129097337d176ba2bb24702e36b5a4dec5b32e,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Support1.CATPart,,ok,8,8,8,8,2.63967e-12,28,0,12,12
 8269ca4e5257ff8c7fd42975b48eaefd9ae7d535952ef045d158561d4b48b8ac,02_MakingRessources/_CAO/SYSTEM/TouchRows_Strips.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 826d7713208e7e393e5a8618fd2d655036299561cbdba8b1f9fbefdbf17b243f,sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrFilter/BundleSegment3.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 827c5b7ab5cfe15ce6393e250d3e7ccaacef9aa9d0552400c513224a5ca02ea2,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/Tape5-2.CATPart,,ok,0,0,0,0,,0,0,0,0
@@ -735,7 +735,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 89d0279a1f276e406180eceb9b2a1fd7caa9e9941bca555df015dd0c54b93e6b,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/Tape001-2004_01_28-12_40_50_958.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 89d9d6423df9d01016d5e29e9361c867c108a992e053b43a2a8c6c41216db116,CATIA/CATIA_vol/_NPart#194323.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 89f6f5ec67dda5cbc10351baddb6b82b6313c9817f26f1073730430246513cc9,CATIA/old_catia/CATIA4/ALPHA/ALPHA_SEPA/ALPHA_SEPA_SG90_and_arm.CATPart,pass,ok,24,24,24,24,1.16296e-14,62,18,82,82
-89fad3db7102f02ae790de7f678b19362184248928d869cf1e359821250ba48c,online/CAAScdAsmUseCases/samples/NewScrew.CATPart,,no-index,0,0,0,0,,0,0,0,0
+89fad3db7102f02ae790de7f678b19362184248928d869cf1e359821250ba48c,online/CAAScdAsmUseCases/samples/NewScrew.CATPart,,ok,1,1,1,1,7.10543e-15,5,3,0,0
 8a80a0126b32b1ea1418ae9736aaa5b3b6cb044d53b79c36c1e9925aad991810,3DjiexiCAA/tests/caa_completion/fixtures_manual/parameters_units_properties.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 8aa66b9e34452730daed7ff7d4adb1541cc0113296de364d9d6f4ae245c62b79,02_MakingRessources/_CAO/SYSTEM/Velostat.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 8b0243864de45905d0cc7d209075c6e3e0cec21d8a5aae98924424dd0d4d0ae1,CATIA/CATIA_vol/Carte_elec_finales/LED0805-R-RD~LED0805-RD~U5Q5.CATPart,pass,ok,0,0,0,0,,0,0,0,0
@@ -799,7 +799,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 9526347f7fba41c4af721f123c009efeadffe5390de0b8f95507ddd2536a7ba5,CATIA/CATIA_vol/Carte_elec_finales/Board~iaXJ.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 954140923a62863ae95334432548aa2560616d5373ad0f928aa2b1ffd3c546e8,sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecConnectCases/Case1/Part6.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 9547c44d4c8785574a216a269758769ca6435db2fb4e37809f4536d263e437ef,CATIA/CATIA_vol/Carte_elec_finales/Board~7Q6T.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-95636572111e8b7a8c39bdcc0627075066616b60a5571ad2e877e0ba81c04425,online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseCreate.CATPart,,no-index,0,0,0,0,,0,0,0,0
+95636572111e8b7a8c39bdcc0627075066616b60a5571ad2e877e0ba81c04425,online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseCreate.CATPart,,ok,0,0,0,0,,0,0,0,0
 95a9d8ce05b04b9343c56b51d55bdb128dfe78b13916d2e89e9b548bf588eb10,online/CAAScdSfdUseCases/samples/CAASfdEditConnection.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 9628d3293ba16a2dd07f723bf3a241eb08c975d4abedef8d041d2e49f54a4cd9,sample/CAAProductStructure.edu/CNext/resources/graphic/CAAPstImport.CATPart,,no-index,0,0,0,0,,0,0,0,0
 96a08dd2f0980e985ffe2627e8d229399b56cb39caf809cdcc0c9399cfc338d3,CAAAerospaceSheetMetal.edu/Data.d/SurfacicFlange/CAATestModifyFlangeSurf.CATPart,pass,ok,0,0,0,0,,0,0,0,0
@@ -814,7 +814,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 981fc13b51ba7f45dbba773b53c6685909efec1e8b5f325789f101f85757809f,diseño_3d/cachete/pin_rodamiento.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 9834c4650301c4c25950946d711728ce51a5c3d7a1616339c18b92f8ddb30627,CAAxPDMInterfaces.edu/InputData/SendTo/Part1.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 9864e388e22320942eae4f8a3ae8557e56d037887915baeb408643d2d3e37f39,sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Single_Connector.CATPart,,ok,0,0,0,0,,0,0,0,0
-989d0dbbdf5455ed9fcdc5be57f2a34954f5162dc816269c7373b949d97e19d6,CAAxPDMInterfaces.edu/InputData/DocCheck/Part1.CATPart,,no-index,0,0,0,0,,0,0,0,0
+989d0dbbdf5455ed9fcdc5be57f2a34954f5162dc816269c7373b949d97e19d6,CAAxPDMInterfaces.edu/InputData/DocCheck/Part1.CATPart,,ok,0,0,0,0,,0,0,0,0
 989d1329852d0fb7d4f9693673a464c938581b7c0d1601bd70169dce5fcea1a3,online/CAAScdPspUseCases/samples/WELD-W1.CATPart,,ok,0,0,0,0,,0,0,0,0
 98ce210853752b3ead1618ec5a750250209bd62b162333cd4c877873f9b2ad83,diseño_3d/lengua/tensor/pin_4mm.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 98d6d925b497720083ded8c31cff2bc5867ca58ac9197accb8eec5451de2203f,spidar300/robot/cad/Tornilleria/Tuerca M3.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
@@ -838,7 +838,7 @@ sha256,path,l2_status,status,n_0xcc,n_decoded,n_measured,n_exact,max_residual,n_
 9b1c847216a3b8b100fedeff6c36567023d3dbd7784f63e38bfd768247f301da,CATIA/CATIA_vol/SP02_BETA/SP02_BETA_SEPA_PALQUE-RETENUE.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 9b4be36595f283590d83520319ce15870c90b55d120f04d60dbdf6aa49281da6,spidar300/robot/cad/Pata/Symmetry of Femur_lateral.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 9b8fc438a6cc29b985d34584e326d3cadb5489d23115017feee1f7d4a530251c,CAAAerospaceSheetMetal.edu/Data.d/Joggle/CAATestCreateJoggle.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-9c14d692c9e110cf0f65437c20a2f7ebc834084e296d15007fd3656444e28be0,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiUserToolDatabaseCustomization.CATPart,,no-index,0,0,0,0,,0,0,0,0
+9c14d692c9e110cf0f65437c20a2f7ebc834084e296d15007fd3656444e28be0,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiUserToolDatabaseCustomization.CATPart,,ok,0,0,0,0,,0,0,0,0
 9c25d3d2020b14b665fff8b251ae93be2404aa65aa3bae110b3a8acc6674eda5,sample/CAAProductStructure.edu/CNext/resources/graphic/CAAPstBlockMovable_top_plate.CATPart,,ok,0,0,0,0,,0,0,0,0
 9c313c5fc016f75a76e975d3ce9a76a2ec558b85ee3bed1bebf8d98106d8babf,02_MakingRessources/_CAO/TOP_PLATFORM/DB9_Male.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 9c5b68d9e80023f98247e10b7e5e13e497b633d503f49da3696ea15b7d128aba,sample/CAADraftingInterfaces.edu/CNext/resources/graphic/Part2ForGenShapeUseCase.CATPart,,ok,0,0,0,0,,0,0,0,0
@@ -934,7 +934,7 @@ acbdb97473f468f5cc2feeea04b8e7ea6e581c1a468efa69f1678387bcc1f83b,CATIA/preparati
 acdbeae229a3f6bd9a73682da7a1a91ab1b9e33d08687fc5f2e01a3e3ff59f88,02_MakingRessources/_CAO/STRUCTURE/CASE/Case_Logo_Red.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 ad63afb7217c099d22c19df58666bad90a126e654136ec668e294a14a1227339,CAAStructureInterfaces.edu/CNext/resources/graphic/SectionPath/L8x6x1.CATPart,,ok,0,0,0,0,,0,0,0,0
 ad6d2087242500b17e73a90031840a1c34a6668d44a14ad9cb30b1b327be19d6,sample/CAACommonLayoutItf.edu/InputData/HangerModel/SpatialLoft-4061E.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-ad895d409c730ae27ac6c2a94d27238f6bd4a9c165f221d4575f1818cd8b1dac,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment1_2.CATPart,,no-index,0,0,0,0,,0,0,0,0
+ad895d409c730ae27ac6c2a94d27238f6bd4a9c165f221d4575f1818cd8b1dac,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment1_2.CATPart,,ok,2,2,2,2,2.22045e-16,2,0,0,0
 adb5c755df3be5a7ca579a0f128a2135e78142eae5e6c980e4da9710f42e44f7,CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Trappe_Parachute2.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 adc0b404f0248d6455430facc024537298646a29357185feaaa3894add037e1d,02_MakingRessources/_CAO/TOP_PLATFORM/DB25_Male.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 ade902ae8ffb7828a62d2b721fe5aee9d061c9673c7432d16e48112561e24ad4,diseño_3d/lengua/lengua_v1/lengua_base.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
@@ -952,7 +952,7 @@ b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDr
 b03ad04a6ec34088cf0271c605732de1ea2d987ace3b03437f017cc0942414a7,sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlattenManager/Multi-branchable1_Ehf.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 b04ed01f8ac37059a3a8135c4226c97f22310475569f74bd4714865a599161e6,CATIA/new_catia/SP02_ALPHA/SP02_ALPHA_AF/SUPPORT_VIS/Part1.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 b0725109a49b5157fd82247a8a217516e2426dd4c8241975c23f42bf16841bc1,sample/CAACommonLayoutItf.edu/InputData/HangerModel/Z03000-D10-M0026.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-b0b76dc355b2e0702f40d5baea61af7b97270cc598790a5c0ab140c2abb2a71a,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Equipment.CATPart,,no-index,0,0,0,0,,0,0,0,0
+b0b76dc355b2e0702f40d5baea61af7b97270cc598790a5c0ab140c2abb2a71a,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Equipment.CATPart,,ok,8,8,8,8,7.10543e-15,32,0,16,16
 b0de68d8508de8e4a3a29bcac7b6b0242e8af0fe86bacea30b7d5f45fe15dee0,sample/CAAAssemblyUI.edu/CNext/resources/graphic/AsdScrew.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 b0e07338249a0067d359bf2820b3721ad319a455707b8e90528a7b1d1c683e1a,online/CAAScdPriUseCases/samples/Pad.CATPart,,no-index,0,0,0,0,,0,0,0,0
 b137006b99e1a0ebdd0e0e8b28840398db28e4e712957c0266bc757952a40817,CATIA/new_catia/SP02_BETA/SP02_BETA_BAGUE_1.CATPart,pass,ok,0,0,0,0,,0,0,0,0
@@ -971,7 +971,7 @@ b3e2cdae8932545d9b63ce8ec5de14b849a0b68c97292381d33a70b57b2d97b8,sample/CAAElecF
 b4011ed92ecc37bffabcecb03cc64d2c5b98d3cd4e95aea95e0bebf2abf3e19d,sample/CAACommonLayoutItf.edu/InputData/RacewayModel/E_Motor.CATPart,pass,ok,4,4,4,4,2.55795e-13,16,0,8,8
 b4367e2d05b16fde66b6091528d86c53936f274d74081f9cbbf0c92bc351027e,diseño_3d/labios/palanca_labios_upper.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 b4629da168fceae6d505d3f9cc50ac659e32accdaef69f9c4b1a86db4d26f1bd,CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_AF/ST3215_Servo.CATPart,pass,ok,50,50,50,50,2.73664e-06,178,60,202,202
-b4e58796023fc6f0eeba6591392aeadd5e95d25f036d67153ae925b15f74c022,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment1_1.CATPart,,no-index,0,0,0,0,,0,0,0,0
+b4e58796023fc6f0eeba6591392aeadd5e95d25f036d67153ae925b15f74c022,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment1_1.CATPart,,ok,4,4,4,4,2.22045e-16,4,0,0,0
 b4fd22e357f834106663a794622ef743193091073c19618d1d565c17f587c6f7,online/CAAScdSddUseCases/samples/CAASddCreateMember.CATPart,fail,no-index,0,0,0,0,,0,0,0,0
 b526f545078d592bab99b37ba45534db4341a5e39f9d12019c3ecc1b9c04086d,sample/CAAElecDeviceItf.edu/CNext/resources/graphic/Alimentation-PW10-50Watts.CATPart,,ok,4,4,4,4,1.77636e-15,20,4,6,6
 b5363479da466b7ef54731cf8746c62ae79540e520287c3b503125d1dc162179,CATIA/CATIA_vol/Carte_elec_finales/KEY-SMD_KMR2XXGXXX~KEY-SMD_5P-L4.2-W2.8-H1.9-LS4.6-P1.6~iaXJ.CATPart,pass,ok,6,6,6,6,3.19189e-16,24,14,16,16
@@ -1013,7 +1013,7 @@ bb6e693e2e62042c0b3465ec36945fcfc077780b8bce77c4657621979bb67617,CATIA/CATIA_vol
 bb7e5bc074e80b79519f55f447c2ff67cc50a611b164cdbd3f5c7382fb4e46c8,CATIA/CATIA_vol/Carte_elec_finales/C0805~C0805_L2.0-W1.3-H1.3~7Q6T.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 bb8ac44103e7b422fc4758d70fa3f5fafae739596c503599b773b694381cddb4,sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/V-GLOBE-FL-HW-RF-150-4in.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 bb996ab7e83ebfff758815a43a6bfe5c626ff53aa359f6df5c76de7490571a9a,CATIA/old_catia/CATIA5/BETA/SP02_BETA_AILERONS.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-bbcf08f010cb7d45b21501d43a8a1de3d63f09ef49a0d13ab12e82ea866032f3,sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/NOZZLE-150-04.00in.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
+bbcf08f010cb7d45b21501d43a8a1de3d63f09ef49a0d13ab12e82ea866032f3,sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/NOZZLE-150-04.00in.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 bbd32daa3d89c4bf4b2e5bb34c6919e50a2c8e7b9da8ef3524640c7df050e31c,diseño_3d/cabeza_con_mecanismos/ac1.3.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 bc1ed14a40549d2117ed5b1b87090c0c12c742afcaf3c490b9fab0aec87c250c,CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_AF/SP02_ALPHA_AF_BLOC_RONDELLE.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 bc21020dffe9ba55091aa1add7f92b13bc77d670f581da1d9fd2741544270db1,CATIA/CATIA_vol/Carte_elec_finales/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR~SOT-23-6_L2.9-W1.6-H1.5-LS2.8-P0.95~iaXJ.CATPart,pass,ok,192,192,180,180,1.45064e-10,396,60,648,636
@@ -1058,7 +1058,7 @@ c35822ae6fa573026293de43c2bcf28ef0c4e66c3295cd7f340dd79406669f8c,CATIA/CATIA_vol
 c377cd208546eb341bee17e1e263a88f4c39787e47519ba7d978546e586fb99b,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/BranchableBundleSegment4.CATPart,,ok,0,0,0,0,,0,0,0,0
 c3973a6f2407d3d841f5fb0cf53c6364392ccf5552eba3cf38a23a1394de210a,CATIA/CATIA_vol/_NPart#194318.CATPart,fail,ok,0,0,0,0,,0,0,0,0
 c39744ba28cd9663d327189e626a1e89dd77842f7aa338ad826d8c758ab7df02,online/CAAScdKniUseCases/samples/p2.CATPart,,no-index,0,0,0,0,,0,0,0,0
-c3d7913303cc8b103a44577d234fae051bfb511d3485af26d066116de3dfd1bb,sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/P_Ve_6b52067b_1c44_419bd478_5560.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
+c3d7913303cc8b103a44577d234fae051bfb511d3485af26d066116de3dfd1bb,sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/P_Ve_6b52067b_1c44_419bd478_5560.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 c40505a375276d392992bfa26736cf3a956207078f26a31b2c0510609529f79c,02_MakingRessources/_CAO/POWER_BOARD/PowerBoard_CI/Board.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 c485d068f8760243c6b185ef36a5e4ac54189daae4eda156bb40d786da5db93a,online/CAAScdKniUseCases/samples/p1.CATPart,,no-index,0,0,0,0,,0,0,0,0
 c49381c2f0383a9791bb7cd38a69e0ea3072280281b1635d693e0370ca0a5b92,02_MakingRessources/_CAO/STRUCTURE/TopCase_Foam.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
@@ -1108,7 +1108,7 @@ cb6454b50f3ad828932af643151adf35a833808a005a87a68fcd72273176e83b,sample/CAAElecH
 cbdc1aa0309c2da2aa1f47411e97de7c4aed1d1dbf85aa54e901b5e0e0cf71d9,diseño_3d/cachete/cachete_palanca_superior_mirror.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 cc4498ef8cbfe12a3283746bf53331995558edd0ceece40670d57a5d891601b3,sample/CAACommonLayoutItf.edu/CNext/resources/graphic/CAACloPspEduIn/PIP_6b52067b_1c44_419bd510_2359f.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 cc789d253d5d9a341a41a91b8b8e2cbb224c7a53c3b52fe5f1b5287ea7e6c621,CATIA/CATIA_vol/SEPARATION/Document.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-cc8288bcdba778d437116269ccb5aa8da9dcd59d428897ac17684d8d9bcc09de,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment2_2.CATPart,,no-index,0,0,0,0,,0,0,0,0
+cc8288bcdba778d437116269ccb5aa8da9dcd59d428897ac17684d8d9bcc09de,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment2_2.CATPart,,ok,2,2,2,2,0,2,0,0,0
 ccbb7862d8b280b5781a3365d430ee8140595b81f2e61312e04e913af516c64e,diseño_3d/modelos_originales/head_ia.CATPart,fail,no-index,0,0,0,0,,0,0,0,0
 cd0c43b058fe41b2e57240d90f4f7efe56c4580cd426a583f36885c54fb6fb90,sample/CAACommonLayoutItf.edu/InputData/HangerModel/Z03000-D10-M0019.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 cd4ffbd08ab834ee1b89af3c20f5e13818aced0b1ba8e109ad10306d4a97ac69,online/CAAScdKniUseCases/samples/p4.CATPart,,no-index,0,0,0,0,,0,0,0,0
@@ -1168,14 +1168,14 @@ d6aa6e71a25e9dd850414e4a3c3fb7a5dc502a929cc7107d93e3ac34288a1137,diseño_3d/meca
 d6bbfb18bab46d8f428253698a58ed84360178102300e05319d1a38a96a5fedd,CATIA/CATIA_vol/SP02_BETA/SP02_BETA_Bague_Servo_parachute.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 d6d2a920f505a6ecb731aa8a7f63ec0e86ad90b64e27038f2531064d44d603b2,sample/CAACommonLayoutItf.edu/CNext/resources/graphic/CAACloTransferElements/TUBE_BENDABLE_TVII_d43e6887_1058_555ab35d_5a8.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 d7050095fb356506506ce0d1c533d4ba55630bbe2ff2660f80c685f8c7228efd,02_MakingRessources/_CAO/POWER_SUPPLY/RSP320/FAN_4715KL40WB30_2.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
-d71bd1ee3eed61682290e9328d1d4fc45be686eca1b5fb4cac4f681ed88ce403,online/CAAScdPspUseCases/samples/StringParts/TUB_2009892f_5c0c_46030088_56e92.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
+d71bd1ee3eed61682290e9328d1d4fc45be686eca1b5fb4cac4f681ed88ce403,online/CAAScdPspUseCases/samples/StringParts/TUB_2009892f_5c0c_46030088_56e92.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 d729423cb471012ca6041dcbd36d31124bca0da0d6d9a100c189beaf714c0086,CATIA/CATIA_vol/SP02_ALPHA5_SEPA2_RETENUE_ROULEMENT.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 d748c70cb995dbebf8fc6da584556840ef5708d9e300f7793a60a3e51a46e182,CATIA/CATIA_vol/Carte_elec_finales/SMA-TH_BWSMA-KE-Z001~SMA-TH_5P-L6.5-W6.5-H9.8_BWSMA-KE-Z001~7Q6T.CATPart,pass,ok,6,6,6,6,1.05471e-15,14,0,28,28
 d796a8d724e5f0a6ddf7d8d4bbe47c00bd187a1b6bdf8513a9f6f0c1183de5e2,online/CAAScdStrUseCases/samples/HEA120.CATPart,,no-index,0,0,0,0,,0,0,0,0
 d7e4a65dec9a2d589f886972112e1db57392f715278032356cde7b26eff73681,sample/CAAPrismaticMachiningItf.edu/CNEXT/resources/graphic/CAAPmiDoublePocketUdfInstance.CATPart,,ok,0,0,0,0,,0,0,0,0
 d7ed0772bd39118609711d4ddb83bc1f6f53c407f5729c638aca7477749cca6e,连接关系示例数据/连接关系示例数据/512.000_NOTE A.CATPart,,no-index,0,0,0,0,,0,0,0,0
 d80a32cd4ce980f14844145a703d2ad61bf21f6a18a2a6017380d9393804b21d,sample/CAACommonLayoutItf.edu/InputData/HangerModel/Z03000-D10-M0008.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-d8c1bbc27d9f96ea8cd64ca3109a50ad6801aa05eade26baaaafcbe1ae3e3807,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Structure.CATPart,,no-index,0,0,0,0,,0,0,0,0
+d8c1bbc27d9f96ea8cd64ca3109a50ad6801aa05eade26baaaafcbe1ae3e3807,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Structure.CATPart,,ok,2,2,2,2,2.66454e-14,9,0,6,6
 d8da49e951f80c8b9b9d9c1c6a06f3764cec3782d3aea5ac70977a8a5102117d,CATIA/catia_lucas/SP02_ALPHA/SP02_ALPHA_AF/SP02_ALPHA_AF_BLOC_BIELLE.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 d8db743c42ab531bb970d2dd2ccb04b799b796a932fe7d657844717b3121d2b6,CATIA/CATIA_vol/Composants_Generiques/Piece_composite_inf.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 d92ec3d2355cd39bc9f5f6e97184d0903a8215360376163ec21a55bd76c7d75f,spidar300/robot/cad/servo/996r/ROUND_MOUNT.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
@@ -1191,7 +1191,7 @@ dba15b64e85aa22868b3055ee0d334e9db20d9693cc1e31ff0552defcf162795,3DjiexiCAA/test
 dbdbafa46d1c7c91a34386e1e8e27a197c1d2621da6c91942f3ff84e97eac879,sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecConnectCases/Case1/Part5.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 dbde88d5770dc4dc7f03497de14b56873340b0aa2313c045eb72a7ea1e423dcf,02_MakingRessources/_CAO/STRUCTURE/CASE/Case_Logo_Black.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 dc69d8cb907b54a35a820ed7efa890c11087e0fa9720630a0bc30ab7454e0d10,CATIA/CATIA_vol/SEPARATION/SP02_ALPHA5_SEPA2_VIS-SANS-FIN2.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-dc7e292322cf34350da8599cd99ed2748b0743057550bd891c905a8609f790a3,online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseRead.CATPart,,no-index,0,0,0,0,,0,0,0,0
+dc7e292322cf34350da8599cd99ed2748b0743057550bd891c905a8609f790a3,online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseRead.CATPart,,ok,0,0,0,0,,0,0,0,0
 dca7c697f666345285133c29da839ef2b32217c562a75fdc210054522af5e4cf,sample/CAACommonLayoutItf.edu/InputData/HangerModel/SpatialLoft-4079E.CATPart,fail,ok,0,0,0,0,,0,0,0,0
 dccd3bf416aca79e2e536e0d504c2b30de7cf81ff4b6f5fc6f23ea24577207b6,CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/SP02_ALPAH5_SEPA2_BLOQUE_RESSORT.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 dcd7535d97bfae5335907152a460afc76c3db09e7a2852d940f3482243f41996,CATIA/CATIA_vol/SP02_ALPHA/SP02_BETA5_SEPA2_BIELLE2.CATPart,pass,ok,0,0,0,0,,0,0,0,0
@@ -1283,9 +1283,9 @@ e9b8e836cf2f0662ce5a7250597d37880da2197be7c66de08218cc505e0d3292,CATIA/old_catia
 e9ca6192a2854002e22908293b8fcfd0f32296c53ec8147ca14d739cb3712fea,CATIA/CATIA_vol/Cartes Electroniques/SP02_PCB_Allumage_Pre-RCE.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 e9e06a925d7994be5005cf4467a86f984b3d5b013d2ff5d15af266e632cf4589,spidar300/robot/cad/Gimbal/suspension frame up.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 ea00228689861d23253ba792c893058696fe722bec5ca921cd518eb95f1592e5,CATIA/CATIA_vol/SEPARATION/SP02_ALPHA5_SEPA2_ECROU.CATPart,pass,ok,0,0,0,0,,0,0,0,0
-ea2c21b75376fcc0c08ffae4e816e3e923090231328550be81a4b10f3cc0c8f8,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_MConnector.CATPart,,no-index,0,0,0,0,,0,0,0,0
+ea2c21b75376fcc0c08ffae4e816e3e923090231328550be81a4b10f3cc0c8f8,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_MConnector.CATPart,,ok,10,10,10,10,1.55431e-15,40,0,20,20
 ea83b6478b65137b4b80401a0444e24fc6e45fd25b73f8c987ed9cfcbcdcf950,CATIA/CATIA_vol/SP02_BETA/SP02_BETA_Support-Module-Elec.CATPart,,ok,0,0,0,0,,0,0,0,0
-eaccbb5627f608ea616624b1de5d7d2a1a133fa5f5f44da6df20abecc75caebf,online/CAAScdAniUseCases/samples/SimpleCrank.CATPart,,no-index,0,0,0,0,,0,0,0,0
+eaccbb5627f608ea616624b1de5d7d2a1a133fa5f5f44da6df20abecc75caebf,online/CAAScdAniUseCases/samples/SimpleCrank.CATPart,,ok,9,8,8,8,1.07692e-14,75,0,16,16
 eaf6890653df8d33492e32823bee65c9bac5647a8723b86d0d25fccb33618120,online/CAAScdPstUseCases/samples/CAAPstPad1_2.CATPart,,no-index,0,0,0,0,,0,0,0,0
 eb536f05f70283f88e84fe155f39524b3d3f5a49016183ad0aac97635bec90d9,CATIA/CATIA_vol/Carte_elec_finales/LQFP-64_L10.0-W10.0-P0.50-LS12.0-BL~LQFP-64_L10.0-W10.0-H1.4-LS12.0-P0.50~U5Q5.CATPart,pass,ok,1280,1280,1269,1269,9.46503e-13,2786,2,5066,5066
 eb8df968f4e0ae98db3b30b3f8c8648c3e487a8572c6026b59f6a327c277111b,sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/Second_Back_Shell.CATPart,,ok,0,0,0,0,,0,0,0,0
@@ -1294,7 +1294,7 @@ ec5026e5bb8ab425ee61f09073f42329883c679affb03d61e37686b99752dd5a,CATIA/CATIA_vol
 ec57ac235e68330c620e25c7c0080272faac5fa65d8b289b093346eb30cac783,CATIA/CATIA_vol/Carte_elec_finales/USB-C-SMD_TYPE-C-6PIN-2MD-073~USB-C-SMD_TYPE-C-6PIN-2MD-073~U5Q5.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 ed082eb6167511f25aa45d2df5c582b806b1babbc28bd34483ffc9d3e27a457a,CATIA/CATIA_vol/Carte_elec_finales/CONN-TH_B2B-XH-A-LF-SN~XH2.5-2A~7Q6T.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 ed2637160af57e266c786883f1c4161f7ef091403d6969a872bc18de40742ba7,连接关系示例数据/连接关系示例数据/510.001 A.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
-ed72c188c83a14dfe501a85258aa6a4d50b1f80cbb6566149265aee2ef1be67e,online/CAAScdInfUseCases/samples/CAAInfReadDocument.CATPart,,no-index,0,0,0,0,,0,0,0,0
+ed72c188c83a14dfe501a85258aa6a4d50b1f80cbb6566149265aee2ef1be67e,online/CAAScdInfUseCases/samples/CAAInfReadDocument.CATPart,,ok,0,0,0,0,,0,0,0,0
 edd35192eac69adf0073c78612ae36ea0a0a7c86f8ade0184c60c199d1472875,CATIA/CATIA_vol/Carte_elec_finales/C0805~C0805_L2.0-W1.3-H1.3~U5Q5_1.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 ee36ca87af449badf70f51d63c63c82788c3f71e968de30f47f522e0467fd493,CATIA/catia_lucas/SP02_ALPHA/SP02_ALPHA_TUBE.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 ee5e58026c1b6f883c09fe9e94f92045882b82039d78553784d60f5ad79c70e3,CATIA/CATIA_vol/Composants_Generiques/Jack.CATPart,pass,ok,0,0,0,0,,0,0,0,0
@@ -1374,7 +1374,7 @@ fd82b17bd65be6178299e09ffb94881ae9a300dfd50b0118e98e4ee5db88bfd5,spidar300/robot
 fe66038ce464a05127bf16873965d2866a604332e6dd737d677b924017772107,sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Mounting_Equipment.CATPart,,ok,4,4,4,4,3.55271e-15,16,0,8,8
 fe6d27fdc91cf54a8a482d62355e91f550c05a57b750172598bae5f0bebfeff3,CATIA/new_catia/SP02_ALPHA/SP02_ALPHA_AILERON.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 fe8985b04d27d4b333b5de4bec6296d3e79643e38804b8f2cc7860abf292d1df,online/CAAScdKniUseCases/samples/p5.CATPart,,no-index,0,0,0,0,,0,0,0,0
-fec863960e434b763f1dd5f01bf8b6eef7b69aade1c86fed0480c42348f4aed3,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_EConnector.CATPart,,no-index,0,0,0,0,,0,0,0,0
+fec863960e434b763f1dd5f01bf8b6eef7b69aade1c86fed0480c42348f4aed3,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_EConnector.CATPart,,ok,0,0,0,0,,0,0,0,0
 ff51cf21bc520af07e8cb6011ff9ed4c25aa106f6875f626267085c19d22256f,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/Tape5-2-2009_07_01-09_58_42_069.CATPart,pass,ok,0,0,0,0,,0,0,0,0
 ff60483c070b8f5d798e4d53ff151e7a67deab9da7b451de4769dabe2779c6dc,3DjiexiCAA/tests/caa_completion/fixtures_manual/pd_shell_thickness.CATPart,pass,no-index,0,0,0,0,,0,0,0,0
 ff716a8865e037657e6da84c4ba2b603496b29e2175b3f51800e21a02f56923e,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/Corrugate002-2004_01_28-12_48_14_761.CATPart,fail,ok,0,0,0,0,,0,0,0,0

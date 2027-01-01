@@ -23,9 +23,10 @@ Outputs (under ``docs/evidence/data/``):
   committed ``brep-census-files.csv``), 0xcc records, measured/exact records
   and the part's worst residual;
 * ``dyn-856-srf05-control.csv`` -- controls: every non-0xcc surface record
-  referenced by a p-curve form decoded with the torus layout (negative), and
-  each torus basis tested against another torus record's points
-  (wrong-record permutation);
+  referenced by a p-curve form decoded with the torus layout (negative), each
+  torus basis tested against another torus record's points (``mismatch``) and
+  each record's own parameters mapped through another torus basis
+  (``mismatch-map``);
 * ``dyn-856-srf05-claims.csv`` -- claim rows with ADR-0009 labels.
 
 Modes
@@ -219,6 +220,7 @@ def measure_part(row, corpus_root):
         "records": [],
         "control_class": [],
         "control_mismatch": {},
+        "control_map_mismatch": {},
     }
     if not local.is_file():
         out["status"] = "missing"
@@ -247,7 +249,7 @@ def measure_part(row, corpus_root):
         if basis is not None:
             entry["major"] = fmt_float(basis[4])
             entry["minor"] = fmt_float(basis[5])
-        torus[record_id] = {"row": entry, "basis": basis, "truth": []}
+        torus[record_id] = {"row": entry, "basis": basis, "truth": [], "map_truth": []}
 
     # Every surface of another class reached by a p-curve form, and every
     # edge-use endpoint pair with truth, for the controls.
@@ -310,13 +312,15 @@ def measure_part(row, corpus_root):
                     (start_values[form_id][0], truth[0]),
                     (end_values[form_id][0], truth[1]),
                 ):
-                    mapped = E._torus_point(basis, u0 + du * t, v0p + dv * t)
+                    u, v = u0 + du * t, v0p + dv * t
+                    mapped = E._torus_point(basis, u, v)
                     if mapped is None:
                         continue
                     distance = math.dist(mapped, truth_point)
                     limit = N.residual_limit(truth_point)
                     entry["row"]["map_points"] += 1
                     entry["row"]["map_points_exact"] += distance <= limit
+                    entry["map_truth"].append((u, v, truth_point, limit))
                     if entry["row"]["max_map_residual"] is None or distance > entry["row"]["max_map_residual"]:
                         entry["row"]["max_map_residual"] = distance
 
@@ -387,6 +391,8 @@ def measure_part(row, corpus_root):
     )
     mismatched = passed = paired = 0
     worst_mismatch = None
+    map_paired = map_mismatched = map_passed = 0
+    worst_map_mismatch = None
     for index, torus_id in enumerate(ordered):
         entry = torus[torus_id]
         if not entry["truth"]:
@@ -412,6 +418,17 @@ def measure_part(row, corpus_root):
             mismatched += 1
             passed += distance <= limit
             worst_mismatch = distance if worst_mismatch is None else max(worst_mismatch, distance)
+        map_paired += bool(entry["map_truth"])
+        for u, v, point, limit in entry["map_truth"]:
+            mapped = E._torus_point(other, u, v)
+            if mapped is None:
+                continue
+            distance = math.dist(mapped, point)
+            map_mismatched += 1
+            map_passed += distance <= limit
+            worst_map_mismatch = (
+                distance if worst_map_mismatch is None else max(worst_map_mismatch, distance)
+            )
     out["control_mismatch"] = {
         "control": "mismatch",
         "key": "0xcc",
@@ -421,6 +438,16 @@ def measure_part(row, corpus_root):
         "exact": passed,
         "worst_mm": fmt_float(worst_mismatch),
         "note": "each torus basis against another torus record's truth points; records without a distinguishable other torus are skipped",
+    }
+    out["control_map_mismatch"] = {
+        "control": "mismatch-map",
+        "key": "0xcc",
+        "records": map_paired,
+        "decoded": out["control_mismatch"]["decoded"],
+        "points": map_mismatched,
+        "exact": map_passed,
+        "worst_mm": fmt_float(worst_map_mismatch),
+        "note": "each record's own parameters mapped through another torus basis, against its truth points",
     }
     return out
 
@@ -492,12 +519,13 @@ def aggregate(out_dir, l2):
             for column in ("records", "decoded", "points", "exact"):
                 controls[key][column] += row[column]
             controls[key]["worst"] = max(controls[key]["worst"], float(row["worst_mm"] or 0.0))
-        key = ("mismatch", part["control_mismatch"]["key"])
-        if key not in controls:
-            controls[key] = dict(part["control_mismatch"], records=0, decoded=0, points=0, exact=0, worst=0.0)
-        for column in ("records", "decoded", "points", "exact"):
-            controls[key][column] += part["control_mismatch"][column]
-        controls[key]["worst"] = max(controls[key]["worst"], float(part["control_mismatch"]["worst_mm"] or 0.0))
+        for row in (part["control_mismatch"], part["control_map_mismatch"]):
+            key = (row["control"], row["key"])
+            if key not in controls:
+                controls[key] = dict(row, records=0, decoded=0, points=0, exact=0, worst=0.0)
+            for column in ("records", "decoded", "points", "exact"):
+                controls[key][column] += row[column]
+            controls[key]["worst"] = max(controls[key]["worst"], float(row["worst_mm"] or 0.0))
     controls = sorted(controls.values(), key=lambda row: (row["control"], row["key"]))
     for row in controls:
         row["worst_mm"] = fmt_float(row.pop("worst"))
@@ -542,9 +570,9 @@ def build_claims(record_rows, file_rows, control_rows):
     add("DYN856_l2_pass_dev", "Dev parts whose L2 status is pass (brep-census-files.csv)", "dev parts", n_files, n_l2, "fact", "the L2 denominator is the census, not this sweep")
     add("DYN856_e5_index_dev", "Dev parts whose admitted E5 record index builds", "dev parts", n_files, n_index, "fact", "a part without an index cannot show a 0xcc record")
     add("DYN856_cc_records", "class-0xcc surface records in the Dev parts", "dev parts", n_records, n_records, "fact", "")
-    add("DYN856_cc_decoded", "0xcc records accepted by e5_planar._torus_basis", "dev parts", n_records, n_decoded, "confirmed", "a refusal is a degenerate writer form, never guessed")
+    add("DYN856_cc_decoded", "0xcc records accepted by e5_planar._torus_basis", "dev parts", n_records, n_decoded, "confirmed", "a refused record is counted as not decoded, never guessed")
     add("DYN856_cc_presence_dev", "Dev parts carrying >= 1 class-0xcc record", "dev parts", n_files, n_parts_cc, "fact", "raw presence, decoded or not")
-    add("DYN856_torus_presence_dev", "Dev parts carrying >= 1 0xcc record accepted by e5_planar._torus_basis", "dev parts", n_files, n_parts_torus, "fact", "the Done-when presence row; the registry cites this one")
+    add("DYN856_torus_presence_dev", "Dev parts carrying >= 1 0xcc record accepted by e5_planar._torus_basis", "dev parts", n_files, n_parts_torus, "fact", "the Done-when presence row; the SRF-05 registry row does not cite it (see the note)")
     add("DYN856_torus_presence_l2pass_dev", "L2-pass Dev parts carrying >= 1 decoded 0xcc torus", "dev L2-pass parts", n_l2, n_parts_torus_l2, "fact", "presence fraction, never gating")
     add("DYN856_record_measured", "0xcc records with >= 1 edge point located independently of every torus", "0xcc records", n_records, len(measured), "confirmed", "truth is a sibling plane/cylinder/kind-1 form or a vertex parameter record")
     add("DYN856_record_exact", "measured 0xcc records whose every independent point is within the ADR-0007 residual law of the decoded torus surface", "measured 0xcc records", len(measured), len(exact), "confirmed", f"worst {worst:.6g} mm over all points")
@@ -557,15 +585,17 @@ def build_claims(record_rows, file_rows, control_rows):
     class_exact = sum(int(row["exact"]) for row in by_class.values())
     add("DYN856_control_class", "surface records of another class referenced by a p-curve form that the torus layout accepts", "non-0xcc surfaces", class_records, class_decoded, "negative", f"{len(by_class)} classes; {class_points} points measured, {class_exact} exact")
     mismatch = [row for row in control_rows if row["control"] == "mismatch"][0]
-    add("DYN856_control_mismatch", "wrong-record control: a torus basis evaluated at another torus record's parameters against its truth points, within the law", "0xcc records", int(mismatch["points"]), int(mismatch["exact"]), "negative", "permutation within one file; the correct pairing is DYN856_map_points_exact")
+    add("DYN856_control_mismatch", "wrong-record control: a record's truth points measured against another torus record's surface, within the law", "0xcc records", int(mismatch["points"]), int(mismatch["exact"]), "negative", "permutation within one file; surface distance only, so the correct pairing is DYN856_points_exact")
+    map_mismatch = [row for row in control_rows if row["control"] == "mismatch-map"][0]
+    add("DYN856_control_map_mismatch", "wrong-record control: a record's own parameters mapped through another torus record's basis, within the law", "0xcc records", int(map_mismatch["points"]), int(map_mismatch["exact"]), "negative", "permutation within one file; the correct pairing is DYN856_map_points_exact")
     add(
         "SRF-05_torus_store_dev",
-        "Dev parts carrying >= 1 decoded 0xcc torus whose independent edge points are all within the ADR-0007 residual law",
+        "Dev parts carrying >= 1 decoded 0xcc torus whose own independent edge points are all within the ADR-0007 residual law",
         "dev parts",
         n_files,
-        sum(1 for row in file_rows if int(row["n_exact"]) and int(row["n_exact"]) == int(row["n_measured"])),
+        sum(1 for row in file_rows if int(row["n_exact"])),
         "fact",
-        "the registry row candidate: decoded + independently validated, not presence alone",
+        "decoded + independently validated, not presence alone; not a registry row",
     )
     return rows
 
@@ -657,12 +687,15 @@ def check():
                 failures.append(f"file {row['sha256']}: {column} {row[column]} != {value}")
     expected = build_claims(records, files, control)
     want = {row["claim"]: row for row in expected}
+    seen = collections.Counter(row["claim"] for row in claims)
+    failures.extend(f"claim {claim}: missing row" for claim in want if not seen[claim])
+    failures.extend(f"claim {claim}: {count} rows" for claim, count in seen.items() if count > 1)
     for row in claims:
         if row["claim"] not in want:
             failures.append(f"claim {row['claim']}: not re-derived")
         elif any(
             row[column] != str(want[row["claim"]][column])
-            for column in ("observations", "passes", "rate", "label")
+            for column in ("statement", "scope", "observations", "passes", "rate", "label")
         ):
             failures.append(f"claim {row['claim']}: committed row differs from the re-derived one")
     if failures:

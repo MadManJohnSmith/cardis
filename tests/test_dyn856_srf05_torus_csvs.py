@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import csv
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/triage/build_dyn856_srf05_torus_0xcc_dev.py"
@@ -79,3 +82,28 @@ def test_confirmed_claims_meet_the_bar():
         if row["label"] == "confirmed":
             assert int(row["observations"]) >= 30, row["claim"]
             assert int(row["passes"]) / int(row["observations"]) >= 0.98, row["claim"]
+
+
+def _script_module():
+    spec = importlib.util.spec_from_file_location("dyn856_srf05", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        (lambda lines: [line for line in lines if not line.startswith("DYN856_record_exact,")], "missing row"),
+        (lambda lines: lines + [line for line in lines if line.startswith("DYN856_record_exact,")], "2 rows"),
+    ],
+    ids=["missing", "duplicate"],
+)
+def test_check_rejects_a_missing_or_duplicate_claim_row(tmp_path, monkeypatch, capsys, damage, message):
+    module = _script_module()
+    lines = (DATA / "dyn-856-srf05-claims.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    damaged = tmp_path / "claims.csv"
+    damaged.write_text("".join(damage(lines)), encoding="utf-8")
+    monkeypatch.setattr(module, "CLAIMS_CSV", damaged)
+    assert module.check() == 1
+    assert f"claim DYN856_record_exact: {message}" in capsys.readouterr().err

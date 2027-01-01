@@ -5,11 +5,29 @@ sources:
   - docs/evidence/data/dyn-856-srf05-records.csv
   - docs/evidence/data/dyn-856-srf05-files.csv
 ---
-# dyn-856: SRF-05 torus adjudicated from 0xcc records (N-303, 2026-12-21)
+# dyn-856: SRF-05 torus measured on 0xcc records, stays documented-open (N-303, 2026-12-21, re-run 2026-12-31)
 
 Issue #829 (N-303, parent #826, map #798). Related: #821 (N-251, the 0xcc
 parser), #862 (owner decision). `src/` is untouched: this note measures, it
 does not wire the torus into the decoder.
+
+## Adjudication
+
+**Negative result: SRF-05 stays `documented-open`.** The registry keeps citing
+`br4-quadrics-claims.csv` and the L3 outcome split does not move. The reopen
+criterion below (one measured record outside the ADR-0007 law, or one `0xcc`
+record refused by `_torus_basis`) is met three times:
+
+| sha256 (12) | torus record | finding |
+|---|---|---|
+| `12b5e050903e` | 11915 | measured, 26 of 28 points within the law; worst 0.000945362 mm against a limit of 1.9e-6 mm |
+| `ba0900267e20` | 43571 | refused by `_torus_basis` |
+| `eaccbb5627f6` | 27302 | refused by `_torus_basis` |
+
+The causes of the three are not diagnosed. An earlier version of this note, on
+the 2026-12-21 sweep, proposed `decoded`; that sweep already held the first two
+records. The data below is from a re-run on 2026-12-31 (code of `main` merged
+into the branch), in which 901 parts have an E5 record index (875 before).
 
 ## Question
 
@@ -50,11 +68,15 @@ Tolerance: the ADR-0007 residual law
 are analytic). No tolerance was moved.
 
 Controls: (a) every surface record of another class reached by a p-curve form
-is decoded with the same torus layout; (b) wrong-record permutation: each
-torus basis measured against another, geometrically distinct torus record's
-truth points.
+is decoded with the same torus layout; (b) wrong-record permutation
+(`mismatch`): each record's truth points measured against the surface of
+another, geometrically distinct torus record, which is the control of
+`DYN856_points_exact`; (c) `mismatch-map`: each record's own parameters mapped
+through that other torus basis, which is the control of
+`DYN856_map_points_exact`.
 
-The sweep is one process per part, fanned out on the build VM:
+The sweep is one process per part (the 2026-12-31 re-run used `-P 3` on the
+corpus machine, without `cb-slot`):
 
 ```sh
 .venv/bin/python scripts/triage/build_dyn856_srf05_torus_0xcc_dev.py --list > /tmp/dyn856-parts.txt
@@ -76,46 +98,53 @@ committed CSVs.
 |---|---|---|---|---|
 | DYN856_files_read | 1381 | 1381 | 1.000000 | fact |
 | DYN856_l2_pass_dev | 1381 | 1033 | 0.748009 | fact |
-| DYN856_e5_index_dev | 1381 | 875 | 0.633599 | fact |
-| DYN856_cc_records | 3355 | 3355 | 1.000000 | fact |
-| DYN856_cc_decoded | 3355 | 3354 | 0.999702 | confirmed |
-| DYN856_cc_presence_dev | 1381 | 106 | 0.076756 | fact |
-| DYN856_torus_presence_dev | 1381 | 106 | 0.076756 | fact |
+| DYN856_e5_index_dev | 1381 | 901 | 0.652426 | fact |
+| DYN856_cc_records | 3411 | 3411 | 1.000000 | fact |
+| DYN856_cc_decoded | 3411 | 3409 | 0.999414 | confirmed |
+| DYN856_cc_presence_dev | 1381 | 118 | 0.085445 | fact |
+| DYN856_torus_presence_dev | 1381 | 118 | 0.085445 | fact |
 | DYN856_torus_presence_l2pass_dev | 1033 | 83 | 0.080348 | fact |
-| DYN856_record_measured | 3355 | 3309 | 0.986289 | confirmed |
-| DYN856_record_exact | 3309 | 3308 | 0.999698 | confirmed |
-| DYN856_points_exact | 15662 | 15660 | 0.999872 | confirmed |
-| DYN856_map_points_exact | 12890 | 12872 | 0.998604 | confirmed |
-| DYN856_control_class | 92979 | 0 | 0.000000 | negative |
-| DYN856_control_mismatch | 15174 | 20 | 0.001318 | negative |
-| SRF-05_torus_store_dev | 1381 | 101 | 0.073135 | fact |
+| DYN856_record_measured | 3411 | 3364 | 0.986221 | confirmed |
+| DYN856_record_exact | 3364 | 3363 | 0.999703 | confirmed |
+| DYN856_points_exact | 16088 | 16086 | 0.999876 | confirmed |
+| DYN856_map_points_exact | 12968 | 12950 | 0.998612 | confirmed |
+| DYN856_control_class | 93658 | 0 | 0.000000 | negative |
+| DYN856_control_mismatch | 15584 | 20 | 0.001283 | negative |
+| DYN856_control_map_mismatch | 12638 | 0 | 0.000000 | negative |
+| SRF-05_torus_store_dev | 1381 | 114 | 0.082549 | fact |
 <!-- dyn-856:claims-table:end -->
 
-The independent points agree with the decoded torus surface on the measured
-records (the one inexact record still has every parameter-mapped point exact),
-and the parameter map agrees wherever it can be tested. The controls show the
-test is not vacuous: the torus layout accepts no record of another class, and
-a wrong torus record does not pass.
+On the measured records, 16086 of 16088 independent points lie within the law
+of the decoded torus surface; the two that do not are in the inexact record
+above (its parameter-mapped points, 24 of 24, are within the law). The
+parameter map does not agree everywhere: 18 of 12968 mapped points fail, 6 in
+one record of `12b5e050903e` (torus 11913) and 1 in each of 12 records of
+`bc21020dffe9`, all with a map residual under 2e-6 mm. Of the records with no
+independent point, 29 have edges but no truth and 16 have no edge. The controls
+show the tests are not vacuous: the torus layout accepts no record of another
+class, 20 of 15584 points pass against a wrong surface, and 0 of 12638 pass
+through a wrong parameter map.
 
 <!-- dyn-856:control-table:begin -->
 | control | key | records | decoded | points | exact | worst_mm | note |
 |---|---|---|---|---|---|---|---|
 | class | 0x96 | 1 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xc8 | 42219 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xc9 | 33000 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xca | 1650 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xc8 | 42594 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xc9 | 33161 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xca | 1654 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
 | class | 0xcb | 2501 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
 | class | 0xd2 | 134 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xd3 | 20 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xd4 | 962 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xd6 | 71 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xd3 | 24 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xd4 | 990 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xd6 | 85 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
 | class | 0xe7 | 10365 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xf1 | 1478 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xf2 | 8 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xf1 | 1539 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xf2 | 12 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
 | class | 0xf3 | 4 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| class | 0xf4 | 552 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
+| class | 0xf4 | 580 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
 | class | 0xfb | 14 | 0 | 0 | 0 | 0 | the torus layout does not accept this class |
-| mismatch | 0xcc | 3220 | 3354 | 15174 | 20 | 916 | each torus basis against another torus record's truth points; records without a distinguishable other torus are skipped |
+| mismatch | 0xcc | 3268 | 3409 | 15584 | 20 | 1507.37 | each torus basis against another torus record's truth points; records without a distinguishable other torus are skipped |
+| mismatch-map | 0xcc | 3159 | 3409 | 12638 | 0 | 1099.75 | each record's own parameters mapped through another torus basis, against its truth points |
 <!-- dyn-856:control-table:end -->
 
 The parts with the largest residual:
@@ -146,9 +175,11 @@ The parts with the largest residual:
   the angle-limit words of the record are still not interpreted.
 * A pass is geometric evidence that the record is a torus, not a fitness row:
   no L1/L2/L3 rate is claimed or moved here.
-* The SRF-05 registry change would not move the L3 headline rate: both
-  `documented-open` and `decoded` are resolved outcomes. It changes only the
-  outcome split (`by_outcome`) and the `BR6L3-03`/`BR6L3-04` claim rows.
+* It does not show that every `0xcc` record is a torus: one measured record is
+  outside the law, two are refused, and 45 decoded records have no independent
+  point.
+* `SRF-05_torus_store_dev` counts parts with at least one exact torus record,
+  not parts whose every torus record is exact.
 
 ## Reopen criterion (ADR-0008)
 
