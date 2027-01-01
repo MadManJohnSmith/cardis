@@ -17,10 +17,12 @@ byte by byte?
 ## Method and reproduce
 
 One process measures one part with the source of one commit, with the limit of
-300 s, on one pinned core of a cloud machine with 4 cores. Each part of
+300 s of wall-clock time, on one pinned core of a cloud machine with 4 cores. Each part of
 `speed-timing-50` runs two times for each commit, and the table keeps the median
 of the processor time. Only the Dev parts whose public file still has the digest
-of the manifest run. The parts of dyn-143 run one time, and only for the last
+of the manifest run. Other jobs ran on the other cores, so a part that ends by
+time can show less processor time than the limit. The parts of dyn-143 run one
+time, and only for the last
 three changes: dyn-893 timed them out before the first change of the list and
 after the fifth. The commands are in the docstring of
 `scripts/triage/build_dyn955_n461_per_design_speed.py`.
@@ -45,8 +47,11 @@ dyn-946 has its negative result.
 | write out the cubic patch sum | 97063280 | speed-timing-50 | 13 | 0 | 0 | 46.5 | 46.8 | 13 | 0 |
 | split a spline segment early | e69c3f4d | speed-timing-50 | 13 | 0 | 0 | 46.1 | 46.1 | 13 | 0 |
 | proof that no quadric fits | d281856e | speed-timing-50 | 13 | 0 | 0 | 90.3 | 68.7 | 13 | 0 |
+| proof that no quadric fits | d281856e | dyn-143 | 4 | 4 | 4 | 1145.4 | 1135.0 | 4 | 0 |
 | exact derivatives | 964e1e6c | speed-timing-50 | 13 | 0 | 0 | 68.7 | 36.9 | 7 | 6 |
+| exact derivatives | 964e1e6c | dyn-143 | 4 | 4 | 4 | 1135.0 | 1179.8 | 4 | 0 |
 | B-spline jets | 7f5dd99f | speed-timing-50 | 13 | 0 | 0 | 83.4 | 61.7 | 13 | 0 |
+| B-spline jets | 7f5dd99f | dyn-143 | 4 | 4 | 4 | 1199.5 | 1190.0 | 4 | 0 |
 <!-- dyn-955:result-table:end -->
 
 - **Two changes save time on the common parts:** the proof that no quadric fits
@@ -57,6 +62,8 @@ dyn-946 has its negative result.
   the face count and the volume to the digits that differ only in rounding are
   the same before and after
   (`docs/evidence/data/dyn-955-n461-per-design-speed-validation.csv`)
+- **The parts of dyn-143 that ran still pass the limit** in each of the last
+  three changes, before and after
 - So the clause "byte-identical on the sample" of the issue does not hold for the
   exact derivatives
 
