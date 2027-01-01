@@ -29,6 +29,7 @@ wires carry the seam edge twice, ``LINE`` geometry sits inside a
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import math
@@ -51,6 +52,7 @@ _spec.loader.exec_module(esv)
 
 from catpart.brep.exact_types import (  # noqa: E402
     ALLOWED_ENTITIES,
+    MAX_CHORD_VOLUME_TOL_REL,
     METRIC_ALLOWED_ENTITIES,
     ExactStepExport,
     FaceGroup,
@@ -820,6 +822,137 @@ def test_exact_step_export_contract() -> None:
         ExactStepExport("<STEP/>", chord_vol_tol_rel=0.0)
 
 
+@pytest.mark.parametrize(
+    "bad_tol",
+    [0.0, -1e-4, 1.0, 1.5, float("nan"), float("inf"), float("-inf"), True],
+)
+def test_exact_step_export_rejects_vacuous_or_non_finite_chord_tol(bad_tol) -> None:
+    with pytest.raises(ValueError):
+        ExactStepExport("<STEP/>", chord_vol_tol_rel=bad_tol)
+
+
+def test_max_chord_volume_tol_rel_contract() -> None:
+    assert 0.0 < esv.MAX_CHORD_VOLUME_TOL_REL < 1.0
+    assert esv.MAX_CHORD_VOLUME_TOL_REL == MAX_CHORD_VOLUME_TOL_REL
+    ex = ExactStepExport("<STEP/>", chord_vol_tol_rel=MAX_CHORD_VOLUME_TOL_REL)
+    assert ex.chord_vol_tol_rel == MAX_CHORD_VOLUME_TOL_REL
+
+
+class _StubValidator:
+    """In-memory OCCT validator stub for corpus-free Rule 2/3 unit tests."""
+
+    def __init__(self, response: dict[str, object]) -> None:
+        self._response = dict(response)
+
+    def validate(self, step_path, **kwargs):
+        return dict(self._response)
+
+
+def test_rule2_rejects_unorientable_shape_even_when_is_valid(tmp_path) -> None:
+    step = _write(tmp_path, "cube.step", cube_step())
+    verts, tris = cube_mesh()
+    stub = _StubValidator(
+        {
+            "n_solids": 1,
+            "is_valid": True,
+            "free_edges": 0,
+            "volume_mm3": 1000.0,
+            "per_solid_volumes": [1000.0],
+            "mesh_volume_mm3": 1000.0,
+            "max_vertex_dist_mm": 0.0,
+            "occt_statuses": ["BRepCheck_UnorientableShape"],
+        }
+    )
+    v = esv.validate_exact_step(stub, step, vertices=verts, triangles=tris)
+    assert v.rule1_ok is True
+    assert v.rule2_ok is False
+    assert v.ok is False
+    assert v.occt_statuses == ("BRepCheck_UnorientableShape",)
+    assert v.refusal is not None
+    assert v.refusal.startswith("rule2:")
+    assert "BRepCheck_UnorientableShape" in v.refusal
+
+
+@pytest.mark.parametrize(
+    "bad_tol",
+    [1.0, 2.5, float("nan"), float("inf"), 0.0, -0.1, True],
+)
+def test_rule3_rejects_vacuous_or_non_finite_chord_tol(tmp_path, bad_tol) -> None:
+    step = _write(tmp_path, "cyl.step", cylinder_step())
+    verts, tris = cylinder_mesh()
+    stub = _StubValidator(
+        {
+            "n_solids": 1,
+            "is_valid": True,
+            "free_edges": 0,
+            "volume_mm3": 1000.0,
+            "per_solid_volumes": [1000.0],
+            "mesh_volume_mm3": 1000.0,
+            "max_vertex_dist_mm": 0.0,
+            "occt_statuses": [],
+        }
+    )
+    v = esv.validate_exact_step(
+        stub, step, vertices=verts, triangles=tris, chord_tol=bad_tol
+    )
+    assert v.rule1_ok is True
+    assert v.rule2_ok is True
+    assert v.rule3_ok is False
+    assert v.ok is False
+    assert v.volume_tol_rel is None
+    assert v.refusal is not None and v.refusal.startswith("rule3:")
+
+
+def test_rule3_caps_chord_tol_at_max_ceiling(tmp_path) -> None:
+    step = _write(tmp_path, "cyl.step", cylinder_step())
+    verts, tris = cylinder_mesh()
+    ceiling = esv.MAX_CHORD_VOLUME_TOL_REL
+    # Declared tolerance above ceiling (but < 1.0) must be clamped to ceiling.
+    above_ceiling = min(0.95, ceiling + 0.35)
+    # Volume error strictly between ceiling and above_ceiling must FAIL.
+    failing_err = ceiling + 0.05
+    stub_fail = _StubValidator(
+        {
+            "n_solids": 1,
+            "is_valid": True,
+            "free_edges": 0,
+            "volume_mm3": 1000.0 * (1.0 + failing_err),
+            "per_solid_volumes": [1000.0 * (1.0 + failing_err)],
+            "mesh_volume_mm3": 1000.0,
+            "max_vertex_dist_mm": 0.0,
+            "occt_statuses": [],
+        }
+    )
+    v_fail = esv.validate_exact_step(
+        stub_fail, step, vertices=verts, triangles=tris, chord_tol=above_ceiling
+    )
+    assert v_fail.rule2_ok is True
+    assert v_fail.rule3_ok is False
+    assert v_fail.ok is False
+    assert v_fail.volume_tol_rel == ceiling
+
+    # Volume error below ceiling must PASS with volume_tol_rel == ceiling.
+    passing_err = ceiling * 0.5
+    stub_pass = _StubValidator(
+        {
+            "n_solids": 1,
+            "is_valid": True,
+            "free_edges": 0,
+            "volume_mm3": 1000.0 * (1.0 + passing_err),
+            "per_solid_volumes": [1000.0 * (1.0 + passing_err)],
+            "mesh_volume_mm3": 1000.0,
+            "max_vertex_dist_mm": 0.0,
+            "occt_statuses": [],
+        }
+    )
+    v_pass = esv.validate_exact_step(
+        stub_pass, step, vertices=verts, triangles=tris, chord_tol=above_ceiling
+    )
+    assert v_pass.ok is True
+    assert v_pass.rule3_ok is True
+    assert v_pass.volume_tol_rel == ceiling
+
+
 def test_solid_validation_round_trip() -> None:
     v = SolidValidation(
         ok=True, rule1_ok=True, rule2_ok=True, rule3_ok=True,
@@ -1244,6 +1377,35 @@ def test_batch_mode_jsonl(tmp_path) -> None:
     assert by_id["facet"]["ok"] is False and "facet" in by_id["facet"]["refusal"]
     assert by_id["expected"]["ok"] is True
     assert by_id["mismatch"]["ok"] is False and by_id["mismatch"]["n_solids"] == 1
+
+
+@requires_occt
+def test_dyn939_occt_classifier_finds_a_solid_inside_another() -> None:
+    triage = Path(__file__).resolve().parents[1] / "scripts" / "triage"
+    if str(triage) not in sys.path:
+        sys.path.insert(0, str(triage))
+    import dyn939_nested_solids
+    import exact_step_emitter
+
+    outer, _, outer_groups = exact_step_emitter._box_geometry(
+        (0.0, 0.0, 0.0), (10.0, 10.0, 10.0), face_id_offset=0, component_id=0
+    )
+    inner, _, inner_groups = exact_step_emitter._box_geometry(
+        (3.0, 3.0, 3.0), (2.0, 2.0, 2.0), face_id_offset=10, component_id=1
+    )
+    offset = len(outer)
+    groups = list(outer_groups) + [
+        dataclasses.replace(
+            g, triangles=tuple(tuple(i + offset for i in t) for t in g.triangles)
+        )
+        for g in inner_groups
+    ]
+    export, _ = exact_step_emitter._emit_from_groups(
+        list(outer) + list(inner), [t for g in groups for t in g.triangles], groups
+    )
+    assert export.refusal is None
+
+    assert dyn939_nested_solids.occt_nested_pairs(export.step_text) == [(1, 0, 1.0)]
 
 
 def _box(origin: float, first: int) -> tuple[list[list[float]], list[list[int]]]:
