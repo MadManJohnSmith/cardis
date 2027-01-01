@@ -2421,6 +2421,71 @@ test("A11y: Assembly mass rollup toggles excluded note in place and resets clean
   assert.equal(badge4.textContent, "Units: cm");
 });
 
+test("A11y: Mass rollup restores keyboard focus by control selector after external container replacement", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const massRollupContainer = doc.createElement("div");
+  doc.body.appendChild(treeContainer);
+  doc.body.appendChild(inspectorContainer);
+  doc.body.appendChild(massRollupContainer);
+
+  const pool = {
+    get(partNumber) {
+      if (partNumber === "PartA") {
+        return {
+          summary: {
+            bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+            mass_properties: {
+              surface_area: 18400,
+              volume: 120000,
+              centroid: [10, 50, 30],
+              volume_valid: true,
+              volume_invalid_reason: null,
+            },
+          },
+        };
+      }
+      return null;
+    },
+  };
+
+  const ui = new AssemblyUI({
+    document: doc,
+    scene: { geometryPool: pool },
+    treeContainer,
+    inspectorContainer,
+    massRollupContainer,
+  });
+
+  ui.setAssembly({
+    product_name: "FocusAsm.CATProduct",
+    instances: [
+      {
+        instance_name: "PartA.1",
+        part_number: "PartA",
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+    ],
+  });
+  ui.selectInstance("PartA.1");
+
+  const staleStrip = doc.createElement("div");
+  staleStrip.className = "assembly-mass-rollup";
+  const staleSelect = doc.createElement("select");
+  staleSelect.className = "assembly-mass-select";
+  staleStrip.appendChild(staleSelect);
+  massRollupContainer.replaceChildren(staleStrip);
+  staleSelect.focus();
+  assert.equal(doc.activeElement, staleSelect);
+
+  ui.renderMassRollup();
+  const restoredSelect = massRollupContainer.querySelector("select.assembly-mass-select");
+  assert.ok(restoredSelect && restoredSelect !== staleSelect, "Fresh rollup must be mounted when container was replaced");
+  assert.equal(doc.activeElement, restoredSelect, "Focus must be restored to matching select.assembly-mass-select selector");
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */

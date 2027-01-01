@@ -9,10 +9,13 @@ import {
   createSectionState,
   decodeSectionCut,
   displayOffsetToMm,
+  displayUnitToOffset,
   encodeSectionCut,
   formatOffset,
   formatSectionOffset,
+  formatSectionValueText,
   mmToDisplayOffset,
+  offsetToDisplayUnit,
   offsetToSlider,
   resetSectionState,
   resolveAxisOffset,
@@ -136,6 +139,128 @@ test("computePlaneParams, resolveAxisOffset, and formatOffset handle edge values
   assert.equal(formatOffset(-6.25), "-6.25");
 });
 
+test("formatSectionValueText formats model coordinates with units for slider aria-valuetext", () => {
+  assert.equal(formatSectionValueText(0), "0.0 mm");
+  assert.equal(formatSectionValueText(-0), "0.0 mm");
+  assert.equal(formatSectionValueText(14.5), "14.5 mm");
+  assert.equal(formatSectionValueText(-6.25), "-6.25 mm");
+  assert.equal(formatSectionValueText(125.43), "125.4 mm");
+  assert.equal(formatSectionValueText(Number.NaN), "0.0 mm");
+  assert.equal(formatSectionValueText(Number.POSITIVE_INFINITY), "0.0 mm");
+  assert.equal(formatSectionValueText(Number.NEGATIVE_INFINITY), "0.0 mm");
+  assert.equal(formatSectionValueText(14.5, "in"), "14.5 in");
+  assert.equal(formatSectionValueText(14.5, ""), "14.5");
+});
+
+test("resetSectionState restores showPlanes to true and clears stale state across model switches", () => {
+  const bigFit = { center: { x: 0, y: 0, z: 0 }, radius: 300 };
+  const smallFit = { center: { x: 5, y: -3, z: 2 }, radius: 20 };
+
+  const s = createSectionState();
+  s.open = true;
+  s.showPlanes = false;
+  s.axes.x = { enabled: true, flipped: false, slider: offsetToSlider(250, bigFit.center.x, bigFit.radius), offset: 250.0 };
+  s.axes.y = { enabled: true, flipped: true, slider: offsetToSlider(-150, bigFit.center.y, bigFit.radius), offset: -150.0 };
+  s.axes.z = { enabled: true, flipped: false, slider: 750, offset: 150.0 };
+
+  // Simulate clearScene() on model switch
+  s.open = false;
+  resetSectionState(s);
+
+  assert.equal(s.open, false);
+  assert.equal(s.showPlanes, true);
+  assert.deepEqual(s.axes.x, { enabled: true, flipped: false, slider: SLIDER_MID, offset: null });
+  assert.deepEqual(s.axes.y, { enabled: false, flipped: false, slider: SLIDER_MID, offset: null });
+  assert.deepEqual(s.axes.z, { enabled: false, flipped: false, slider: SLIDER_MID, offset: null });
+
+  // Reopening Section cut on the smaller model resolves X to the new midpoint
+  s.open = true;
+  assert.equal(resolveAxisOffset(s.axes.x, "x", smallFit), 5);
+  const planes = buildClippingPlanes(s, smallFit, THREE);
+  assert.equal(planes.length, 1);
+  assert.equal(planes[0].constant, 5);
+});
+
+test("resetSectionState restores showPlanes to true while keeping panel open on Reset click", () => {
+  const s = createSectionState();
+  s.open = true;
+  s.showPlanes = false;
+  s.axes.x.enabled = false;
+  resetSectionState(s);
+  assert.equal(s.open, true);
+  assert.equal(s.showPlanes, true);
+  assert.equal(s.axes.x.enabled, true);
+});
+
+test("unit conversion helpers convert offsets accurately across mm, cm, and in", () => {
+  assert.equal(offsetToDisplayUnit(12.7, "mm"), 12.7);
+  assert.ok(Math.abs(offsetToDisplayUnit(14.5, "cm") - 1.45) < 1e-12);
+  assert.ok(Math.abs(offsetToDisplayUnit(12.7, "in") - 0.5) < 1e-12);
+  assert.equal(offsetToDisplayUnit(14.5, "unknown"), 14.5);
+
+  assert.equal(displayUnitToOffset(12.7, "mm"), 12.7);
+  assert.ok(Math.abs(displayUnitToOffset(1.45, "cm") - 14.5) < 1e-12);
+  assert.ok(Math.abs(displayUnitToOffset(0.5, "in") - 12.7) < 1e-12);
+  assert.equal(displayUnitToOffset(14.5, "unknown"), 14.5);
+
+  // Round-trip across units preserves canonical mm value
+  for (const unit of ["mm", "cm", "in"]) {
+    const displayed = offsetToDisplayUnit(-38.1, unit);
+    const backMm = displayUnitToOffset(displayed, unit);
+    assert.ok(Math.abs(backMm - -38.1) < 1e-12, `round-trip failed for ${unit}`);
+  }
+});
+
+test("exact-offset URL encode/decode round-trips with zero quantization drift and preserves legacy tokens", () => {
+  const fit = { center: { x: 0, y: 0, z: 0 }, radius: 100 };
+  const s = createSectionState();
+  s.open = true;
+  s.axes.x = {
+    enabled: true,
+    flipped: false,
+    slider: offsetToSlider(14.5, fit.center.x, fit.radius),
+    offset: 14.5,
+  };
+  s.axes.y = {
+    enabled: true,
+    flipped: true,
+    slider: offsetToSlider(-6.25, fit.center.y, fit.radius),
+    offset: -6.25,
+  };
+  s.axes.z = {
+    enabled: true,
+    flipped: false,
+    slider: 250,
+    offset: null,
+  };
+
+  const encoded = encodeSectionCut(s);
+  assert.equal(encoded, "x:573@14.5,-y:469@-6.25,z:250");
+
+  const decoded = decodeSectionCut(encoded);
+  assert.ok(decoded);
+  const restored = createSectionState();
+  assert.equal(applyDecodedCut(restored, decoded), true);
+  assert.equal(resolveAxisOffset(restored.axes.x, "x", fit), 14.5);
+  assert.equal(resolveAxisOffset(restored.axes.y, "y", fit), -6.25);
+  assert.equal(restored.axes.y.flipped, true);
+  assert.equal(restored.axes.z.offset, null);
+  assert.equal(restored.axes.z.slider, 250);
+  assert.equal(resolveAxisOffset(restored.axes.z, "z", fit), -50);
+
+  // Legacy tick-only token still decodes with offset = null
+  const legacy = decodeSectionCut("z:250");
+  assert.deepEqual(legacy, {
+    z: { enabled: true, flipped: false, slider: 250, offset: null },
+  });
+
+  // Invalid @offset tokens return null
+  assert.equal(decodeSectionCut("x:573@"), null);
+  assert.equal(decodeSectionCut("x:573@abc"), null);
+  assert.equal(decodeSectionCut("x:573@NaN"), null);
+  assert.equal(decodeSectionCut("x:573@14.5.2"), null);
+});
+
 test("resetSectionState clears finite world-unit offsets so resolveAxisOffset recomputes from new model bounds", () => {
   const s = createSectionState();
   s.open = true;
@@ -149,7 +274,7 @@ test("resetSectionState clears finite world-unit offsets so resolveAxisOffset re
 
   resetSectionState(s);
   assert.equal(s.open, true);
-  assert.equal(s.showPlanes, false);
+  assert.equal(s.showPlanes, true);
   assert.equal(s.axes.x.offset, null);
   assert.equal(s.axes.y.offset, null);
   assert.equal(s.axes.z.offset, null);
