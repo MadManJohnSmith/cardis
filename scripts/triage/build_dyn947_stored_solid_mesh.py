@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Build the dyn-946 CSV and the Result table of its note (issue #810).
+"""Build the dyn-947 CSV and the Result table of its note (issue #810).
 
 ``--measure`` reads the one part of the note.  The other modes keep its rows
 from the CSV.  Outputs:
 
-* docs/evidence/data/dyn-946-stored-solid-mesh.csv
+* docs/evidence/data/dyn-947-stored-solid-mesh.csv
 * the table between the markers in
-  docs/evidence/2027-01-01-dyn-946-stored-solid-mesh.md
+  docs/evidence/2027-01-01-dyn-947-stored-solid-mesh.md
 
 Run::
 
-    python scripts/triage/build_dyn946_stored_solid_mesh.py          # write the table
-    python scripts/triage/build_dyn946_stored_solid_mesh.py --check  # compare, write nothing
-    python scripts/triage/build_dyn946_stored_solid_mesh.py --measure cachete_soporte_mirror.CATPart
+    python scripts/triage/build_dyn947_stored_solid_mesh.py          # write the table
+    python scripts/triage/build_dyn947_stored_solid_mesh.py --check  # compare, write nothing
+    python scripts/triage/build_dyn947_stored_solid_mesh.py --measure cachete_soporte_mirror.CATPart
 """
 
 from __future__ import annotations
@@ -35,10 +35,10 @@ from catpart.brep import stored_solid as ss  # noqa: E402
 from catpart.geometry import e5_planar, framed_brep, mesh  # noqa: E402
 from catpart.stream_pieces import in_one_piece  # noqa: E402
 
-NOTE = ROOT / "docs/evidence/2027-01-01-dyn-946-stored-solid-mesh.md"
-CSV = ROOT / "docs/evidence/data/dyn-946-stored-solid-mesh.csv"
-BEGIN = "<!-- dyn-946:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-946:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2027-01-01-dyn-947-stored-solid-mesh.md"
+CSV = ROOT / "docs/evidence/data/dyn-947-stored-solid-mesh.csv"
+BEGIN = "<!-- dyn-947:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-947:result-table:end -->"
 FIELDS = ("measure", "value")
 #: Two ends of an edge closer than this are one place, in mm.
 SAME_MM = 1e-5

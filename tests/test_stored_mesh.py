@@ -1,4 +1,4 @@
-"""The mesh of a solid from the records of its store (#810, dyn-946)."""
+"""The mesh of a solid from the records of its store (#810, dyn-947)."""
 
 from __future__ import annotations
 

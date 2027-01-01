@@ -1,8 +1,8 @@
 ---
 sources:
-  - docs/evidence/data/dyn-946-stored-solid-mesh.csv
+  - docs/evidence/data/dyn-947-stored-solid-mesh.csv
 ---
-# dyn-946: a mesh from the exact reader, and the two records that it lacked (2027-01-01)
+# dyn-947: a mesh from the exact reader, and the two records that it lacked (2027-01-01)
 
 Issue #810, child of #813.
 
@@ -18,7 +18,7 @@ Can the exporter mesh it with no law that the file does not show?
 
 Yes. The part passes L2.
 
-<!-- dyn-946:result-table:begin (written by the builder from the CSV; do not edit) -->
+<!-- dyn-947:result-table:begin (written by the builder from the CSV; do not edit) -->
 | measure | value |
 |---|---:|
 | faces of the largest body | 609 |
@@ -35,7 +35,7 @@ Yes. The part passes L2.
 | faces with the hand of the file | 609 |
 | volume (mm3) | 138687.1 |
 | volume with steps of half the angle (mm3) | 138538.7 |
-<!-- dyn-946:result-table:end -->
+<!-- dyn-947:result-table:end -->
 
 `e5_planar` cuts each kind of face its own way and stops the body at the first one that it
 does not know. The exact reader, `catpart.brep.stored_solid`, already had most of these
@@ -78,8 +78,8 @@ summary, byte by byte, as `47a9c21f`. An all-Dev A/B has not run.
 ## Reproduce
 
 ```sh
-python scripts/triage/build_dyn946_stored_solid_mesh.py --measure cachete_soporte_mirror.CATPart
-python scripts/triage/build_dyn946_stored_solid_mesh.py --check
+python scripts/triage/build_dyn947_stored_solid_mesh.py --measure cachete_soporte_mirror.CATPart
+python scripts/triage/build_dyn947_stored_solid_mesh.py --check
 ```
 
 `tests/test_stored_mesh.py` has a round bar, the same bar with its round side behind a move,
@@ -103,6 +103,6 @@ A `0x3d` record whose edges do not meet the ones of the next face.
 
 ## Sources
 
-- `docs/evidence/data/dyn-946-stored-solid-mesh.csv`, written by
-  `scripts/triage/build_dyn946_stored_solid_mesh.py --measure`
+- `docs/evidence/data/dyn-947-stored-solid-mesh.csv`, written by
+  `scripts/triage/build_dyn947_stored_solid_mesh.py --measure`
 - Issues #810, #813
