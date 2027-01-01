@@ -43,7 +43,7 @@ desciframos: [Nuestro método](docs/architecture.md#our-method).
 | Exportar una malla 3D | **1,297/1,381** piezas (93.92%) |
 | Exportar malla de piezas nunca usadas en el desarrollo | **292/319 (91.54%)** |
 | El mismo resultado en Python, Rust y el navegador | **3,266/3,266** (Rust) · **1,442/1,442** (navegador) el 2026-11-29; una revisión de `main` (`b22f1561`) del 2026-12-25 encontró 1,381/1,381 piezas Dev iguales ([filas](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). El visor se recompiló desde entonces; pendiente de una nueva revisión Dev |
-| Construir sólidos CAD exactos (STEP, investigación) | **1,028/1,381** piezas (74.44%) |
+| Construir sólidos CAD exactos (STEP, investigación) | **1,151/1,381** piezas (83.35%) |
 | Reconocer los tipos de forma que guarda CATIA | **20 decodificados** de 23 tipos; 2 descartados, 1 aún abierto |
 | Coincidir con las caras de CATIA en un modelo de referencia | **0/9** archivos (meta: 5) |
 
@@ -54,13 +54,14 @@ desciframos: [Nuestro método](docs/architecture.md#our-method).
 - Los sólidos exactos subieron de 530/1,381 (38.38%) el 2026-12-09, 609/1,381
   (44.10%) el 2026-12-13, 739/1,381 (53.51%) el 2026-12-22, y 886/1,381 (64.16%)
   y 938/1,381 (67.92%) en las dos corridas del 2026-12-23, y 962/1,381 (69.66%) el
-  2026-12-24 a 1,028/1,381 (74.44%) en la última corrida completa, el 2026-12-25;
+  2026-12-24, 1,028/1,381 (74.44%) el 2026-12-25 y 1,151/1,381 (83.35%) en la
+  última corrida completa, el 2027-01-01;
   la Wave 5 histórica midió 502 con una regla
   anterior.
 
 <sub>Corridas: `20261226T015858Z-7b6820` (estructura y malla, 2026-12-26),
-`20261129T180334Z-7897bb` (piezas nunca vistas), dyn-939 (sólidos exactos,
-2026-12-25). La insignia se actualiza localmente con
+`20261129T180334Z-7897bb` (piezas nunca vistas), dyn-980 (sólidos exactos,
+2027-01-01). La insignia se actualiza localmente con
 `scripts/publish_fitness.py`, nunca en CI (ADR-0003). Cada cifra, con su
 evidencia: [Resultados completos](docs/results.md).</sub>
 
@@ -106,7 +107,7 @@ Para trabajar en el código: [Cómo contribuir](CONTRIBUTING.md).
 ## Lo que aún falta
 
 - **No es geometría CAD exacta.** La salida son triángulos. Los sólidos STEP
-  exactos son una línea de investigación (1,028/1,381); el STEP que se exporta
+  exactos son una línea de investigación (1,151/1,381); el STEP que se exporta
   hoy es una malla de triángulos.
 - **No es una herramienta de medición.** 48 piezas Dev que pasan declinaron
   geometría y 740 dependen de la inferencia `dup-pin`; solo dos piezas
