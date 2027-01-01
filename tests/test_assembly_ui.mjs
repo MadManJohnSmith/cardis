@@ -25,12 +25,12 @@ import {
   createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
-  createMinimalDocument,
   escapeCsvField,
   buildBomData,
   serializeBomCsv,
   serializeBomJson,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./helpers/mock_dom.mjs";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
 import { AssemblyScene, GeometryPool, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
@@ -939,16 +939,19 @@ test("BOM Export: RFC 4180 CSV and JSON serialization with part counts and anti-
   assert.ok(csv.includes("\r\n"), "CSV uses RFC 4180 CRLF line endings");
   const lines = csv.trimEnd().split("\r\n");
   assert.equal(lines.length, 6, "Header + 5 instance rows");
-  assert.equal(lines[0], "instance_name,part_number,quantity,placement_status,pairing_rule,tx_mm,ty_mm,tz_mm");
+  assert.equal(
+    lines[0],
+    "instance_name,part_number,quantity,placement_status,pairing_rule,tx_mm,ty_mm,tz_mm,bbox_dx_mm,bbox_dy_mm,bbox_dz_mm,surface_area_mm2,volume_mm3,cog_x_mm,cog_y_mm,cog_z_mm,mass_g,volume_status",
+  );
   // RFC 4180 quoting for comma & double-quote in instance name, quantity 2 for PN-BRK
-  assert.equal(lines[1], '"Bracket, ""Main"".1",PN-BRK,2,placed,triple,142.5000,-18.0000,64.2500');
-  assert.equal(lines[2], "Bracket_Sub.2,PN-BRK,2,placed,triple,10.0000,20.0000,30.0000");
+  assert.equal(lines[1], '"Bracket, ""Main"".1",PN-BRK,2,placed,triple,142.5000,-18.0000,64.2500,,,,,,,,,,');
+  assert.equal(lines[2], "Bracket_Sub.2,PN-BRK,2,placed,triple,10.0000,20.0000,30.0000,,,,,,,,,,");
   // Identity has canonical origin coordinates
-  assert.equal(lines[3], "Bolt_M8.1,PN-BOLT,1,identity,desc_block,0.0000,0.0000,0.0000");
+  assert.equal(lines[3], "Bolt_M8.1,PN-BOLT,1,identity,desc_block,0.0000,0.0000,0.0000,,,,,,,,,,");
   // Unresolved without transform has empty coordinate fields (no fabricated origin zeros)
-  assert.equal(lines[4], "Gasket_Seal.1,PN-GSK,1,unresolved,bare_pair,,,");
+  assert.equal(lines[4], "Gasket_Seal.1,PN-GSK,1,unresolved,bare_pair,,,,,,,,,,,,,");
   // Undecodable strictly enforces anti-masking: empty coordinate fields
-  assert.equal(lines[5], "Sensor_Mount.1,PN-SNS,1,undecodable,triple,,,");
+  assert.equal(lines[5], "Sensor_Mount.1,PN-SNS,1,undecodable,triple,,,,,,,,,,,,,");
 
   // Trigger JSON export via button
   actionsContainer.querySelector("#assembly-export-json").click();
@@ -968,6 +971,11 @@ test("BOM Export: RFC 4180 CSV and JSON serialization with part counts and anti-
     unresolved: 1,
     undecodable: 1,
   });
+  assert.equal(parsed.mass_properties.unit, "mm");
+  assert.equal(parsed.mass_properties.material.preset, "aluminum-6061");
+  assert.equal(parsed.mass_properties.material.density_g_cm3, 2.7);
+  assert.equal(parsed.mass_properties.rollup.total_volume, null);
+  assert.equal(parsed.mass_properties.rollup.total_mass_g, null);
   assert.deepEqual(parsed.part_counts, {
     "PN-BRK": 2,
     "PN-BOLT": 1,
@@ -977,6 +985,10 @@ test("BOM Export: RFC 4180 CSV and JSON serialization with part counts and anti-
   assert.equal(parsed.instances.length, 5);
   assert.deepEqual(parsed.instances[0].translation_mm, [142.5, -18, 64.25]);
   assert.equal(parsed.instances[0].quantity, 2);
+  assert.equal(parsed.instances[0].bbox_extents, null);
+  assert.equal(parsed.instances[0].surface_area, null);
+  assert.equal(parsed.instances[0].volume, null);
+  assert.equal(parsed.instances[0].mass_g, null);
   assert.deepEqual(parsed.instances[2].translation_mm, [0, 0, 0]);
   assert.equal(parsed.instances[3].translation_mm, null);
   assert.equal(parsed.instances[3].tx_mm, null);
@@ -998,6 +1010,296 @@ test("BOM Export: RFC 4180 CSV and JSON serialization with part counts and anti-
   assert.equal(serializeBomCsv(ui.instanceMap, product), csv);
   assert.equal(JSON.parse(serializeBomJson(ui.instanceMap, product)).assembly.total_instances, 5);
   assert.equal(buildBomData(ui.instanceMap, product).part_counts["PN-BRK"], 2);
+});
+
+test("BOM Export: includes cached geometry, mass, unit conversions, custom density, and enforces anti-masking", () => {
+  const doc = createMinimalDocument();
+  const actionsContainer = doc.createElement("div");
+  const exportsSeen = [];
+  const fakeGeom = { dispose() {} };
+  const pool = new GeometryPool();
+
+  // Closed solid: 20 x 100 x 60 mm box -> area 18,400 mm^2, volume 120,000 mm^3, local centroid (10, 50, 30)
+  pool.set("SolidBlock", {
+    geometry: fakeGeom,
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  // Open shell: 10 x 20 x 0 mm sheet -> area 200 mm^2, volume/CoG/mass withheld
+  pool.set("OpenSheet", {
+    geometry: fakeGeom,
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [10, 20, 0] },
+      mass_properties: {
+        surface_area: 200,
+        volume: null,
+        centroid: null,
+        volume_valid: false,
+        volume_invalid_reason: "open-shell",
+      },
+    },
+  });
+
+  // Metrics-only fallback (no summary.mass_properties)
+  pool.set("MetricsPart", {
+    geometry: fakeGeom,
+    metrics: {
+      triangleCount: 12,
+      boundingBox: { min: [0, 0, 0], max: [10, 10, 10] },
+      dimensions: [10, 10, 10],
+      surfaceArea: 600,
+      volume: 1000,
+      closureStatus: "closed-manifold",
+      volumeUnavailableReason: null,
+    },
+  });
+
+  const s = Math.SQRT1_2; // 90 deg rotation around Z
+  const product = {
+    product_name: "Mass_Test.CATProduct",
+    detected_version: "V5R21",
+    instances: [
+      {
+        instance_name: "Solid_Origin.1",
+        part_number: "SolidBlock",
+        placement_status: STATUS_IDENTITY,
+        pairing_rule: PAIRING_RULE_DESC_BLOCK,
+        transform: null,
+      },
+      {
+        instance_name: "Solid_Moved.2",
+        part_number: "SolidBlock",
+        placement_status: STATUS_PLACED,
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        // 90 deg Z rotation of (10, 50, 30) -> (-50, 10, 30), then + (100, 0, 0) -> (50, 10, 30)
+        transform: [100, 0, 0, s, 0, 0, s],
+      },
+      {
+        instance_name: "Sheet_Open.1",
+        part_number: "OpenSheet",
+        placement_status: STATUS_PLACED,
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        transform: [5, 5, 5, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Metrics_Only.1",
+        part_number: "MetricsPart",
+        placement_status: STATUS_IDENTITY,
+        pairing_rule: PAIRING_RULE_DESC_BLOCK,
+        transform: null,
+      },
+      {
+        instance_name: "Missing_Part.1",
+        part_number: "GhostPart",
+        placement_status: STATUS_UNRESOLVED,
+        pairing_rule: PAIRING_RULE_BARE_PAIR,
+        transform: null,
+      },
+      {
+        instance_name: "Undecodable_Solid.1",
+        part_number: "SolidBlock",
+        placement_status: STATUS_UNDECODABLE,
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        transform: null,
+      },
+    ],
+  };
+
+  const sceneStub = {
+    geometryPool: pool,
+    setInstanceVisibility() {},
+    isolateInstance() {},
+    setExplodedScale() {},
+    clearHighlight() {},
+    highlightInstance() {},
+  };
+
+  const ui = new AssemblyUI({
+    document: doc,
+    scene: sceneStub,
+    treeContainer: doc.createElement("div"),
+    actionsContainer,
+    onExportBom: (payload) => exportsSeen.push(payload),
+  });
+  ui.setAssembly(product, null);
+
+  // 1. Default unit (mm) + Aluminum 6061 (2.70 g/cm^3)
+  actionsContainer.querySelector("#assembly-export-csv").click();
+  actionsContainer.querySelector("#assembly-export-json").click();
+  const csvMm = exportsSeen[0].content;
+  const jsonMm = JSON.parse(exportsSeen[1].content);
+
+  assert.equal(jsonMm.schema, "cardis-bom-v1");
+  assert.equal(jsonMm.mass_properties.unit, "mm");
+  assert.deepEqual(jsonMm.mass_properties.material, {
+    preset: "aluminum-6061",
+    label: "Aluminum 6061",
+    density_g_cm3: 2.7,
+  });
+
+  // Closed solid at identity: extents [20, 100, 60], area 18400, vol 120000, CoG [10, 50, 30], mass 324 g
+  const rowOrigin = jsonMm.instances[0];
+  assert.deepEqual(rowOrigin.bbox_extents, [20, 100, 60]);
+  assert.equal(rowOrigin.surface_area, 18400);
+  assert.equal(rowOrigin.volume_valid, true);
+  assert.equal(rowOrigin.volume_invalid_reason, null);
+  assert.equal(rowOrigin.volume, 120000);
+  assert.deepEqual(rowOrigin.world_center_of_gravity, [10, 50, 30]);
+  assert.ok(Math.abs(rowOrigin.mass_g - 324) < 1e-9);
+
+  // Closed solid rotated + translated: world CoG (50, 10, 30)
+  const rowMoved = jsonMm.instances[1];
+  assert.ok(Math.abs(rowMoved.world_center_of_gravity[0] - 50) < 1e-9);
+  assert.ok(Math.abs(rowMoved.world_center_of_gravity[1] - 10) < 1e-9);
+  assert.ok(Math.abs(rowMoved.world_center_of_gravity[2] - 30) < 1e-9);
+
+  // Open shell: extents and surface area exported; volume, CoG, mass withheld; reason recorded
+  const rowOpen = jsonMm.instances[2];
+  assert.deepEqual(rowOpen.bbox_extents, [10, 20, 0]);
+  assert.equal(rowOpen.surface_area, 200);
+  assert.equal(rowOpen.volume_valid, false);
+  assert.equal(rowOpen.volume_invalid_reason, "open-shell");
+  assert.equal(rowOpen.volume, null);
+  assert.equal(rowOpen.world_center_of_gravity, null);
+  assert.equal(rowOpen.mass_g, null);
+
+  // Metrics fallback row: extents, area, volume, mass populated; centroid null
+  const rowMetrics = jsonMm.instances[3];
+  assert.deepEqual(rowMetrics.bbox_extents, [10, 10, 10]);
+  assert.equal(rowMetrics.surface_area, 600);
+  assert.equal(rowMetrics.volume_valid, true);
+  assert.equal(rowMetrics.volume, 1000);
+  assert.equal(rowMetrics.world_center_of_gravity, null);
+  assert.ok(Math.abs(rowMetrics.mass_g - 2.7) < 1e-9);
+
+  // Unresolved & undecodable (even though SolidBlock is in pool): all null (anti-masking)
+  for (const idx of [4, 5]) {
+    const r = jsonMm.instances[idx];
+    assert.equal(r.bbox_extents, null);
+    assert.equal(r.surface_area, null);
+    assert.equal(r.volume_valid, null);
+    assert.equal(r.volume_invalid_reason, null);
+    assert.equal(r.volume, null);
+    assert.equal(r.world_center_of_gravity, null);
+    assert.equal(r.mass_g, null);
+  }
+
+  // Assembly rollup: 2 SolidBlock instances (18400*2 + 200 open = 37000 area, 240000 vol, 648 g)
+  // Note: MetricsPart has no massProperties so computeAssemblyMassRollup counts it in excluded_unavailable
+  assert.equal(jsonMm.mass_properties.rollup.included_solid_count, 2);
+  assert.equal(jsonMm.mass_properties.rollup.included_surface_count, 3);
+  assert.equal(jsonMm.mass_properties.rollup.total_surface_area, 37000);
+  assert.equal(jsonMm.mass_properties.rollup.total_volume, 240000);
+  assert.ok(Math.abs(jsonMm.mass_properties.rollup.total_mass_g - 648) < 1e-9);
+  assert.ok(Math.abs(jsonMm.mass_properties.rollup.world_center_of_gravity[0] - 30) < 1e-9);
+  assert.ok(Math.abs(jsonMm.mass_properties.rollup.world_center_of_gravity[1] - 30) < 1e-9);
+  assert.ok(Math.abs(jsonMm.mass_properties.rollup.world_center_of_gravity[2] - 30) < 1e-9);
+  assert.equal(jsonMm.mass_properties.rollup.excluded_unresolved, 1);
+  assert.equal(jsonMm.mass_properties.rollup.excluded_undecodable, 1);
+  assert.equal(jsonMm.mass_properties.rollup.excluded_open_shell, 1);
+  assert.equal(jsonMm.mass_properties.rollup.excluded_unavailable, 1);
+
+  // Verify CSV rows in mm
+  const mmLines = csvMm.trimEnd().split("\r\n");
+  assert.equal(
+    mmLines[0],
+    "instance_name,part_number,quantity,placement_status,pairing_rule,tx_mm,ty_mm,tz_mm,bbox_dx_mm,bbox_dy_mm,bbox_dz_mm,surface_area_mm2,volume_mm3,cog_x_mm,cog_y_mm,cog_z_mm,mass_g,volume_status",
+  );
+  assert.equal(
+    mmLines[1],
+    "Solid_Origin.1,SolidBlock,3,identity,desc_block,0.0000,0.0000,0.0000,20.0000,100.0000,60.0000,18400.0000,120000.0000,10.0000,50.0000,30.0000,324.0000,valid",
+  );
+  assert.equal(
+    mmLines[3],
+    "Sheet_Open.1,OpenSheet,1,placed,triple,5.0000,5.0000,5.0000,10.0000,20.0000,0.0000,200.0000,,,,,,open-shell",
+  );
+  assert.equal(
+    mmLines[5],
+    "Missing_Part.1,GhostPart,1,unresolved,bare_pair,,,,,,,,,,,,,",
+  );
+  assert.equal(
+    mmLines[6],
+    "Undecodable_Solid.1,SolidBlock,3,undecodable,triple,,,,,,,,,,,,,",
+  );
+
+  // 2. Unit switching to cm + custom density (4.5 g/cm^3) via AssemblyUI state
+  ui.massUnit = "cm";
+  ui.massMaterialId = "custom";
+  ui.massDensityGcm3 = 4.5;
+  actionsContainer.querySelector("#assembly-export-csv").click();
+  actionsContainer.querySelector("#assembly-export-json").click();
+  const csvCm = exportsSeen[2].content;
+  const jsonCm = JSON.parse(exportsSeen[3].content);
+
+  assert.equal(jsonCm.mass_properties.unit, "cm");
+  assert.deepEqual(jsonCm.mass_properties.material, {
+    preset: "custom",
+    label: "Custom",
+    density_g_cm3: 4.5,
+  });
+  assert.deepEqual(jsonCm.instances[0].bbox_extents, [2, 10, 6]);
+  assert.equal(jsonCm.instances[0].surface_area, 184);
+  assert.equal(jsonCm.instances[0].volume, 120);
+  assert.deepEqual(jsonCm.instances[0].world_center_of_gravity, [1, 5, 3]);
+  // 120 cm^3 * 4.5 g/cm^3 = 540 g
+  assert.ok(Math.abs(jsonCm.instances[0].mass_g - 540) < 1e-9);
+  assert.ok(Math.abs(jsonCm.mass_properties.rollup.total_mass_g - 1080) < 1e-9);
+  assert.equal(jsonCm.mass_properties.rollup.total_volume, 240);
+  assert.equal(jsonCm.mass_properties.rollup.total_surface_area, 370);
+  assert.deepEqual(jsonCm.mass_properties.rollup.world_center_of_gravity, [3, 3, 3]);
+
+  const cmLines = csvCm.trimEnd().split("\r\n");
+  assert.equal(
+    cmLines[0],
+    "instance_name,part_number,quantity,placement_status,pairing_rule,tx_mm,ty_mm,tz_mm,bbox_dx_cm,bbox_dy_cm,bbox_dz_cm,surface_area_cm2,volume_cm3,cog_x_cm,cog_y_cm,cog_z_cm,mass_g,volume_status",
+  );
+  assert.equal(
+    cmLines[1],
+    "Solid_Origin.1,SolidBlock,3,identity,desc_block,0.0000,0.0000,0.0000,2.0000,10.0000,6.0000,184.0000,120.0000,1.0000,5.0000,3.0000,540.0000,valid",
+  );
+
+  // 3. Unit switching to inches + Steel 304 preset (8.00 g/cm^3)
+  const bomIn = buildBomData(ui.instanceMap, product, {
+    geometryPool: pool,
+    unit: "in",
+    materialId: "steel-304",
+  });
+  assert.equal(bomIn.mass_properties.unit, "in");
+  assert.equal(bomIn.mass_properties.material.preset, "steel-304");
+  assert.equal(bomIn.mass_properties.material.density_g_cm3, 8);
+  assert.ok(Math.abs(bomIn.instances[0].bbox_extents[0] - 20 / 25.4) < 1e-9);
+  assert.ok(Math.abs(bomIn.instances[0].surface_area - 18400 / (25.4 * 25.4)) < 1e-9);
+  assert.ok(Math.abs(bomIn.instances[0].volume - 120000 / (25.4 ** 3)) < 1e-9);
+  assert.ok(Math.abs(bomIn.instances[0].mass_g - 960) < 1e-9);
+
+  const csvIn = serializeBomCsv(ui.instanceMap, product, {
+    geometryPool: pool,
+    unit: "in",
+    materialId: "steel-304",
+  });
+  const inHeader = csvIn.trimEnd().split("\r\n")[0];
+  assert.equal(
+    inHeader,
+    "instance_name,part_number,quantity,placement_status,pairing_rule,tx_mm,ty_mm,tz_mm,bbox_dx_in,bbox_dy_in,bbox_dz_in,surface_area_in2,volume_in3,cog_x_in,cog_y_in,cog_z_in,mass_g,volume_status",
+  );
+
+  // 4. Flat preview mode omits assembly rollup totals (rollup: null)
+  const bomFlat = buildBomData(ui.instanceMap, product, {
+    geometryPool: pool,
+    unit: "mm",
+    flatPreview: true,
+  });
+  assert.equal(bomFlat.mass_properties.rollup, null);
+  assert.deepEqual(bomFlat.instances[0].bbox_extents, [20, 100, 60]);
 });
 
 /* -------------------------------------------------------------------------- */
@@ -2484,6 +2786,72 @@ test("A11y: Mass rollup restores keyboard focus by control selector after extern
   const restoredSelect = massRollupContainer.querySelector("select.assembly-mass-select");
   assert.ok(restoredSelect && restoredSelect !== staleSelect, "Fresh rollup must be mounted when container was replaced");
   assert.equal(doc.activeElement, restoredSelect, "Focus must be restored to matching select.assembly-mass-select selector");
+});
+
+test("DOM factories and AssemblyUI throw a descriptive Error when no document is available", () => {
+  assert.throws(
+    () => createBadgeElement(STATUS_PLACED),
+    /Document/i,
+    "createBadgeElement must throw a descriptive Error when doc and global document are absent"
+  );
+  assert.throws(
+    () => createMissingPartsBannerElement(["PartA.CATPart"]),
+    /Document/i,
+    "createMissingPartsBannerElement must throw a descriptive Error when doc and global document are absent"
+  );
+  assert.throws(
+    () => new AssemblyUI({}),
+    /Document/i,
+    "AssemblyUI constructor must throw a descriptive Error when options.document and global document are absent"
+  );
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test: Spanish localization of .inst-browse-btn in DOM builder              */
+/* -------------------------------------------------------------------------- */
+test("Spanish localization: .inst-browse-btn renders Spanish text, aria-label, and title in DOM builder", () => {
+  const missingInst = {
+    instance_name: "Bracket_Missing.1",
+    part_number: "Bracket_42",
+    placement_status: STATUS_UNRESOLVED,
+    transform: null,
+  };
+
+  // English default (no Spanish document)
+  const defaultNode = createTreeNodeElement(missingInst, {}, createMinimalDocument());
+  const defaultBtn = defaultNode.querySelector(".inst-browse-btn");
+  assert.ok(defaultBtn, "Default unresolved DOM node must include .inst-browse-btn");
+  assert.equal(defaultBtn.textContent, "Browse");
+  assert.equal(defaultBtn.getAttribute("aria-label"), "Browse for missing part Bracket_42");
+  assert.equal(defaultBtn.title, "Browse for missing .CATPart file");
+
+  // Spanish via options.lang in DOM builder
+  const esOptNode = createTreeNodeElement(missingInst, { lang: "es" }, createMinimalDocument());
+  const esOptBtn = esOptNode.querySelector(".inst-browse-btn");
+  assert.ok(esOptBtn, "Spanish options.lang DOM node must include .inst-browse-btn");
+  assert.equal(esOptBtn.textContent, "Buscar");
+  assert.equal(esOptBtn.getAttribute("aria-label"), "Buscar la pieza faltante Bracket_42");
+  assert.equal(esOptBtn.title, "Buscar archivo .CATPart faltante");
+
+  // Spanish via doc.documentElement.lang = "es" in DOM builder
+  const esDoc = createMinimalDocument();
+  esDoc.documentElement = { lang: "es" };
+  const esNode = createTreeNodeElement(missingInst, {}, esDoc);
+  const esBtn = esNode.querySelector(".inst-browse-btn");
+  assert.ok(esBtn, "Spanish unresolved DOM node must include .inst-browse-btn");
+  assert.equal(esBtn.textContent, "Buscar");
+  assert.equal(esBtn.getAttribute("aria-label"), "Buscar la pieza faltante Bracket_42");
+  assert.equal(esBtn.title, "Buscar archivo .CATPart faltante");
+
+  // English DOM builder remains unchanged when doc is English
+  const enDoc = createMinimalDocument();
+  enDoc.documentElement = { lang: "en" };
+  const enNode = createTreeNodeElement(missingInst, {}, enDoc);
+  const enBtn = enNode.querySelector(".inst-browse-btn");
+  assert.ok(enBtn, "English unresolved DOM node must include .inst-browse-btn");
+  assert.equal(enBtn.textContent, "Browse");
+  assert.equal(enBtn.getAttribute("aria-label"), "Browse for missing part Bracket_42");
+  assert.equal(enBtn.title, "Browse for missing .CATPart file");
 });
 
 /* -------------------------------------------------------------------------- */
