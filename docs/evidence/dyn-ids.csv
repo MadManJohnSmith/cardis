@@ -817,6 +817,7 @@ id,family,note,issue,date,collision
 947,dyn-947-wasm-size,docs/evidence/2026-12-31-dyn-947-wasm-size.md,806,2026-12-31,
 948,dyn-948-l2-no-face-census,docs/evidence/2027-01-01-dyn-948-l2-no-face-census.md,810,2027-01-01,
 949,dyn-949-stored-solid-mesh,docs/evidence/2027-01-01-dyn-949-stored-solid-mesh.md,810,2027-01-01,
+950,dyn-950-rule3-distance,docs/evidence/2027-01-01-dyn-950-rule3-distance.md,1175,2027-01-01,
 951,dyn-951-nurbs-trailer,docs/evidence/2027-01-01-dyn-951-nurbs-trailer.md,1175,2027-01-01,
 952,dyn-952-metric-gaps,docs/evidence/2027-01-01-dyn-952-metric-gaps.md,798,2027-01-01,
 953,dyn-953-rule3-shell-followup,docs/evidence/2027-01-01-dyn-953-rule3-shell-followup.md,798,2027-01-01,
