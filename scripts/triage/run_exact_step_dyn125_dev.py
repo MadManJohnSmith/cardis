@@ -50,6 +50,9 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # with the closed shells of the mesh only; loose open sheets are counted in the
 # row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
 # and the emitter are unchanged.
+# Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
+# stored-solid roads, that joins the faces of one stored cylinder. Rules and
+# tolerances are unchanged.
 # Re-pinned for negative retry caching (per #837):
 # exact_step_emitter.py extends fit_cache to record unchanged Pass 1 groups
 # that failed the analytic ladder (None or decoded B-spline hits) so retry
@@ -57,7 +60,7 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # unchanged (ADR-0006 tolerances, Rules 1-3, and FIT_BUDGET_TRIANGLES unchanged).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
-    "scripts/triage/exact_step_emitter.py": "0da649ac2754729acd16f3da970519d4e3eb54d8801e5d36c47a604ccf502a26",
+    "scripts/triage/exact_step_emitter.py": "83724eecb2d3efbe430c2c6540d41b18c214b105bbbbd9a665c5524f3fe3bfec",
     "scripts/triage/exact_step_validate.py": "93837da9af9ebe69db0b76d2b46dc6b574af0be3d23bed1d16afd4fd34545bb9",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }

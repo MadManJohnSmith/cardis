@@ -16,6 +16,7 @@ import {
   CUBE_FACES,
   GIZMO_MARGIN_PX,
   GIZMO_SIZE_PX,
+  bindGizmoFaceControls,
   createOrientationGizmo,
   createOriginAxesGroup,
   getGizmoViewportRect,
@@ -156,4 +157,85 @@ test("getGizmoViewportRect computes bottom-left rect and clamps on tiny viewport
   const tiny = getGizmoViewportRect(60, 60);
   assert.ok(tiny.width > 0 && tiny.width <= 60, "tiny viewport clamps gizmo size");
   assert.equal(tiny.width, tiny.height, "gizmo rect remains square");
+});
+
+test("bindGizmoFaceControls highlights cube faces on focus/blur and activates presets for all 6 faces", () => {
+  const gizmo = createOrientationGizmo({ mode: "part" });
+  const selected = [];
+  let renderCount = 0;
+
+  function makeFakeButton(face) {
+    const listeners = new Map();
+    return {
+      dataset: { gizmoFace: face },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = listeners.get(type);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatch(type, ev = {}) {
+        for (const fn of listeners.get(type) || []) fn(ev);
+      },
+    };
+  }
+
+  const buttons = [...CUBE_FACES.map(makeFakeButton), makeFakeButton("unknown")];
+  const overlayEl = {
+    querySelectorAll(selector) {
+      assert.equal(selector, "button[data-gizmo-face]");
+      return buttons;
+    },
+  };
+
+  const unbind = bindGizmoFaceControls(overlayEl, {
+    gizmo,
+    onSelectFace: (face) => selected.push(face),
+    onRender: () => {
+      renderCount += 1;
+    },
+  });
+
+  for (let i = 0; i < CUBE_FACES.length; i += 1) {
+    const face = CUBE_FACES[i];
+    const btn = buttons[i];
+    const prevRenders = renderCount;
+
+    btn.dispatch("focus");
+    assert.equal(renderCount, prevRenders + 1, `focus on ${face} triggers render`);
+    // setHoverFace returns false when the same face is already hovered.
+    assert.equal(gizmo.setHoverFace(face), false, `${face} is highlighted on focus`);
+
+    let stopped = false;
+    btn.dispatch("click", {
+      stopPropagation() {
+        stopped = true;
+      },
+    });
+    assert.equal(stopped, true, `click on ${face} stops propagation to overlay raycaster`);
+
+    btn.dispatch("blur");
+    assert.equal(renderCount, prevRenders + 2, `blur on ${face} clears highlight and triggers render`);
+    assert.equal(gizmo.setHoverFace(null), false, `hover face is cleared on blur from ${face}`);
+  }
+
+  // Unknown face button is ignored.
+  const unknownBtn = buttons[buttons.length - 1];
+  const rendersBeforeUnknown = renderCount;
+  unknownBtn.dispatch("focus");
+  unknownBtn.dispatch("click", { stopPropagation() {} });
+  assert.equal(renderCount, rendersBeforeUnknown);
+
+  assert.deepEqual(selected, CUBE_FACES);
+
+  // Cleanup removes listeners cleanly.
+  unbind();
+  buttons[0].dispatch("click", { stopPropagation() {} });
+  assert.deepEqual(selected, CUBE_FACES);
+
+  gizmo.dispose();
 });
