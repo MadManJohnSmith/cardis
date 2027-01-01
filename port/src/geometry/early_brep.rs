@@ -212,8 +212,9 @@ fn unfold_back_references(framed: &[(u32, u8, Vec<u8>)]) -> Option<Vec<(u32, u8,
                 return None;
             }
             let mut pairs = Vec::new();
-            for edge in refs[..refs.len() - 2].chunks_exact(6) {
-                let [pcurve, edge_use, par0, vertex0, par1, vertex1] = edge.try_into().ok()?;
+            for &[pcurve, edge_use, par0, vertex0, par1, vertex1] in
+                refs[..refs.len() - 2].as_chunks::<6>().0
+            {
                 let ends = [vertex0, vertex1, par0, par1];
                 let (_, curve, use_tail) = parsed.get(&edge_use)?;
                 if !(is_class(edge_use, e5_planar::EDGE_USE)
