@@ -27,6 +27,7 @@
    Compatible with browser DOM and headless environments.
 */
 
+import { escapeHtml } from "./html_escape.js";
 import {
   formatArea,
   formatDimensions,
@@ -181,21 +182,7 @@ export const SVG_ICONS = {
 
 // --- 3. Formatting & HTML Helpers --------------------------------------------
 
-/**
- * Escapes unsafe characters for HTML embedding.
- *
- * @param {any} text
- * @returns {string}
- */
-export function escapeHtml(text) {
-  if (text === null || text === undefined) return "";
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+export { escapeHtml };
 
 /**
  * Formats a floating-point coordinate value with fixed precision.
