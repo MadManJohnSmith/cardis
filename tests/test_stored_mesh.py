@@ -182,3 +182,15 @@ def test_damaged_records_never_raise() -> None:
             records[record_id] = kind, bytes(broken)
         body = stored_mesh.decode(records)
         assert body is None or mesh.mesh_stats(body.triangles).closed
+
+
+def test_a_search_for_a_place_far_away_stops() -> None:
+    """A distance that keeps falling cannot hold the export for ever."""
+    calls = []
+
+    def falling(t: float) -> float:
+        calls.append(t)
+        return 1e12 - t
+
+    stored_mesh._lowest(falling, 0.0, 1.0)
+    assert len(calls) <= 1 + 2 * stored_mesh._MAX_MOVES
