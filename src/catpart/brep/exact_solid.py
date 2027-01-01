@@ -1598,6 +1598,23 @@ _STORED_CURVES: contextvars.ContextVar[tuple[Any, ...]] = contextvars.ContextVar
 )
 
 
+#: Where the corners that :func:`_tangent_balance` moved are listed, if anywhere.
+_BALANCED_CORNERS: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar(
+    "balanced_corners", default=None
+)
+
+
+@contextlib.contextmanager
+def record_balanced_corners() -> Iterator[list[int]]:
+    """List the vertices that only the balanced solve kept inside this block."""
+    corners: list[int] = []
+    token = _BALANCED_CORNERS.set(corners)
+    try:
+        yield corners
+    finally:
+        _BALANCED_CORNERS.reset(token)
+
+
 @contextlib.contextmanager
 def with_stored_curves(curves: Sequence[Any]) -> Iterator[None]:
     """Provide stored 3D curves to ``_interpolating_curve_impl`` inside this block."""
@@ -3875,6 +3892,24 @@ def _build_edge_curve_ladder(
             surface_a, surface_b, points, v_start, v_end
         )
     except ExactSolidError:
+        # The conic misses a vertex, so a reader trims it between two other
+        # points of it, which on a thin ellipse can be the long way round
+        # (dyn-943).  A chord inside the fit envelope is the faithful edge.
+        direction = _unit(_sub(v_end, v_start))
+        envelope = max(SPLINE_SURFACE_TOLERANCE_MM, surface_a.max_mm, surface_b.max_mm)
+        if (
+            curve.kind == "ELLIPSE"
+            and direction is not None
+            and _sampled_line_on_surfaces(v_start, v_end, surface_a, surface_b)
+            <= envelope
+        ):
+            return EdgeCurveGeometry(
+                kind="LINE",
+                start=v_start,
+                end=v_end,
+                closed=False,
+                direction=direction,
+            )
         return curve
 
 
@@ -5882,6 +5917,8 @@ def build_shell_topology(
                     f"{shift_limit:.6g}/{residual_limit:.6g} mm)",
                 )
             solution = between
+            if (balanced := _BALANCED_CORNERS.get()) is not None:
+                balanced.append(corner)
         displacement = _norm(_sub(solution, seed))
         if not math.isfinite(displacement):
             raise ExactSolidError(

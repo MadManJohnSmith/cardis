@@ -12,6 +12,7 @@
 //! All offsets are `u64`: the catalog holds arbitrary u32 values, and
 //! their sums must not wrap on the 32-bit wasm target.
 
+use crate::sort::SharedSort;
 use std::borrow::Cow;
 use std::collections::HashSet;
 
@@ -287,7 +288,7 @@ fn stream(
     mut pieces: Vec<Piece>,
     (lo, hi): (u64, u64),
 ) -> Result<Stream, StreamCatalogError> {
-    pieces.sort_by_key(|piece| (piece.position, piece.index));
+    pieces.shared_sort_by_key(|piece| (piece.position, piece.index));
     if seq != STREAM_ROOT {
         if kind != TYPE_STORAGE && kind != TYPE_STREAM {
             return Err(StreamCatalogError::new(
@@ -349,7 +350,7 @@ fn check_pieces(catalog: &Catalog) -> Result<(), StreamCatalogError> {
         .iter()
         .flat_map(|e| e.pieces.iter().map(|p| (p.start, p.end(), e.seq)))
         .collect();
-    spans.sort_unstable();
+    spans.shared_sort();
     for pair in spans.windows(2) {
         let (start, end, seq) = pair[0];
         let (next_start, _, next_seq) = pair[1];
@@ -403,7 +404,7 @@ fn rebuild_region(
     if whole {
         segments.push((catalog.start, catalog.end, None));
     }
-    segments.sort_by_key(|&(start, end, _)| (start, end));
+    segments.shared_sort_by_key(|&(start, end, _)| (start, end));
     let mut out = Vec::with_capacity(region_end.saturating_sub(origin) as usize);
     let mut cur = origin;
     let mut catalog_at = None;

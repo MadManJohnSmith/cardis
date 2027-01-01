@@ -81,6 +81,7 @@
 #![allow(clippy::suboptimal_flops)]
 
 use crate::bytes::outer_dword8;
+use crate::sort::SharedSort;
 use serde::Serialize;
 
 use std::collections::BTreeMap;
@@ -91,8 +92,8 @@ use super::errors::{
     UNREADABLE_FILE,
 };
 use super::{
-    composite, display, e5_planar, early_brep, face_gp, facets, framed_brep, grid, mesh, ply, pool,
-    seebody_gp, store, surface, unclassified,
+    big_endian_brep, composite, display, e5_planar, early_brep, face_gp, facets, framed_brep, grid,
+    mesh, ply, pool, seebody_gp, store, surface, unclassified,
 };
 
 /// The summary's schema version (twin: ``EXPORT_SCHEMA_VERSION``).
@@ -1240,7 +1241,7 @@ fn seebody_export(
     );
 
     let mut distinct_colors = scan.tri_colors.clone();
-    distinct_colors.sort_unstable();
+    distinct_colors.shared_sort();
     distinct_colors.dedup();
     let (bbox_min, bbox_max) = mesh::bounding_box(&vertices)
         .expect("the see-body fallback always carries at least one triangle's vertices");
@@ -1302,6 +1303,11 @@ fn display_fallback(
         .or_else(|| early_brep::decode(data).map(|b| (b, WARN_EARLY_BREP_BODY_MESHED)))
         .or_else(|| {
             framed_brep::decode_with_blocks(data, blocks).map(|b| (b, WARN_FRAMED_BREP_BODY_MESHED))
+        })
+        // Some parts hold the E5 stream in big-endian order.
+        .or_else(|| {
+            big_endian_brep::decode_with_blocks(data, blocks)
+                .map(|b| (b, WARN_E5_PLANAR_BODY_MESHED))
         })
     {
         return Ok(e5_planar_outcome(

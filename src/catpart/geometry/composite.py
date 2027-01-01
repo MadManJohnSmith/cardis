@@ -2653,7 +2653,7 @@ def _apply_unordered_dedup(triangles, info, points=None, space_offsets=()):
     not-manifold, the emitted list is kept verbatim).  Both keys are
     additive (consumers ignore unknown properties).
     """
-    if len(triangles) < 2 or mesh.mesh_stats(list(triangles)).manifold:
+    if len(triangles) < 2 or mesh.is_manifold(triangles):
         return triangles
     starts = tuple(space_offsets)
     keyed: list[tuple | None] = []
@@ -2680,7 +2680,7 @@ def _apply_unordered_dedup(triangles, info, points=None, space_offsets=()):
     dropped = len(triangles) - len(kept)
     if not dropped:
         return triangles
-    if mesh.mesh_stats(kept).manifold:
+    if mesh.is_manifold(kept):
         info["unordered_dedup_dropped"] = dropped
         face_ids = info.get("_tri_face_ids")
         if face_ids is not None:
@@ -3185,7 +3185,7 @@ def _decode_multiregion(data, lo: int, hi: int, track_faces=False):
         _points, triangles, degenerate, _info, _offsets = result
         if not triangles or degenerate:
             return False
-        return mesh.mesh_stats(list(triangles)).manifold
+        return mesh.is_manifold(triangles)
 
     result = _decode_reps(None)
     if result is None:
@@ -3392,7 +3392,7 @@ def decode_composite_store(
                 if (
                     mr_triangles
                     and mr_degenerate == 0
-                    and mesh.mesh_stats(list(mr_triangles)).manifold
+                    and mesh.is_manifold(mr_triangles)
                 ):
                     mr_info.pop("_space_offsets", None)
                     return mr_points, mr_triangles, mr_degenerate, mr_info
@@ -3412,7 +3412,7 @@ def decode_composite_store(
         )
         seam_offsets = seam_info.pop("_space_offsets", ())
         skipped = seam_info.get("primary_loop_skips", 0)
-        if skipped and not mesh.mesh_stats(list(seam_triangles)).manifold:
+        if skipped and not mesh.is_manifold(seam_triangles):
             # The seam fires ONLY where it resolves the store's over-use
             # (the same fail-closed discipline as the dedup law): a
             # store whose mesh is still not manifold after the slivers
@@ -3538,7 +3538,7 @@ def decode_composite_store(
         # reading is clean (MB-Torpedo-rail-Bow-YR), and adoption
         # already requires a manifold, degenerate-free merge.
         if triangles and (
-            degenerate or not mesh.mesh_stats(list(triangles)).manifold
+            degenerate or not mesh.is_manifold(triangles)
         ):
             mr_status, mr_result, mr_failure = _decode_multiregion(
                 data, span.body_lo, span.body_hi, track_faces=track_faces
