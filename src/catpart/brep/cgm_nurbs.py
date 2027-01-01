@@ -59,6 +59,7 @@ L2-pass files):
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 import re
 import struct
@@ -460,7 +461,7 @@ def _chain_fraction(words: list[bytes]) -> float:
     if len(words) < 2:
         return 0.0
     chained = 0
-    for a, b in zip(words, words[1:]):
+    for a, b in itertools.pairwise(words):
         if a[4:8] == b[0:4]:
             chained += 1
     return chained / (len(words) - 1)

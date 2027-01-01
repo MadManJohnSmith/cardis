@@ -90,14 +90,16 @@ jobs:
               exit 1
               ;;
           esac
-      - name: Install pinned ruff
-        run: python -m pip install -e '.[lint]'
+      - name: Install lint and test dependencies
+        run: python -m pip install -e '.[lint,test]'
       - name: Ruff
         run: ruff check .
-      - name: Install test dependencies
-        run: python -m pip install -e '.[test]'
+      - name: Install pinned toolchain
+        # Before pytest -n auto: the workers would otherwise race to install it.
+        working-directory: port
+        run: rustup toolchain install
       - name: Pytest (corpus-free synthetic fixtures)
-        run: python -m pytest -q
+        run: python -m pytest -n auto -q
       - name: README links for PyPI (absolute; the committed README keeps relative ones)
         env:
           README_REF: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
@@ -112,20 +114,38 @@ jobs:
           bad = [str(p) for p in pathlib.Path("unpacked").rglob("*") if p.is_file() and p.read_bytes()[:8] == b"V5_CFV2\0"]
           sys.exit(f"CATIA bytes in a package: {bad}" if bad else 0)
           PY
-      - name: Installs and runs all console scripts in a clean environment
+      - name: Installs and runs all console scripts in a clean environment (Python 3.14)
         run: |
-          python -m venv /tmp/clean
-          /tmp/clean/bin/pip install dist/*.whl
+          python -m venv /tmp/clean-314
+          /tmp/clean-314/bin/pip install dist/*.whl
           python - <<'PY'
           import pathlib, subprocess, tomllib
 
           scripts = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
           assert scripts, "No console scripts found in pyproject.toml [project.scripts]"
           for name in scripts:
-              exe = pathlib.Path("/tmp/clean/bin") / name
+              exe = pathlib.Path("/tmp/clean-314/bin") / name
               print(f"Checking {name} --help ...")
               subprocess.run([str(exe), "--help"], check=True, stdout=subprocess.DEVNULL)
-          print(f"Verified all {len(scripts)} console scripts.")
+          print(f"Verified all {len(scripts)} console scripts on Python 3.14.")
+          PY
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Installs and runs all console scripts in a clean environment (Python 3.11)
+        run: |
+          python -m venv /tmp/clean-311
+          /tmp/clean-311/bin/pip install dist/*.whl
+          python - <<'PY'
+          import pathlib, subprocess, tomllib
+
+          scripts = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
+          assert scripts, "No console scripts found in pyproject.toml [project.scripts]"
+          for name in scripts:
+              exe = pathlib.Path("/tmp/clean-311/bin") / name
+              print(f"Checking {name} --help ...")
+              subprocess.run([str(exe), "--help"], check=True, stdout=subprocess.DEVNULL)
+          print(f"Verified all {len(scripts)} console scripts on Python 3.11.")
           PY
       - name: Generate and verify SHA-256 checksums
         run: |

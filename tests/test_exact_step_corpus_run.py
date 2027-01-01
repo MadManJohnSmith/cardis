@@ -1167,3 +1167,26 @@ def test_validation_fallback_skips_rule1_and_stored_road_and_preserves_primary_f
     assert fallback_calls == ["both_fail"]
     # Primary diagnostics preserved when fallback also fails.
     assert rows[2]["occt_statuses"] == ["BRepCheck_UnorientableShape"]
+
+
+def test_runner_leaves_a_loose_open_sheet_out_of_the_rule3_volume(tmp_path):
+    # A 10 mm box and, apart from it, one triangle that closes nothing (D2).
+    module = _load_runner()
+    cfg, _ = _write_mini_corpus(tmp_path, ["p1"])
+    vertices = [[10.0 * x, 10.0 * y, 10.0 * z] for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+    triangles = []
+    for face in "0132 4675 0451 2376 0264 1573".split():
+        a, b, c, d = map(int, face)
+        triangles += [[a, b, c], [a, c, d]]
+    vertices += [[40.0, 0.0, 0.0], [50.0, 0.0, 0.0], [40.0, 10.0, 5.0]]
+    triangles.append([8, 9, 10])
+    plain = _scripted_emitter()
+
+    def emit(path):
+        return (plain(path)[0], vertices, triangles)
+
+    factory, instances = _make_validator(_respond_ok)
+    module.run_corpus(module.replace(cfg, emitter=emit, validator_factory=factory))
+    row = _read_rows(cfg.out_jsonl)[0]
+    assert instances[0].calls[0]["mesh_volume_mm3"] == pytest.approx(1000.0)
+    assert row["open_sheets_omitted"] == 1
