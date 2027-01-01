@@ -91,10 +91,14 @@ fn longest_chain(data: &[u8]) -> Vec<RawRecord> {
 
 /// ``(refs, tail)`` of an early body, or ``None`` when it is too short.
 fn split(body: &[u8]) -> Option<(Vec<u32>, &[u8])> {
-    if body.len() < 9 || body[..4] != [0; 4] || !matches!(body[4], 0x00 | 0x80) {
+    if body.len() < 9 || body[..4] != [0; 4] {
         return None;
     }
     let count = u32_le(body, 5) as usize;
+    // 0x81 is measured on one plane record, which names no other record.
+    if !matches!(body[4], 0x00 | 0x80) && (body[4] != 0x81 || count != 0) {
+        return None;
+    }
     if count > (body.len() - 9) / 4 {
         return None;
     }
