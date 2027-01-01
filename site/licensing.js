@@ -10,6 +10,10 @@
   var contact = form.dataset.contact || "alandanielsalas@gmail.com";
   var confirmBox = document.getElementById("inquiry-confirmation");
   var mailtoLink = document.getElementById("inquiry-mailto-link");
+  var draftPreview = document.getElementById("inquiry-draft-preview");
+  var copyDraftBtn = document.getElementById("copy-inquiry-draft");
+  var copyEmailBtn = document.getElementById("copy-inquiry-email");
+  var emailDisplay = document.getElementById("inquiry-email-display");
 
   var copy = es
     ? {
@@ -19,6 +23,17 @@
         companyRequired: "Ingresa el nombre de tu empresa.",
         selectRequired: "Selecciona una opción.",
         mailSubject: "Solicitud de licencia comercial de CARDIS",
+        toLabel: "Para",
+        subjectLabel: "Asunto",
+        copyDraftLabel: "Copiar borrador",
+        copyEmailLabel: "Copiar correo",
+        copied: "Copiado",
+        selected: "Seleccionado",
+        copyFailed: "No se pudo copiar",
+        draftCopied: "Borrador de solicitud copiado al portapapeles.",
+        emailCopied: "Dirección de correo copiada al portapapeles.",
+        draftFallback: "Portapapeles no disponible. Borrador seleccionado: presiona Ctrl+C o Cmd+C para copiar.",
+        emailFallback: "Portapapeles no disponible. Copia manualmente la dirección " + contact + ".",
         draftReady: "Borrador de correo listo.",
         errorSummary: function (count, firstMsg) {
           return (
@@ -35,6 +50,17 @@
         companyRequired: "Enter your company name.",
         selectRequired: "Select an option.",
         mailSubject: "CARDIS Commercial Licensing Inquiry",
+        toLabel: "To",
+        subjectLabel: "Subject",
+        copyDraftLabel: "Copy inquiry draft",
+        copyEmailLabel: "Copy email address",
+        copied: "Copied",
+        selected: "Selected",
+        copyFailed: "Copy failed",
+        draftCopied: "Inquiry draft copied to clipboard.",
+        emailCopied: "Email address copied to clipboard.",
+        draftFallback: "Clipboard unavailable. Inquiry draft selected — press Ctrl+C or Cmd+C to copy.",
+        emailFallback: "Clipboard unavailable. Copy " + contact + " manually.",
         draftReady: "Email draft ready.",
         errorSummary: function (count, firstMsg) {
           return (
@@ -140,7 +166,64 @@
     });
   });
 
-  function buildMailto(payload) {
+  var currentDraft = "";
+
+  function flashButton(btn, originalLabel, tempLabel) {
+    if (!btn) return;
+    btn.textContent = tempLabel;
+    if (btn._copyTimer) clearTimeout(btn._copyTimer);
+    btn._copyTimer = setTimeout(function () {
+      btn._copyTimer = 0;
+      btn.textContent = originalLabel;
+    }, 1800);
+  }
+
+  function selectElementText(el) {
+    if (!el || typeof document.createRange !== "function" || typeof window.getSelection !== "function") {
+      return false;
+    }
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      var sel = window.getSelection();
+      if (!sel) return false;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (typeof el.focus === "function") el.focus();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function copyWithFallback(text, btn, originalLabel, successMsg, fallbackEl, fallbackBtnLabel, fallbackMsg) {
+    var onSuccess = function () {
+      flashButton(btn, originalLabel, copy.copied);
+      announce(successMsg);
+    };
+    var onFailure = function () {
+      if (fallbackEl) selectElementText(fallbackEl);
+      flashButton(btn, originalLabel, fallbackBtnLabel);
+      announce(fallbackMsg);
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        var res = navigator.clipboard.writeText(text);
+        if (res && typeof res.then === "function") {
+          res.then(onSuccess, onFailure);
+        } else {
+          onSuccess();
+        }
+      } catch (e) {
+        onFailure();
+      }
+    } else {
+      onFailure();
+    }
+  }
+
+  function buildInquiry(payload) {
+    var subject = copy.mailSubject + " — " + payload.company_name;
     var lines = [
       "Business email: " + payload.business_email,
       "Full name: " + payload.full_name,
@@ -152,14 +235,52 @@
     if (payload.project_details) {
       lines.push("", "Project details:", payload.project_details);
     }
-    return (
+    var body = lines.join("\n");
+    var draft = copy.toLabel + ": " + contact + "\n" + copy.subjectLabel + ": " + subject + "\n\n" + body;
+    var mailtoUrl =
       "mailto:" +
       contact +
       "?subject=" +
-      encodeURIComponent(copy.mailSubject + " — " + payload.company_name) +
+      encodeURIComponent(subject) +
       "&body=" +
-      encodeURIComponent(lines.join("\n"))
-    );
+      encodeURIComponent(body);
+    return {
+      to: contact,
+      subject: subject,
+      body: body,
+      draft: draft,
+      mailtoUrl: mailtoUrl,
+    };
+  }
+
+  if (copyDraftBtn) {
+    copyDraftBtn.addEventListener("click", function () {
+      var text = currentDraft || (draftPreview ? draftPreview.textContent : "");
+      if (!text) return;
+      copyWithFallback(
+        text,
+        copyDraftBtn,
+        copy.copyDraftLabel,
+        copy.draftCopied,
+        draftPreview,
+        copy.selected,
+        copy.draftFallback
+      );
+    });
+  }
+
+  if (copyEmailBtn) {
+    copyEmailBtn.addEventListener("click", function () {
+      copyWithFallback(
+        contact,
+        copyEmailBtn,
+        copy.copyEmailLabel,
+        copy.emailCopied,
+        emailDisplay,
+        copy.copyFailed,
+        copy.emailFallback
+      );
+    });
   }
 
   form.addEventListener("submit", function (event) {
@@ -183,13 +304,17 @@
       project_details: (form.elements["project_details"] ? form.elements["project_details"].value : "").trim(),
     };
 
-    var mailtoUrl = buildMailto(payload);
-    if (mailtoLink) mailtoLink.href = mailtoUrl;
+    var inquiry = buildInquiry(payload);
+    currentDraft = inquiry.draft;
+    if (draftPreview) draftPreview.textContent = inquiry.draft;
+    if (mailtoLink) mailtoLink.href = inquiry.mailtoUrl;
+    if (copyDraftBtn) copyDraftBtn.disabled = false;
+    if (copyEmailBtn) copyEmailBtn.disabled = false;
     if (confirmBox) {
       confirmBox.hidden = false;
       confirmBox.focus();
     }
     announce(copy.draftReady);
-    window.location.href = mailtoUrl;
+    window.location.href = inquiry.mailtoUrl;
   });
 })();

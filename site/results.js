@@ -66,6 +66,30 @@
     if (tocCurrent) tocCurrent.textContent = activeLink.textContent;
   }
 
+  let sectionObserver = null;
+  function observeSections(headings) {
+    if (sectionObserver) {
+      sectionObserver.disconnect();
+      sectionObserver = null;
+    }
+    if (!headings.length || typeof IntersectionObserver !== "function") return;
+    const visible = new Set();
+    sectionObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) visible.add(entry.target);
+          else visible.delete(entry.target);
+        });
+        if (visible.size > 0) {
+          const first = headings.find((h) => visible.has(h));
+          if (first) setActiveSection(first.id);
+        }
+      },
+      { rootMargin: "-80px 0px -70% 0px", threshold: 0 }
+    );
+    headings.forEach((h) => sectionObserver.observe(h));
+  }
+
   let activeController = null;
   let requestSeq = 0;
 
@@ -122,10 +146,12 @@
         body.innerHTML = window.MD.renderMarkdown(text, { path: "docs/results.md", route });
         const h1 = body.querySelector("h1");
         if (h1) h1.remove();
-        toc.innerHTML = Array.from(body.querySelectorAll("h2")).map((h) =>
+        const headings = Array.from(body.querySelectorAll("h2[id]"));
+        toc.innerHTML = headings.map((h) =>
           '<a href="#' + esc(h.id) + '" data-id="' + esc(h.id) + '">' + esc(h.textContent) + "</a>").join("");
         const initialId = location.hash.length > 1 ? decodeHash(location.hash) : "";
         setActiveSection(initialId);
+        observeSections(headings);
         const loadedMsg = window.MD.statusText("loadedResults") ||
           (es ? "Resultados técnicos completos cargados." : "Full technical results loaded.");
         announce(loadedMsg);
