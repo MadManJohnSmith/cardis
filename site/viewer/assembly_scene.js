@@ -1430,6 +1430,9 @@ export class AssemblyScene {
         if (this._sceneGeneration !== loadGeneration) return { status: "stale" };
         if (bytes && bytes.length > 0) {
           const decoded = decodeFn(bytes);
+          if (decoded?.triangles && decoded.triangles.length === 0) {
+            return { status: "error", detail: "empty mesh: no surface triangles decoded" };
+          }
           if (decoded && decoded.vertices && decoded.triangles) {
             const geometry = buildBufferGeometry(
               decoded.vertices,
@@ -2049,7 +2052,7 @@ export class AssemblyScene {
   setInstanceVisibility(instanceId, visible) {
     const inst = this.getInstance(instanceId);
     if (!inst) return false;
-    inst.visible = !!visible;
+    inst.visible = !!visible && !!inst.userData?.isPlacedSpatial;
     this._pickableMeshesDirty = true;
     return true;
   }
@@ -2074,7 +2077,7 @@ export class AssemblyScene {
   toggleInstanceVisibility(instanceId) {
     const inst = this.getInstance(instanceId);
     if (!inst) return false;
-    inst.visible = !inst.visible;
+    inst.visible = !inst.visible && !!inst.userData?.isPlacedSpatial;
     this._pickableMeshesDirty = true;
     return inst.visible;
   }
@@ -2098,6 +2101,8 @@ export class AssemblyScene {
 
     const target = this.getInstance(instanceId);
     if (!target) return null;
+    // Isolating an instance with no spatial placement would only blank the view.
+    if (!target.userData?.isPlacedSpatial) return this.isolatedInstanceId;
 
     this.isolatedInstanceId = instanceId;
     for (const inst of this.instances.values()) {

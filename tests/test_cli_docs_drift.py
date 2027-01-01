@@ -269,3 +269,13 @@ def test_drift_gate_rejects_drifted_docs() -> None:
             label="drifted-index.html",
             batch_keywords=("batch directory",),
         )
+
+
+@pytest.mark.parametrize("name", ["cli-reference.md", "cli-and-python.md"])
+def test_cli_docs_cover_every_subcommand_and_alias(name: str) -> None:
+    text = (REPO_ROOT / "docs" / name).read_text(encoding="utf-8")
+    missing = [
+        f"cardis {cmd}" for cmd in PUBLIC_SUBCOMMAND_NAMES if f"### `cardis {cmd}`" not in text
+    ]
+    missing += [alias for alias in LEGACY_ALIAS_SCRIPTS if f"`{alias}`" not in text]
+    assert not missing, f"docs/{name} does not document: {', '.join(missing)}"

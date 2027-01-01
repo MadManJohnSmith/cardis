@@ -6,16 +6,16 @@
 
 **Date**: 2026-11-16  
 **Reviewer**: Independent Verifier Sub-Agent  
-**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase6-assembly-viewer-spec.md) (§4, §5, §6, §8)  
-**Declared Bar**: [`docs/evidence/2026-11-14-p4-assembly-bar.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md) (P4 Assembly Bar)  
+**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](../specs/phase6-assembly-viewer-spec.md) (§4, §5, §6, §8)  
+**Declared Bar**: [`docs/evidence/2026-11-14-p4-assembly-bar.md`](2026-11-14-p4-assembly-bar.md) (P4 Assembly Bar)  
 **Code Under Review**:
-- [`site/viewer/catalog.js`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/catalog.js)
-- [`site/viewer/ingest.js`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/ingest.js)
-- [`site/viewer/assembly_scene.js`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_scene.js)
-- [`tests/test_viewer_catalog.mjs`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_viewer_catalog.mjs)
-- [`tests/test_assembly_scene.mjs`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_assembly_scene.mjs)
-- [`tests/test_viewer_catalog.py`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_viewer_catalog.py)
-- [`tests/test_assembly_scene.py`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_assembly_scene.py)
+- [`site/viewer/catalog.js`](../../site/viewer/catalog.js)
+- [`site/viewer/ingest.js`](../../site/viewer/ingest.js)
+- [`site/viewer/assembly_scene.js`](../../site/viewer/assembly_scene.js)
+- [`tests/test_viewer_catalog.mjs`](../../tests/test_viewer_catalog.mjs)
+- [`tests/test_assembly_scene.mjs`](../../tests/test_assembly_scene.mjs)
+- [`tests/test_viewer_catalog.py`](../../tests/test_viewer_catalog.py)
+- [`tests/test_assembly_scene.py`](../../tests/test_assembly_scene.py)
 
 ---
 
@@ -60,10 +60,10 @@ All 14 catalog tests (`test_viewer_catalog.mjs`), 10 scene graph tests (`test_as
 
 ### 3.1 The 248/382 PartNumber Stem-Join Resolution Law
 
-Per P1 Product Census ([`docs/evidence/2026-11-14-p1-product-census.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p1-product-census.md) §3.3) and Phase 6 Specification §4.2:
+Per P1 Product Census ([`docs/evidence/2026-11-14-p1-product-census.md`](2026-11-14-p1-product-census.md) §3.3) and Phase 6 Specification §4.2:
 Part numbers declared in CATProduct structure pools join component part files by stem name within the same repository or upload envelope. In industrial CATIA assemblies, part references often omit extensions, change casing across OS filesystems, or contain relative path fragments.
 
-In [`site/viewer/catalog.js`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/catalog.js), `VirtualFileCatalog.resolvePart(partNumber)` implements a 9-step resolution chain:
+In [`site/viewer/catalog.js`](../../site/viewer/catalog.js), `VirtualFileCatalog.resolvePart(partNumber)` implements a 9-step resolution chain:
 ```javascript
 // 1. Exact path match
 if (this.byPath.has(clean)) ...
@@ -138,7 +138,7 @@ $$B = R_X(-\pi/2) = \begin{pmatrix} 1 & 0 & 0 & 0 \\ 0 & \cos(-\pi/2) & -\sin(-\
 Its orthogonal inverse is:
 $$B^{-1} = R_X(+\pi/2) = B^T = \begin{pmatrix} 1 & 0 & 0 & 0 \\ 0 & 0 & -1 & 0 \\ 0 & 1 & 0 & 0 \\ 0 & 0 & 0 & 1 \end{pmatrix}$$
 
-In [`site/viewer/assembly_scene.js`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_scene.js), `createBasisMatrix()` and `createBasisInverseMatrix()` define these matrices using exact integer values, eliminating floating-point rounding errors.
+In [`site/viewer/assembly_scene.js`](../../site/viewer/assembly_scene.js), `createBasisMatrix()` and `createBasisInverseMatrix()` define these matrices using exact integer values, eliminating floating-point rounding errors.
 
 #### Matrix Conjugation Identity
 For any local CATIA instance transform $M_{\text{CATIA}} = T(t) \cdot R(q)$, the equivalent Three.js transform is given by similarity transformation:
@@ -273,7 +273,7 @@ $ .venv/bin/pytest tests/test_viewer_catalog.py tests/test_assembly_scene.py
 
 ### 4.2 Independent Verification Suite Execution
 
-An independent verification script was authored at [`tests/independent_verify_p3_v3_v4.mjs`](file:///home/alan/Documents/Repos/catpart-parser/tests/independent_verify_p3_v3_v4.mjs) to test boundary conditions, random transformation invariance, non-dropping invariants, and memory isolation:
+An independent verification script was authored at [`tests/independent_verify_p3_v3_v4.mjs`](../../tests/independent_verify_p3_v3_v4.mjs) to test boundary conditions, random transformation invariance, non-dropping invariants, and memory isolation:
 
 ```bash
 $ node tests/independent_verify_p3_v3_v4.mjs
@@ -328,7 +328,7 @@ The repository gate script was executed in full:
 ## 5. Detailed Findings & Forward Recommendations
 
 ### Finding 1: Anti-Masking Leakage in `setAllVisibility`
-- **Location**: [`site/viewer/assembly_scene.js:1203-1207`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_scene.js#L1203-L1207)
+- **Location**: [`site/viewer/assembly_scene.js:1203-1207`](../../site/viewer/assembly_scene.js#L1203-L1207)
 - **Severity**: Low / Precision
 - **Description**:
   ```javascript
@@ -351,7 +351,7 @@ The repository gate script was executed in full:
   ```
 
 ### Finding 2: Shared Stem Index Map Collision Across Extensions in `VirtualFileCatalog`
-- **Location**: [`site/viewer/catalog.js:230-235`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/catalog.js#L230-L235)
+- **Location**: [`site/viewer/catalog.js:230-235`](../../site/viewer/catalog.js#L230-L235)
 - **Severity**: Low / Robustness
 - **Description**:
   In `VirtualFileCatalog.register`, both `.CATPart` and `.CATProduct` files populate the shared `exactStems` and `lowerStems` maps. If an ingested dataset contains a `.CATPart` and a `.CATProduct` sharing the same stem (e.g. `SubAssembly.CATProduct` and `SubAssembly.CATPart`), registering the `.CATProduct` second will overwrite the `.CATPart` in `exactStems`. Although `resolvePart` has a fallback in step 9 scanning `this.parts`, partitioning the maps (e.g. `exactPartStems` vs `exactProductStems`) or only adding `.CATPart` entries to `exactStems` avoids unnecessary hash map collisions.
@@ -359,7 +359,7 @@ The repository gate script was executed in full:
   In `register`, index parts and products into dedicated stem maps, or restrict `exactStems` indexing to `.catpart` entries when resolving parts.
 
 ### Finding 3: Direct `addInstance` Relies on Caller for Missing Geometry Status
-- **Location**: [`site/viewer/assembly_scene.js:704-708`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_scene.js#L704-L708)
+- **Location**: [`site/viewer/assembly_scene.js:704-708`](../../site/viewer/assembly_scene.js#L704-L708)
 - **Severity**: Low / API Ergonomics
 - **Description**:
   In `AssemblyScene.loadAssembly`, missing part geometries are guarded and marked as `STATUS_UNRESOLVED`. However, if `addInstance` is invoked directly with `placement_status: "placed"` but without geometry in `GeometryPool` or `options.geometry`, `isPlacedSpatial` is set to `true` based on the status string alone, creating an empty spatial group node.
@@ -367,7 +367,7 @@ The repository gate script was executed in full:
   In `addInstance`, verify that either `options.geometry` or `this.geometryPool.has(partNumber)` exists before marking `isPlacedSpatial = true`, or automatically downgrade to `STATUS_UNRESOLVED` when no geometry is present.
 
 ### Finding 4: Standoff Diagnostic Treatment for Isolated Undecodable Instances
-- **Location**: [`site/viewer/assembly_scene.js:1178-1181`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_scene.js#L1178-L1181)
+- **Location**: [`site/viewer/assembly_scene.js:1178-1181`](../../site/viewer/assembly_scene.js#L1178-L1181)
 - **Severity**: Low / UI Enhancement
 - **Description**:
   Per Spec §3.2 (Table row 4):
