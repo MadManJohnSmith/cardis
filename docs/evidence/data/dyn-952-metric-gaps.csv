@@ -1,0 +1,24 @@
+metric,passing,total,bucket,parts,state,holder,evidence
+L1 Dev,1745,1751,corpus files without the V5_CFV2 magic,6,proven,none,docs/ROADMAP.md
+L2 Dev,1297,1381,"negative, already credited (on ba374f64)",75,proven,none,docs/evidence/2026-12-31-dyn-945-l2-dev-left.md
+L2 Dev,1297,1381,"negative, not yet credited",1,"proven, credit not wired",claude-duet (#810),docs/evidence/2026-12-31-dyn-945-l2-dev-left.md
+L2 Dev,1297,1381,read since the run,2,"fixed on main, not counted",next fitness run,docs/evidence/2026-12-31-dyn-945-l2-dev-left.md
+L2 Dev,1297,1381,open,6,"open, held","claude (#1732), claude-duet (#1734, #810)",docs/evidence/2026-12-31-dyn-945-l2-dev-left.md
+L2 held-out v2,292,319,failures of the one run,27,not to be investigated (ADR-0005),owner,docs/results.md
+L2 quality complete,556,1381,no mesh (the L2 failures above),84,see L2 Dev,none,docs/results.md
+L2 quality complete,556,1381,dup-pin welds or declined geometry,741,"open, limit documented",free,docs/results.md
+L3 decoded,20,23,"documented negative (CRV-04, CRV-05)",2,proven,none,src/catpart/fitness/l3.py
+L3 decoded,20,23,documented open (SRF-05),1,open,free,src/catpart/fitness/l3.py
+Round-trip bytes Dev,1496,1751,refused: geometry-stream,149,"open, held",claude-duet (#84),docs/results.md
+Round-trip bytes Dev,1496,1751,refused: tail-catalog,100,"open, held","claude-duet (#84, #1669)",docs/results.md
+Round-trip bytes Dev,1496,1751,refused: header,6,"open, held",claude-duet (#84),docs/results.md
+TR-1700 files above 50% faces,0,9,below the threshold,9,"open, partly explained",claude-duet (#83),docs/evidence/2026-12-21-dyn-868-n503-exported-unmatched.md
+Exact STEP Dev,1028,1381,no-closed-shell,105,mostly proven,free (4 parts with a stored solid),docs/evidence/2026-12-31-dyn-941-no-closed-shell-census.md
+Exact STEP Dev,1028,1381,timeout,89,"open, held",claude-duet (emitter time limit),board #1175
+Exact STEP Dev,1028,1381,rule3,67,"open, held","claude-tardis (distance), claude (#1720, face sense)",board #1175
+Exact STEP Dev,1028,1381,no geometry store,29,mostly proven,free (volume on 6 parts that now export),docs/evidence/2026-12-31-dyn-942-n480-no-mesh-census.md
+Exact STEP Dev,1028,1381,worker,26,"open, held",claude-duet (validator time limit),board #1175
+Exact STEP Dev,1028,1381,unfitted-faces,21,"open, held",claude-duet-2 (wave/duet2-unfitted),board #1175
+Exact STEP Dev,1028,1381,BRepCheck,12,open,free (crank pcurves: claude-duet),docs/evidence/data/dyn939-dev-parts.csv
+Exact STEP Dev,1028,1381,fit-budget-exceeded,3,"open, held",claude-tardis (#1736),board #1175
+Exact STEP Dev,1028,1381,edge-spline-exceeded,1,open,free,docs/evidence/data/dyn939-dev-parts.csv
