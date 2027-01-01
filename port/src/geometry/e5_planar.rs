@@ -2103,7 +2103,10 @@ fn cosine_9b_points(
             return None;
         }
         let basis = cylinder_basis(surface_record.1)?;
-        if !(head_c == basis.u_min && head_d == basis.u_max) {
+        // The writer rounds the two copies of (umin, umax) on their own:
+        // CAA-Rod-Part stores them 4 ulp apart. Same test as math.isclose.
+        let close = |a: f64, b: f64| (a - b).abs() <= (1e-12 * a.abs().max(b.abs())).max(1e-12);
+        if !(close(head_c, basis.u_min) && close(head_d, basis.u_max)) {
             return None;
         }
         let [amplitude, phase, wave, offset] = f64s_at::<4>(remainder, 64);

@@ -1719,6 +1719,14 @@ def test_cosine_9b_plane_cylinder_pair_agrees_exactly() -> None:
         + struct.pack("<4d", 0.0, 0.0, 0.5, 0.0)
     )
     assert e5_planar._cosine_9b_points(bad_header, cyl_id, cyl_record, 0.5, 2.5) is None
+    # The writer may round its copy of the range on its own (CAA-Rod-Part).
+    rounded = cyl_pc_payload.replace(
+        header, struct.pack("<4d", 0.5, 2.8, math.nextafter(0.5, 1.0), 3.5)
+    )
+    assert (
+        e5_planar._cosine_9b_points(rounded, cyl_id, cyl_record, 0.5, 2.5)
+        == cyl_points
+    )
     bad_fixed = cyl_pc_payload[:20] + b"\xff" + cyl_pc_payload[21:]
     assert e5_planar._cosine_9b_points(bad_fixed, cyl_id, cyl_record, 0.5, 2.5) is None
 

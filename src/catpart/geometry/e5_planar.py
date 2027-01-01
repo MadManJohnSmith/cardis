@@ -1812,7 +1812,12 @@ def _cosine_9b_points(
         if len(remainder) != 96 or remainder[32:64] != fixed:
             return None
         basis = _cylinder_basis(surface_record[1])
-        if basis is None or (head_c, head_d) != (basis[4], basis[5]):
+        # The writer rounds the two copies of (umin, umax) on their own:
+        # CAA-Rod-Part stores them 4 ulp apart.
+        if basis is None or not all(
+            math.isclose(head, bound, rel_tol=1e-12, abs_tol=1e-12)
+            for head, bound in ((head_c, basis[4]), (head_d, basis[5]))
+        ):
             return None
         amplitude, phase, wave_number, offset = struct.unpack_from("<4d", remainder, 64)
         if (
