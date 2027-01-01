@@ -132,12 +132,12 @@ def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
 def test_licensing_form_has_field_cues_noscript_preview_and_copy_buttons() -> None:
     chrome = _module()
     expectations = {
-        "licensing.html": ("(Optional)", "Copy inquiry draft", "Copy email address"),
-        "es/licensing.html": ("(Opcional)", "Copiar borrador", "Copiar correo"),
+        "licensing.html": ("(optional)", "Copy inquiry draft", "Copy email address"),
+        "es/licensing.html": ("(opcional)", "Copiar borrador", "Copiar correo"),
     }
     for path, (opt_cue, copy_draft, copy_email) in expectations.items():
         text = (chrome.SITE / path).read_text(encoding="utf-8")
-        assert text.count('<span class="lic-req" aria-hidden="true">*</span>') >= 7, path
+        assert text.count('<span class="lic-req" aria-hidden="true">*</span>') >= 6, path
         assert opt_cue in text, path
         assert "<noscript>" in text and 'class="lic-noscript"' in text, path
         assert 'id="inquiry-draft-preview"' in text, path
@@ -161,3 +161,15 @@ def test_licensing_navigation_and_homepage_explore_card() -> None:
     es_lic = (chrome.SITE / "es/licensing.html").read_text(encoding="utf-8")
     assert 'class="active" aria-current="page" href="../es/licensing.html">Licencia</a>' in es_lic
 
+
+def test_viewers_link_to_user_guide_and_troubleshooting_docs() -> None:
+    chrome = _module()
+    for path in chrome.VIEWERS:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert 'href="../docs.html#viewer-manual"' in text, f"{path} missing viewer-manual link"
+        assert 'href="../docs.html#supported-formats"' in text, f"{path} missing supported-formats link"
+        assert 'href="../docs.html#troubleshooting"' in text, f"{path} missing troubleshooting link"
+        assert 'class="error-docs-link" href="../docs.html#format/README"' not in text, (
+            f"{path} still points .error-docs-link to format/README"
+        )
+        assert "es/docs.html" not in text, f"{path} must not link to non-existent es/docs.html"

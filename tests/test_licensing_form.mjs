@@ -144,6 +144,7 @@ for (const cfg of [
     copiedLabel: "Copied",
     draftLabel: "Copy inquiry draft",
     emailLabel: "Copy email address",
+    draftReadyAnnounce: "Email draft ready.",
     draftAnnounce: "Inquiry draft copied to clipboard.",
     emailAnnounce: "Email address copied to clipboard.",
   },
@@ -154,6 +155,7 @@ for (const cfg of [
     copiedLabel: "Copiado",
     draftLabel: "Copiar borrador",
     emailLabel: "Copiar correo",
+    draftReadyAnnounce: "Borrador de correo listo.",
     draftAnnounce: "Borrador de solicitud copiado al portapapeles.",
     emailAnnounce: "Dirección de correo copiada al portapapeles.",
   },
@@ -184,11 +186,13 @@ for (const cfg of [
     assert.ok(mailto.href.startsWith("mailto:alandanielsalas@gmail.com?subject="));
     assert.equal(ctx.sandbox.window.location.href, mailto.href);
 
+    assert.equal(ctx.announcements[0], cfg.draftReadyAnnounce);
+
     ctx.listeners["copy-inquiry-draft"].click();
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(ctx.clipboardWrites[0], preview.textContent);
     assert.equal(copyDraft.textContent, cfg.copiedLabel);
-    assert.equal(ctx.announcements[0], cfg.draftAnnounce);
+    assert.equal(ctx.announcements[1], cfg.draftAnnounce);
 
     ctx.flushTimers();
     assert.equal(copyDraft.textContent, cfg.draftLabel);
@@ -197,7 +201,7 @@ for (const cfg of [
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(ctx.clipboardWrites[1], "alandanielsalas@gmail.com");
     assert.equal(copyEmail.textContent, cfg.copiedLabel);
-    assert.equal(ctx.announcements[1], cfg.emailAnnounce);
+    assert.equal(ctx.announcements[2], cfg.emailAnnounce);
 
     ctx.flushTimers();
     assert.equal(copyEmail.textContent, cfg.emailLabel);
@@ -219,6 +223,6 @@ for (const mode of ["unavailable", "reject"]) {
     const copyDraft = ctx.byId.get("copy-inquiry-draft");
     assert.equal(ctx.getSelectedNode(), preview);
     assert.equal(copyDraft.textContent, "Selected");
-    assert.match(ctx.announcements[0], /Clipboard unavailable.*Ctrl\+C/i);
+    assert.match(ctx.announcements[1], /Clipboard unavailable.*Ctrl\+C/i);
   });
 }

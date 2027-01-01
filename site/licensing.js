@@ -34,6 +34,14 @@
         emailCopied: "Dirección de correo copiada al portapapeles.",
         draftFallback: "Portapapeles no disponible. Borrador seleccionado: presiona Ctrl+C o Cmd+C para copiar.",
         emailFallback: "Portapapeles no disponible. Copia manualmente la dirección " + contact + ".",
+        draftReady: "Borrador de correo listo.",
+        errorSummary: function (count, firstMsg) {
+          return (
+            (count === 1
+              ? "1 error en el formulario. "
+              : count + " errores en el formulario. ") + firstMsg
+          );
+        },
       }
     : {
         emailRequired: "Enter your business email.",
@@ -53,7 +61,21 @@
         emailCopied: "Email address copied to clipboard.",
         draftFallback: "Clipboard unavailable. Inquiry draft selected — press Ctrl+C or Cmd+C to copy.",
         emailFallback: "Clipboard unavailable. Copy " + contact + " manually.",
+        draftReady: "Email draft ready.",
+        errorSummary: function (count, firstMsg) {
+          return (
+            (count === 1
+              ? "1 form error. "
+              : count + " form errors. ") + firstMsg
+          );
+        },
       };
+
+  function announce(msg, opts) {
+    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(msg, opts);
+    }
+  }
 
   var emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -116,14 +138,22 @@
 
   function validateAll() {
     var firstInvalid = null;
+    var firstMessage = "";
+    var errorCount = 0;
     for (var i = 0; i < fields.length; i++) {
       var f = fields[i];
       if (!f.el) continue;
       var msg = f.validate((f.el.value || "").trim());
       setError(f, msg);
-      if (msg && !firstInvalid) firstInvalid = f.el;
+      if (msg) {
+        errorCount += 1;
+        if (!firstInvalid) {
+          firstInvalid = f.el;
+          firstMessage = msg;
+        }
+      }
     }
-    return firstInvalid;
+    return { firstInvalid: firstInvalid, count: errorCount, firstMessage: firstMessage };
   }
 
   fields.forEach(function (f) {
@@ -137,12 +167,6 @@
   });
 
   var currentDraft = "";
-
-  function announce(msg) {
-    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
-      window.CARDIS.announceStatus(msg);
-    }
-  }
 
   function flashButton(btn, originalLabel, tempLabel) {
     if (!btn) return;
@@ -263,9 +287,10 @@
     event.preventDefault();
     if (confirmBox) confirmBox.hidden = true;
 
-    var firstInvalid = validateAll();
-    if (firstInvalid) {
-      firstInvalid.focus();
+    var validation = validateAll();
+    if (validation.firstInvalid) {
+      announce(copy.errorSummary(validation.count, validation.firstMessage), { assertive: true });
+      validation.firstInvalid.focus();
       return;
     }
 
@@ -289,6 +314,7 @@
       confirmBox.hidden = false;
       confirmBox.focus();
     }
+    announce(copy.draftReady);
     window.location.href = inquiry.mailtoUrl;
   });
 })();

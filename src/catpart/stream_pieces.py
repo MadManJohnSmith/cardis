@@ -49,6 +49,7 @@ measurements in ``docs/evidence/2026-12-22-dyn-884-stream-pieces.md`` are Dev.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 
 V5_MAGIC = b"V5_CFV2\x00"
 CB0001 = b"CATIA_V5 CB0001\x00"
@@ -305,7 +306,7 @@ def _check_pieces(catalog: Catalog) -> None:
         for entry in catalog.entries
         for piece in entry.pieces
     )
-    for (start, end, seq), (next_start, _, next_seq) in zip(spans, spans[1:]):
+    for (start, end, seq), (next_start, _, next_seq) in itertools.pairwise(spans):
         if next_start < end:
             raise StreamCatalogError(
                 "piece-overlap",
