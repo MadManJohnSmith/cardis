@@ -1,0 +1,13 @@
+sha12,base_cpu_s,head_cpu_s,base_peak_rss_mb,head_peak_rss_mb,same_step_mesh_metadata,refusal
+e8d9a35806f5,371.1,346.3,921,1009,true,
+34aebc45ad63,613.3,560.4,649,742,true,unfitted-faces
+80aad8d83204,230.8,224.1,258,259,true,no-closed-shell
+64d646b1dbf7,139.7,133.9,564,570,true,
+f4a5df2adceb,188.5,191.0,523,517,true,
+086a4effaab7,283.5,299.5,826,848,true,
+19a3c1ccac91,194.8,192.8,852,893,true,
+5689954c867a,483.4,338.0,831,1038,true,unfitted-faces
+6dc601c83817,411.6,338.5,798,996,true,unfitted-faces
+e48e2ee05ca5,,558.1,,1272,,unfitted-faces
+4d1b6c35efc8,,,,,,
+50cd280f35dc,271.8,274.6,3752,3752,true,

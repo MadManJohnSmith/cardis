@@ -61,6 +61,10 @@ marker"):
 - Recovered by the 64 KB fallback window: +78 -> 1480/1818 (81.4%).
 - No marker, `unknown` bucket (map decision on ticket #4): 338/1818
   (18.6%).
+- **Official coverage (2027-01-01): 1,739/1,818 (95.7%)** with the current detector, in the same 64 KB.
+  Measured on development files: 259 of the 338 rows the manifest records as `unknown` now get a version;
+  held-out rows keep their manifest value. The two lines above and the manifest column predate the pre-R15 law
+  ([dyn-976](evidence/2027-01-01-dyn-976-version-census.md)).
 
 The 41 distinct release tokens span V5R15-V5R24; the leading ones in the
 8 KB window are V5R19SP0HF0 (561), V5R21SP0HF0 (322) and V5R20SP0HF0
