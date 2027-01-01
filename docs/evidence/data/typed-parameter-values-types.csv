@@ -1,0 +1,37 @@
+row,kind,name,set,unset,parts
+literal,enumeration,Boolean,8024,6387,545
+literal,enumeration,CheckSeverity,0,19,15
+literal,enumeration,CstAttr_Dimension,2384,425,386
+literal,enumeration,CstAttr_DimensionAxis,10,2799,386
+literal,enumeration,CstAttr_Direction,1,10,3
+literal,enumeration,CstAttr_Mode,318,5659,88
+literal,enumeration,CstAttr_Orientation,396,145,163
+literal,enumeration,CstAttr_Parallelism,0,4,4
+literal,enumeration,CstAttr_Side,435,107,164
+literal,enumeration,HoleLimitType,134,139,95
+literal,enumeration,PrismLimitType,723,4177,489
+literal,enumeration,SweepLimitType,232,439,172
+literal,integer,,907,62,95
+literal,integer,Integer,826,117,164
+literal,magnitude,ANGLE,2922,1052,489
+literal,magnitude,AREA,88,987,1045
+literal,magnitude,DENSITY,14,31,43
+literal,magnitude,INERTIA,21,0,7
+literal,magnitude,INERTIAMOMENT,93,12,4
+literal,magnitude,INVERSE_TEMPRTRE,3,36,38
+literal,magnitude,LENGTH,25221,10764,753
+literal,magnitude,LINEMASS,21,0,14
+literal,magnitude,MASS,63,987,1045
+literal,magnitude,PRESSURE,18,62,39
+literal,magnitude,SURFACICMASS,1,7,8
+literal,magnitude,VOLUME,79,989,1045
+literal,real,,880,338,136
+literal,real,Real,5053,3303,374
+literal,string,,246,176,115
+literal,string,String,1451,495,208
+reference,short,shift -1,369,1084035,
+reference,short,shift 0,1076007,8397,
+reference,short,shift 1,1603,1082774,
+reference,long,shift -1,218,192292,
+reference,long,shift 0,186731,5779,
+reference,long,shift 1,893,191617,
