@@ -1,0 +1,69 @@
+"""Conic rims and the (u, v) triangulation of notched faces (#806)."""
+
+import math
+import struct
+
+from catpart.geometry import e5_planar
+
+
+def test_the_refinement_keeps_the_outline_and_bounds_the_inner_edges() -> None:
+    # A square of three radians with many points on one side.
+    outline = [(0.1 * i, 0.0) for i in range(30)]
+    outline += [(3.0, 0.25 * i) for i in range(12)]
+    outline += [(3.0 - 0.25 * i, 3.0) for i in range(12)]
+    outline += [(0.0, 3.0 - 0.25 * i) for i in range(12)]
+    points = list(outline)
+    # A scan can stall on a straight side, so try other starts, as the face does.
+    for start in range(len(points)):
+        ids = [(start + i) % len(points) for i in range(len(points))]
+        clipped = e5_planar._ear_clip([points[i] for i in ids], ids)
+        if clipped is not None:
+            break
+    limit = math.pi / 6.0
+
+    triangles = e5_planar._refine_in_angles(clipped, points, limit)
+
+    edges = [(t[i], t[(i + 1) % 3]) for t in triangles for i in range(3)]
+    outer = [edge for edge in edges if (edge[1], edge[0]) not in edges]
+    assert sorted(outer) == sorted(
+        (i, (i + 1) % len(outline)) for i in range(len(outline))
+    )
+    for a, b in edges:
+        if (b, a) in edges:
+            assert max(abs(points[a][i] - points[b][i]) for i in (0, 1)) <= limit + 1e-9
+    area = sum(e5_planar._orientation(*(points[i] for i in t)) for t in triangles)
+    assert math.isclose(area, 2 * 9.0)
+
+
+def _cone() -> bytes:
+    origin, u, v, w = (0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    tail = (math.pi / 4, 5.0, 0.0, 6.0, -10.0, 10.0, 10.0, 1.0, 0.0, 0.0, 6.0)
+    return b"\x80" + struct.pack("<23d", *origin, *u, *v, *w, *tail)
+
+
+def test_a_rim_of_a_cone_is_a_ratio_of_cosines() -> None:
+    wave = 0.1
+    num = (1.0, 0.0, wave, 3.0)
+    den = (0.25, 0.0, wave, 1.0)
+    payload = (
+        b"\x81\x85"
+        + struct.pack("<4d", 0.0, 10.0, 0.0, 10.0)
+        + b"\x01\x00\x01\x00"
+        + bytes(16)
+        + b"\xf0\x3f"
+        + b"\x03\x00\x02\x00"
+        + struct.pack("<4d", *num)
+        + b"\x02\x00"
+        + struct.pack("<4d", *den)
+    )
+    surface = (e5_planar.CONE, _cone())
+
+    points, uvs = e5_planar._cosine_9b_points(payload, 5, surface, 0.0, 10.0)
+
+    for (u, v), point in zip(uvs, points, strict=True):
+        assert math.isclose(
+            v, (math.cos(wave * u) + 3.0) / (0.25 * math.cos(wave * u) + 1.0)
+        )
+        basis = e5_planar._cone_basis(surface[1])
+        assert math.dist(point, e5_planar._cone_point(basis, u, v)) < 1e-12
+    assert e5_planar._cosine_9b_points(payload, 5, surface, 0.0, 11.0) is None

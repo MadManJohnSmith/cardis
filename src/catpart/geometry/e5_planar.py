@@ -4016,7 +4016,8 @@ def _refine_in_angles(
     ``clipped`` triangulates the polygon of the first points, each triangle
     counterclockwise. Inner edges are flipped to the Delaunay choice, and one
     that still spans more than ``limit`` is split; ``points`` grows with the
-    midpoints. The edges of the polygon stay as they are.
+    midpoints. The edges of the polygon stay as they are, so a polygon with
+    an edge far longer than ``limit`` can use up the points and give None.
     """
     count = len(points)
     triangles: dict[int, tuple[int, int, int]] = {}
