@@ -456,7 +456,7 @@ def decode_record_sets(data: bytes, span) -> dict[str, Any]:
             nxt,
             c1,
             elements=elements,
-            shipped_spans=composite._short_record_spans(data, region_end, nxt, records),
+            shipped_spans=composite._short_record_spans(data, nxt, records),
         )
         n_normals, sig = _normals_signature(records, extended)
         triangles, degenerate, _stats = composite._triangulate(

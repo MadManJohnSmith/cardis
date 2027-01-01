@@ -20,11 +20,13 @@ from __future__ import annotations
 import bisect
 import dataclasses
 import functools
+import itertools
 import math
 import struct
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from catpart.brep.stored_profiles import _hermite_poles
 from catpart.geometry import e5_planar, grid
 from catpart.geometry.surface import _packed_lane
 
@@ -139,7 +141,7 @@ class Profile:
         steps = [self.at(low + (high - low) * k / 16.0)[1] for k in range(1, 16)]
         return sum(
             math.atan2(math.hypot(*_cross(a, b)), _dot(a, b))
-            for a, b in zip(steps, steps[1:])
+            for a, b in itertools.pairwise(steps)
         )
 
     def with_short_spans(self) -> Profile:
@@ -164,7 +166,7 @@ class Profile:
         steps = max(8, 2 * self.degree)
         out = [
             a + (b - a) * step / steps
-            for a, b in zip(self.knots, self.knots[1:])
+            for a, b in itertools.pairwise(self.knots)
             for step in range(steps)
         ]
         return tuple((t, self.at(t)[0]) for t in (*out, self.knots[-1]))
@@ -266,7 +268,7 @@ def _lane(body: bytes, start: int):
     counts = struct.unpack_from(f"<{count}I", body, start + 20 + 8 * count)
     if (
         not _finite(knots)
-        or any(b <= a for a, b in zip(knots, knots[1:]))
+        or any(b <= a for a, b in itertools.pairwise(knots))
         or counts[0] != degree + 1
         or counts[-1] != degree + 1
         or any(not 1 <= value <= degree for value in counts[1:-1])
@@ -293,18 +295,8 @@ def _spline(body: bytes, start: int, width: int, tail: int):
 
 def _hermite(knots, values, slopes, bends):
     """The spline of degree 5 with these values and derivatives at the knots."""
-    count, points = len(knots), []
-    for index, here in enumerate(knots):
-        before = knots[max(index - 1, 0)] - here
-        after = knots[min(index + 1, count - 1)] - here
-        # The blossom at (t, t, t, a, b) from the value and derivatives at t.
-        for a, b in ((before, before), (before, after), (after, after)):
-            points.append(
-                tuple(
-                    f + d * (a + b) / 5.0 + s * a * b / 20.0
-                    for f, d, s in zip(values[index], slopes[index], bends[index])
-                )
-            )
+    count = len(knots)
+    points = list(_hermite_poles(knots, values, slopes, bends))
     return 5, tuple(knots), (6, *([3] * (count - 2)), 6), points, None
 
 
@@ -352,7 +344,7 @@ def _hermite_2d(body: bytes):
         counts != (6, *([3] * (n - 2)), 6, n)
         or struct.unpack_from("<H", body, start + 32 * n)[0] != 1
         or not _finite((*knots, *values, *bend))
-        or any(b <= a for a, b in zip(knots, knots[1:]))
+        or any(b <= a for a, b in itertools.pairwise(knots))
     ):
         return None
     return _hermite(
@@ -605,7 +597,7 @@ def _counted_lane(body: bytes, at: int):
     if (
         body[after] > 1
         or not _finite(knots)
-        or any(b <= a for a, b in zip(knots, knots[1:]))
+        or any(b <= a for a, b in itertools.pairwise(knots))
     ):
         return None
     return degree, knots, counts, end

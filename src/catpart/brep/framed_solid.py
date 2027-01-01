@@ -27,6 +27,7 @@ Evidence: docs/evidence/2026-12-23-dyn-935-framed-solids.md.
 
 from __future__ import annotations
 
+import itertools
 import struct
 from collections.abc import Callable, Sequence
 
@@ -270,8 +271,11 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
     for _ in range(4):
         if record_class not in MADE_SURFACES:
             break
-        record_class, payload = records.get(references(payload)[0][0], (0, b""))
-    if record_class == 0xC8:
+        named = references(payload)
+        if named is None or not named[0]:
+            return None
+        record_class, payload = records.get(named[0][0], (0, b""))
+    if record_class == 0xC8 and len(payload) >= 105:
         return struct.unpack_from("<4d", payload, 73)
     if record_class == 0xC9 and len(payload) >= 113:
         return struct.unpack_from("<4d", payload, 81)
@@ -289,10 +293,15 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
     if record_class == 0xE7:
         found, at = [], 1
         for _ in range(2):
+            if at + 28 > len(payload):
+                return None
             count = struct.unpack_from("<I", payload, at + 12)[0]
+            last_off = at + 12 + 8 * count
+            if count < 2 or last_off + 8 > len(payload):
+                return None
             found += [
                 struct.unpack_from("<d", payload, at + 20)[0],
-                struct.unpack_from("<d", payload, at + 12 + 8 * count)[0],
+                struct.unpack_from("<d", payload, last_off)[0],
             ]
             at += 20 + 12 * count
         return tuple(found)
@@ -419,7 +428,7 @@ def _lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
         return None
     knots = struct.unpack_from(f"<{count}d", tail, at)
     at += 8 * count
-    if any(not a < b for a, b in zip(knots, knots[1:])):
+    if any(not a < b for a, b in itertools.pairwise(knots)):
         return None
     if not by_id:
         if how != b"\x0c":
@@ -437,6 +446,17 @@ def _lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
     return degree, knots, tuple(counts), base, at
 
 
+def _curve_lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
+    """A lane of a curve, whose first segment is one of its knots.
+
+    A surface lane does not use that number, so ``_lane`` does not check it.
+    """
+    lane = _lane(tail, at, by_id)
+    if lane is None or not 0 <= lane[3] < len(lane[1]):
+        return None
+    return lane
+
+
 def _usual(degree: int, count: int) -> tuple[int, ...]:
     """Full at both ends, and two derivatives at each inner knot."""
     return (degree + 1, *([max(degree - 2, 1)] * (count - 2)), degree + 1)
@@ -446,7 +466,7 @@ def _spline_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     """A curve of degree 5 with its values and derivatives at the knots."""
     if by_id and tail[:12] == struct.pack("<3I", 5, 0, 0) and len(tail) % 60 in (42, 44):
         return tail[: len(tail) // 60 * 60 + 42]
-    lane = _lane(tail, 0, by_id)
+    lane = _curve_lane(tail, 0, by_id)
     if lane is None:
         return None
     degree, knots, counts, base, end = lane
@@ -475,12 +495,14 @@ def _spline_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
 def _pole_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     """A B-spline with its poles in the (u, v) plane."""
     head = next((h for h in (b"\x01", b"\0\0") if tail.startswith(h)), None)
-    lane = head and (_lane(tail, len(head), len(head) == 1) or _lane(tail, len(head), False))
+    lane = head and (
+        _curve_lane(tail, len(head), len(head) == 1) or _curve_lane(tail, len(head), False)
+    )
     if not lane:
         return tail if by_id else None
     degree, knots, counts, base, end = lane
     n, poles = len(knots), 16 * (sum(counts) - degree - 1)
-    if len(tail) < end + poles:
+    if poles < 0 or len(tail) < end + poles:
         return None
     return (
         struct.pack(f"<H4Ii{n}d{n}I", 0, degree, 0, 0, n, base, *knots, *counts)
@@ -502,7 +524,10 @@ def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
         out += struct.pack(f"<5I{n}d{n}I", degree, 0, 0, n, 0, *knots, *counts)
     size = 1
     for degree, counts in shape:
-        size *= sum(counts) - degree - 1
+        poles = sum(counts) - degree - 1
+        if poles < 0:
+            return None
+        size *= poles
     # What comes after the poles has a fixed length, and it tells the markers apart.
     for marker, rational, ends in (
         (b"\0\0", 0, (152, 154)),
@@ -708,6 +733,8 @@ def _places(data, run: Sequence[tuple[int, int, int, int]]) -> list[int] | None:
 _MOST_BEFORE = 8
 #: Where the two limits of a form are, from the end of its E5 payload or its start.
 _LIMITS = {0xA0: -16, 0x96: -16, 0x97: 32, 0x98: 48}
+#: Maximum single-form CURVE hops followed when resolving a curve's parameter limits.
+_MAX_CURVE_LIMIT_HOPS = 16
 
 
 def _limit(records: Records, place: int, high: bool) -> float | None:
@@ -716,17 +743,27 @@ def _limit(records: Records, place: int, high: bool) -> float | None:
     A curve that has only one form ends where the form does, and one with two
     has its own limits.
     """
-    record_class, payload = records.get(place, (0, b""))
-    if record_class == _CURVE:
-        named = references(payload)
-        if named is None:
-            return None
-        forms, end = named
-        if len(forms) == 1:
-            return _limit(records, forms[0], high)
-        if len(payload) < end + 19:
-            return None
-        return struct.unpack_from("<2d", payload, end + 3)[high]
+    current = place
+    seen: set[int] = set()
+    for _ in range(_MAX_CURVE_LIMIT_HOPS + 1):
+        record_class, payload = records.get(current, (0, b""))
+        if record_class == _CURVE:
+            named = references(payload)
+            if named is None:
+                return None
+            forms, end = named
+            if len(forms) == 1:
+                if current in seen:
+                    return None
+                seen.add(current)
+                current = forms[0]
+                continue
+            if len(payload) < end + 19:
+                return None
+            return struct.unpack_from("<2d", payload, end + 3)[high]
+        break
+    else:
+        return None
     if record_class not in _LIMITS:
         return None
     at = _LIMITS[record_class]
@@ -741,8 +778,10 @@ def _limit(records: Records, place: int, high: bool) -> float | None:
         if named[1] + 20 > len(payload):
             return None
         base = struct.unpack_from("<i", payload, named[1] + 16)[0]
+        if base < 0:
+            return None
         knot_off = named[1] + 20 + 8 * base
-        if knot_off < 0 or knot_off + 8 > len(payload):
+        if knot_off + 8 > len(payload):
             return None
         value -= struct.unpack_from("<d", payload, knot_off)[0]
     return value
@@ -806,7 +845,7 @@ def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, f
     """The first curve of a parameter record, and the segment and offset on it."""
     record_class, payload = records.get(record_id, (0, b""))
     named = references(payload) if record_class == PARAMETER else None
-    if named is None or not named[0]:
+    if named is None or not named[0] or named[1] + 16 > len(payload):
         return None
     offset, segment = struct.unpack_from("<di", payload, named[1] + 4)
     return named[0][0], (segment, offset)
@@ -815,9 +854,14 @@ def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, f
 def _close(records: Records, place: int, ids: Sequence[int]) -> None:
     """Give the end of a curve its number, when only its side was known."""
     record_class, payload = records.get(place, (0, b""))
-    if record_class != PARAMETER:
+    if record_class != PARAMETER or not ids:
         return
-    at = references(payload)[1] + 4
+    named = references(payload)
+    if named is None:
+        return
+    at = named[1] + 4
+    if at + 12 > len(payload):
+        return
     mark = struct.unpack_from("<i", payload, at + 8)[0]
     if mark in (_BEFORE[1], _AFTER[1]):
         limit = _limit(records, ids[0], mark == _AFTER[1])
@@ -835,7 +879,10 @@ def _edges(records: Records) -> None:
     for place, (record_class, payload) in list(records.items()):
         if record_class != EDGE:
             continue
-        *curve, start, stop, low, high = references(payload)[0]
+        named = references(payload)
+        if named is None or len(named[0]) not in (4, 5):
+            continue
+        *curve, start, stop, low, high = named[0]
         ends = _place_on_curve(records, low), _place_on_curve(records, high)
         if None in ends or ends[0][0] != ends[1][0]:
             if not curve:
