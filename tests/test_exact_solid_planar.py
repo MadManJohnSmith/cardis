@@ -885,6 +885,8 @@ def _watertight_torus(n_faces: int) -> tuple[list[Point], list[FaceGroup]]:
 
 def test_extract_closed_components_scales_linearly_with_face_count() -> None:
     """Guard against O(F * T) face-group scanning regressions."""
+    import gc
+    import sys
     import time
 
     # Warm up allocator / bytecode caches on a small mesh.
@@ -894,13 +896,31 @@ def test_extract_closed_components_scales_linearly_with_face_count() -> None:
     small_v, small_g = _watertight_torus(500)
     large_v, large_g = _watertight_torus(2500)
 
-    t0 = time.perf_counter()
-    small_res = extract_closed_components(small_v, small_g)
-    t_small = time.perf_counter() - t0
+    # Best of several alternating samples with the garbage collector off:
+    # its passes grow with the whole test process's heap, not with this
+    # code. CPU time of this thread, because a long sample is preempted more
+    # often than a short one and wall time then inflates the ratio under load
+    # (#1644). Windows keeps wall time: its thread clock ticks every 16 ms.
+    clock = time.perf_counter if sys.platform == "win32" else time.thread_time
+    t_small = t_large = float("inf")
+    collecting = gc.isenabled()
+    try:
+        for _ in range(5):
+            gc.collect()
+            gc.disable()
+            t0 = clock()
+            small_res = extract_closed_components(small_v, small_g)
+            t_small = min(t_small, clock() - t0)
 
-    t0 = time.perf_counter()
-    large_res = extract_closed_components(large_v, large_g)
-    t_large = time.perf_counter() - t0
+            t0 = clock()
+            large_res = extract_closed_components(large_v, large_g)
+            t_large = min(t_large, clock() - t0)
+            gc.enable()
+    finally:
+        if collecting:
+            gc.enable()
+        else:
+            gc.disable()
 
     assert len(small_res.solids) == 1 and not small_res.excluded
     assert len(small_res.solids[0].outer.faces) == 500
