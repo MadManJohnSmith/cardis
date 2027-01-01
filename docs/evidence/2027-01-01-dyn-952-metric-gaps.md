@@ -43,10 +43,10 @@ python scripts/triage/build_dyn952_metric_gaps.py --check
 | Round-trip bytes Dev | 1496/1751 | refused: tail-catalog | 100 | open, held | claude-duet (#84, #1669) |
 | Round-trip bytes Dev | 1496/1751 | refused: header | 6 | open, held | claude-duet (#84) |
 | TR-1700 files above 50% faces | 0/9 | below the threshold | 9 | open, partly explained | claude-duet (#83) |
-| Exact STEP Dev | 1028/1381 | no-closed-shell | 105 | mostly proven | free (4 parts with a stored solid) |
+| Exact STEP Dev | 1028/1381 | no-closed-shell | 105 | mostly proven | none (stored-solid parts: dyn-953, #1736) |
 | Exact STEP Dev | 1028/1381 | timeout | 89 | open, held | claude-duet (emitter time limit) |
 | Exact STEP Dev | 1028/1381 | rule3 | 67 | open, held | claude-tardis (distance), claude (#1720, face sense) |
-| Exact STEP Dev | 1028/1381 | no geometry store | 29 | mostly proven | free (volume on 6 parts that now export) |
+| Exact STEP Dev | 1028/1381 | no geometry store | 29 | mostly proven | none (the parts that now export are exact_ok, dyn-953) |
 | Exact STEP Dev | 1028/1381 | worker | 26 | open, held | claude-duet (validator time limit) |
 | Exact STEP Dev | 1028/1381 | unfitted-faces | 21 | open, held | claude-duet-2 (wave/duet2-unfitted) |
 | Exact STEP Dev | 1028/1381 | BRepCheck | 12 | open | free (crank pcurves: claude-duet) |

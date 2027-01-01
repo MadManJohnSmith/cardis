@@ -41,12 +41,12 @@ BOARD = "board #1175"
 
 #: Exact STEP: bucket -> state, holder, evidence.
 EXACT = {
-    "no-closed-shell": ("mostly proven", "free (4 parts with a stored solid)", D941),
+    "no-closed-shell": ("mostly proven", "none (stored-solid parts: dyn-953, #1736)", D941),
     "timeout": ("open, held", "claude-duet (emitter time limit)", BOARD),
     "rule3": ("open, held", "claude-tardis (distance), claude (#1720, face sense)", BOARD),
     "worker": ("open, held", "claude-duet (validator time limit)", BOARD),
     "unfitted-faces": ("open, held", "claude-duet-2 (wave/duet2-unfitted)", BOARD),
-    "no geometry store": ("mostly proven", "free (volume on 6 parts that now export)", D942),
+    "no geometry store": ("mostly proven", "none (the parts that now export are exact_ok, dyn-953)", D942),
     "BRepCheck": ("open", "free (crank pcurves: claude-duet)", D939),
     "fit-budget-exceeded": ("open, held", "claude-tardis (#1736)", BOARD),
     "edge-spline-exceeded": ("open", "free", D939),
