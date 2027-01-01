@@ -2,7 +2,7 @@
 sources:
   - docs/evidence/data/dyn-975-residue.csv
   - docs/evidence/data/dyn-975-shell-lumps.csv
-  - docs/evidence/data/dyn-975-ab.csv
+  - docs/evidence/data/ab-73b7813-5675709-dyn975-edges.csv
   - docs/evidence/data/dyn-975-ab-reach.csv
 ---
 # dyn-975: the shell residue with a stored solid, and two invalid B-reps (2027-01-01)
@@ -14,7 +14,7 @@ stored-solid reader changed.
 
 ## Question
 
-Which Dev parts refused as `no-closed-shell` still store a solid, and why is each
+Why did the two parts at offsets 1306 and 1331 of the census give no row? Which Dev parts refused as `no-closed-shell` still store a solid, and why is each
 not exact? Why do `07d3c70bcaa6` and `d665cd12f7be` give an invalid B-rep?
 
 ## Method
@@ -36,6 +36,8 @@ the part limit raised.
 | `f2096cf22029` | stored-solid | timeout | no-closed-shell |
 | `07d3c70bcaa6` | invalid-brep | validation_failed | exact_ok |
 | `d665cd12f7be` | invalid-brep | validation_failed | exact_ok |
+| `ef61cfc2c32c` | no-row | no row | validation_failed |
+| `f4a5df2adceb` | no-row | no row | validation_failed |
 
 | A/B change | parts |
 |---|---|
@@ -62,13 +64,20 @@ patch measured as on it. The written curves left the patch, crossed on a thin
 face, and OCCT refused the wire. Such an edge now takes the parameter line of the
 patch when one verifies; when none does, the curve is the same as before.
 
+### The two parts with no row
+
+`ef61cfc2c32c` and `f4a5df2adceb` were run with the part limit raised. Each gets
+a STEP, and then the validator worker passes its own limit, so there is no
+verdict: neither is exact under the metric as it is run, and nothing here says
+what a longer validation would answer.
+
 ## Gains and losses
 
 A change of STEP bytes needs an edge replaced, so each Dev part whose dyn-939
 STEP has a B-spline surface was emitted with the new code and counted
 (`dyn-975-ab-reach.csv`). The parts with an edge replaced, and the one that hit
 the limit of that pass, ran on base and head with the official runner
-(`dyn-975-ab.csv`). The two invalid parts are gains outside that sample
+(`ab-73b7813-5675709-dyn975-edges.csv`). The two invalid parts are gains outside that sample
 (`dyn-975-residue.csv`).
 
 ## What this does NOT show
@@ -89,6 +98,6 @@ B-spline form of its offset faces, or the metric admits offset surfaces.
 
 - `docs/evidence/data/dyn-975-residue.csv`
 - `docs/evidence/data/dyn-975-shell-lumps.csv`
-- `docs/evidence/data/dyn-975-ab.csv`
+- `docs/evidence/data/ab-73b7813-5675709-dyn975-edges.csv`
 - `docs/evidence/data/dyn-975-ab-reach.csv`
 - `scripts/triage/build_dyn975_shell_residue.py`

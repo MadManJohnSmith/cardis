@@ -5,3 +5,5 @@ f3bf7fb88aa3,stored-solid,no-closed-shell,open-sheet-not-solid,the mesh is flat 
 f2096cf22029,stored-solid,timeout,no-closed-shell,stored faces include offsets of B-spline surfaces (0xd7) and no read body has all corners in the mesh,437 s with the limit raised
 07d3c70bcaa6,invalid-brep,validation_failed,exact_ok,two edges left the border of their stored patch (fixed here),BRepCheck wire failures before
 d665cd12f7be,invalid-brep,validation_failed,exact_ok,two edges left the border of their stored patch (fixed here),BRepCheck wire failures before
+ef61cfc2c32c,no-row,no row,validation_failed,the emitter writes a STEP only past the 300 s limit and the validator then exceeds its 60 s,"emit 1129 s, 312 faces, validate 61 s"
+f4a5df2adceb,no-row,no row,validation_failed,the emitter writes a STEP only past the 300 s limit and the validator then exceeds its 60 s,"emit 374 s, 1635 faces, validate 62 s"
