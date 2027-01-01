@@ -51,18 +51,24 @@ jobs:
           python-version: "3.14"
       - name: Install package (for pytest collection)
         run: python -m pip install -e '.[test]'
-      - name: Cache cargo (registry, git deps, target dir)
+      - name: Cache cargo dependencies (registry, git)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            port/target
-          key: test-guard-cargo-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
+          key: cargo-deps-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
           restore-keys: |
-            test-guard-cargo-${{ runner.os }}-
-            cargo-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
-            cargo-${{ runner.os }}-
+            cargo-deps-${{ runner.os }}-
+      - name: Restore cargo target (read-only)
+        # Read-only restore reuses warm port/target snapshots from main without
+        # saving ~150 MB per-PR target caches.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: port/target
+          key: cargo-port-target-${{ runner.os }}-${{ hashFiles('port/Cargo.lock', 'port/Cargo.toml', 'port/rust-toolchain.toml', 'port/build.rs', 'port/src/**', 'port/tests/**') }}
+          restore-keys: |
+            cargo-port-target-${{ runner.os }}-
       - name: Install pinned toolchain
         working-directory: port
         run: rustup toolchain install
