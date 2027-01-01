@@ -1,0 +1,85 @@
+"""``python -m catpart.edit``: change a stored value in a copy of a part.
+
+Without ``--set`` it lists the typed real values of the framed streams, with
+the features that own them.  With ``--set SLOT=VALUE -o OUT`` it writes an
+edited copy through :func:`catpart.patch.apply_patches`, which refuses any
+change it cannot verify.
+
+The edit changes the stored literal only.  It does not update the geometry,
+and no CATIA release has opened a file edited this way.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from catpart import patch
+from catpart._cli_contract import is_same_path
+
+
+def _fail(detail: str) -> int:
+    print(json.dumps({"error_class": "edit-refused", "detail": detail}), file=sys.stderr)
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m catpart.edit", description=__doc__.splitlines()[0]
+    )
+    parser.add_argument("file", type=Path)
+    parser.add_argument(
+        "--set", dest="edits", action="append", default=[], metavar="SLOT=VALUE"
+    )
+    parser.add_argument("-o", "--output", type=Path)
+    args = parser.parse_args(argv)
+    if bool(args.edits) != (args.output is not None):
+        parser.error("--set and -o go together")
+
+    try:
+        data = args.file.read_bytes()
+    except OSError as error:
+        return _fail(str(error))
+
+    if not args.edits:
+        slots = patch.list_editable_slots(data, typed=True)
+        listed = [s.to_dict() for s in slots if s.kind == patch.KIND_TYPED_REAL]
+        print(json.dumps({"schema_version": patch.PATCH_SCHEMA_VERSION, "slots": listed}))
+        return 0
+
+    if is_same_path(args.file, args.output) or args.output.exists():
+        return _fail(f"{args.output} exists; the edit is written to a new file only")
+    edits = []
+    for item in args.edits:
+        # A slot id holds the value's name, which may itself contain "=".
+        slot_id, separator, text = item.rpartition("=")
+        try:
+            if not separator:
+                raise ValueError
+            edits.append(patch.PatchEdit(slot_id, float(text)))
+        except ValueError:
+            parser.error(f"--set needs SLOT=NUMBER, got {item!r}")
+    try:
+        result = patch.apply_patches(data, edits)
+        with args.output.open("xb") as handle:
+            handle.write(result.data)
+    except (patch.PatchError, OSError) as error:
+        return _fail(str(error))
+    print(
+        json.dumps(
+            {
+                "schema_version": patch.PATCH_SCHEMA_VERSION,
+                "output": str(args.output),
+                "edits_applied": result.edits_applied,
+                "changed_bytes": result.changed_bytes,
+                "caveat": "stored value only; geometry not updated; not opened in CATIA",
+            }
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

@@ -52,7 +52,7 @@ from collections.abc import Mapping, Sequence
 from catpart import byte_map, containers, fixtures_assembly, header, trailer
 from catpart.diff import byte_attribution
 from catpart.diff.version_diff import _changed_spans
-from catpart.parametric import spec_tree
+from catpart.parametric import spec_tree, typed_values
 
 #: Version of the JSON documents :meth:`EditableSlot.to_dict` /
 #: :meth:`PatchResult.to_dict` emit.
@@ -62,11 +62,14 @@ KIND_PARAMETER_F64 = "parameter_f64"
 KIND_TRANSFORM_8D81 = "transform_8d81"
 KIND_TRANSFORM_129B = "transform_129b"
 
-SLOT_KINDS = (KIND_PARAMETER_F64, KIND_TRANSFORM_8D81, KIND_TRANSFORM_129B)
+KIND_TYPED_REAL = "typed_real"
+
+SLOT_KINDS = (KIND_PARAMETER_F64, KIND_TRANSFORM_8D81, KIND_TRANSFORM_129B, KIND_TYPED_REAL)
 
 DICT_PARAMETER_VALUE = "parameter_value"
 DICT_POSITION = "position_layer"
 DICT_TRANSFORM = "transform_record"
+DICT_TYPED_VALUE = "parameters"
 
 CONFIDENCE_CONFIRMED = "confirmed"
 CONFIDENCE_CANDIDATE = "candidate"
@@ -119,6 +122,11 @@ _CAVEAT_129B_FRAME = (
 _CAVEAT_REGEN = (
     "in-place transform edits change only the stored matrix: CATIA "
     "recomputation, constraint solving and assembly regeneration are not run"
+)
+_CAVEAT_TYPED = (
+    "only this stored literal changes: other copies of the value, features "
+    "driven by it, relations and the derived geometry keep their old state "
+    "until CATIA updates the part"
 )
 
 
@@ -520,18 +528,44 @@ def _transform_129b_slots(raw: bytes) -> list[EditableSlot]:
 # public listing
 
 
-def list_editable_slots(data: bytes) -> list[EditableSlot]:
+def _typed_slots(raw: bytes) -> list[EditableSlot]:
+    """Real literals of the framed streams that are stored as 8 full bytes."""
+    slots: list[EditableSlot] = []
+    for value in typed_values.scan_typed_values(raw, owners=True).literals():
+        if value.payload is None or not math.isfinite(value.value):
+            continue
+        path = [owner.label for owner in reversed(value.owners or ())]
+        name = " > ".join([*path, value.name])
+        slots.append(
+            EditableSlot(
+                slot_id=f"{KIND_TYPED_REAL}@{value.payload}#{value.name}",
+                kind=KIND_TYPED_REAL,
+                name=name,
+                offset=value.payload,
+                length=8,
+                current_value=value.value,
+                dictionary_id=DICT_TYPED_VALUE,
+                confidence=CONFIDENCE_CANDIDATE,
+                caveats=(_CAVEAT_TYPED, _CAVEAT_LIVE),
+            )
+        )
+    return slots
+
+
+def list_editable_slots(data: bytes, *, typed: bool = False) -> list[EditableSlot]:
     """Every verified, length-preserving editable field of ``data``.
 
     Total on any bytes-like input (garbage yields no slots) and
     deterministic: slots are ordered by byte offset, then kind, then id.
-    Ambiguous parameter value sites are deliberately not listed.
+    Ambiguous parameter value sites are deliberately not listed.  With
+    ``typed`` the real literals of the framed streams are listed too.
     """
     raw = _as_bytes(data)
     slots = (
         _parameter_slots(raw)
         + _transform_8d81_slots(raw)
         + _transform_129b_slots(raw)
+        + (_typed_slots(raw) if typed else [])
     )
     slots.sort(key=lambda slot: (slot.offset, slot.kind, slot.slot_id))
     return slots
@@ -613,6 +647,10 @@ def _prepare_writes(raw: bytes, slot: EditableSlot, value) -> tuple[list[tuple[i
                 f"({spec_tree.VALUE_FLOOR!r} < |v| < {spec_tree.VALUE_CEIL!r}); the "
                 "patched document would no longer decode it as a parameter"
             )
+        return [(slot.offset, struct.pack("<d", number))], number
+
+    if slot.kind == KIND_TYPED_REAL:
+        number = _as_float(value, where)
         return [(slot.offset, struct.pack("<d", number))], number
 
     if slot.kind == KIND_TRANSFORM_8D81:
@@ -703,6 +741,12 @@ def _layer_at(document: byte_map.DocumentByteMap, offset: int) -> str:
 
 
 _ALLOWED_LAYERS = {
+    # The typed reader places the payload by the stream's own length fields.
+    # The byte map has no claim of its own for framed streams: some lie in a
+    # storage block or a spec-tree claim, others in no claim.
+    KIND_TYPED_REAL: frozenset(
+        {byte_map.LAYER_SPEC_TREE, byte_map.LAYER_STORAGE, byte_map.LAYER_UNMAPPED}
+    ),
     # The value site is a spec-tree structure, but a coarser storage-block
     # claim can enclose it and wins the byte-map priority; the edit is still
     # confined to the verified e6 payload and never changes the layer.
@@ -740,8 +784,9 @@ def _verify(
             f"{'...' if len(outside) > 8 else ''}"
         )
 
-    before = {slot.slot_id: slot for slot in list_editable_slots(raw)}
-    after = {slot.slot_id: slot for slot in list_editable_slots(patched)}
+    typed = any(slot.kind == KIND_TYPED_REAL for slot, _writes, _value in prepared)
+    before = {slot.slot_id: slot for slot in list_editable_slots(raw, typed=typed)}
+    after = {slot.slot_id: slot for slot in list_editable_slots(patched, typed=typed)}
     if set(before) != set(after):
         missing = sorted(set(before) - set(after))[:4]
         added = sorted(set(after) - set(before))[:4]
@@ -810,7 +855,19 @@ def _verify(
     # than the edit touched.  What must hold is that every changed byte's own
     # layer was explained.
     changed_layers = {_layer_at(document_after, index) for index in changed}
+    # Bytes of a typed real that the byte map does not claim have no layer to
+    # explain; the slot check above already confines them to the payload.
+    unmapped = sum(
+        1
+        for slot, _writes, _value in prepared
+        if slot.kind == KIND_TYPED_REAL
+        for index in changed
+        if slot.offset <= index < slot.offset + slot.length
+        and _layer_at(document_after, index) == byte_map.LAYER_UNMAPPED
+    )
     missing_layers = changed_layers - set(attribution.by_layer)
+    if unmapped:
+        missing_layers.discard(byte_map.LAYER_UNMAPPED)
     if missing_layers:
         raise PatchError(
             f"diff attribution did not explain changed layer(s) {sorted(missing_layers)!r}"
@@ -838,7 +895,7 @@ def _verify(
         changed_in_regions += sum(
             1 for index in range(a_lo, a_hi) if index in changed_set
         )
-    budget = region_bytes - changed_in_regions
+    budget = region_bytes - changed_in_regions + unmapped
     if balanced:
         if attribution.unexplained_bytes > budget:
             raise PatchError(
@@ -882,7 +939,8 @@ def apply_patches(data: bytes, edits: Sequence[PatchEdit]) -> PatchResult:
         if not isinstance(edit, PatchEdit):
             raise PatchError(f"expected PatchEdit, got {edit!r}")
 
-    slots = {slot.slot_id: slot for slot in list_editable_slots(raw)}
+    typed = any(edit.slot_id.startswith(f"{KIND_TYPED_REAL}@") for edit in edits)
+    slots = {slot.slot_id: slot for slot in list_editable_slots(raw, typed=typed)}
     seen: set[str] = set()
     prepared: list[tuple[EditableSlot, list[tuple[int, bytes]], object]] = []
     for edit in edits:
