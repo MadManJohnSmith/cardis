@@ -653,6 +653,11 @@ def _prepare_writes(raw: bytes, slot: EditableSlot, value) -> tuple[list[tuple[i
         numbers = _normalise_129b(value, where)
         _require_finite(numbers, where)
         translation = numbers[0:3]
+        if any(abs(component) > TRANSLATION_BOUND for component in translation):
+            raise PatchError(
+                f"{where}: translation {translation!r} exceeds the shipped 129b "
+                f"decoder bound {TRANSLATION_BOUND!r}"
+            )
         row_a = numbers[3:6]
         row_b = numbers[6:9]
         _validate_two_row_frame(row_a, row_b, where)
