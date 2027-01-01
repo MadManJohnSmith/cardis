@@ -77,14 +77,270 @@
     });
   }
 
+  // Shared overlay focus-trap and reference-counted background inert manager
+  // (WCAG 2.2 SC 2.4.3 / G59 / F85, SC 2.1.1 / G90 / G202, SC 2.1.2 / G21).
+  var FOCUSABLE_SEL =
+    'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+    'select:not([disabled]), textarea:not([disabled]), summary, iframe, ' +
+    '[tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+  var EXEMPT_INERT_TAGS = { SCRIPT: 1, STYLE: 1, LINK: 1, TEMPLATE: 1 };
+  var inertRefs = typeof WeakMap === "function" ? new WeakMap() : new Map();
+  var activeOverlays = [];
+  var overlayKeydownAttached = false;
+
+  function supportsNativeInert() {
+    return typeof HTMLElement !== "undefined" && !!HTMLElement.prototype && ("inert" in HTMLElement.prototype);
+  }
+
+  function isExemptFromInert(el) {
+    if (!el || el.nodeType !== 1) return true;
+    if (EXEMPT_INERT_TAGS[el.tagName]) return true;
+    if (el.id === "cardis-status-live" || el.id === "cardis-alert-live") return true;
+    if (typeof el.contains === "function") {
+      if (regions.polite && el.contains(regions.polite)) return true;
+      if (regions.assertive && el.contains(regions.assertive)) return true;
+    }
+    return false;
+  }
+
+  function addInertRef(el) {
+    var state = inertRefs.get(el);
+    if (!state) {
+      state = {
+        count: 0,
+        hadInert: Boolean(el.inert),
+        hadInertAttr: typeof el.hasAttribute === "function" ? el.hasAttribute("inert") : false,
+        prevAriaHidden: typeof el.getAttribute === "function" ? el.getAttribute("aria-hidden") : null,
+        usedAriaFallback: false,
+      };
+      inertRefs.set(el, state);
+    }
+    state.count += 1;
+    if (state.count === 1) {
+      el.inert = true;
+      if (!supportsNativeInert()) {
+        state.usedAriaFallback = true;
+        if (typeof el.setAttribute === "function") {
+          el.setAttribute("aria-hidden", "true");
+        }
+      }
+    }
+  }
+
+  function releaseInertRef(el) {
+    var state = inertRefs.get(el);
+    if (!state) return;
+    state.count -= 1;
+    if (state.count > 0) return;
+    inertRefs.delete(el);
+    el.inert = state.hadInert;
+    if (!state.hadInert && !state.hadInertAttr && typeof el.removeAttribute === "function") {
+      el.removeAttribute("inert");
+    }
+    if (state.usedAriaFallback) {
+      if (state.prevAriaHidden === null) {
+        if (typeof el.removeAttribute === "function") el.removeAttribute("aria-hidden");
+      } else if (typeof el.setAttribute === "function") {
+        el.setAttribute("aria-hidden", state.prevAriaHidden);
+      }
+    }
+  }
+
+  function isElementVisibleInOverlay(el, root) {
+    if (!el || el.nodeType !== 1 || el.disabled) return false;
+    var node = el;
+    while (node) {
+      if (node.hidden || (typeof node.hasAttribute === "function" && node.hasAttribute("hidden"))) {
+        return false;
+      }
+      if (node.inert) return false;
+      if (typeof window.getComputedStyle === "function") {
+        try {
+          var style = window.getComputedStyle(node);
+          if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+        } catch (e) {}
+      }
+      if (node === root) break;
+      var parent = node.parentNode;
+      if (parent && parent.tagName === "DETAILS" && !parent.open && node.tagName !== "SUMMARY") {
+        return false;
+      }
+      node = parent;
+    }
+    return true;
+  }
+
+  function getFocusableElements(root) {
+    if (!root || typeof root.querySelectorAll !== "function") return [];
+    var candidates = Array.prototype.slice.call(root.querySelectorAll(FOCUSABLE_SEL));
+    var visible = candidates.filter(function (el) {
+      return isElementVisibleInOverlay(el, root);
+    });
+    // Exclude unchecked radio buttons when another radio in the same group is checked.
+    var checkedRadios = {};
+    visible.forEach(function (el) {
+      if (el.tagName === "INPUT" && el.type === "radio" && el.name && el.checked) {
+        checkedRadios[el.name] = true;
+      }
+    });
+    return visible.filter(function (el) {
+      if (el.tagName === "INPUT" && el.type === "radio" && el.name && !el.checked && checkedRadios[el.name]) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function handleOverlayKeydown(ev) {
+    if (!activeOverlays.length) return;
+    var top = activeOverlays[activeOverlays.length - 1];
+    if (!top || !top.active) return;
+
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      if (typeof top.canClose === "function" && !top.canClose()) return;
+      if (typeof top.onRequestClose === "function") {
+        top.onRequestClose();
+      } else {
+        top.deactivate({ restoreFocus: true });
+      }
+      return;
+    }
+
+    if (ev.key === "Tab") {
+      var scope = top.focusContainer || top.container;
+      var focusable = getFocusableElements(scope);
+      if (!focusable.length) {
+        ev.preventDefault();
+        return;
+      }
+      var first = focusable[0];
+      var last = focusable[focusable.length - 1];
+      var activeEl = document.activeElement;
+      var inside = scope && typeof scope.contains === "function" ? scope.contains(activeEl) : false;
+      if (ev.shiftKey) {
+        if (!inside || activeEl === first) {
+          ev.preventDefault();
+          if (typeof last.focus === "function") last.focus();
+        }
+      } else {
+        if (!inside || activeEl === last) {
+          ev.preventDefault();
+          if (typeof first.focus === "function") first.focus();
+        }
+      }
+    }
+  }
+
+  function ensureOverlayKeydownListener() {
+    if (overlayKeydownAttached) return;
+    document.addEventListener("keydown", handleOverlayKeydown, true);
+    overlayKeydownAttached = true;
+  }
+
+  function maybeDetachOverlayKeydownListener() {
+    if (!overlayKeydownAttached || activeOverlays.length > 0) return;
+    if (typeof document.removeEventListener === "function") {
+      document.removeEventListener("keydown", handleOverlayKeydown, true);
+      overlayKeydownAttached = false;
+    }
+  }
+
+  function activateOverlay(container, options) {
+    if (!container) {
+      return {
+        isActive: function () { return false; },
+        deactivate: function () {},
+      };
+    }
+    var opts = options || {};
+    var affected = [];
+    var entry = {
+      active: true,
+      container: container,
+      focusContainer: opts.focusContainer || container,
+      returnFocus: opts.returnFocus !== undefined ? opts.returnFocus : document.activeElement,
+      onRequestClose: typeof opts.onRequestClose === "function" ? opts.onRequestClose : null,
+      canClose: typeof opts.canClose === "function" ? opts.canClose : null,
+      deactivate: null,
+    };
+
+    function deactivate(deactivateOpts) {
+      if (!entry.active) return;
+      entry.active = false;
+      var dOpts = deactivateOpts || {};
+      var shouldRestore = dOpts.restoreFocus !== false;
+      var idx = activeOverlays.indexOf(entry);
+      if (idx !== -1) activeOverlays.splice(idx, 1);
+      maybeDetachOverlayKeydownListener();
+      for (var i = affected.length - 1; i >= 0; i--) {
+        releaseInertRef(affected[i]);
+      }
+      affected.length = 0;
+      if (shouldRestore && entry.returnFocus && typeof entry.returnFocus.focus === "function") {
+        entry.returnFocus.focus();
+      }
+    }
+
+    entry.deactivate = deactivate;
+
+    try {
+      var cur = container;
+      while (cur && cur !== document.body && cur.parentNode) {
+        var parent = cur.parentNode;
+        var children = parent.children || parent.childNodes || [];
+        for (var i = 0; i < children.length; i++) {
+          var sib = children[i];
+          if (!sib || sib === cur || sib.nodeType !== 1) continue;
+          if (isExemptFromInert(sib)) continue;
+          addInertRef(sib);
+          affected.push(sib);
+        }
+        cur = parent;
+      }
+
+      activeOverlays.push(entry);
+      ensureOverlayKeydownListener();
+
+      if (opts.initialFocus !== null) {
+        var target = opts.initialFocus;
+        if (typeof target === "function") target = target();
+        if (!target) {
+          var focusable = getFocusableElements(entry.focusContainer);
+          target = focusable.length ? focusable[0] : null;
+        }
+        if (target && typeof target.focus === "function") {
+          target.focus();
+        }
+      }
+    } catch (err) {
+      deactivate({ restoreFocus: false });
+      throw err;
+    }
+
+    return {
+      isActive: function () { return entry.active; },
+      deactivate: deactivate,
+    };
+  }
+
   window.CARDIS = window.CARDIS || {};
   window.CARDIS.announceStatus = announceStatus;
+  window.CARDIS.activateOverlay = activateOverlay;
 
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest(".copy") : null;
     if (!b) return;
-    var pre = b.parentNode.querySelector("pre");
-    var text = Array.prototype.map.call(pre.querySelectorAll(".cmd"), function (n) { return n.textContent; }).join("\n") || pre.textContent;
+    var box = b.closest ? b.closest(".codebox") : null;
+    var pre = (box && box.querySelector ? box.querySelector("pre") : null) ||
+      (b.parentNode && b.parentNode.querySelector ? b.parentNode.querySelector("pre") : null);
+    if (!pre) return;
+    var cmdText = pre.querySelectorAll
+      ? Array.prototype.map.call(pre.querySelectorAll(".cmd"), function (n) { return n.textContent; }).join("\n")
+      : "";
+    var codeEl = !cmdText && pre.querySelector ? pre.querySelector("code") : null;
+    var text = cmdText || (codeEl ? codeEl.textContent : pre.textContent);
     var done = function (ok) {
       var msg = ok ? words.done : words.fail;
       b.textContent = msg;
@@ -147,31 +403,92 @@
 
   // Top-bar disclosure menus (<details> for Research and the mobile drawer):
   // they open and close natively without JavaScript; this adds Escape, outside
-  // click, and focus-exit dismissal.
+  // click, and focus-exit dismissal for desktop .nav-menu, and full modal focus
+  // trapping + background inert isolation for the mobile .nav-drawer.
   var navMenus = Array.prototype.slice.call(document.querySelectorAll("nav.top details"));
   if (navMenus.length) {
+    var drawerOverlays = typeof WeakMap === "function" ? new WeakMap() : new Map();
+
+    var isNavDrawer = function (menu) {
+      return !!(menu && menu.classList && menu.classList.contains("nav-drawer"));
+    };
+
+    var closeDrawer = function (menu, opts) {
+      var restore = !opts || opts.restoreFocus !== false;
+      var handle = drawerOverlays.get(menu);
+      drawerOverlays.delete(menu);
+      if (menu.open) menu.open = false;
+      if (handle) {
+        handle.deactivate({ restoreFocus: restore });
+      } else if (restore) {
+        var summary = menu.querySelector("summary");
+        if (summary && typeof summary.focus === "function") summary.focus();
+      }
+    };
+
     navMenus.forEach(function (menu) {
+      var drawer = isNavDrawer(menu);
       menu.addEventListener("toggle", function () {
-        if (!menu.open) return;
-        navMenus.forEach(function (other) {
-          if (other !== menu && other.open) other.open = false;
-        });
-      });
-      menu.addEventListener("focusout", function (e) {
-        if (menu.open && e.relatedTarget && !menu.contains(e.relatedTarget)) {
-          menu.open = false;
+        if (menu.open) {
+          navMenus.forEach(function (other) {
+            if (other !== menu && other.open) {
+              if (isNavDrawer(other)) closeDrawer(other, { restoreFocus: false });
+              else other.open = false;
+            }
+          });
+          if (drawer) {
+            var prev = drawerOverlays.get(menu);
+            var summary = menu.querySelector("summary");
+            var firstLink = menu.querySelector(".drawer-panel a[href], .drawer-panel button:not([disabled])");
+            var next = activateOverlay(menu, {
+              returnFocus: summary,
+              initialFocus: firstLink || summary,
+              onRequestClose: function () {
+                closeDrawer(menu, { restoreFocus: true });
+              },
+            });
+            drawerOverlays.set(menu, next);
+            if (prev) prev.deactivate({ restoreFocus: false });
+          }
+        } else if (drawer) {
+          var existing = drawerOverlays.get(menu);
+          if (existing) {
+            drawerOverlays.delete(menu);
+            existing.deactivate({ restoreFocus: true });
+          }
         }
       });
+
+      if (drawer) {
+        menu.addEventListener("click", function (e) {
+          if (!menu.open) return;
+          var link = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+          if (link && menu.contains(link)) {
+            closeDrawer(menu, { restoreFocus: false });
+          }
+        });
+      } else {
+        menu.addEventListener("focusout", function (e) {
+          if (menu.open && e.relatedTarget && !menu.contains(e.relatedTarget)) {
+            menu.open = false;
+          }
+        });
+      }
     });
     document.addEventListener("click", function (e) {
       navMenus.forEach(function (menu) {
-        if (menu.open && !menu.contains(e.target)) menu.open = false;
+        if (!menu.open || menu.contains(e.target)) return;
+        if (isNavDrawer(menu)) {
+          closeDrawer(menu, { restoreFocus: true });
+        } else {
+          menu.open = false;
+        }
       });
     });
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
       navMenus.forEach(function (menu) {
-        if (!menu.open) return;
+        if (!menu.open || isNavDrawer(menu)) return;
         var summary = menu.querySelector("summary");
         menu.open = false;
         if (summary && summary.focus) summary.focus();
@@ -186,7 +503,7 @@
   var here = document.currentScript && document.currentScript.src;
   if (here && !/\/viewer\.html/.test(location.pathname)) {
     var root = new URL("./", here);
-    var VIEWER_FILES = ["viewer.js", "three.module.min.js", "pkg/port.js", "pkg/port_bg.wasm", "assembly_ui.js",
+    var VIEWER_FILES = ["viewer.js", "viewer_core.js", "three.module.min.js", "pkg/port.js", "pkg/port_bg.wasm", "assembly_ui.js",
       "assembly_scene.js", "cadviews.js", "catalog.js", "display_snapshot.js", "gate.js", "html_escape.js", "ingest.js", "submarine.js", "viewer.css", "i18n.js", "i18n_helper.js"];
     var warmed = false;
     var warm = function () {

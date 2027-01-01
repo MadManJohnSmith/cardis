@@ -330,6 +330,11 @@ export function createOverlayController({
     entry.suppressRestoreFocus = !restoreFocus;
     const dialog = entry.element;
 
+    if (entry.sharedOverlay) {
+      entry.sharedOverlay.deactivate({ restoreFocus: false });
+      entry.sharedOverlay = null;
+    }
+
     if (entry.usedNativeShowModal && typeof dialog.close === "function") {
       dialog.close();
     } else {
@@ -404,6 +409,17 @@ export function createOverlayController({
         dialog.setAttribute("data-fallback-open", "true");
       }
       entry.usedNativeShowModal = false;
+      // Without showModal() nothing makes the page behind inert; the site's
+      // shared overlay manager (common.js) does when it is loaded.
+      const manager = windowRef && windowRef.CARDIS;
+      if (manager && typeof manager.activateOverlay === "function") {
+        entry.sharedOverlay = manager.activateOverlay(dialog, {
+          returnFocus: null,
+          initialFocus: null,
+          canClose: () => !isDialogBusy(entry),
+          onRequestClose: () => closeDialog(id),
+        });
+      }
     }
 
     if (typeof entry.onOpen === "function") {
@@ -445,6 +461,7 @@ export function createOverlayController({
       returnFocusEl: null,
       suppressRestoreFocus: false,
       usedNativeShowModal: false,
+      sharedOverlay: null,
       isOpenState: false,
       pointerDownOnBackdrop: false,
       lastPointerDownTarget: null,
@@ -517,7 +534,7 @@ export function createOverlayController({
           ev.stopPropagation();
           return;
         }
-        if (!entry.usedNativeShowModal) {
+        if (!entry.usedNativeShowModal && !entry.sharedOverlay) {
           ev.preventDefault();
           ev.stopPropagation();
           closeDialog(id);

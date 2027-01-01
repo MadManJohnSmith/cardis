@@ -48,6 +48,7 @@ export function formatScopeSummary(scene) {
  * @param {(blob: Blob, filename: string) => void} [opts.triggerDownload]
  * @param {ReturnType<import("./overlay_controller.js").createOverlayController>|null} [opts.overlayController]
  * @param {string} [opts.dialogId="export"]
+ * @param {(message: string, options?: Object) => void} [opts.announceStatus]
  */
 export function createExportDialog({
   modal,
@@ -56,6 +57,7 @@ export function createExportDialog({
   triggerDownload = defaultTriggerDownload,
   overlayController = null,
   dialogId = "export",
+  announceStatus = defaultAnnounceStatus,
 }) {
   if (!modal) {
     return {
@@ -99,9 +101,14 @@ export function createExportDialog({
   }
 
   function setStatusText(msg) {
-    if (!statusEl) return;
-    statusEl.textContent = msg || "";
-    statusEl.hidden = !msg;
+    const text = msg == null ? "" : String(msg).trim();
+    if (statusEl) {
+      statusEl.textContent = msg || "";
+      statusEl.hidden = !msg;
+    }
+    if (text && typeof announceStatus === "function") {
+      announceStatus(text);
+    }
   }
 
   function setBusy(nextBusy) {
@@ -217,6 +224,16 @@ export function createExportDialog({
   if (confirmBtn) confirmBtn.addEventListener("click", onConfirm);
 
   return { isOpen, open, close, refresh };
+}
+
+function defaultAnnounceStatus(message, options) {
+  if (
+    typeof window !== "undefined" &&
+    window.CARDIS &&
+    typeof window.CARDIS.announceStatus === "function"
+  ) {
+    window.CARDIS.announceStatus(message, options);
+  }
 }
 
 function defaultTriggerDownload(blob, filename) {

@@ -82,13 +82,15 @@ Every figure, how it is measured and its evidence: [Full results](docs/results.m
 | [Browser viewer](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) | Drop in a part, or a whole assembly with its parts, and look at it in 3D |
 | `cardis inspect` | The file's details (name, version, contents) as JSON |
 | `cardis export` | A 3D mesh (PLY, STL, OBJ, or GLB), single file or batch directory (`--output-dir`, `-r`, `-j`), and a report of anything it skipped or guessed |
+| `cardis render` | A 2D PNG preview image (single file or batch directory) and a JSON render summary |
 | `cardis describe` | A readable summary: units, size, features, parameters, assembly parts |
 | `cardis diff` | What changed between two versions of a file |
 | `cardis assembly` | The assembly graph of a `.CATProduct`: nodes, transforms, constraints, unresolved parts |
+| `cardis properties` | Guarded mass properties (surface area, volume, centroid) matching the browser viewer |
 
-All five subcommands also run via `python -m catpart <subcommand>`. Legacy
-`cardis-*` and `catpart-*` compatibility aliases remain installed for the four
-pre-unification commands (`inspect`, `export`, `describe`, `diff`); `cardis assembly`
+All six subcommands also run via `python -m catpart <subcommand>`. Legacy
+`cardis-*` and `catpart-*` compatibility aliases remain installed for
+`inspect`, `export`, `render`, `describe`, `diff`, and `properties`; `cardis assembly`
 is available via the unified `cardis` CLI and `python -m catpart`. The Python
 package is `cardis`, and code imports it as `catpart`.
 
@@ -104,12 +106,14 @@ For the command-line tools (Python 3.11 or newer, no CATIA needed):
 
 ```console
 $ pip install cardis
-$ cardis inspect model.CATPart              # file details
+$ cardis inspect model.CATPart                                 # file details
 $ cardis export model.CATPart -o mesh.ply                      # 3D mesh (PLY, STL, OBJ, GLB) + report
 $ cardis export ./parts --format glb --output-dir out/ -r -j 4 # batch directory export
-$ cardis describe model.CATPart             # readable summary
-$ cardis diff A.CATPart B.CATPart --json    # what changed
-$ cardis assembly model.CATProduct          # assembly graph
+$ cardis render model.CATPart -o preview.png                   # 2D PNG preview
+$ cardis describe model.CATPart                                # readable summary
+$ cardis diff A.CATPart B.CATPart --json                       # what changed
+$ cardis assembly model.CATProduct                             # assembly graph
+$ cardis properties model.CATPart                               # guarded mass properties
 ```
 
 To work on the code: [Contributing](CONTRIBUTING.md).

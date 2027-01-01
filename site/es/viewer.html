@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 74c0a3367b9cb0f3">
+<meta name="cardis:translation-of" content="viewer/viewer.html 4093ea83989814cb">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -51,7 +51,7 @@
           <span class="drop-line"><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</span>
           <span class="drop-line dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
           clasificado, nunca una pantalla en blanco.</span>
-          <span class="drop-compact-label">Cargar otro .CATPart — haz clic o suelta aquí.</span>
+          <span class="drop-compact-label">Cargar otro .CATPart, .CATProduct o .zip — haz clic o suelta aquí.</span>
         </span>
         <span id="drop-compact-prompt" class="drop-compact-prompt" hidden></span>
       </button>
@@ -65,7 +65,7 @@
         <a class="s42-demo-button" href="?flatAssembly=../viewer/assets/s42/assembly.json">Abrir la vista previa del submarino S42</a>
         <input type="file" id="s42-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <button id="s42-folder-button" type="button" disabled>Abrir una carpeta S42 de tu equipo</button>
-        <button id="open-url-button" class="open-url-button" type="button">
+        <button id="open-url-button" class="open-url-button" type="button" aria-haspopup="dialog" aria-controls="url-modal">
           <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" stroke-linecap="round" stroke-linejoin="round"/>
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" stroke-linecap="round" stroke-linejoin="round"/>
@@ -96,7 +96,12 @@
         </div>
       </div>
       <div id="scene-wrap" class="scene-wrap">
-        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="Vista 3D del archivo abierto" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = - Enter Space Escape"></canvas>
+        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="Vista 3D del archivo abierto" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = - Enter Space Escape Home"></canvas>
+        <div id="measure-reticle" class="measure-reticle" aria-hidden="true" hidden></div>
+        <div id="callout-overlay" class="callout-overlay" aria-label="Anotaciones 3D" hidden>
+          <svg id="callout-lines" class="callout-lines" aria-hidden="true"></svg>
+          <div id="callout-pins" class="callout-pins"></div>
+        </div>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="Cubo de orientación 3D" title="Haz clic en una cara para alinear la vista">
           <button type="button" class="gizmo-face-btn" data-gizmo-face="front">Vista frontal</button>
           <button type="button" class="gizmo-face-btn" data-gizmo-face="back">Vista trasera</button>
@@ -105,7 +110,7 @@
           <button type="button" class="gizmo-face-btn" data-gizmo-face="right">Vista derecha</button>
           <button type="button" class="gizmo-face-btn" data-gizmo-face="left">Vista izquierda</button>
         </div>
-        <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
+        <div id="scene-loader" class="scene-loader" hidden>
           <div class="scene-loader-card">
             <div id="scene-loader-title" class="scene-loader-title">Cargando la vista previa del submarino S42…</div>
             <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-labelledby="scene-loader-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -117,12 +122,25 @@
             </div>
           </div>
         </div>
+        <div id="stage-drop-overlay" class="stage-drop-overlay" aria-hidden="true" hidden>
+          <div class="stage-drop-card">
+            <div class="stage-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+            </div>
+            <p id="stage-drop-title" class="stage-drop-title">Suelta en cualquier lugar del visor 3D</p>
+            <p id="stage-drop-sub" class="stage-drop-sub">Abre un archivo <strong>.CATPart</strong>, <strong>.CATProduct</strong> o <strong>.zip</strong>.</p>
+          </div>
+        </div>
       </div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">solo puntos y curvas, sin superficie 3D</span>
       </div>
-      <div id="quality-badge" class="quality-badge" role="status" hidden></div>
+      <div id="quality-badge" class="quality-badge" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">cargando el decodificador…</div>
       <div id="ingest-warning" class="ingest-warning" role="alert" hidden>
         <p id="ingest-warning-text" class="ingest-warning-text"></p>
@@ -131,6 +149,7 @@
       <div class="controls">
         <button id="edges-toggle" type="button" aria-pressed="true" disabled>Aristas</button>
         <button id="wire-toggle" type="button" aria-pressed="false" disabled>Alambre</button>
+        <button id="xray-toggle" type="button" aria-pressed="false" title="Alternar translucidez de rayos X (X)" disabled>Rayos X</button>
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curvas encima</button>
         <button id="shading-toggle" type="button" aria-pressed="false" disabled>Sombreado uniforme</button>
         <button id="material-toggle" type="button" aria-pressed="true" disabled>Colores originales</button>
@@ -169,6 +188,14 @@
               </div>
               <input type="range" id="display-edge-angle" class="display-angle-slider" min="0" max="90" step="1" value="28" aria-label="Umbral de ángulo de pliegue en grados">
             </div>
+            <div class="display-group display-group-sep">
+              <div class="display-row">
+                <label class="display-label-head" for="display-opacity">Opacidad</label>
+                <span id="display-opacity-value" class="display-angle-value">100%</span>
+              </div>
+              <input type="range" id="display-opacity" class="display-angle-slider" min="10" max="100" step="5" value="100" aria-label="Porcentaje de opacidad del modelo">
+              <span class="display-shortcut-hint">Atajo: X · [ / ]</span>
+            </div>
           </div>
         </div>
         <span id="curve-state" class="dim">0 loops</span>
@@ -189,6 +216,7 @@
         </div>
         <button id="axes-toggle" type="button" aria-pressed="false">Ejes de origen</button>
         <button id="grid-toggle" type="button" aria-pressed="false">Cuadrícula</button>
+        <button id="bbox-toggle" type="button" aria-pressed="false" disabled>Caja envolvente</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Separar</label>
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
@@ -196,6 +224,7 @@
         </div>
         <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Exportar…</button>
           <button id="save-png" type="button" disabled>Guardar imagen</button>
+          <button id="review-toggle" type="button" aria-pressed="false" aria-controls="review-panel" disabled>Vistas y notas</button>
           <button id="section-toggle" type="button" aria-pressed="false" aria-expanded="false" aria-controls="section-panel" disabled>Corte de sección</button>
           <button id="measure-toggle" type="button" aria-pressed="false" disabled>Medir</button>
           <span id="measure-tools" class="measure-tools" hidden>
@@ -203,6 +232,8 @@
               <option value="distance">Distancia</option>
               <option value="angle">Ángulo entre caras</option>
               <option value="parallel">Caras paralelas</option>
+              <option value="radius">Radio / arco (3 pts)</option>
+              <option value="hole_distance">Distancia entre centros</option>
             </select>
             <span class="measure-sep" aria-hidden="true"></span>
             <span id="measure-units" class="measure-units" role="group" aria-label="Unidades de medición">
@@ -211,16 +242,20 @@
               <button type="button" data-unit="in" aria-pressed="false">in</button>
             </span>
             <span class="measure-sep" aria-hidden="true"></span>
+            <button id="measure-aim" type="button" class="measure-tool-btn" aria-pressed="false">Apuntar retícula</button>
+            <button id="measure-pick" type="button" class="measure-tool-btn">Elegir punto</button>
+            <span class="measure-sep" aria-hidden="true"></span>
             <button id="measure-clear" type="button" class="measure-clear">Limpiar</button>
           </span>
-          <button id="share-view" type="button" disabled>Compartir vista</button>
+          <button id="share-view" type="button" disabled aria-haspopup="dialog" aria-controls="share-modal">Compartir vista</button>
           <button id="save-view-btn" type="button" title="Guardar o alternar vistas guardadas (B)" disabled>Guardar vista</button>
           <button id="fullscreen-toggle" type="button" hidden>Pantalla completa</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Teclas</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
+          <span id="bbox-readout" class="dim size-readout bbox-readout" aria-live="polite" hidden></span>
           <span id="measure-readout" class="measure-readout sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
-          <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span id="scene-hint" class="dim hint">arrastra o usa las flechas para girar · clic derecho/central/Mayús+arrastre para desplazar · rueda, pellizco o +/- para acercar (Mayús para pasos finos)</span>
+          <span id="share-msg" class="measure-readout" hidden></span>
+          <span id="scene-hint" class="dim hint">arrastra o usa las flechas para girar · clic derecho/central/Mayús+arrastre para desplazar · rueda, pellizco o +/- para acercar (Mayús para pasos finos) · en modo Medir: Enter/Espacio elige, Inicio centra la retícula, Esc cancela</span>
       </div>
       <section id="section-panel" class="section-panel" aria-labelledby="section-panel-title" hidden>
         <div class="section-panel-head">
@@ -271,10 +306,52 @@
           <button id="section-enable-x-btn" type="button" class="section-reset-btn">Activar X</button>
         </div>
       </section>
+      <div id="review-panel" class="review-panel" role="region" aria-label="Vistas y anotaciones" hidden>
+        <div class="review-panel-head">
+          <h3 class="review-panel-title">Vistas y anotaciones</h3>
+          <div class="review-panel-actions">
+            <button id="review-export-json" type="button" class="review-btn">Exportar JSON</button>
+            <button id="review-import-json" type="button" class="review-btn">Importar JSON</button>
+            <input type="file" id="review-import-input" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <p id="review-status" class="review-status" role="status" aria-live="polite" hidden></p>
+        <div class="review-grid">
+          <div class="review-section">
+            <div class="review-section-head">
+              <h4 class="review-section-title">Vistas guardadas</h4>
+            </div>
+            <div class="review-save-row">
+              <input type="text" id="review-view-name" class="review-input" maxlength="80" placeholder="Nombre de la vista (opcional)" aria-label="Nombre de la vista guardada">
+              <button id="review-save-view" type="button" class="review-btn review-btn-accent">Guardar vista</button>
+            </div>
+            <p id="review-views-empty" class="review-empty dim">Aún no hay vistas guardadas. Guarda la cámara, proyección y corte actuales.</p>
+            <ul id="review-views-list" class="review-list" aria-label="Vistas guardadas"></ul>
+          </div>
+          <div class="review-section">
+            <div class="review-section-head">
+              <h4 class="review-section-title">Anotaciones 3D</h4>
+              <div class="review-callout-controls">
+                <button id="callout-place-toggle" type="button" class="review-btn" aria-pressed="false">Colocar nota</button>
+                <label class="review-check" for="callout-show-all">
+                  <input type="checkbox" id="callout-show-all" checked>
+                  <span>Mostrar notas</span>
+                </label>
+              </div>
+            </div>
+            <p id="review-callouts-empty" class="review-empty dim">Aún no hay anotaciones 3D. Activa Colocar nota y haz clic en cualquier superficie visible.</p>
+            <ul id="review-callouts-list" class="review-list" aria-label="Lista de anotaciones 3D"></ul>
+          </div>
+        </div>
+      </div>
       <div id="measure-list-box" class="measure-list-box" hidden>
         <ul id="measure-list" class="measure-list" aria-label="Mediciones guardadas"></ul>
         <div class="measure-list-foot">
           <span id="measure-unit-note" class="dim">Unidades supuestas del archivo: mm</span>
+          <div class="measure-list-actions">
+            <button id="measure-copy" type="button" class="measure-foot-btn">Copiar</button>
+            <button id="measure-export-csv" type="button" class="measure-foot-btn">Exportar CSV</button>
+          </div>
         </div>
       </div>
       <div id="keys-help" class="keys-help" hidden>
@@ -300,13 +377,17 @@
           </span>
         </div>
         <dl>
-          <div><dt>Flechas</dt><dd>Girar el modelo (enfoca la vista 3D; Mayús para pasos finos)</dd></div>
+          <div><dt>Flechas</dt><dd>Girar el modelo o mover la retícula cuando Apuntar retícula está activo (enfoca la vista 3D; Mayús para pasos finos)</dd></div>
           <div><dt>+ / -</dt><dd>Acercar o alejar (enfoca la vista 3D; Mayús para pasos finos)</dd></div>
+          <div><dt>Enter / Espacio</dt><dd>Elegir punto o cara bajo la retícula (en modo Medir, con la vista 3D enfocada)</dd></div>
+          <div><dt>Inicio / Esc</dt><dd>Centrar la retícula / cancelar una primera selección pendiente (en modo Medir)</dd></div>
           <div><dt>F</dt><dd>Encuadrar el modelo</dd></div>
           <div><dt>1–7</dt><dd>Vistas iso, frente, atrás, arriba, abajo, izquierda y derecha</dd></div>
           <div><dt>O</dt><dd>Proyección ortográfica / perspectiva</dd></div>
           <div><dt>K</dt><dd>Órbita libre / eje vertical fijo</dd></div>
           <div><dt>W</dt><dd>Alambre</dd></div>
+          <div><dt>X</dt><dd>Translucidez de rayos X</dd></div>
+          <div><dt>, / .</dt><dd>Reducir o aumentar la opacidad en pasos de 10%</dd></div>
           <div><dt>E</dt><dd>Aristas</dd></div>
           <div><dt>A</dt><dd>Ejes de origen</dd></div>
           <div><dt>G</dt><dd>Cuadrícula de referencia</dd></div>
@@ -383,10 +464,14 @@
                 <span>Bloquear proporción</span>
               </label>
             </div>
-            <div class="snapshot-field">
+            <div class="snapshot-field snapshot-checks-row">
               <label class="snapshot-check" for="snapshot-transparent">
                 <input type="checkbox" id="snapshot-transparent">
                 <span>Fondo transparente</span>
+              </label>
+              <label class="snapshot-check" for="snapshot-include-markups">
+                <input type="checkbox" id="snapshot-include-markups" checked>
+                <span>Incluir anotaciones</span>
               </label>
             </div>
             <div class="snapshot-display-bar">
@@ -464,7 +549,7 @@
             <span id="export-summary" class="export-summary-val" aria-live="polite">0 triángulos</span>
           </div>
           <p id="export-error" class="export-error" role="alert" hidden></p>
-          <p id="export-status" class="export-status dim" role="status" aria-live="polite" hidden></p>
+          <p id="export-status" class="export-status dim" hidden></p>
         </div>
         <div class="export-dialog-actions">
           <button id="export-cancel" type="button">Cancelar</button>
@@ -518,6 +603,13 @@
                 </label>
                 <p id="share-cut-hint" class="share-option-hint" hidden>Activa Corte de sección en la barra de herramientas para incluir un plano de corte.</p>
               </div>
+              <label class="share-check share-check-stacked">
+                <input id="share-include-display" type="checkbox" checked>
+                <span class="share-check-text">
+                  <span>Incluir ajustes de visualización</span>
+                  <span class="share-check-hint">Fondo, iluminación, material y aristas</span>
+                </span>
+              </label>
             </div>
             <div class="modal-field">
               <label for="share-direct-link">Enlace directo</label>
@@ -533,7 +625,7 @@
                 <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button" aria-label="Copiar código iframe para insertar">Copiar</button>
               </div>
             </div>
-            <p id="share-modal-status" class="modal-status" role="status" aria-live="polite" hidden></p>
+            <p id="share-modal-status" class="modal-status" hidden></p>
             <p class="modal-foot">Los archivos locales se quedan en tu equipo y nunca se suben.</p>
           </div>
           <div id="share-modal-local" class="share-local-notice" hidden>
@@ -543,6 +635,7 @@
               <button id="share-local-save-bookmark" class="modal-btn modal-btn-primary" type="button">Guardar marcador local</button>
               <button id="share-local-copy-json" class="modal-btn modal-btn-accent" type="button">Copiar JSON de vista</button>
               <button id="share-local-export-json" class="modal-btn modal-btn-accent" type="button">Exportar JSON de vista</button>
+              <button id="share-export-review-btn" class="modal-btn modal-btn-accent" type="button">Exportar revisión JSON</button>
             </div>
             <p id="share-local-status" class="modal-status" role="status" aria-live="polite" hidden></p>
             <p class="modal-desc">Para compartir o insertar un modelo alojado, súbelo a una URL pública HTTPS y ábrelo con <strong>Abrir desde URL</strong>.</p>
@@ -687,7 +780,7 @@
               <dd id="mass-weight">—</dd>
             </div>
           </dl>
-          <div id="mass-notice" class="mass-notice" role="status" hidden></div>
+          <div id="mass-notice" class="mass-notice" hidden></div>
           <div class="mass-actions">
             <button id="cog-toggle" type="button" class="mass-action-btn" aria-pressed="false" disabled>Mostrar marcador de CdG</button>
             <button id="mass-copy-json" type="button" class="mass-action-btn">Copiar JSON</button>

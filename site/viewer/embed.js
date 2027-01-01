@@ -1,12 +1,14 @@
 /* Frameless embed viewer for CARDIS.
    Initializes Three.js + WebAssembly decoder on a full-viewport canvas without
-   site header, footer, drop zone, or side panels. Reads #model=, view=, cut=,
-   ?sample=, and ?flatAssembly=, supports orbit/zoom, and links back to the
-   full viewer with the same query string and hash. */
+   site header, footer, drop zone, or side panels. Reads #model=, view=, proj=,
+   cut=, bg=, edges=, mat=, light=, ?sample=, and ?flatAssembly=, supports
+   orbit/zoom, and links back to the full viewer with the same query string and
+   hash. */
 
 import * as THREE from "./three.module.min.js";
 import init, { decode_export, decode_product_structure } from "./pkg/port.js";
 import { createCadOrbit } from "./cadviews.js";
+import { resolveLightingPreset } from "./display_snapshot.js";
 import { ingestFiles } from "./ingest.js";
 import { buildS42FlatManifest, isS42Catalog } from "./submarine.js";
 import {
@@ -18,10 +20,20 @@ import {
   applyDecodedCut,
   buildClippingPlanes,
   createSectionState,
-  decodeSectionCut,
   encodeSectionCut,
 } from "./section.js";
-import { fetchRemoteModels, parseViewerHash } from "./url_loader.js";
+import {
+  fetchRemoteModels,
+  parseDisplayParams,
+  parseViewerHash,
+} from "./url_loader.js";
+import {
+  SHARED_NEXT_STEPS,
+  computeCurrentFit,
+  createWasmInitializer,
+  parseSharedViewParams,
+  resolveNextStep,
+} from "./viewer_core.js";
 
 const els = {
   canvas: document.getElementById("scene"),
@@ -33,20 +45,13 @@ const els = {
   openLink: document.getElementById("open-in-cardis"),
 };
 
-const NEXT_STEPS = [
-  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
-  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
-  [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total)."],
-  [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure Access-Control-Allow-Origin on the host."],
-  [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 .CATPart or .CATProduct file."],
-  [/^truncated/, "The file seems to be cut short."],
-  [/^missing-(product-)?file/, "A file the assembly needs is missing."],
+const EMBED_NEXT_STEPS = [
+  ...SHARED_NEXT_STEPS,
   [/^webgl-unavailable/, "Turn on hardware acceleration or open this page in another browser."],
 ];
 
 function nextStep(cls) {
-  const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
-  return hit ? hit[1] : "Open the full viewer for diagnostic details.";
+  return resolveNextStep(cls, EMBED_NEXT_STEPS, "Open the full viewer for diagnostic details.");
 }
 
 function setStatus(text, hidden = false) {
@@ -80,6 +85,32 @@ function updateOpenInCardisLink() {
   els.openLink.href = target.toString();
 }
 
+const MATERIAL_PRESETS = Object.freeze({
+  native: Object.freeze({ color: 0xd2d2ff, metalness: 0.1, roughness: 0.65 }),
+  "cad-gray": Object.freeze({ color: 0xb4b4b4, metalness: 0.0, roughness: 0.8 }),
+});
+
+function isLightHexColor(hex) {
+  if (typeof hex !== "string" || !/^#[0-9a-f]{6}$/i.test(hex)) return false;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150;
+}
+
+function readDisplayFromLocation() {
+  const hashState = parseViewerHash(window.location.hash || "");
+  const query = new URLSearchParams(window.location.search || "");
+  return parseDisplayParams({
+    bg: hashState.bg || query.get("bg"),
+    edges: hashState.edges || query.get("edges"),
+    mat: hashState.mat || query.get("mat"),
+    light: hashState.light || query.get("light"),
+  });
+}
+
+let activeDisplay = readDisplayFromLocation();
+
 const viewerState = {
   status: "idle",
   mode: "part",
@@ -88,11 +119,12 @@ const viewerState = {
   projection: "perspective",
   view: null,
   cut: null,
+  display: activeDisplay,
 };
 
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true, alpha: true });
 } catch (err) {
   showError("webgl-unavailable", String(err && err.message ? err.message : err));
   viewerState.status = "failed";
@@ -101,13 +133,14 @@ try {
   throw err;
 }
 
-renderer.setClearColor(0x111214);
+renderer.setClearColor(0x111214, 1);
 const scene = new THREE.Scene();
 const perspCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
 const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
 let camera = perspCamera;
 let projectionMode = "perspective";
-scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
+const hemiLight = new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5);
+scene.add(hemiLight);
 scene.add(perspCamera);
 scene.add(orthoCamera);
 const key = new THREE.DirectionalLight(0xffffff, 1.8);
@@ -127,30 +160,20 @@ function requestRender() {
 els.canvas.addEventListener("webglcontextrestored", requestRender);
 
 const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
-const assemblyScene = new AssemblyScene(scene, { defaultMaterial: null, applyRootBasis: true });
+const assemblyScene = new AssemblyScene(scene, {
+  defaultMaterial: null,
+  applyRootBasis: true,
+  edgeThresholdAngle: activeDisplay.creaseAngleDeg,
+  onEdgesUpdated: requestRender,
+});
+assemblyScene.setEdgeColor(activeDisplay.edgeColor);
 
 let meshObject = null;
 let edgesObject = null;
+let hasNativeTriColors = false;
+let partEdgeAngleDeg = activeDisplay.creaseAngleDeg;
 let sceneBounds = null;
-let wasmReadyPromise = null;
-
-async function ensureWasmReady() {
-  if (!wasmReadyPromise) {
-    wasmReadyPromise = Promise.resolve()
-      .then(() => init())
-      .catch((err) => {
-        wasmReadyPromise = null;
-        throw err;
-      });
-  }
-  return wasmReadyPromise;
-}
-
-function publishState() {
-  viewerState.projection = projectionMode;
-  viewerState.view = orbit.readout();
-  window.viewer = viewerState;
-}
+const ensureWasmReady = createWasmInitializer(init);
 
 function setProjection(mode) {
   const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
@@ -160,14 +183,117 @@ function setProjection(mode) {
   nextCamera.add(key.target);
   camera = nextCamera;
   projectionMode = nextMode;
-  const aspect = Math.max(window.innerWidth, 1) / Math.max(window.innerHeight, 1);
+  const w = Math.max(window.innerWidth, 1);
+  const h = Math.max(window.innerHeight, 1);
+  const aspect = w / h;
   if (camera.isPerspectiveCamera) {
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
   }
   orbit.setCamera(camera, { aspect, fov: perspCamera.fov });
+  viewerState.projection = projectionMode;
   requestRender();
   publishState();
+}
+
+function applyMaterialToScene(presetName) {
+  const presetKey = presetName in MATERIAL_PRESETS ? presetName : "native";
+  const p = MATERIAL_PRESETS[presetKey];
+  if (meshObject && meshObject.material) {
+    const useVertColors = hasNativeTriColors && presetKey === "native";
+    meshObject.material.color.setHex(useVertColors ? 0xffffff : p.color);
+    meshObject.material.vertexColors = useVertColors;
+    meshObject.material.metalness = p.metalness;
+    meshObject.material.roughness = p.roughness;
+    meshObject.material.needsUpdate = true;
+  }
+  for (const inst of assemblyScene.instances.values()) {
+    inst.traverse((child) => {
+      if (child.isMesh && child.material) {
+        const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
+        const useInstCols = instHasCols && presetKey === "native";
+        const targetColor = useInstCols ? 0xffffff : p.color;
+        if (
+          child.material.color.getHex() !== targetColor ||
+          child.material.vertexColors !== useInstCols ||
+          child.material.metalness !== p.metalness ||
+          child.material.roughness !== p.roughness
+        ) {
+          child.material.color.setHex(targetColor);
+          child.material.vertexColors = useInstCols;
+          child.material.metalness = p.metalness;
+          child.material.roughness = p.roughness;
+          child.material.needsUpdate = true;
+        }
+      }
+    });
+  }
+}
+
+function applyDisplaySettings(display) {
+  activeDisplay = display;
+  viewerState.display = activeDisplay;
+
+  // Background and theme
+  const root = document.documentElement;
+  if (display.transparent) {
+    renderer.setClearColor(0x000000, 0);
+    if (typeof renderer.setClearAlpha === "function") {
+      renderer.setClearAlpha(0);
+    }
+    if (root) {
+      root.style.setProperty("--embed-bg", "transparent");
+      root.removeAttribute("data-embed-theme");
+    }
+  } else {
+    const bgHex = display.bgColor || "#111214";
+    renderer.setClearColor(bgHex, 1);
+    if (typeof renderer.setClearAlpha === "function") {
+      renderer.setClearAlpha(1);
+    }
+    if (root) {
+      root.style.setProperty("--embed-bg", bgHex);
+      if (isLightHexColor(bgHex)) {
+        root.setAttribute("data-embed-theme", "light");
+      } else {
+        root.removeAttribute("data-embed-theme");
+      }
+    }
+  }
+
+  // Lighting
+  const lighting = resolveLightingPreset(display.lightingPreset);
+  hemiLight.intensity = lighting.hemiIntensity;
+  key.intensity = lighting.keyIntensity;
+
+  // Material preset
+  applyMaterialToScene(display.materialPreset);
+
+  // Crease edges
+  if (edgesObject) {
+    edgesObject.visible = display.showEdges;
+    if (edgesObject.material && edgesObject.material.color) {
+      edgesObject.material.color.set(display.edgeColor);
+    }
+    if (meshObject && meshObject.geometry && partEdgeAngleDeg !== display.creaseAngleDeg) {
+      const nextEdges = new THREE.EdgesGeometry(meshObject.geometry, display.creaseAngleDeg);
+      if (edgesObject.geometry) edgesObject.geometry.dispose();
+      edgesObject.geometry = nextEdges;
+      partEdgeAngleDeg = display.creaseAngleDeg;
+    }
+  }
+  assemblyScene.setEdgeColor(display.edgeColor);
+  assemblyScene.setEdgeAngle(display.creaseAngleDeg);
+  assemblyScene.setEdges(display.showEdges);
+
+  requestRender();
+}
+
+
+function publishState() {
+  viewerState.projection = projectionMode;
+  viewerState.view = orbit.readout();
+  window.viewer = viewerState;
 }
 
 function resize() {
@@ -195,6 +321,7 @@ function clearScene() {
   }
   meshObject = null;
   edgesObject = null;
+  hasNativeTriColors = false;
   sceneBounds = null;
   assemblyScene.clear();
   renderer.clippingPlanes = [];
@@ -203,60 +330,52 @@ function clearScene() {
 }
 
 function currentFit() {
-  if (viewerState.mode === "assembly") {
-    return assemblyScene.computeBoundingSphere("world");
-  }
-  return sceneBounds || { center: new THREE.Vector3(), radius: 10 };
+  return computeCurrentFit(viewerState.mode, assemblyScene, sceneBounds, new THREE.Vector3());
 }
 
 function applyViewAndCut() {
-  const hashState = parseViewerHash(window.location.hash || "");
-  const query = new URLSearchParams(window.location.search || "");
-  const viewRaw = hashState.view || query.get("view") || "";
-  const v = viewRaw.split(",").map(Number);
-  if (v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
-    orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+  const { pose, projection, cut } = parseSharedViewParams(window.location.hash || "", window.location.search || "");
+  if (pose) {
+    orbit.setPose(pose);
   }
-  const projRaw = String(hashState.proj || query.get("proj") || "").trim().toLowerCase();
-  if (projRaw === "ortho" || projRaw === "orthographic") {
-    setProjection("orthographic");
-  } else if (projRaw === "persp" || projRaw === "perspective" || !projRaw) {
-    setProjection("perspective");
-  }
-  const cutRaw = hashState.cut || query.get("cut") || "";
-  const decodedCut = decodeSectionCut(cutRaw);
-  if (decodedCut) {
+  setProjection(projection === "orthographic" ? "orthographic" : "perspective");
+  if (cut) {
     const fit = currentFit();
     const cutState = createSectionState();
-    applyDecodedCut(cutState, decodedCut);
+    applyDecodedCut(cutState, cut);
     renderer.clippingPlanes = buildClippingPlanes(cutState, fit, THREE);
     viewerState.cut = encodeSectionCut(cutState) || null;
   } else {
     renderer.clippingPlanes = [];
     viewerState.cut = null;
   }
+  applyDisplaySettings(readDisplayFromLocation());
   requestRender();
   publishState();
 }
 
 function renderPartGeometry(vertices, triangles, triColors = null) {
   const geometry = buildBufferGeometry(vertices, triangles, triColors);
-  const useVertColors = !!geometry.getAttribute("color");
+  hasNativeTriColors = !!geometry.getAttribute("color");
+  const preset = MATERIAL_PRESETS[activeDisplay.materialPreset] || MATERIAL_PRESETS.native;
+  const useVertColors = hasNativeTriColors && activeDisplay.materialPreset === "native";
   const material = new THREE.MeshStandardMaterial({
-    color: useVertColors ? 0xffffff : 0xd2d2ff,
+    color: useVertColors ? 0xffffff : preset.color,
     vertexColors: useVertColors,
-    metalness: 0.1,
-    roughness: 0.65,
+    metalness: preset.metalness,
+    roughness: preset.roughness,
     side: THREE.DoubleSide,
   });
   meshObject = new THREE.Mesh(geometry, material);
   scene.add(meshObject);
 
-  const edgesGeometry = new THREE.EdgesGeometry(geometry, 28);
+  partEdgeAngleDeg = activeDisplay.creaseAngleDeg;
+  const edgesGeometry = new THREE.EdgesGeometry(geometry, partEdgeAngleDeg);
   edgesObject = new THREE.LineSegments(
     edgesGeometry,
-    new THREE.LineBasicMaterial({ color: 0x1c1d20, transparent: true, opacity: 0.85 }),
+    new THREE.LineBasicMaterial({ color: activeDisplay.edgeColor, transparent: true, opacity: 0.85 }),
   );
+  edgesObject.visible = activeDisplay.showEdges;
   scene.add(edgesObject);
 
   geometry.computeBoundingSphere();
@@ -397,6 +516,7 @@ let bootSeq = 0; // a newer hashchange wins over a slower fetch
 async function bootFromLocation() {
   const seq = ++bootSeq;
   updateOpenInCardisLink();
+  applyDisplaySettings(readDisplayFromLocation());
   const hashState = parseViewerHash(window.location.hash || "");
   const query = new URLSearchParams(window.location.search || "");
   try {

@@ -1051,6 +1051,7 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     );
     canvas.addEventListener("keydown", (ev) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (typeof opts.shouldHandleKey === "function" && !opts.shouldHandleKey(ev)) return;
       const TWO_PI = Math.PI * 2;
       const step = ev.shiftKey ? Math.PI / 72 : Math.PI / 18;
       const zoomFactor = ev.shiftKey ? 1.04 : 1.15;

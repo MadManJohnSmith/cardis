@@ -69,7 +69,7 @@ def test_canvas_keyshortcuts_and_keys_help_document_measure_keys() -> None:
 
 def test_render_measure_list_uses_sibling_native_buttons() -> None:
     vjs = VIEWER_JS.read_text(encoding="utf-8")
-    m = re.search(r"function renderMeasureList\(\)\s*\{(.*?)\n\}", vjs, re.S)
+    m = re.search(r"function renderMeasureList\([^)]*\)\s*\{(.*?)\n\}", vjs, re.S)
     assert m is not None, "renderMeasureList() not found in viewer.js"
     body = m.group(1)
 
@@ -81,7 +81,7 @@ def test_render_measure_list_uses_sibling_native_buttons() -> None:
     assert 'selectBtn.className = "measure-select"' in body
     assert 'selectBtn.setAttribute("aria-pressed"' in body
     assert 'removeBtn.className = "measure-remove"' in body
-    assert 'removeBtn.setAttribute("aria-label", "Remove measurement")' in body
+    assert 'removeBtn.setAttribute("aria-label", formatRemoveMeasurementLabel(index + 1, summary))' in body
     assert "li.appendChild(selectBtn);" in body
     assert "li.appendChild(removeBtn);" in body
 
@@ -116,7 +116,7 @@ def test_keyboard_picking_and_escape_handlers_in_viewer_js() -> None:
     assert 'els.canvas.addEventListener("blur"' in vjs
     assert 'els.canvas.addEventListener("keydown"' in vjs
     assert 'ev.key !== "Enter" && ev.key !== " "' in vjs
-    assert "measureAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y)" in vjs
+    assert 'measureAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y, { source: "keyboard" })' in vjs
 
     # Escape cancels pendingPick first, then exits measurement mode and restores focus
     assert 'if (ev.key === "Escape" && measuring)' in vjs
