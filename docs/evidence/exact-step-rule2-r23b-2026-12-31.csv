@@ -1,0 +1,11 @@
+sha12,before,after
+d39149ebbfcc,rule2_fail,rule3_fail
+d594d37ad093,rule2_fail,rule2_fail
+4f3ac4728a38,rule2_fail,rule2_fail
+2aa2971373a4,rule2_fail,rule2_fail
+f41155d2d1eb,rule2_fail,rule2_fail
+58ed8b2875b2,rule2_fail,rule2_fail
+6c6a2e9f3d5f,rule2_fail,rule2_fail
+ae85fae7b1e6,fit-budget-exceeded,fit-budget-exceeded
+ab1c7b09f52a,fit-budget-exceeded,fit-budget-exceeded
+38af32267ff7,fit-budget-exceeded,fit-budget-exceeded

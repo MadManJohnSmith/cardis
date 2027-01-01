@@ -20,18 +20,16 @@ import {
   PAIRING_RULE_DESC_BLOCK,
   PAIRING_RULE_BARE_PAIR,
   BADGE_CONFIG,
-  SVG_ICONS,
   escapeHtml,
   formatCoordinate,
   normalizeStatus,
   createBadgeElement,
   createRootRowElement,
   createTreeNodeElement,
-  createTransformTableElement,
   createInspectorElement,
   createSummaryBarElement,
-  createMinimalDocument,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./helpers/mock_dom.mjs";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
 import { AssemblyScene } from "../site/viewer/assembly_scene.js";
@@ -52,19 +50,6 @@ function check(title, fn) {
   totalChecks++;
   try {
     fn();
-    console.log(`  [PASS] ${title}`);
-    passedChecks++;
-  } catch (err) {
-    console.error(`  [FAIL] ${title}`);
-    console.error(`         ${err.message}`);
-    throw err;
-  }
-}
-
-async function asyncCheck(title, fn) {
-  totalChecks++;
-  try {
-    await fn();
     console.log(`  [PASS] ${title}`);
     passedChecks++;
   } catch (err) {
@@ -548,7 +533,7 @@ check("4.4: Instance isolation and restoration lifecycle", () => {
 
   const isolateCalls = [];
   const mockScene = {
-    setInstanceVisibility(id, bool) {},
+    setInstanceVisibility() {},
     isolateInstance(id) {
       isolateCalls.push(id);
     },
@@ -989,7 +974,6 @@ check("9.2: End-to-end coordination with AssemblyScene: visibility, isolation, e
   });
 
   let framedInstanceName = null;
-  const mockOrbit = {};
 
   const ui = new AssemblyUI({
     document: doc,

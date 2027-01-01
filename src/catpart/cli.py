@@ -58,6 +58,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import math
 import mmap
 import sys
 import time
@@ -66,18 +67,35 @@ from pathlib import Path
 from catpart._cli_contract import (
     ERROR_SAME_PATH,
     ERROR_UNREADABLE,
+    InputValidationError,
     build_parser,
     emit_error,
     is_same_path,
+    validate_catia_file,
+    quiet_broken_pipe,
 )
 from catpart._cli_metadata import PUBLIC_SUBCOMMANDS
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.export import (
     SUPPORTED_FORMATS,
+    compute_mass_properties_from_flags,
     export_mesh,
     resolve_export_format,
 )
+from catpart.export.writer import EXPORT_UNITS
 from catpart.geometry import ExportError
+from catpart.geometry.export import _export_data
+from catpart.render import (
+    DEFAULT_HEIGHT,
+    DEFAULT_WIDTH,
+    PROJECTION_NAMES,
+    VIEW_NAMES,
+    parse_background,
+    parse_resolution,
+    parse_vec3,
+    render_part,
+    resolve_camera_vectors,
+)
 from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
 from catpart.trailer import parse_trailer
@@ -101,6 +119,21 @@ def _catproduct_export_error_detail(path: Path) -> str:
         "structure rather than part geometry; run `cardis assembly` to inspect "
         "the assembly or export the referenced .CATPart files instead"
     )
+
+
+def _positive_float(value: str) -> float:
+    """Argparse type validator for strictly positive finite floats."""
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"invalid positive float value: {value!r}"
+        ) from exc
+    if not math.isfinite(parsed) or parsed <= 0.0:
+        raise argparse.ArgumentTypeError(
+            f"value must be a positive finite number, got {value!r}"
+        )
+    return parsed
 
 
 def _positive_int(value: str) -> int:
@@ -187,6 +220,8 @@ def _export_one_worker(
     output_path_str: str,
     fmt: str = "ply",
     create_parents: bool = False,
+    unit: str | None = None,
+    scale: float | None = None,
 ) -> dict:
     """Top-level worker helper for batch and parallel export."""
     input_path = Path(input_path_str)
@@ -242,7 +277,7 @@ def _export_one_worker(
                 },
             }
     try:
-        summary = export_mesh(input_path, output_path, fmt=fmt)
+        summary = export_mesh(input_path, output_path, fmt=fmt, unit=unit, scale=scale)
     except ExportError as exc:
         return {
             "status": "error",
@@ -258,6 +293,95 @@ def _export_one_worker(
             "path": input_path_str,
             "output_path": output_path_str,
             "format": fmt,
+            **summary,
+        },
+    }
+
+
+def _render_one_worker(
+    input_path_str: str,
+    output_path_str: str,
+    width: int,
+    height: int,
+    view: str,
+    camera_direction: tuple[float, float, float] | None,
+    up: tuple[float, float, float] | None,
+    projection: str,
+    background: str,
+    transparent: bool,
+    create_parents: bool = False,
+) -> dict:
+    """Top-level worker helper for batch and parallel PNG rendering."""
+    input_path = Path(input_path_str)
+    output_path = Path(output_path_str)
+    if is_same_path(input_path, output_path):
+        return {
+            "status": "error",
+            "error": {
+                "path": input_path_str,
+                "error_class": ERROR_SAME_PATH,
+                "detail": f"{output_path} is the input file",
+            },
+        }
+    try:
+        file_size = input_path.stat().st_size
+    except OSError as exc:
+        return {
+            "status": "error",
+            "error": {
+                "path": input_path_str,
+                "error_class": ERROR_UNREADABLE,
+                "detail": str(exc),
+            },
+        }
+    if file_size == 0:
+        return {
+            "status": "error",
+            "error": {
+                "path": input_path_str,
+                "error_class": "missing-geometry-store",
+                "detail": f"empty file (0 bytes): {input_path}",
+            },
+        }
+    if create_parents:
+        try:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return {
+                "status": "error",
+                "error": {
+                    "path": input_path_str,
+                    "error_class": "io-error",
+                    "detail": f"cannot create directory {output_path.parent}: {exc}",
+                },
+            }
+    try:
+        summary = render_part(
+            input_path,
+            output_path,
+            width=width,
+            height=height,
+            view=view,
+            camera_direction=camera_direction,
+            up=up,
+            projection=projection,
+            background=background,
+            transparent=transparent,
+        )
+    except ExportError as exc:
+        return {
+            "status": "error",
+            "error": {
+                "path": input_path_str,
+                "error_class": exc.error_class,
+                "detail": exc.detail,
+            },
+        }
+    return {
+        "status": "ok",
+        "record": {
+            "path": input_path_str,
+            "output_path": output_path_str,
             **summary,
         },
     }
@@ -323,6 +447,7 @@ def build_inspect_report(path: Path) -> dict:
         return build_inspect_report_from_bytes(data, file_size=file_size)
 
 
+@quiet_broken_pipe
 def main_inspect(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-inspect`` console script.
 
@@ -381,6 +506,7 @@ def main_inspect(argv: list[str] | None = None, *, prog: str | None = None) -> i
     return 1 if had_error else 0
 
 
+@quiet_broken_pipe
 def main_fitness(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-fitness`` console script (ticket #14).
 
@@ -460,6 +586,7 @@ def _format_export_summary(
     )
 
 
+@quiet_broken_pipe
 def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-export`` console script (ticket #32).
 
@@ -552,6 +679,27 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         type=_positive_int,
         default=None,
         help="number of parallel worker processes for batch export (default: 1)",
+    )
+    scale_group = parser.add_mutually_exclusive_group()
+    scale_group.add_argument(
+        "--unit",
+        dest="unit",
+        choices=tuple(EXPORT_UNITS),
+        default=None,
+        help=(
+            "target coordinate unit scaled from assumed mm: mm, cm, m, or in "
+            "(default: mm; mutually exclusive with --scale)"
+        ),
+    )
+    scale_group.add_argument(
+        "--scale",
+        dest="scale",
+        type=_positive_float,
+        default=None,
+        help=(
+            "positive multiplicative coordinate scale factor applied to "
+            "exported vertices (mutually exclusive with --unit)"
+        ),
     )
     parser.add_argument(
         "--progress",
@@ -657,7 +805,9 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                 return 1
         start_time = time.monotonic()
         try:
-            summary = export_mesh(src, dst, fmt=resolved_fmt)
+            summary = export_mesh(
+                src, dst, fmt=resolved_fmt, unit=args.unit, scale=args.scale
+            )
         except ExportError as exc:
             emit_error(
                 parser.prog,
@@ -770,7 +920,9 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
 
     if jobs == 1:
         for idx, (src, dst) in enumerate(tasks):
-            item = _export_one_worker(str(src), str(dst), resolved_fmt, create_parents)
+            item = _export_one_worker(
+                str(src), str(dst), resolved_fmt, create_parents, args.unit, args.scale
+            )
             _handle_result(idx, src, item)
     else:
         with concurrent.futures.ProcessPoolExecutor(
@@ -783,6 +935,8 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
                     str(dst),
                     resolved_fmt,
                     create_parents,
+                    args.unit,
+                    args.scale,
                 ): (idx, src)
                 for idx, (src, dst) in enumerate(tasks)
             }
@@ -816,6 +970,355 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     return 1 if failed_count > 0 else 0
 
 
+def _resolution_arg(value: str) -> tuple[int, int]:
+    try:
+        return parse_resolution(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _vec3_arg(label: str):
+    def _parse(value: str) -> tuple[float, float, float]:
+        try:
+            return parse_vec3(value, label=label)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(str(exc)) from exc
+
+    return _parse
+
+
+def _background_arg(value: str) -> str:
+    try:
+        parse_background(value, transparent=False)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return value
+
+
+@quiet_broken_pipe
+def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> int:
+    """Entry point of ``cardis render`` / ``cardis-render`` / ``catpart-render``.
+
+    Renders one or more CATIA V5 ``.CATPart``/``.CATProduct`` files (or
+    directories) to 2D RGBA PNG images using the stdlib-only software
+    rasterizer and prints a schema-versioned JSON summary
+    (``render-summary-v1``) to stdout.
+    """
+    parser = build_parser(
+        "catpart-render",
+        prog=prog,
+        description=(
+            "Render decoded CATIA V5 .CATPart/.CATProduct geometry headlessly "
+            "to 2D RGBA PNG images using the stdlib-only software rasterizer "
+            "and emit a schema-versioned JSON summary (render-summary-v1) to "
+            "stdout. Classified failures exit 1 with a machine-readable "
+            "error_class JSON line on stderr."
+        ),
+    )
+    parser.add_argument(
+        "files",
+        nargs="+",
+        type=Path,
+        metavar="file",
+        help="path(s) to .CATPart/.CATProduct file(s) or directories",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=None,
+        help=(
+            "output PNG path for a single input file (default: the input "
+            "file with .png suffix; cannot be combined with multiple input "
+            "files, directories, --output-dir, --recursive, or --jobs)"
+        ),
+    )
+    parser.add_argument(
+        "--output-dir",
+        "--out-dir",
+        dest="output_dir",
+        type=Path,
+        default=None,
+        help=(
+            "directory where rendered PNGs are written (created if it does "
+            "not exist; preserves relative paths for directory inputs; cannot "
+            "be combined with -o/--output)"
+        ),
+    )
+    parser.add_argument(
+        "-r",
+        "--recursive",
+        action="store_true",
+        help="recursively search directories for .CATPart files",
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=_positive_int,
+        default=None,
+        help="number of parallel worker processes for batch render (default: 1)",
+    )
+    parser.add_argument(
+        "--resolution",
+        type=_resolution_arg,
+        default=(DEFAULT_WIDTH, DEFAULT_HEIGHT),
+        metavar="<width>x<height>",
+        help=(
+            f"output image dimensions as <width>x<height> "
+            f"(default: {DEFAULT_WIDTH}x{DEFAULT_HEIGHT}, max: 4096x4096)"
+        ),
+    )
+    parser.add_argument(
+        "--view",
+        choices=VIEW_NAMES,
+        default="iso",
+        help="CATIA standard camera preset (default: iso)",
+    )
+    parser.add_argument(
+        "--camera-direction",
+        type=_vec3_arg("camera-direction"),
+        default=None,
+        metavar="X,Y,Z",
+        help=(
+            "custom camera direction vector from model center toward the "
+            "camera in CATIA axes (overrides --view direction)"
+        ),
+    )
+    parser.add_argument(
+        "--up",
+        type=_vec3_arg("up"),
+        default=None,
+        metavar="X,Y,Z",
+        help="custom screen-up vector in CATIA axes (overrides --view up)",
+    )
+    parser.add_argument(
+        "--projection",
+        choices=PROJECTION_NAMES,
+        default="perspective",
+        help="camera projection mode: perspective or ortho (default: perspective)",
+    )
+    parser.add_argument(
+        "--background",
+        type=_background_arg,
+        default="dark",
+        help=(
+            "background color preset (dark, light, white) or 6-digit hex "
+            "color (#rrggbb) (default: dark)"
+        ),
+    )
+    parser.add_argument(
+        "--no-background",
+        action="store_true",
+        help="render with a transparent background (RGBA alpha = 0)",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        resolve_camera_vectors(
+            view=args.view,
+            camera_direction=args.camera_direction,
+            up=args.up,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    width, height = args.resolution
+
+    is_single_file = (
+        len(args.files) == 1
+        and not args.files[0].is_dir()
+        and not args.recursive
+        and args.jobs is None
+    )
+
+    if args.output is not None and not is_single_file:
+        parser.error(
+            "-o/--output cannot be used with multiple input files, directories, "
+            "--output-dir/--out-dir, --recursive, or --jobs"
+        )
+
+    if args.output is not None and args.output_dir is not None:
+        parser.error("-o/--output and --output-dir cannot be used together")
+
+    if is_single_file:
+        src = args.files[0]
+        if args.output is not None:
+            dst = args.output
+        elif args.output_dir is not None:
+            dst = args.output_dir / f"{src.stem}.png"
+            try:
+                args.output_dir.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                emit_error(
+                    parser.prog,
+                    f"cannot create output directory {args.output_dir}: {exc}",
+                    error_class="io-error",
+                    json_mode=True,
+                )
+                return 1
+        else:
+            dst = src.with_suffix(".png")
+        if is_same_path(src, dst):
+            emit_error(
+                parser.prog,
+                f"{dst} is the input file",
+                error_class=ERROR_SAME_PATH,
+                json_mode=True,
+            )
+            return 1
+        try:
+            file_size = src.stat().st_size
+        except OSError as exc:
+            emit_error(
+                parser.prog,
+                str(exc),
+                error_class=ERROR_UNREADABLE,
+                json_mode=True,
+            )
+            return 1
+        if file_size == 0:
+            emit_error(
+                parser.prog,
+                f"empty file (0 bytes): {src}",
+                error_class="missing-geometry-store",
+                json_mode=True,
+            )
+            return 1
+        try:
+            summary = render_part(
+                src,
+                dst,
+                width=width,
+                height=height,
+                view=args.view,
+                camera_direction=args.camera_direction,
+                up=args.up,
+                projection=args.projection,
+                background=args.background,
+                transparent=args.no_background,
+            )
+        except ExportError as exc:
+            emit_error(
+                parser.prog,
+                exc.detail,
+                error_class=exc.error_class,
+                json_mode=True,
+            )
+            return 1
+        json.dump(summary, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 0
+
+    try:
+        tasks, skipped_products = _discover_export_tasks(
+            args.files,
+            recursive=args.recursive,
+            out_dir=args.output_dir,
+            ext=".png",
+        )
+    except ExportError as exc:
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            json_mode=True,
+        )
+        return 1
+
+    if len(tasks) > 1:
+        seen_outputs: dict[Path, Path] = {}
+        for src, dst in tasks:
+            key = dst.resolve(strict=False)
+            if key in seen_outputs:
+                parser.error(
+                    f"output path collision: {seen_outputs[key]} and {src} both map to {dst}"
+                )
+            seen_outputs[key] = src
+
+    if args.output_dir is not None:
+        if args.output_dir.exists() and not args.output_dir.is_dir():
+            emit_error(
+                parser.prog,
+                f"--output-dir path exists and is not a directory: {args.output_dir}",
+                error_class="io-error",
+                json_mode=True,
+            )
+            return 1
+        try:
+            args.output_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            emit_error(
+                parser.prog,
+                f"cannot create output directory {args.output_dir}: {exc}",
+                error_class="io-error",
+                json_mode=True,
+            )
+            return 1
+
+    jobs = 1 if args.jobs is None else args.jobs
+    create_parents = args.output_dir is not None
+    if jobs == 1:
+        worker_results = [
+            _render_one_worker(
+                str(src),
+                str(dst),
+                width,
+                height,
+                args.view,
+                args.camera_direction,
+                args.up,
+                args.projection,
+                args.background,
+                args.no_background,
+                create_parents,
+            )
+            for src, dst in tasks
+        ]
+    else:
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=min(jobs, len(tasks))
+        ) as executor:
+            futures = [
+                executor.submit(
+                    _render_one_worker,
+                    str(src),
+                    str(dst),
+                    width,
+                    height,
+                    args.view,
+                    args.camera_direction,
+                    args.up,
+                    args.projection,
+                    args.background,
+                    args.no_background,
+                    create_parents,
+                )
+                for src, dst in tasks
+            ]
+            worker_results = [future.result() for future in futures]
+
+    results: list[dict] = []
+    had_error = False
+    for item in worker_results:
+        if item["status"] == "ok":
+            results.append(item["record"])
+        else:
+            json.dump(item["error"], sys.stderr)
+            sys.stderr.write("\n")
+            had_error = True
+    if skipped_products:
+        count = len(skipped_products)
+        noun = "file" if count == 1 else "files"
+        sys.stderr.write(
+            f"{parser.prog}: note: skipped {count} .CATProduct assembly {noun} "
+            "(use `cardis assembly` for assembly structure)\n"
+        )
+    json.dump(results, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 1 if had_error else 0
+
+
+@quiet_broken_pipe
 def main_rewrite(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-rewrite`` console script (N-520, #889).
 
@@ -858,6 +1361,77 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     return 0
 
 
+@quiet_broken_pipe
+def main_properties(argv: list[str] | None = None, *, prog: str | None = None) -> int:
+    """Entry point for ``cardis properties`` / ``cardis-properties``.
+
+    Exports the decoded mesh and prints guarded mass properties JSON
+    (``surface_area``, ``volume``, ``centroid``, ``volume_valid``,
+    ``volume_invalid_reason``) matching the browser viewer contract.
+
+    Exit codes: 0 on success, 1 on classified file or export errors (one JSON
+    line on stderr), 2 on usage errors (argparse).
+    """
+    parser = build_parser(
+        "catpart-properties",
+        prog=prog,
+        description=(
+            "Compute guarded mass properties (surface area, volume, centroid) "
+            "for a CATIA V5 .CATPart/.CATProduct mesh and emit JSON."
+        ),
+    )
+    parser.add_argument("file", type=Path, help="path to a .CATPart/.CATProduct file")
+    args = parser.parse_args(argv)
+
+    try:
+        validate_catia_file(args.file)
+    except InputValidationError as exc:
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            json_mode=True,
+        )
+        return 1
+
+    try:
+        with open(args.file, "rb") as fh:
+            data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+    except OSError as exc:
+        emit_error(
+            parser.prog,
+            f"{args.file}: {exc}",
+            error_class=ERROR_UNREADABLE,
+            json_mode=True,
+        )
+        return 1
+
+    try:
+        summary, vertices, triangles = _export_data(data)
+    except ExportError as exc:
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            json_mode=True,
+        )
+        return 1
+    finally:
+        data.close()
+
+    mesh_flags = summary.get("mesh") or {}
+    props = compute_mass_properties_from_flags(
+        vertices,
+        triangles,
+        manifold=bool(mesh_flags.get("manifold")),
+        closed=bool(mesh_flags.get("closed")),
+        oriented=bool(mesh_flags.get("oriented")),
+    )
+    json.dump(props, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
 _PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = PUBLIC_SUBCOMMANDS
 
 
@@ -882,9 +1456,11 @@ def _run_assembly(argv: list[str], *, prog: str) -> int:
 _SUBCOMMAND_HANDLERS = {
     "inspect": main_inspect,
     "export": main_export,
+    "render": main_render,
     "describe": _run_describe,
     "diff": _run_diff,
     "assembly": _run_assembly,
+    "properties": main_properties,
 }
 
 
@@ -904,6 +1480,7 @@ def _build_main_parser(prog: str) -> argparse.ArgumentParser:
     return parser
 
 
+@quiet_broken_pipe
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Unified entry point for ``cardis <subcommand>`` and ``python -m catpart``."""
     args_list = list(sys.argv[1:] if argv is None else argv)
