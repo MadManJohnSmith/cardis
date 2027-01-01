@@ -1,0 +1,30 @@
+sha12,export_error_class,exact_status,exact_refusal,verdict_dyn948
+1d1dfa2ab283,,exact_ok,,
+230b0591fc55,missing-geometry-store,,,not a CATIA file
+24173b9c1a4a,,exact_ok,,
+3590d6f9f029,empty-geometry-store,,,"points or curves, with reference planes"
+3a6238219bc6,empty-geometry-store,,,reference planes only
+3c6ea0125d02,empty-geometry-store,,,reference planes only
+40120449192b,empty-geometry-store,,,reference planes only
+521f08e35ad8,missing-geometry-store,,,not a CATIA file
+540d2d33d9e9,empty-geometry-store,,,"points or curves, with reference planes"
+5983e0b638d3,,exact_ok,,
+67b37d06c40d,empty-geometry-store,,,"points or curves, with reference planes"
+6cab134d4405,missing-geometry-store,,,not a CATIA file
+6f71ac5eba3f,,exact_ok,,
+731c6b5f3f20,empty-geometry-store,,,reference planes only
+740a5d6654eb,,emitter_refused,unfitted-faces,
+7bd0eeed0006,missing-geometry-store,,,"points or curves, with reference planes"
+9628d3293ba1,,exact_ok,,
+b859a61d1ab6,empty-geometry-store,,,reference planes only
+bafb33e5c3b0,missing-geometry-store,,,not a CATIA file
+c807a7adb074,,exact_ok,,
+cd4ffbd08ab8,,exact_ok,,
+d4115ad2bdeb,empty-geometry-store,,,reference planes only
+d796a8d724e5,missing-geometry-store,,,"points or curves, with reference planes"
+e0bacb7ff69e,,exact_ok,,
+e87d1693be70,empty-geometry-store,,,"points or curves, with reference planes"
+ed72c188c83a,missing-geometry-store,,,reference planes only
+f826165a255c,,exact_ok,,
+fb489a7efbfd,,exact_ok,,
+fe8985b04d27,,exact_ok,,
