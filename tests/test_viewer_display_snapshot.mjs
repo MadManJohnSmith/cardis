@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
 import * as THREE from "../site/viewer/three.module.min.js";
 import { AssemblyScene } from "../site/viewer/assembly_scene.js";
 import {
@@ -486,4 +488,31 @@ test("AssemblyScene HLR swaps materials, syncs background, toggles transparent d
   assert.equal(assembly._hlrSavedMaterials.size, 0);
 
   assembly.dispose();
+});
+
+test("syncDisplayControls reflects a persisted hidden-line mode on the toolbar button", () => {
+  // Assembly loads never call refreshToggles, so the startup sync is what
+  // keeps #hlr-toggle truthful after a reload with hidden line saved.
+  const source = fs.readFileSync(new URL("../site/viewer/viewer.js", import.meta.url), "utf8");
+  const start = source.indexOf("function syncDisplayControls()");
+  const end = source.indexOf("function resetDisplaySettings()", start);
+  assert.ok(start >= 0 && end > start, "syncDisplayControls must exist");
+  for (const showHiddenLine of [true, false]) {
+    const attrs = {};
+    vm.runInNewContext(`${source.slice(start, end)}\nsyncDisplayControls();`, {
+      document: {},
+      displaySettings: { ...DEFAULT_DISPLAY_SETTINGS },
+      showHiddenLine,
+      showReferenceGrid: false,
+      els: { hlrBtn: { setAttribute: (name, value) => { attrs[name] = value; } } },
+      displayBgColorInput: null,
+      displayEdgeColorInput: null,
+      displayEdgeAngleInput: null,
+      displayEdgeAngleValue: null,
+      displayOpacityInput: null,
+      displayOpacityValue: null,
+      displayResetBtn: null,
+    });
+    assert.equal(attrs["aria-pressed"], String(showHiddenLine));
+  }
 });

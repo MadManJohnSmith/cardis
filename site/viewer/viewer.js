@@ -5467,6 +5467,10 @@ function syncDisplayControls() {
   if (els.xrayBtn) {
     els.xrayBtn.setAttribute("aria-pressed", displaySettings.xrayEnabled ? "true" : "false");
   }
+  if (els.hlrBtn) {
+    // Hidden line persists across visits and assembly loads never call refreshToggles.
+    els.hlrBtn.setAttribute("aria-pressed", showHiddenLine ? "true" : "false");
+  }
   if (displayResetBtn) {
     displayResetBtn.disabled = isDefaultDisplaySettings(displaySettings);
   }
