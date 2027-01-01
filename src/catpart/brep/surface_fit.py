@@ -274,6 +274,16 @@ TORUS_RING_HEIGHT_MM = 1e-4
 TORUS_RING_SEEDS = 3
 #: A/B switch for N-443 (the "before" arm sets it false).
 TORUS_SEED_FROM_RINGS = True
+#: Early residual-floor pruning for torus ring-seed fallback sweeps: if the
+#: best prior primary/variable-projection candidate still has max residual
+#: above both ``TORUS_RING_SKIP_TOL_FACTOR * tol_mm`` and
+#: ``TORUS_RING_SKIP_DIAG_FACTOR * diagonal``, skip the ring sweep; above
+#: ``TORUS_RING_CAP_TOL_FACTOR * tol_mm``, rank ring seeds by initial residual
+#: and cap LM evaluations to ``TORUS_RING_MAX_EVALS``.
+TORUS_RING_SKIP_TOL_FACTOR = 500.0
+TORUS_RING_SKIP_DIAG_FACTOR = 0.1
+TORUS_RING_CAP_TOL_FACTOR = 50.0
+TORUS_RING_MAX_EVALS = 6
 
 BSPLINE_BBOX_SLACK = 5.0
 BSPLINE_COARSE_GRID = 8
@@ -662,10 +672,10 @@ def _levenberg_marquardt_generic(
 
     ``columns_fn`` gives the exact derivatives, one column for each
     parameter.  It walks the points once; the central differences used
-    without it walk them twice for each parameter (#872).
+    without it walk them twice for each parameter (#872, #1264).
     """
 
-    def linearize(params, residuals):
+    def linearize(params: list[float], residuals: list[float] | None):
         """``(J^T J, J^T r, r)`` at ``params``."""
         if columns_fn is not None:
             if residuals is None:
@@ -696,18 +706,24 @@ def _levenberg_marquardt_generic(
     if block is None:
         return None
     normal, gradient, residuals = block
-    cost = sum(value * value for value in residuals)
+    cost = math.fsum(value * value for value in residuals)
+    best_max = _max_abs(residuals)
     params = list(initial)
     damping = LM_INITIAL_DAMPING
     n = len(params)
+    small_improvements = 0
+    oscillation_steps = 0
     for _ in range(max_iterations):
         if max((abs(value) for value in gradient), default=0.0) <= 1e-15 * max(
             cost, 1.0
         ):
             break
+        param_norm = math.sqrt(sum(value * value for value in params))
+        step_floor = 1e-12 * max(1.0, param_norm)
         accepted = False
         improvement = 1.0
-        for _attempt in range(LM_MAX_RETRIES):
+        retries = 0
+        for attempt in range(LM_MAX_RETRIES):
             damped = [list(row) for row in normal]
             for i in range(n):
                 damped[i][i] += damping * (normal[i][i] + 1e-15)
@@ -715,29 +731,48 @@ def _levenberg_marquardt_generic(
             if delta is None:
                 damping = min(LM_MAX_DAMPING, damping * 10.0)
                 continue
+            if math.sqrt(sum(value * value for value in delta)) <= step_floor:
+                return params, residuals
             trial = [params[i] + delta[i] for i in range(n)]
             trial_residuals = residual_fn(trial)
             if trial_residuals is None or len(trial_residuals) != len(residuals):
                 damping = min(LM_MAX_DAMPING, damping * 10.0)
                 continue
-            trial_cost = sum(value * value for value in trial_residuals)
+            trial_cost = math.fsum(value * value for value in trial_residuals)
             if trial_cost < cost:
                 improvement = (cost - trial_cost) / max(cost, 1e-300)
                 params = trial
                 residuals = trial_residuals
                 cost = trial_cost
                 damping = max(LM_MIN_DAMPING, damping * 0.1)
+                retries = attempt
                 accepted = True
                 break
             damping = min(LM_MAX_DAMPING, damping * 10.0)
         if not accepted:
             break
-        if _max_abs(residuals) <= LM_EXACT_EPS:
+        current_max = _max_abs(residuals)
+        if current_max <= LM_EXACT_EPS:
             break
         if improvement <= 1e-9:
             # A stalled cost can only be polished further at full Jacobian
             # price; the fit is already at its numerical floor.
             break
+        if improvement <= 1e-7:
+            small_improvements += 1
+            if small_improvements >= 2:
+                break
+        else:
+            small_improvements = 0
+        if current_max < best_max * (1.0 - 1e-6):
+            best_max = current_max
+            oscillation_steps = 0
+        elif retries > 0 and improvement <= 1e-4:
+            oscillation_steps += 1
+            if oscillation_steps >= 3:
+                break
+        else:
+            oscillation_steps = 0
         next_block = linearize(params, residuals)
         if next_block is None:
             break
@@ -1120,8 +1155,11 @@ def _levenberg_marquardt(
         return None
     residuals, axis, center = block
     cost = _cylinder_cost(residuals)
+    best_max = _max_abs(residuals)
     params = list(initial)
     damping = LM_INITIAL_DAMPING
+    small_improvements = 0
+    oscillation_steps = 0
     for _ in range(LM_MAX_ITERATIONS):
         columns = _cylinder_columns(centered, base_axis, e1, e2, params)
         if columns is None:
@@ -1131,9 +1169,12 @@ def _levenberg_marquardt(
             cost, 1.0
         ):
             break
+        param_norm = math.sqrt(sum(value * value for value in params))
+        step_floor = 1e-12 * max(1.0, param_norm)
         accepted = False
         improvement = 1.0
-        for _attempt in range(LM_MAX_RETRIES):
+        retries = 0
+        for attempt in range(LM_MAX_RETRIES):
             damped = [list(row) for row in normal]
             for i in range(5):
                 damped[i][i] += damping * (normal[i][i] + 1e-15)
@@ -1141,9 +1182,7 @@ def _levenberg_marquardt(
             if delta is None:
                 damping = min(LM_MAX_DAMPING, damping * 10.0)
                 continue
-            if math.sqrt(sum(value * value for value in delta)) <= 1e-15 * max(
-                1.0, length_step
-            ):
+            if math.sqrt(sum(value * value for value in delta)) <= step_floor:
                 return params, residuals, axis, center
             trial = [params[i] + delta[i] for i in range(5)]
             trial_block = _cylinder_residuals(centered, base_axis, e1, e2, trial)
@@ -1160,15 +1199,32 @@ def _levenberg_marquardt(
                 center = trial_center
                 cost = trial_cost
                 damping = max(LM_MIN_DAMPING, damping * 0.1)
+                retries = attempt
                 accepted = True
                 break
             damping = min(LM_MAX_DAMPING, damping * 10.0)
         if not accepted:
             break
-        if _max_abs(residuals) <= LM_EXACT_EPS:
+        current_max = _max_abs(residuals)
+        if current_max <= LM_EXACT_EPS:
             break
         if improvement <= 1e-9:
             break
+        if improvement <= 1e-7:
+            small_improvements += 1
+            if small_improvements >= 2:
+                break
+        else:
+            small_improvements = 0
+        if current_max < best_max * (1.0 - 1e-6):
+            best_max = current_max
+            oscillation_steps = 0
+        elif retries > 0 and improvement <= 1e-4:
+            oscillation_steps += 1
+            if oscillation_steps >= 3:
+                break
+        else:
+            oscillation_steps = 0
     return params, residuals, axis, center
 
 
@@ -2815,9 +2871,13 @@ def _torus_columns(
     for h, rho, w1, w2 in rows:
         radial = rho - major
         axial = h - h0
-        tube = hypot(radial, axial) or 1.0
-        radial /= tube
-        axial /= tube
+        tube = hypot(radial, axial)
+        if tube > 0.0:
+            radial /= tube
+            axial /= tube
+        else:
+            radial = 0.0
+            axial = 0.0
         turn = (axial * rho - radial * h) * inverse
         tilt1.append(turn * w1)
         tilt2.append(turn * w2)
@@ -2837,9 +2897,13 @@ def _tube_circle_columns(
     across: list[float] = []
     along: list[float] = []
     for x, y in points:
-        distance = hypot(x - x0, y - y0) or 1.0
-        across.append((x0 - x) / distance)
-        along.append((y0 - y) / distance)
+        distance = hypot(x - x0, y - y0)
+        if distance > 0.0:
+            across.append((x0 - x) / distance)
+            along.append((y0 - y) / distance)
+        else:
+            across.append(0.0)
+            along.append(0.0)
     return [across, along, [-1.0] * len(points)]
 
 
@@ -3478,11 +3542,15 @@ def fit_torus_group(
         )
 
     candidates: list[_TorusFit] = []
+    best_prior_max = math.inf
     for seed in selected:
         candidate = _torus_candidate(
             centered, triangles, seed, centroid, lm_points=lm_points
         )
-        if candidate is None or not allowed(candidate):
+        if candidate is None:
+            continue
+        best_prior_max = min(best_prior_max, candidate.max_mm)
+        if not allowed(candidate):
             continue
         candidates.append(candidate)
         if candidate.max_mm <= EARLY_EXIT_MM:
@@ -3495,7 +3563,7 @@ def fit_torus_group(
         for axis, _origin, _major, _minor in _torus_tube_circle_seeds(
             centered, triangles, centroid
         ):
-            recovered = _torus_variable_projection(centered, axis, _origin)
+            recovered = _torus_variable_projection(lm_points, axis, _origin)
             if recovered is None:
                 continue
             recovered_axis, circle = recovered
@@ -3507,17 +3575,45 @@ def fit_torus_group(
                 lm_points=lm_points,
                 circle_seed=circle,
             )
-            if candidate is None or not allowed(candidate):
+            if candidate is None:
+                continue
+            best_prior_max = min(best_prior_max, candidate.max_mm)
+            if not allowed(candidate):
                 continue
             candidates.append(candidate)
             if candidate.max_mm <= EARLY_EXIT_MM:
                 break
-    if not candidates and TORUS_SEED_FROM_RINGS:
+    skip_rings = math.isfinite(best_prior_max) and best_prior_max > max(
+        TORUS_RING_SKIP_TOL_FACTOR * tol_mm,
+        TORUS_RING_SKIP_DIAG_FACTOR * diagonal,
+    )
+    if not candidates and TORUS_SEED_FROM_RINGS and not skip_rings:
         # Both paths can miss a coarse bend, whose axis is far from the
         # centroid and whose facets are far from the tube: start again from
         # the mesh rows.
-        for seed in seeds:
-            for circle_seed in _torus_ring_seeds(centered, seed):
+        cap_rings = (
+            math.isfinite(best_prior_max)
+            and best_prior_max > TORUS_RING_CAP_TOL_FACTOR * tol_mm
+        )
+        if cap_rings:
+            scored_rings: list[
+                tuple[float, Point3, tuple[float, float, float, float, float]]
+            ] = []
+            for seed in seeds:
+                frame = _perp_basis(seed)
+                if frame is None:
+                    continue
+                e1, e2 = frame
+                for circle_seed in _torus_ring_seeds(centered, seed):
+                    h0, major, minor, u1, u2 = circle_seed
+                    init_res = _torus_residuals(
+                        lm_points, seed, e1, e2, [0.0, 0.0, u1, u2, h0, major, minor]
+                    )
+                    if init_res is None:
+                        continue
+                    scored_rings.append((_max_abs(init_res), seed, circle_seed))
+            scored_rings.sort(key=lambda item: item[0])
+            for _score, seed, circle_seed in scored_rings[:TORUS_RING_MAX_EVALS]:
                 candidate = _torus_candidate(
                     centered,
                     triangles,
@@ -3528,9 +3624,24 @@ def fit_torus_group(
                 )
                 if candidate is not None and allowed(candidate):
                     candidates.append(candidate)
+                    if candidate.max_mm <= EARLY_EXIT_MM:
+                        break
+        else:
+            for seed in seeds:
+                for circle_seed in _torus_ring_seeds(centered, seed):
+                    candidate = _torus_candidate(
+                        centered,
+                        triangles,
+                        seed,
+                        centroid,
+                        lm_points=lm_points,
+                        circle_seed=circle_seed,
+                    )
+                    if candidate is not None and allowed(candidate):
+                        candidates.append(candidate)
+                        break
+                if candidates and candidates[-1].max_mm <= EARLY_EXIT_MM:
                     break
-            if candidates and candidates[-1].max_mm <= EARLY_EXIT_MM:
-                break
     if not candidates:
         return None
     winner = min(candidates, key=lambda item: (item.rms_mm, item.max_mm))
@@ -3579,7 +3690,7 @@ def _polyfit_1d(
 
     if len(xs) < degree + 1:
         return None
-    shift = sum(xs) / len(xs)
+    shift = math.fsum(xs) / len(xs)
     span = max((abs(x - shift) for x in xs), default=0.0)
     if span <= 0.0:
         return None
@@ -3593,11 +3704,11 @@ def _polyfit_1d(
     for column in range(size):
         values = columns[column]
         for row in range(size):
-            normal[row][column] = sum(
+            normal[row][column] = math.fsum(
                 values[index] * columns[row][index]
                 for index in range(len(xs))
             )
-        rhs[column] = sum(
+        rhs[column] = math.fsum(
             values[index] * ys[index] for index in range(len(xs))
         )
     scale = max(
@@ -5301,6 +5412,122 @@ def _verify_decoded_positions(
     return max_mm, _rms(distances)
 
 
+#: Upper bound (mm) for classifying a rejected decoded B-spline match as a
+#: chord-sag / near-miss diagnostic (covering the 2.9 to 11 um CAASDD and
+#: RunCam band without relaxing the 1 um Rule 3 acceptance gate).
+NEAR_MISS_MAX_MM = 2e-2
+
+
+@dataclasses.dataclass(frozen=True)
+class DecodedMatchDiagnostic:
+    """Diagnostic record distinguishing projection misses from true near-misses.
+
+    Never relaxes the 1 um Rule 3 acceptance gate: a ``"near_miss"`` record is
+    logged while :func:`match_decoded_bspline_group` still returns ``None``.
+    """
+
+    classification: str
+    coarse_max_mm: float | None
+    dense_max_mm: float | None
+    dense_rms_mm: float | None
+    tol_mm: float
+    max_edge_mm: float
+    estimated_chord_sag_mm: float | None
+    candidate_count: int
+
+
+def _group_max_edge_mm(triangles: list[tuple[Point3, Point3, Point3]]) -> float:
+    worst = 0.0
+    for a, b, c in triangles:
+        worst = max(
+            worst,
+            _norm(_sub(b, a)),
+            _norm(_sub(c, b)),
+            _norm(_sub(a, c)),
+        )
+    return worst
+
+
+def _measure_near_miss_diagnostic(
+    view: _DecodedView,
+    coarse_max_mm: float | None,
+    points: list[Point3],
+    triangles: list[tuple[Point3, Point3, Point3]],
+    tol_mm: float,
+    candidate_count: int,
+) -> DecodedMatchDiagnostic:
+    """Measure dense vertex residual and edge-midpoint chord sag on ``view``."""
+    params = _bspline_params(view)
+    sample_points = (
+        points
+        if len(points) <= BSPLINE_DENSE_RETRY_MAX_POINTS
+        else _representative_subset(points, BSPLINE_DENSE_RETRY_MAX_POINTS)
+    )
+    distances: list[float] = []
+    for point in sample_points:
+        u, v, _on, _dist = surface_nearest(
+            params, point, span_seeds=True, descend=True
+        )
+        exact_dist = _norm(_sub(_decoded_evaluate(view, u, v), point))
+        if not math.isfinite(exact_dist):
+            return DecodedMatchDiagnostic(
+                classification="far_miss",
+                coarse_max_mm=coarse_max_mm,
+                dense_max_mm=None,
+                dense_rms_mm=None,
+                tol_mm=tol_mm,
+                max_edge_mm=_group_max_edge_mm(triangles),
+                estimated_chord_sag_mm=None,
+                candidate_count=candidate_count,
+            )
+        distances.append(exact_dist)
+    dense_max = _max_abs(distances)
+    dense_rms = _rms(distances)
+    max_edge = _group_max_edge_mm(triangles)
+    # Sample up to 24 unique edge midpoints to estimate chord sag against the
+    # decoded surface without altering the Rule 3 vertex gate.
+    midpoints: list[Point3] = []
+    seen_edges: set[tuple[Point3, Point3]] = set()
+    for a, b, c in triangles:
+        for p, q in ((a, b), (b, c), (c, a)):
+            key = (p, q) if p <= q else (q, p)
+            if key in seen_edges:
+                continue
+            seen_edges.add(key)
+            midpoints.append(
+                (0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1]), 0.5 * (p[2] + q[2]))
+            )
+            if len(midpoints) >= 24:
+                break
+        if len(midpoints) >= 24:
+            break
+    sag_max: float | None = None
+    if midpoints:
+        sag_values = []
+        for mid in midpoints:
+            u, v, _on, _dist = surface_nearest(
+                params, mid, span_seeds=True, descend=True
+            )
+            sag = _norm(_sub(_decoded_evaluate(view, u, v), mid))
+            if math.isfinite(sag):
+                sag_values.append(sag)
+        if sag_values:
+            sag_max = _max_abs(sag_values)
+    classification = (
+        "near_miss" if tol_mm < dense_max <= NEAR_MISS_MAX_MM else "far_miss"
+    )
+    return DecodedMatchDiagnostic(
+        classification=classification,
+        coarse_max_mm=coarse_max_mm,
+        dense_max_mm=dense_max,
+        dense_rms_mm=dense_rms,
+        tol_mm=tol_mm,
+        max_edge_mm=max_edge,
+        estimated_chord_sag_mm=sag_max,
+        candidate_count=candidate_count,
+    )
+
+
 def match_decoded_bspline_group(
     vertices: object,
     group: FaceGroup,
@@ -5308,6 +5535,7 @@ def match_decoded_bspline_group(
     *,
     tol_mm: float = TOL_MM,
     dense_budget: list[int] | None = None,
+    diagnostics: list[DecodedMatchDiagnostic] | None = None,
 ) -> FaceSurface | None:
     """Match one face group against the decoded exact B-spline surfaces.
 
@@ -5327,6 +5555,12 @@ def match_decoded_bspline_group(
     shared one-slot list so one fit entry-point call spends at most
     :data:`BSPLINE_DENSE_RETRY_BUDGET` retried surfaces across its groups;
     ``None`` bounds a single call by the per-group constants.
+
+    When ``diagnostics`` is provided, one :class:`DecodedMatchDiagnostic`
+    is appended classifying the outcome as ``"matched"``,
+    ``"projection_miss_recovered"``, ``"near_miss"``, ``"far_miss"``, or
+    ``"no_candidate"`` with chord-aware residual diagnostics, without
+    relaxing the ``tol_mm`` acceptance gate.
     """
 
     triangles, _refs = _group_triangles(vertices, group)
@@ -5336,6 +5570,7 @@ def match_decoded_bspline_group(
     best: tuple[float, float, object, dict[Point3, tuple[float, float]]] | None = None
     rejected: list[tuple[float, _DecodedView]] = []
     dropped: list[_DecodedView] = []
+    candidate_count = 0
     # Only the dense retry reads how far a rejected surface is.  Without it, a
     # surface is dropped at its first vertex out of tolerance.
     dense_retry = len(points) <= BSPLINE_DENSE_RETRY_MAX_POINTS and (
@@ -5349,6 +5584,7 @@ def match_decoded_bspline_group(
             view = _DecodedView(decoded)
         except (AttributeError, IndexError):
             continue
+        candidate_count += 1
 
         def off_surface(
             point: Point3, distance: float, u: float, v: float, view=view
@@ -5378,8 +5614,12 @@ def match_decoded_bspline_group(
         max_mm, rms_mm = verified
         if best is None or max_mm < best[0]:
             best = (max_mm, rms_mm, view, positions)
+    recovered_by_dense = False
+    best_coarse_mm = min((item[0] for item in rejected), default=None)
     if best is None and rejected:
         best = _dense_decoded_retry(rejected, points, tol_mm, dense_budget)
+        if best is not None:
+            recovered_by_dense = True
     if best is None and len(points) > BSPLINE_DENSE_RETRY_MAX_POINTS:
         # The coarse scan can end on the wrong turn of a spring.  A surface
         # that is not the one of the face goes out at the first points of the
@@ -5388,10 +5628,63 @@ def match_decoded_bspline_group(
             match = _dense_decoded_match(view, points, tol_mm)
             if match is not None:
                 best = (match[0], match[1], view, match[2])
+                recovered_by_dense = True
                 break
     if best is None:
+        if diagnostics is not None:
+            if rejected:
+                coarse_mm, best_view = min(rejected, key=lambda item: item[0])
+                diagnostics.append(
+                    _measure_near_miss_diagnostic(
+                        best_view,
+                        coarse_mm,
+                        points,
+                        triangles,
+                        tol_mm,
+                        candidate_count,
+                    )
+                )
+            elif dropped:
+                diagnostics.append(
+                    _measure_near_miss_diagnostic(
+                        dropped[0],
+                        None,
+                        points,
+                        triangles,
+                        tol_mm,
+                        candidate_count,
+                    )
+                )
+            else:
+                diagnostics.append(
+                    DecodedMatchDiagnostic(
+                        classification="no_candidate",
+                        coarse_max_mm=None,
+                        dense_max_mm=None,
+                        dense_rms_mm=None,
+                        tol_mm=tol_mm,
+                        max_edge_mm=_group_max_edge_mm(triangles),
+                        estimated_chord_sag_mm=None,
+                        candidate_count=0,
+                    )
+                )
         return None
     max_mm, rms_mm, decoded, positions = best
+    if diagnostics is not None:
+        diagnostics.append(
+            DecodedMatchDiagnostic(
+                classification=(
+                    "projection_miss_recovered" if recovered_by_dense else "matched"
+                ),
+                coarse_max_mm=best_coarse_mm if recovered_by_dense else max_mm,
+                dense_max_mm=max_mm,
+                dense_rms_mm=rms_mm,
+                tol_mm=tol_mm,
+                max_edge_mm=_group_max_edge_mm(triangles),
+                estimated_chord_sag_mm=None,
+                candidate_count=candidate_count,
+            )
+        )
 
     score = 0.0
     step_u = BSPLINE_GRADIENT_STEP * (decoded.u_domain[1] - decoded.u_domain[0])
@@ -6163,6 +6456,363 @@ def _fit_curved_ladder(
     return surface
 
 
+#: Sharper dihedral angles tested only on groups left unfitted after the
+#: default 15-degree split (shallow creases such as ``CAAPstPad1_1.CATPart``).
+ADAPTIVE_SPLIT_ANGLES_DEG: tuple[float, ...] = (10.0, 5.0, 2.0)
+#: Cap on components from an adaptive angle split to prevent shattering.
+ADAPTIVE_MAX_COMPONENTS = 32
+#: Cap on bbox-overlapping decoded surfaces tested during adaptive partitioning.
+ADAPTIVE_DECODED_PARTITION_CAP = 16
+
+
+def _fit_single_candidate_group(
+    vertices: object,
+    group: FaceGroup,
+    axes: object,
+    circles: object,
+    decoded_surfaces: object,
+    tol_mm: float,
+    rule1_only: bool,
+    dense_budget: list[int] | None,
+) -> FaceSurface | None:
+    """Run the standard analytic + decoded ladder on one candidate group."""
+    surface = fit_plane_group(vertices, group, tol_mm=tol_mm)
+    if surface is not None:
+        return surface
+    surface = fit_cylinder_group(
+        vertices, group, neighbor_axes=axes, circles=circles, tol_mm=tol_mm
+    )
+    if surface is not None:
+        return surface
+    surface = _fit_curved_ladder(vertices, group, axes, tol_mm)
+    if surface is not None:
+        return surface
+    if not rule1_only:
+        surface = fit_revolution_group(
+            vertices,
+            group,
+            neighbor_axes=axes,
+            tol_mm=tol_mm,
+            _plane=None,
+            _cylinder=None,
+            _cone=None,
+            _sphere=None,
+            _torus=None,
+        )
+        if surface is not None:
+            return surface
+        surface = fit_bspline_surface_group(
+            vertices,
+            group,
+            tol_mm=tol_mm,
+            _plane=None,
+            _revolution=None,
+        )
+        if surface is not None:
+            return surface
+    if decoded_surfaces:
+        return match_decoded_bspline_group(
+            vertices,
+            group,
+            decoded_surfaces,
+            tol_mm=tol_mm,
+            dense_budget=dense_budget,
+        )
+    return None
+
+
+def _decoded_guided_partition(
+    vertices: object,
+    group: FaceGroup,
+    decoded_surfaces: object,
+    tol_mm: float,
+    counter: list[int],
+    dense_budget: list[int] | None,
+    reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
+) -> tuple[list[FaceGroup], list[FaceSurface]] | None:
+    """Partition an unfitted multi-patch group using bbox-overlapping decoded surfaces."""
+    triangles, _refs = _group_triangles(vertices, group)
+    valid_triangles = [t for t in group.triangles if len(t) == 3]
+    if len(triangles) < 2 or len(triangles) != len(valid_triangles):
+        return None
+    points = _unique_points(triangles)
+    if len(points) < 4:
+        return None
+    g_min = [min(p[i] for p in points) - 5.0 * tol_mm for i in range(3)]
+    g_max = [max(p[i] for p in points) + 5.0 * tol_mm for i in range(3)]
+    views: list[tuple[object, _DecodedView]] = []
+    for decoded in decoded_surfaces:  # type: ignore[union-attr]
+        bbox = getattr(decoded, "bbox", None)
+        if bbox is None or len(bbox) != 6:
+            continue
+        low = (bbox[0], bbox[2], bbox[4])
+        high = (bbox[1], bbox[3], bbox[5])
+        if any(high[i] < g_min[i] or low[i] > g_max[i] for i in range(3)):
+            continue
+        try:
+            views.append((decoded, _DecodedView(decoded)))
+        except (AttributeError, IndexError):
+            continue
+        if len(views) >= ADAPTIVE_DECODED_PARTITION_CAP:
+            break
+    if len(views) < 2:
+        return None
+    # Project each unique vertex onto every overlapping decoded surface to
+    # determine which surface(s) contain each triangle within tol_mm.
+    point_dists: list[dict[Point3, float]] = []
+    for _raw_decoded, view in views:
+        params = _bspline_params(view)
+        dists: dict[Point3, float] = {}
+        for point in points:
+            _u, _v, _on, dist = surface_nearest(
+                params, point, span_seeds=True, descend=True
+            )
+            dists[point] = dist
+        point_dists.append(dists)
+    buckets: dict[int, list[int]] = {}
+    for tri_idx, tri in enumerate(triangles):
+        best_surf = -1
+        best_dist = math.inf
+        for surf_idx, dists in enumerate(point_dists):
+            tri_dist = max(dists[tri[0]], dists[tri[1]], dists[tri[2]])
+            if tri_dist <= tol_mm and tri_dist < best_dist:
+                best_dist = tri_dist
+                best_surf = surf_idx
+        if best_surf < 0:
+            return None
+        buckets.setdefault(best_surf, []).append(tri_idx)
+    if len(buckets) < 2:
+        return None
+    new_groups: list[FaceGroup] = []
+    new_surfaces: list[FaceSurface] = []
+    suffix = 0
+    for surf_idx, tri_indices in buckets.items():
+        # Split into edge-connected components so disjoint patches matching the
+        # same decoded surface never merge into a single multi-component face.
+        edge_map: dict[tuple[int, int], list[int]] = {}
+        for local_i, tri_idx in enumerate(tri_indices):
+            a, b, c = valid_triangles[tri_idx]
+            for u, v in ((a, b), (b, c), (c, a)):
+                key = (u, v) if u < v else (v, u)
+                edge_map.setdefault(key, []).append(local_i)
+        neighbors: list[set[int]] = [set() for _ in tri_indices]
+        for shared in edge_map.values():
+            if len(shared) >= 2:
+                for p in shared:
+                    for q in shared:
+                        if p != q:
+                            neighbors[p].add(q)
+        visited: set[int] = set()
+        for start in range(len(tri_indices)):
+            if start in visited:
+                continue
+            stack = [start]
+            visited.add(start)
+            comp: list[int] = []
+            while stack:
+                node = stack.pop()
+                comp.append(tri_indices[node])
+                for nxt in neighbors[node]:
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        stack.append(nxt)
+            if len(comp) < 2:
+                return None
+            sub_group = FaceGroup(
+                face_id=group.face_id,
+                component_id=_next_component_id(
+                    group.component_id,
+                    suffix,
+                    counter,
+                    face_id=group.face_id,
+                    reserved_keys=reserved_keys,
+                ),
+                triangles=tuple(valid_triangles[i] for i in comp),
+                provenance="record-subsplit",
+                stored_normal=group.stored_normal,
+                source_marker=group.source_marker,
+                source_offset=group.source_offset,
+                rgb=group.rgb,
+            )
+            suffix += 1
+            matched = match_decoded_bspline_group(
+                vertices,
+                sub_group,
+                (views[surf_idx][0],),
+                tol_mm=tol_mm,
+                dense_budget=dense_budget,
+            )
+            if matched is None:
+                return None
+            new_groups.append(sub_group)
+            new_surfaces.append(matched)
+    return new_groups, new_surfaces
+
+
+def _adaptive_resplit_unfitted(
+    vertices: object,
+    current: list[FaceGroup],
+    surfaces: list[FaceSurface | None],
+    circles: object,
+    decoded_surfaces: object,
+    tol_mm: float,
+    split_angle_deg: float,
+    rule1_only: bool,
+    counter: list[int],
+    dense_budget: list[int] | None,
+    reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
+) -> tuple[list[FaceGroup], list[FaceSurface | None]]:
+    """Adaptive re-split and re-merge pass strictly over unfitted groups.
+
+    Never alters or replaces any group whose surface is already fitted.
+    """
+    # Pass A: Re-merge over-split unfitted sibling groups sharing a face_id.
+    unfitted_by_face: dict[object, list[int]] = {}
+    for idx, (group, surface) in enumerate(zip(current, surfaces)):
+        if surface is None:
+            unfitted_by_face.setdefault(group.face_id, []).append(idx)
+    merged_skip: set[int] = set()
+    merged_replacements: dict[int, tuple[FaceGroup, FaceSurface]] = {}
+    adjacency = _group_adjacency(current)
+    for _face_id, indices in unfitted_by_face.items():
+        if len(indices) < 2:
+            continue
+        first_group = current[indices[0]]
+        combined_triangles = tuple(
+            tri for idx in indices for tri in current[idx].triangles
+        )
+        candidate = FaceGroup(
+            face_id=first_group.face_id,
+            component_id=first_group.component_id,
+            triangles=combined_triangles,
+            provenance="record-merged",
+            stored_normal=first_group.stored_normal,
+            source_marker=first_group.source_marker,
+            source_offset=first_group.source_offset,
+            rgb=first_group.rgb,
+        )
+        neighbor_indices: set[int] = set()
+        for idx in indices:
+            neighbor_indices.update(adjacency[idx])
+        neighbor_indices.difference_update(indices)
+        axes = _neighbor_axes(neighbor_indices, surfaces)
+        fitted_surface = _fit_single_candidate_group(
+            vertices,
+            candidate,
+            axes,
+            circles,
+            decoded_surfaces,
+            tol_mm,
+            rule1_only,
+            dense_budget,
+        )
+        if fitted_surface is not None:
+            merged_replacements[indices[0]] = (candidate, fitted_surface)
+            merged_skip.update(indices[1:])
+    if merged_replacements:
+        rebuilt_groups: list[FaceGroup] = []
+        rebuilt_surfaces: list[FaceSurface | None] = []
+        for idx, (group, surface) in enumerate(zip(current, surfaces)):
+            if idx in merged_skip:
+                continue
+            if idx in merged_replacements:
+                mg, ms = merged_replacements[idx]
+                rebuilt_groups.append(mg)
+                rebuilt_surfaces.append(ms)
+            else:
+                rebuilt_groups.append(group)
+                rebuilt_surfaces.append(surface)
+        current, surfaces = rebuilt_groups, rebuilt_surfaces
+        if all(surface is not None for surface in surfaces):
+            return current, surfaces
+        adjacency = _group_adjacency(current)
+
+    # Pass B & C: Decoded-surface-guided partitioning first (avoids shattering
+    # smooth multi-patch B-splines), then sharper dihedral re-splits for
+    # shallow creases on remaining unfitted groups.
+    sharper_angles = tuple(
+        angle for angle in ADAPTIVE_SPLIT_ANGLES_DEG if angle < split_angle_deg
+    )
+    out_groups: list[FaceGroup] = []
+    out_surfaces: list[FaceSurface | None] = []
+    for idx, (group, surface) in enumerate(zip(current, surfaces)):
+        if surface is not None:
+            out_groups.append(group)
+            out_surfaces.append(surface)
+            continue
+        resolved = False
+        if decoded_surfaces:
+            partitioned = _decoded_guided_partition(
+                vertices,
+                group,
+                decoded_surfaces,
+                tol_mm,
+                counter,
+                dense_budget,
+                reserved_keys=reserved_keys,
+            )
+            if partitioned is not None:
+                out_groups.extend(partitioned[0])
+                out_surfaces.extend(partitioned[1])
+                resolved = True
+        if not resolved:
+            triangles, refs = _group_triangles(vertices, group)
+            valid_triangles = [t for t in group.triangles if len(t) == 3]
+            axes = _neighbor_axes(adjacency[idx], surfaces)
+            for angle_deg in sharper_angles:
+                components = _split_components(triangles, refs, math.radians(angle_deg))
+                if (
+                    components is None
+                    or len(components) > ADAPTIVE_MAX_COMPONENTS
+                    or any(len(component) < 2 for component in components)
+                ):
+                    continue
+                cand_groups: list[FaceGroup] = []
+                cand_surfaces: list[FaceSurface] = []
+                all_fit = True
+                for suffix, component in enumerate(components):
+                    sub_group = FaceGroup(
+                        face_id=group.face_id,
+                        component_id=_next_component_id(
+                            group.component_id,
+                            suffix,
+                            counter,
+                            face_id=group.face_id,
+                            reserved_keys=reserved_keys,
+                        ),
+                        triangles=tuple(valid_triangles[pos] for pos in component),
+                        provenance="record-subsplit",
+                        stored_normal=group.stored_normal,
+                        source_marker=group.source_marker,
+                        source_offset=group.source_offset,
+                        rgb=group.rgb,
+                    )
+                    sub_surface = _fit_single_candidate_group(
+                        vertices,
+                        sub_group,
+                        axes,
+                        circles,
+                        decoded_surfaces,
+                        tol_mm,
+                        rule1_only,
+                        dense_budget,
+                    )
+                    if sub_surface is None:
+                        all_fit = False
+                        break
+                    cand_groups.append(sub_group)
+                    cand_surfaces.append(sub_surface)
+                if all_fit and cand_groups:
+                    out_groups.extend(cand_groups)
+                    out_surfaces.extend(cand_surfaces)
+                    resolved = True
+                    break
+        if not resolved:
+            out_groups.append(group)
+            out_surfaces.append(None)
+    return out_groups, out_surfaces
+
+
 def refine_face_groups(
     vertices: object,
     groups: object,
@@ -6174,6 +6824,7 @@ def refine_face_groups(
     merge_cosurface: bool = True,
     rule1_only: bool = False,
     dense_budget: list[int] | None = None,
+    adaptive_resplit: bool = False,
     prior_fits: dict[tuple[object, object], FaceSurface] | None = None,
     min_component_id: int | None = None,
     reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
@@ -6340,6 +6991,23 @@ def refine_face_groups(
                 tol_mm=tol_mm,
                 dense_budget=dense_budget,
             )
+
+    if adaptive_resplit and any(surface is None for surface in surfaces):
+        if decoded_surfaces and dense_budget is None:
+            dense_budget = [BSPLINE_DENSE_RETRY_BUDGET]
+        current, surfaces = _adaptive_resplit_unfitted(
+            vertices,
+            current,
+            surfaces,
+            circles,
+            decoded_surfaces,
+            tol_mm,
+            split_angle_deg,
+            rule1_only,
+            counter,
+            dense_budget,
+            reserved_keys=reserved_keys,
+        )
 
     if merge_cosurface:
         _claim_strips(vertices, current, surfaces, tol_mm)

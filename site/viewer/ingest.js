@@ -17,7 +17,6 @@ import {
   CatalogEntry,
   normalizePath,
   extractFilename,
-  extractStem,
   extractExtension,
 } from "./catalog.js";
 
@@ -279,6 +278,8 @@ export async function decompressDeflateRaw(compressedBytes, options = {}) {
  * @param {Array<Object>} [options.warnings] - Optional array to receive structured warnings
  * @param {(warning: Object) => void} [options.onWarning] - Optional callback invoked for each warning
  * @param {(progress: {completed: number, total: number, name: string}) => void} [options.onProgress] - Optional progress callback
+ * @param {(entry: {path: string, name: string, rawFilename: string, extension: string, method: number, compressedSize: number, uncompressedSize: number}) => boolean} [options.entryFilter] - Optional predicate; when provided, entries returning false skip decompression
+ * @param {number} [options.concurrency] - Max concurrent DEFLATE decompression streams (default 8)
  * @param {string} [options.archiveName] - Optional archive name for warning context
  * @param {number} [options.maxEntries]
  * @param {number} [options.maxEntryBytes]
@@ -382,6 +383,17 @@ export async function unpackZip(input, options = {}) {
   const onWarning = typeof options.onWarning === "function" ? options.onWarning : null;
   const warningsOut = Array.isArray(options.warnings) ? options.warnings : null;
   const archiveName = typeof options.archiveName === "string" && options.archiveName ? options.archiveName : null;
+  const entryFilter = typeof options.entryFilter === "function" ? options.entryFilter : null;
+  const concurrency =
+    typeof options.concurrency === "number" && Number.isFinite(options.concurrency)
+      ? Math.max(1, Math.floor(options.concurrency))
+      : DEFAULT_ZIP_CONCURRENCY;
+
+  // Pass 1 (synchronous): scan Central Directory, enforce entry limits, validate
+  // local headers and non-overlapping byte ranges across ALL entries (even those
+  // filtered out by entryFilter), apply entryFilter, and check header size/ratio bounds.
+  const plan = [];
+  const skippedProgressNames = [];
 
   let curOffset = cdOffset;
   for (let i = 0; i < totalEntries; i++) {
@@ -419,11 +431,13 @@ export async function unpackZip(input, options = {}) {
       continue;
     }
 
+    const name = extractFilename(normalized);
+
     // Skip macOS metadata files and system artifacts
     if (
       normalized.startsWith("__MACOSX/") ||
-      extractFilename(normalized).startsWith("._") ||
-      extractFilename(normalized) === ".DS_Store"
+      name.startsWith("._") ||
+      name === ".DS_Store"
     ) {
       continue;
     }
@@ -446,8 +460,27 @@ export async function unpackZip(input, options = {}) {
       throw new Error(`Corrupted ZIP archive: entry payload truncated for ${rawFilename}`);
     }
 
-    // Reject duplicate or overlapping local header/payload byte ranges
+    // Reject duplicate or overlapping local header/payload byte ranges across all entries
     _recordLocalRangeOrThrow(seenRanges, localHeaderOffset, dataEnd, rawFilename);
+
+    // Apply optional caller filter after structural and overlap checks
+    if (entryFilter) {
+      const extension = extractExtension(name);
+      if (
+        !entryFilter({
+          path: normalized,
+          name,
+          rawFilename,
+          extension,
+          method,
+          compressedSize,
+          uncompressedSize,
+        })
+      ) {
+        skippedProgressNames.push(rawFilename);
+        continue;
+      }
+    }
 
     // Header pre-checks against per-entry size, remaining total budget, and ratio
     if (uncompressedSize > limits.maxEntryBytes) {
@@ -461,6 +494,20 @@ export async function unpackZip(input, options = {}) {
         `ZIP entry "${rawFilename}" uncompressed size (${uncompressedSize} bytes) exceeds remaining total extraction budget (${budget.remainingBytes} bytes)`,
         "MAX_TOTAL_BYTES"
       );
+    }
+    if (method === 0) {
+      if (compressedSize > limits.maxEntryBytes) {
+        throw new ZipLimitError(
+          `ZIP entry "${rawFilename}" size (${compressedSize} bytes) exceeds maximum entry size (${limits.maxEntryBytes} bytes)`,
+          "MAX_ENTRY_BYTES"
+        );
+      }
+      if (compressedSize > budget.remainingBytes) {
+        throw new ZipLimitError(
+          `ZIP entry "${rawFilename}" size (${compressedSize} bytes) exceeds remaining total extraction budget (${budget.remainingBytes} bytes)`,
+          "MAX_TOTAL_BYTES"
+        );
+      }
     }
     if (
       method === 8 &&
@@ -476,110 +523,183 @@ export async function unpackZip(input, options = {}) {
       }
     }
 
-    const compressedSlice = bytes.subarray(dataStart, dataEnd);
-    let entryBytes;
+    plan.push({
+      slotIndex: plan.length,
+      method,
+      rawFilename,
+      normalized,
+      name,
+      compressedSize,
+      uncompressedSize,
+      compressedSlice: bytes.subarray(dataStart, dataEnd),
+    });
+  }
 
-    if (method === 0) {
-      // Stored (no compression): validate actual slice size before copying
-      if (compressedSize > limits.maxEntryBytes) {
+  // Pass 2: emit progress for skipped entries, process synchronous entries
+  // (unsupported methods and STORED payloads), and run bounded-parallel DEFLATE
+  // decompression while preserving Central Directory slot order.
+  let completedCount = 0;
+  const emitProgress = (rawFilename) => {
+    completedCount++;
+    if (onProgress) {
+      onProgress({ completed: completedCount, total: totalEntries, name: rawFilename });
+    }
+  };
+
+  for (const skippedName of skippedProgressNames) {
+    emitProgress(skippedName);
+  }
+
+  const slotResults = new Array(plan.length);
+  const slotWarnings = new Array(plan.length);
+  const deflateItems = [];
+
+  for (const item of plan) {
+    if (item.method === 0) {
+      const actualSize = item.compressedSlice.byteLength;
+      if (actualSize > limits.maxEntryBytes) {
         throw new ZipLimitError(
-          `ZIP entry "${rawFilename}" size (${compressedSize} bytes) exceeds maximum entry size (${limits.maxEntryBytes} bytes)`,
+          `ZIP entry "${item.rawFilename}" size (${actualSize} bytes) exceeds maximum entry size (${limits.maxEntryBytes} bytes)`,
           "MAX_ENTRY_BYTES"
         );
       }
-      if (compressedSize > budget.remainingBytes) {
+      if (actualSize > budget.remainingBytes) {
         throw new ZipLimitError(
-          `ZIP entry "${rawFilename}" size (${compressedSize} bytes) exceeds remaining total extraction budget (${budget.remainingBytes} bytes)`,
+          `ZIP entry "${item.rawFilename}" size (${actualSize} bytes) exceeds remaining total extraction budget (${budget.remainingBytes} bytes)`,
           "MAX_TOTAL_BYTES"
         );
       }
-      entryBytes = compressedSlice.slice();
-    } else if (method === 8) {
-      // Deflated: cap streaming decompression by entry limit, remaining budget, and ratio ceiling
-      const allowedByBudget = Math.min(limits.maxEntryBytes, budget.remainingBytes);
-      const allowedByRatio = Number.isFinite(limits.maxCompressionRatio) && compressedSize > 0
-        ? Math.max(limits.minRatioCheckBytes, Math.floor(compressedSize * limits.maxCompressionRatio))
-        : Infinity;
-      const maxDecompressBytes = Math.min(allowedByBudget, allowedByRatio);
-
-      try {
-        entryBytes = await decompressDeflateRaw(compressedSlice, {
-          maxBytes: maxDecompressBytes,
-        });
-      } catch (err) {
-        if (err instanceof ZipLimitError) {
-          if (allowedByRatio < allowedByBudget) {
-            throw new ZipLimitError(
-              `ZIP entry "${rawFilename}" exceeds maximum allowed compression ratio (${limits.maxCompressionRatio}x)`,
-              "MAX_COMPRESSION_RATIO"
-            );
-          }
-          if (budget.remainingBytes < limits.maxEntryBytes) {
-            throw new ZipLimitError(
-              `ZIP entry "${rawFilename}" exceeds remaining total extraction budget (${budget.remainingBytes} bytes)`,
-              "MAX_TOTAL_BYTES"
-            );
-          }
-          throw new ZipLimitError(
-            `ZIP entry "${rawFilename}" exceeds maximum entry size (${limits.maxEntryBytes} bytes)`,
-            "MAX_ENTRY_BYTES"
-          );
-        }
-        throw err;
-      }
-    } else {
-      console.warn(`Skipping ZIP entry ${rawFilename}: unsupported compression method ${method}`);
-      const warning = {
-        code: "unsupported-zip-compression",
-        entry: rawFilename,
-        path: normalized,
-        method,
-        archive: archiveName,
-        message: `Unsupported compression method ${method} for ${rawFilename}`,
+      budget.remainingBytes -= actualSize;
+      slotResults[item.slotIndex] = {
+        path: item.normalized,
+        name: item.name,
+        bytes: item.compressedSlice.slice(),
+        size: item.uncompressedSize || actualSize,
       };
+      emitProgress(item.rawFilename);
+    } else if (item.method === 8) {
+      deflateItems.push(item);
+    } else {
+      console.warn(`Skipping ZIP entry ${item.rawFilename}: unsupported compression method ${item.method}`);
+      slotWarnings[item.slotIndex] = {
+        code: "unsupported-zip-compression",
+        entry: item.rawFilename,
+        path: item.normalized,
+        method: item.method,
+        archive: archiveName,
+        message: `Unsupported compression method ${item.method} for ${item.rawFilename}`,
+      };
+      emitProgress(item.rawFilename);
+    }
+  }
+
+  if (deflateItems.length > 0) {
+    const limit = _createConcurrencyLimiter(concurrency);
+    let firstError = null;
+
+    await Promise.all(
+      deflateItems.map((item) =>
+        limit(async () => {
+          if (firstError) return;
+          try {
+            const remainingAtStart = Math.max(0, budget.remainingBytes);
+            const allowedByBudget = Math.min(limits.maxEntryBytes, remainingAtStart);
+            const allowedByRatio =
+              Number.isFinite(limits.maxCompressionRatio) && item.compressedSize > 0
+                ? Math.max(
+                    limits.minRatioCheckBytes,
+                    Math.floor(item.compressedSize * limits.maxCompressionRatio)
+                  )
+                : Infinity;
+            const maxDecompressBytes = Math.min(allowedByBudget, allowedByRatio);
+
+            let entryBytes;
+            try {
+              entryBytes = await decompressDeflateRaw(item.compressedSlice, {
+                maxBytes: maxDecompressBytes,
+              });
+            } catch (err) {
+              if (err instanceof ZipLimitError) {
+                if (allowedByRatio < allowedByBudget) {
+                  throw new ZipLimitError(
+                    `ZIP entry "${item.rawFilename}" exceeds maximum allowed compression ratio (${limits.maxCompressionRatio}x)`,
+                    "MAX_COMPRESSION_RATIO"
+                  );
+                }
+                if (remainingAtStart < limits.maxEntryBytes) {
+                  throw new ZipLimitError(
+                    `ZIP entry "${item.rawFilename}" exceeds remaining total extraction budget (${remainingAtStart} bytes)`,
+                    "MAX_TOTAL_BYTES"
+                  );
+                }
+                throw new ZipLimitError(
+                  `ZIP entry "${item.rawFilename}" exceeds maximum entry size (${limits.maxEntryBytes} bytes)`,
+                  "MAX_ENTRY_BYTES"
+                );
+              }
+              throw err;
+            }
+
+            if (firstError) return;
+
+            const actualSize = entryBytes.byteLength;
+            if (actualSize > limits.maxEntryBytes) {
+              throw new ZipLimitError(
+                `ZIP entry "${item.rawFilename}" decompressed size (${actualSize} bytes) exceeds maximum entry size (${limits.maxEntryBytes} bytes)`,
+                "MAX_ENTRY_BYTES"
+              );
+            }
+            if (actualSize > budget.remainingBytes) {
+              throw new ZipLimitError(
+                `ZIP entry "${item.rawFilename}" decompressed size (${actualSize} bytes) exceeds remaining total extraction budget (${budget.remainingBytes} bytes)`,
+                "MAX_TOTAL_BYTES"
+              );
+            }
+            if (
+              actualSize > limits.minRatioCheckBytes &&
+              Number.isFinite(limits.maxCompressionRatio)
+            ) {
+              const actualRatio = item.compressedSize > 0 ? actualSize / item.compressedSize : Infinity;
+              if (actualRatio > limits.maxCompressionRatio) {
+                throw new ZipLimitError(
+                  `ZIP entry "${item.rawFilename}" compression ratio (${actualRatio.toFixed(1)}x) exceeds maximum allowed ratio (${limits.maxCompressionRatio}x)`,
+                  "MAX_COMPRESSION_RATIO"
+                );
+              }
+            }
+
+            budget.remainingBytes -= actualSize;
+            slotResults[item.slotIndex] = {
+              path: item.normalized,
+              name: item.name,
+              bytes: entryBytes,
+              size: item.uncompressedSize || actualSize,
+            };
+            emitProgress(item.rawFilename);
+          } catch (err) {
+            if (!firstError) {
+              firstError = err;
+            }
+          }
+        })
+      )
+    );
+
+    if (firstError) {
+      throw firstError;
+    }
+  }
+
+  for (let idx = 0; idx < plan.length; idx++) {
+    if (slotResults[idx]) {
+      extractedFiles.push(slotResults[idx]);
+    }
+    if (slotWarnings[idx]) {
+      const warning = slotWarnings[idx];
       localWarnings.push(warning);
       if (warningsOut) warningsOut.push(warning);
       if (onWarning) onWarning(warning);
-      if (onProgress) onProgress({ completed: i + 1, total: totalEntries, name: rawFilename });
-      continue;
     }
-
-    const actualSize = entryBytes.byteLength;
-    if (actualSize > limits.maxEntryBytes) {
-      throw new ZipLimitError(
-        `ZIP entry "${rawFilename}" decompressed size (${actualSize} bytes) exceeds maximum entry size (${limits.maxEntryBytes} bytes)`,
-        "MAX_ENTRY_BYTES"
-      );
-    }
-    if (actualSize > budget.remainingBytes) {
-      throw new ZipLimitError(
-        `ZIP entry "${rawFilename}" decompressed size (${actualSize} bytes) exceeds remaining total extraction budget (${budget.remainingBytes} bytes)`,
-        "MAX_TOTAL_BYTES"
-      );
-    }
-    if (
-      method === 8 &&
-      actualSize > limits.minRatioCheckBytes &&
-      Number.isFinite(limits.maxCompressionRatio)
-    ) {
-      const actualRatio = compressedSize > 0 ? actualSize / compressedSize : Infinity;
-      if (actualRatio > limits.maxCompressionRatio) {
-        throw new ZipLimitError(
-          `ZIP entry "${rawFilename}" compression ratio (${actualRatio.toFixed(1)}x) exceeds maximum allowed ratio (${limits.maxCompressionRatio}x)`,
-          "MAX_COMPRESSION_RATIO"
-        );
-      }
-    }
-
-    budget.remainingBytes -= actualSize;
-
-    extractedFiles.push({
-      path: normalized,
-      name: extractFilename(normalized),
-      bytes: entryBytes,
-      size: uncompressedSize || actualSize,
-    });
-    if (onProgress) onProgress({ completed: i + 1, total: totalEntries, name: rawFilename });
   }
 
   Object.defineProperty(extractedFiles, "warnings", {
@@ -592,7 +712,13 @@ export async function unpackZip(input, options = {}) {
 }
 
 const DEFAULT_IO_CONCURRENCY = 16;
+const DEFAULT_ZIP_CONCURRENCY = 8;
 const KNOWN_NON_ZIP_CAD_EXTENSIONS = new Set([".catpart", ".catproduct"]);
+const CAD_ZIP_ENTRY_EXTENSIONS = new Set([".catproduct", ".catpart", ".zip", ""]);
+
+function _isCadCatalogZipEntry(entry) {
+  return CAD_ZIP_ENTRY_EXTENSIONS.has(entry.extension);
+}
 
 /**
  * Creates a lightweight concurrency limiter for async file I/O operations.
@@ -791,6 +917,7 @@ export function scanFileInput(inputOrFiles) {
  * @returns {{rootProduct: CatalogEntry|null, candidates: CatalogEntry[]}}
  */
 export function selectRootProduct(products, catalog = null, options = {}) {
+  void catalog;
   if (!products || products.length === 0) {
     return {
       rootProduct: null,
@@ -825,8 +952,6 @@ export function selectRootProduct(products, catalog = null, options = {}) {
   // Check terminal tokens, IsRoot tokens, and common root assembly naming conventions
   const scoreProduct = (entry) => {
     const stemLower = entry.stem.toLowerCase();
-    const nameLower = entry.name.toLowerCase();
-    const pathLower = entry.path.toLowerCase();
     let score = 0;
 
     if (stemLower.includes("isroot")) score += 100;
@@ -1028,6 +1153,7 @@ export async function ingestFiles(inputs, options = {}) {
           warnings,
           onProgress,
           archiveName,
+          concurrency: options.zipConcurrency ?? options.concurrency,
         });
         continue;
       }
@@ -1046,7 +1172,7 @@ async function _unpackZipIntoCatalog(
   budget,
   zipLimits,
   depth,
-  { warnings = null, onProgress = null, archiveName = null } = {}
+  { warnings = null, onProgress = null, archiveName = null, concurrency = undefined } = {}
 ) {
   const unpacked = await unpackZip(zipBuffer, {
     ...zipLimits,
@@ -1054,6 +1180,8 @@ async function _unpackZipIntoCatalog(
     depth,
     warnings,
     archiveName,
+    entryFilter: _isCadCatalogZipEntry,
+    concurrency,
     onProgress: onProgress
       ? (p) => onProgress({ phase: "unzip", archive: archiveName, ...p })
       : undefined,
@@ -1079,6 +1207,7 @@ async function _unpackZipIntoCatalog(
           warnings,
           onProgress,
           archiveName: nestedArchive,
+          concurrency,
         });
         continue;
       } catch (err) {

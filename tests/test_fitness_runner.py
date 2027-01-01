@@ -361,7 +361,7 @@ def test_schema_invalid_classification(tmp_path: Path, build_catpart, capsys, mo
     # validated exactly like real output.
     write_mini_corpus(tmp_path, build_catpart)
 
-    def broken_inspect(path):
+    def broken_inspect(_data, *, file_size=None):
         return {
             "schema_version": 1,
             "magic": "V5_CFV2",
@@ -377,7 +377,7 @@ def test_schema_invalid_classification(tmp_path: Path, build_catpart, capsys, mo
             # kind missing -> violates schema v1
         }
 
-    monkeypatch.setattr("catpart.fitness.runner.build_inspect_report", broken_inspect)
+    monkeypatch.setattr("catpart.fitness.runner.build_inspect_report_from_bytes", broken_inspect)
     code, out, err = run_fitness_cli(tmp_path, capsys)
     assert code == 0, err
     report = json.loads(
