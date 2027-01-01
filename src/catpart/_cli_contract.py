@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TextIO
 
 from catpart._prog import prog_name
+from catpart.containers import KIND_PART, SCAN_WINDOW, detect_kind, parse_container_table
 from catpart.header import HEADER_SIZE, HeaderInfo, parse_header
 
 CATIA_MAGIC = "V5_CFV2"
@@ -35,6 +36,7 @@ ERROR_UNREADABLE = "unreadable-file"
 ERROR_TRUNCATED_HEADER = "truncated-header"
 ERROR_NOT_CATIA = "not-a-catia-container"
 ERROR_SAME_PATH = "output-is-input"
+ERROR_UNSUPPORTED_PART = "unsupported-part-file"
 
 _UNSET = object()
 
@@ -148,6 +150,27 @@ def validate_catia_file(path: Path | os.PathLike[str] | str) -> HeaderInfo:
             f"magic {info.magic!r} != {CATIA_MAGIC!r} (the CATIA V5 outer header)",
         )
     return info
+
+
+def is_catpart_file(path: Path | os.PathLike[str] | str) -> bool:
+    """Return True if ``path`` is a CATIA V5 ``.CATPart`` file.
+
+    Checks both the ``.catpart`` suffix (case-insensitive) and the container
+    table within :data:`catpart.containers.SCAN_WINDOW` bytes. Files whose
+    container table is empty (``KIND_UNKNOWN``) and whose suffix is not
+    ``.catpart`` return ``False`` so minimal synthetic ``.CATProduct`` fixtures
+    continue to be accepted.
+    """
+    target = Path(path)
+    if target.suffix.lower() == ".catpart":
+        return True
+    try:
+        with open(target, "rb") as fh:
+            head = fh.read(SCAN_WINDOW)
+    except OSError:
+        return False
+    records = parse_container_table(head)
+    return detect_kind(records) == KIND_PART
 
 
 def is_same_path(
