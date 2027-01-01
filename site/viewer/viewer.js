@@ -12,6 +12,7 @@
 */
 
 import * as THREE from "./three.module.min.js";
+import { createOverlayController } from "./overlay_controller.js";
 import init, {
   decode_export,
   decode_inspect,
@@ -23,6 +24,8 @@ import {
   VIEW_NAMES,
   computeComponents,
   createCadOrbit,
+  formatUpAxisKey,
+  normalizeUpVector,
   reorderByComponents,
 } from "./cadviews.js";
 import {
@@ -31,6 +34,7 @@ import {
   createOriginAxesGroup,
   getGizmoViewportRect,
 } from "./orientation_gizmo.js";
+import { createReferenceGridGroup } from "./reference_grid.js";
 import { VirtualFileCatalog } from "./catalog.js";
 import { ingestFiles, isZipFile } from "./ingest.js";
 import {
@@ -57,28 +61,37 @@ import {
   addedFilesChangedNothing,
 } from "./assembly_ui.js";
 import {
+  enLangAttr,
+  isSpanish,
+  setEnglishLang,
+  t,
+} from "./i18n_helper.js";
+import {
   DEFAULT_DENSITY_GCM3,
   DEFAULT_MATERIAL_ID,
   DEFAULT_UNIT,
   buildMassPropertiesSnapshot,
   computeMassGrams,
-  formatArea as formatMassArea,
+  formatArea,
   formatExtents,
   formatInvalidVolumeNotice,
   formatMass,
   formatPoint,
-  formatVolume as formatMassVolume,
+  formatVolume,
   getMaterialPreset,
 } from "./mass_properties.js";
 import {
+  CENTER_RETICLE_NDC,
   PARALLEL_TOLERANCE_DEG,
+  clientToNdc,
   computeDistance,
   computeFaceAngle,
   computeParallelClearance,
   formatMeasurementRow,
-  formatSizeReadout as formatMeasureSizeReadout,
+  formatSizeReadout,
   measurePrompt,
   normalizeUnit,
+  raycastObjectAtNdc,
   unitAssumptionNote,
   worldFaceNormal,
 } from "./measure.js";
@@ -100,10 +113,17 @@ import {
   resolveAxisOffset,
 } from "./section.js";
 import {
+  isFitAllShortcut,
+  loadNavigationStyle,
   loadShortcutMode,
   resolveShortcutAction,
+  saveNavigationStyle,
   saveShortcutMode,
 } from "./shortcuts.js";
+import {
+  createViewportContextMenu,
+  isShortRightClick,
+} from "./context_menu.js";
 import {
   SNAPSHOT_PRESETS,
   applyAspectLock,
@@ -118,22 +138,38 @@ import {
   sanitizeHexColor,
   saveDisplaySettings,
 } from "./display_snapshot.js";
-import {
-  computeComponentMetrics,
-  computeGeometryMetrics,
-  formatArea,
-  formatClosureLabel,
-  formatDimensions,
-  formatVolume,
-} from "./geometry_metrics.js";
+import { computeComponentMetrics } from "./geometry_metrics.js";
+import { escapeHtml } from "./html_escape.js";
 import {
   buildDirectLink,
   buildEmbedSnippet,
   buildEmbedUrl,
   buildViewerHash,
   fetchRemoteModels,
+  parseUrlList,
   parseViewerHash,
 } from "./url_loader.js";
+import {
+  clampPartIndex,
+  createPartBatchState,
+  formatPartCounter,
+} from "./part_switcher.js";
+import {
+  addBookmark,
+  buildModelFingerprint,
+  createViewState,
+  deleteBookmark,
+  formatBookmarkMeta,
+  loadModelBookmarks,
+  mergeImportedBookmarks,
+  overwriteBookmark,
+  parseViewStateJson,
+  renameBookmark,
+  saveModelBookmarks,
+  serializeBookmarkSet,
+  serializeSingleView,
+  validateViewState,
+} from "./view_state.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -143,10 +179,19 @@ const els = {
   s42FolderInput: document.getElementById("s42-folder-input"),
   s42FolderButton: document.getElementById("s42-folder-button"),
   assemblyViewNote: document.getElementById("assembly-view-note"),
+  partSwitcher: document.getElementById("part-switcher"),
+  partSwitcherSelect: document.getElementById("part-switcher-select"),
+  partSwitcherCount: document.getElementById("part-switcher-count"),
+  partSwitcherPrev: document.getElementById("part-switcher-prev"),
+  partSwitcherNext: document.getElementById("part-switcher-next"),
   status: document.getElementById("status"),
   ingestWarning: document.getElementById("ingest-warning"),
   ingestWarningText: document.getElementById("ingest-warning-text"),
   ingestWarningDismiss: document.getElementById("ingest-warning-dismiss"),
+  remoteFetchError: document.getElementById("remote-fetch-error"),
+  remoteFetchErrorText: document.getElementById("remote-fetch-error-text"),
+  remoteFetchErrorEdit: document.getElementById("remote-fetch-error-edit"),
+  remoteFetchErrorDismiss: document.getElementById("remote-fetch-error-dismiss"),
   canvas: document.getElementById("scene"),
   sceneLoader: document.getElementById("scene-loader"),
   sceneLoaderTitle: document.getElementById("scene-loader-title"),
@@ -176,8 +221,6 @@ const els = {
   massNotice: document.getElementById("mass-notice"),
   cogToggle: document.getElementById("cog-toggle"),
   massCopyJson: document.getElementById("mass-copy-json"),
-  geometryPanel: document.getElementById("geometry-panel"),
-  geometryProps: document.getElementById("geometry-props"),
   featurePanel: document.getElementById("feature-panel"),
   featureTree: document.getElementById("feature-tree"),
   featureDetail: document.getElementById("feature-detail"),
@@ -194,12 +237,14 @@ const els = {
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
   axesBtn: document.getElementById("axes-toggle"),
+  gridBtn: document.getElementById("grid-toggle"),
   exportBtn: document.getElementById("export-open"),
   exportModal: document.getElementById("export-modal"),
   savePngBtn: document.getElementById("save-png"),
   measureBtn: document.getElementById("measure-toggle"),
   measureTools: document.getElementById("measure-tools"),
   shareBtn: document.getElementById("share-view"),
+  saveViewBtn: document.getElementById("save-view-btn"),
   searchInput: document.getElementById("assembly-search"),
   searchCount: document.getElementById("assembly-search-count"),
   sizeReadout: document.getElementById("size-readout"),
@@ -213,6 +258,10 @@ const els = {
     right: document.getElementById("view-right"),
   },
   projectionBtn: document.getElementById("projection-toggle"),
+  upZBtn: document.getElementById("up-z"),
+  upYBtn: document.getElementById("up-y"),
+  upFlipBtn: document.getElementById("up-flip"),
+  orbitModeBtn: document.getElementById("orbit-mode-toggle"),
   curveState: document.getElementById("curve-state"),
   assemblyPanel: document.getElementById("assembly-panel"),
   inspectorPanel: document.getElementById("inspector-panel"),
@@ -240,7 +289,9 @@ try {
   els.status.textContent = "This browser cannot draw 3D: WebGL is turned off or not available.";
   els.errorPanel.hidden = false;
   els.errorClass.textContent = "webgl-unavailable";
-  els.errorDetail.textContent = String(err && err.message ? err.message : err);
+  const errMsg = String(err && err.message ? err.message : err);
+  setEnglishLang(els.errorDetail, errMsg);
+  els.errorDetail.textContent = errMsg;
   const next = document.getElementById("error-next");
   if (next) next.textContent = "Turn on hardware acceleration in the browser's settings, or open this page in another browser.";
   throw err;
@@ -287,9 +338,64 @@ const key = new THREE.DirectionalLight(0xffffff, initialLighting.keyIntensity);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
-const orientationGizmo = createOrientationGizmo({ mode: "part" });
+const ORBIT_MODE_STORAGE_KEY = "cardis-viewer-orbit-mode";
+const UP_AXIS_STORAGE_KEY = "cardis-viewer-up-axis";
+
+function loadOrbitModePref() {
+  try {
+    const storage = safeLocalStorage();
+    if (!storage || typeof storage.getItem !== "function") return "fixed";
+    return storage.getItem(ORBIT_MODE_STORAGE_KEY) === "free" ? "free" : "fixed";
+  } catch {
+    return "fixed";
+  }
+}
+
+function saveOrbitModePref(mode) {
+  const normalized = mode === "free" ? "free" : "fixed";
+  try {
+    const storage = safeLocalStorage();
+    if (storage && typeof storage.setItem === "function") {
+      storage.setItem(ORBIT_MODE_STORAGE_KEY, normalized);
+    }
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function loadUpAxisPref() {
+  try {
+    const storage = safeLocalStorage();
+    if (!storage || typeof storage.getItem !== "function") return null;
+    const raw = storage.getItem(UP_AXIS_STORAGE_KEY);
+    return normalizeUpVector(raw);
+  } catch {
+    return null;
+  }
+}
+
+function saveUpAxisPref(upAxis) {
+  const key = formatUpAxisKey(upAxis);
+  try {
+    const storage = safeLocalStorage();
+    if (!storage) return;
+    if (key && typeof storage.setItem === "function") {
+      storage.setItem(UP_AXIS_STORAGE_KEY, key);
+    } else if (!key && typeof storage.removeItem === "function") {
+      storage.removeItem(UP_AXIS_STORAGE_KEY);
+    }
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+const savedOrbitMode = loadOrbitModePref();
+const savedUpAxis = loadUpAxisPref();
+const orientationGizmo = createOrientationGizmo({ mode: "part", upAxis: savedUpAxis });
 let showOriginAxes = false;
 let originAxesGroup = null;
+let showReferenceGrid = Boolean(displaySettings.showGrid);
+let referenceGridGroup = null;
 const renderSize = new THREE.Vector2();
 
 function disposeObjectTree(obj) {
@@ -321,6 +427,24 @@ function refreshOriginAxes(radiusOverride = null) {
   scene.add(originAxesGroup);
 }
 refreshOriginAxes(10);
+
+function refreshReferenceGrid(radiusOverride = null) {
+  const mode = orientationGizmo.getMode();
+  const radius =
+    Number.isFinite(radiusOverride) && radiusOverride > 0
+      ? radiusOverride
+      : (sceneBounds && sceneBounds.radius) || 10;
+  if (referenceGridGroup) {
+    scene.remove(referenceGridGroup);
+    disposeObjectTree(referenceGridGroup);
+  }
+  referenceGridGroup = createReferenceGridGroup(radius, mode, resolvedBackground);
+  // The helper's normal is +Y; follow the active up axis (part, assembly or override).
+  referenceGridGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), orientationGizmo.getUpAxis());
+  referenceGridGroup.visible = showReferenceGrid;
+  scene.add(referenceGridGroup);
+}
+refreshReferenceGrid(10);
 
 function renderFrame() {
   if (contextLost) return;
@@ -376,13 +500,35 @@ function cancelPendingRender() {
 
 // The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
 // screen-space pan, wheel/pinch dolly, keyboard orbit/zoom, ortho sync,
-// and the 7 CAD-view presets.
+// CAD mouse navigation presets, and the 7 CAD-view presets.
+let navigationStyle = loadNavigationStyle();
 const orbit = createCadOrbit(camera, els.canvas, {
+  orbitMode: savedOrbitMode,
+  upAxis: savedUpAxis,
+  navigationStyle,
   onChange: () => {
+    if (measuring && document.activeElement === els.canvas) {
+      updateHoverReticleAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y);
+    }
     requestRender();
     publishState();
   },
 });
+
+function syncOrientationControls() {
+  const ro = orbit.readout();
+  const [ux, uy, uz] = ro.upAxis || [0, 0, 1];
+  const isZUp = Math.abs(uz) >= Math.abs(uy) && Math.abs(uz) >= Math.abs(ux);
+  const isYUp = Math.abs(uy) > Math.abs(uz) && Math.abs(uy) >= Math.abs(ux);
+  const isFlipped = isZUp ? uz < 0 : isYUp ? uy < 0 : ux < 0;
+  if (els.upZBtn) els.upZBtn.setAttribute("aria-pressed", String(isZUp));
+  if (els.upYBtn) els.upYBtn.setAttribute("aria-pressed", String(isYUp));
+  if (els.upFlipBtn) els.upFlipBtn.setAttribute("aria-pressed", String(isFlipped));
+  if (els.orbitModeBtn) {
+    els.orbitModeBtn.setAttribute("aria-pressed", String(ro.orbitMode === "free"));
+  }
+}
+syncOrientationControls();
 
 function setProjection(mode) {
   const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
@@ -425,9 +571,12 @@ let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesDom = null; // cached DOM nodes patched in place per decoded part
 let bodiesEpoch = 0; // guards the async body labeling across reloads
+let bodySelectionMaterial = null; // non-mutating terracotta highlight material in Part Mode
+let selectedBodyIndex = null; // currently selected Part Mode body index (0..N-1) or null
+let isolatedBodyIndex = null; // currently isolated Part Mode body index (0..N-1) or null
+let viewportContextMenu = null; // custom right-click context menu anchored in #scene-wrap
 let loadEpoch = 0; // monotonic counter guarding overlapping async model loads
 let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
-let metricsEpoch = 0; // guards the async geometric properties calculation across reloads
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 let cogMarkerGroup = null; // 3D Center of Gravity crosshair pin in Part mode
 let showCogMarker = false;
@@ -456,6 +605,115 @@ const assemblyScene = new AssemblyScene(scene, {
 assemblyScene.setEdgeColor(displaySettings.edgeColor);
 
 let activeCatalog = null;
+let activePartBatch = null;
+let renderedPartBatch = null;
+
+function syncPartSwitcherUI() {
+  if (!els.partSwitcher) return;
+  if (!activePartBatch || activePartBatch.entries.length < 2) {
+    els.partSwitcher.hidden = true;
+    if (els.partSwitcherSelect && renderedPartBatch !== null) {
+      if (typeof els.partSwitcherSelect.replaceChildren === "function") {
+        els.partSwitcherSelect.replaceChildren();
+      } else {
+        els.partSwitcherSelect.innerHTML = "";
+      }
+      renderedPartBatch = null;
+    }
+    if (els.partSwitcherCount) els.partSwitcherCount.textContent = "1 / 1";
+    if (els.partSwitcherPrev) els.partSwitcherPrev.disabled = true;
+    if (els.partSwitcherNext) els.partSwitcherNext.disabled = true;
+    return;
+  }
+
+  const total = activePartBatch.entries.length;
+  const idx = clampPartIndex(activePartBatch.index, total);
+  activePartBatch.index = idx;
+
+  if (els.partSwitcherSelect && renderedPartBatch !== activePartBatch) {
+    const options = activePartBatch.entries.map((entry, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = activePartBatch.labels[i] || entry.name || `part-${i + 1}.CATPart`;
+      if (entry && entry.path) opt.title = entry.path;
+      return opt;
+    });
+    if (typeof els.partSwitcherSelect.replaceChildren === "function") {
+      els.partSwitcherSelect.replaceChildren(...options);
+    } else {
+      els.partSwitcherSelect.innerHTML = "";
+      for (const opt of options) els.partSwitcherSelect.appendChild(opt);
+    }
+    renderedPartBatch = activePartBatch;
+  }
+
+  if (els.partSwitcherSelect) els.partSwitcherSelect.value = String(idx);
+  if (els.partSwitcherCount) els.partSwitcherCount.textContent = formatPartCounter(idx, total);
+  if (els.partSwitcherPrev) els.partSwitcherPrev.disabled = idx <= 0;
+  if (els.partSwitcherNext) els.partSwitcherNext.disabled = idx >= total - 1;
+  els.partSwitcher.hidden = false;
+}
+
+function clearPartBatch() {
+  activePartBatch = null;
+  syncPartSwitcherUI();
+}
+
+function setPartBatch(catalog, entries, initialIndex = 0) {
+  activePartBatch = createPartBatchState(catalog, entries, initialIndex);
+  if (activePartBatch) {
+    activeCatalog = catalog;
+  }
+  syncPartSwitcherUI();
+}
+
+async function loadPartBatchEntry(index, epoch = nextLoadEpoch()) {
+  if (!activePartBatch || activePartBatch.entries.length < 2) return;
+  const batch = activePartBatch;
+  const targetIndex = clampPartIndex(index, batch.entries.length);
+  batch.index = targetIndex;
+  syncPartSwitcherUI();
+
+  const entry = batch.entries[targetIndex];
+  let bytes;
+  try {
+    bytes = await entry.getBytes();
+  } catch (err) {
+    if (isStaleLoad(epoch)) return;
+    resetBeforeDecode("part", entry.name, { resetPartControls: true, preservePartBatch: true });
+    els.canvas.hidden = true;
+    const errorClass = (err && err.error_class) || "ingest-error";
+    const detail = (err && err.detail) || (err && err.message) || String(err);
+    viewerState.status = "failed";
+    viewerState.error = { error_class: errorClass, detail };
+    showError(errorClass, detail);
+    setStatus(`${entry.name}: decode failed`);
+    publishState();
+    return;
+  }
+  if (isStaleLoad(epoch)) return;
+  const partFile = new File([bytes], entry.name);
+  await loadFile(partFile, epoch, { preservePartBatch: true });
+}
+
+if (els.partSwitcherSelect) {
+  els.partSwitcherSelect.addEventListener("change", () => {
+    if (!activePartBatch) return;
+    loadPartBatchEntry(Number(els.partSwitcherSelect.value));
+  });
+}
+if (els.partSwitcherPrev) {
+  els.partSwitcherPrev.addEventListener("click", () => {
+    if (!activePartBatch || activePartBatch.index <= 0) return;
+    loadPartBatchEntry(activePartBatch.index - 1);
+  });
+}
+if (els.partSwitcherNext) {
+  els.partSwitcherNext.addEventListener("click", () => {
+    if (!activePartBatch || activePartBatch.index >= activePartBatch.entries.length - 1) return;
+    loadPartBatchEntry(activePartBatch.index + 1);
+  });
+}
 
 const assemblyUI = new AssemblyUI({
   document: window.document,
@@ -481,16 +739,22 @@ const assemblyUI = new AssemblyUI({
   onExplodeChange: () => {
     requestRender();
   },
-  onSelectInstance: (rec) => {
-    if (rec && rec.instance_name) {
+  onSelectInstance: (rec, _el, opts) => {
+    if (rec && rec.instance_name && (!opts || opts.frame !== false)) {
       assemblyScene.frameInstance(rec.instance_name, orbit);
     }
+    requestRender();
+    publishState();
   },
   onToggleVisibility: () => {
     requestRender();
   },
-  onIsolateInstance: () => {
+  onIsolateInstance: (instanceId, isIsolated) => {
+    if (isIsolated && instanceId) {
+      assemblyScene.frameInstance(instanceId, orbit);
+    }
     requestRender();
+    publishState();
   },
   onShowAll: () => {
     requestRender();
@@ -568,12 +832,12 @@ els.canvas.addEventListener("webglcontextrestored", () => {
 function setUIMode(mode) {
   orbit.setMode(mode);
   orientationGizmo.setMode(mode);
+  syncOrientationControls();
   if (mode === "assembly") {
     if (els.assemblyPanel) els.assemblyPanel.hidden = false;
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
     if (els.explodedToolbar) els.explodedToolbar.hidden = false;
     if (els.massPanel) els.massPanel.hidden = true;
-    if (els.geometryPanel) els.geometryPanel.hidden = true;
     if (els.gatePanel) els.gatePanel.hidden = true;
     if (els.featurePanel) els.featurePanel.hidden = true;
     if (els.metaPanel) els.metaPanel.hidden = true;
@@ -588,6 +852,7 @@ function setUIMode(mode) {
     viewerState.mode = "part";
   }
   refreshOriginAxes();
+  refreshReferenceGrid();
   requestRender();
 }
 
@@ -677,10 +942,10 @@ function renderMassProperties(summary) {
 
   if (els.massPanel) els.massPanel.hidden = false;
   if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, massUnit);
-  if (els.massArea) els.massArea.textContent = formatMassArea(mp.surface_area, massUnit);
+  if (els.massArea) els.massArea.textContent = formatArea(mp.surface_area, massUnit);
 
   const massGrams = valid ? computeMassGrams(mp.volume, massDensityGcm3) : null;
-  if (els.massVolume) els.massVolume.textContent = valid ? formatMassVolume(mp.volume, massUnit) : "—";
+  if (els.massVolume) els.massVolume.textContent = valid ? formatVolume(mp.volume, massUnit) : "—";
   if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, massUnit) : "—";
   if (els.massWeight) els.massWeight.textContent = valid ? formatMass(massGrams) : "—";
 
@@ -726,10 +991,10 @@ function showSceneLoader(completed, total, title) {
   if (els.sceneLoaderFill) els.sceneLoaderFill.style.width = `${pct}%`;
   if (els.sceneLoaderBar) els.sceneLoaderBar.setAttribute("aria-valuenow", String(pct));
   if (els.sceneLoaderCount) {
-    const isEs = document.documentElement.lang === "es";
-    els.sceneLoaderCount.textContent = isEs
-      ? `${safeDone} / ${safeTotal} piezas`
-      : `${safeDone} / ${safeTotal} parts`;
+    els.sceneLoaderCount.textContent = t("sceneLoader.partsCount", {
+      done: safeDone,
+      total: safeTotal,
+    });
   }
   if (els.sceneLoaderPct) els.sceneLoaderPct.textContent = `${pct}%`;
   if (els.canvas) {
@@ -767,10 +1032,15 @@ function setModelControlsEnabled(enabled) {
     els.materialBtn,
     ...Object.values(els.viewButtons),
     els.projectionBtn,
+    els.upZBtn,
+    els.upYBtn,
+    els.upFlipBtn,
+    els.orbitModeBtn,
     els.savePngBtn,
     els.sectionBtn,
     els.measureBtn,
     els.shareBtn,
+    els.saveViewBtn,
   ];
   for (const btn of controls) {
     if (btn) btn.disabled = !enabled;
@@ -797,7 +1067,44 @@ if (els.ingestWarningDismiss) {
   els.ingestWarningDismiss.addEventListener("click", clearIngestWarning);
 }
 
+let lastSubmittedUrlInput = "";
+let lastLoadedStatusText = "";
+
+function showRemoteFetchError(message) {
+  if (!els.remoteFetchError || !els.remoteFetchErrorText) return;
+  if (!message) {
+    clearRemoteFetchError();
+    return;
+  }
+  els.remoteFetchErrorText.textContent = message;
+  els.remoteFetchError.hidden = false;
+}
+
+function clearRemoteFetchError() {
+  if (!els.remoteFetchError || !els.remoteFetchErrorText) return;
+  els.remoteFetchErrorText.textContent = "";
+  els.remoteFetchError.hidden = true;
+}
+
+if (els.remoteFetchErrorDismiss) {
+  els.remoteFetchErrorDismiss.addEventListener("click", clearRemoteFetchError);
+}
+if (els.remoteFetchErrorEdit) {
+  els.remoteFetchErrorEdit.addEventListener("click", () => {
+    openUrlModal(els.remoteFetchErrorEdit, { prefillText: lastSubmittedUrlInput });
+  });
+}
+
+function hasActiveScene() {
+  return Boolean(
+    meshObject ||
+    displayGroup ||
+    (assemblyScene && assemblyScene.root && assemblyScene.root.children.length > 0),
+  );
+}
+
 function clearScene() {
+  clearRemoteFetchError();
   hideSceneLoader();
   setExport(null);
   clearMassProperties();
@@ -810,6 +1117,13 @@ function clearScene() {
       if (child.material) child.material.dispose();
     });
   }
+  if (viewportContextMenu) viewportContextMenu.close();
+  if (bodySelectionMaterial && typeof bodySelectionMaterial.dispose === "function") {
+    bodySelectionMaterial.dispose();
+  }
+  bodySelectionMaterial = null;
+  selectedBodyIndex = null;
+  isolatedBodyIndex = null;
   meshObject = null;
   edgesObject = null;
   curveGroup = null;
@@ -818,13 +1132,8 @@ function clearScene() {
   bodiesDom = null;
   sceneBounds = null;
   bodiesEpoch += 1;
-  metricsEpoch += 1;
   assemblyScene.clear();
   if (assemblyUI) assemblyUI.clear();
-  if (els.geometryPanel && els.geometryProps) {
-    els.geometryPanel.hidden = true;
-    els.geometryProps.innerHTML = "";
-  }
   if (els.bodiesPanel) {
     els.bodiesPanel.hidden = true;
     els.bodiesList.innerHTML = "";
@@ -852,6 +1161,7 @@ function clearScene() {
     }
   }
   if (typeof clearShareMsg === "function") clearShareMsg();
+  if (typeof resetSavedViewsPanel === "function") resetSavedViewsPanel();
   if (els.searchInput) els.searchInput.value = "";
   if (els.searchCount) els.searchCount.textContent = "";
   measuring = false;
@@ -1083,6 +1393,7 @@ function buildMesh(vertices, triangles, triColors = null) {
     radius: Math.max(sphere.radius, 1e-6),
   };
   refreshOriginAxes(sceneBounds.radius);
+  refreshReferenceGrid(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
@@ -1145,6 +1456,7 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices
         mesh,
         triangles: range.triangles,
         visible: true,
+        boundingBox: cm ? cm.boundingBox : null,
         dimensions: cm ? cm.dimensions : null,
         surfaceArea: cm ? cm.surfaceArea : null,
       };
@@ -1152,18 +1464,269 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices
     refreshEdgesVisibility();
     requestRender();
   }
+  selectedBodyIndex = null;
+  isolatedBodyIndex = null;
+  syncBodiesState();
+  renderBodiesPanel();
+  publishState();
+}
+
+function getBodySelectionMaterial() {
+  if (!bodySelectionMaterial) {
+    bodySelectionMaterial = new THREE.MeshStandardMaterial({
+      color: 0xc84b31,
+      emissive: 0x3d140c,
+      emissiveIntensity: 0.25,
+      metalness: 0.1,
+      roughness: 0.45,
+      wireframe: showWireframe,
+      flatShading: showEvenShading,
+      side: THREE.DoubleSide,
+    });
+  } else {
+    bodySelectionMaterial.wireframe = showWireframe;
+    if (bodySelectionMaterial.flatShading !== showEvenShading) {
+      bodySelectionMaterial.flatShading = showEvenShading;
+      bodySelectionMaterial.needsUpdate = true;
+    }
+  }
+  return bodySelectionMaterial;
+}
+
+function computeBodyBounds(comp) {
+  if (!comp || !comp.mesh || !comp.mesh.geometry) return null;
+  if (comp.boundingSphere) return comp.boundingSphere;
+  const geom = comp.mesh.geometry;
+  const pos = geom.getAttribute("position");
+  const idx = geom.getIndex();
+  if (!pos) return null;
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  if (idx) {
+    const arr = idx.array;
+    for (let i = 0; i < idx.count; i++) {
+      const vi = arr[i];
+      v.set(pos.getX(vi), pos.getY(vi), pos.getZ(vi));
+      box.expandByPoint(v);
+    }
+  } else {
+    for (let i = 0; i < pos.count; i++) {
+      v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+      box.expandByPoint(v);
+    }
+  }
+  if (box.isEmpty()) return null;
+  if (comp.mesh.matrixWorld) {
+    comp.mesh.updateMatrixWorld(true);
+    box.applyMatrix4(comp.mesh.matrixWorld);
+  }
+  const sphere = new THREE.Sphere();
+  box.getBoundingSphere(sphere);
+  comp.boundingSphere = {
+    center: sphere.center.clone(),
+    radius: Math.max(sphere.radius, 1e-4),
+  };
+  return comp.boundingSphere;
+}
+
+function frameBody(index) {
+  if (bodiesComponents && bodiesComponents[index]) {
+    const bounds = computeBodyBounds(bodiesComponents[index]);
+    if (bounds) {
+      orbit.frame(bounds.center, bounds.radius);
+      requestRender();
+      publishState();
+      return true;
+    }
+  }
+  const fit = currentFit();
+  orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+  requestRender();
+  publishState();
+  return true;
+}
+
+function syncBodiesState() {
+  if (!bodiesComponents) {
+    viewerState.bodies = {
+      count: 1,
+      components: [],
+      allVisible: true,
+      measuring: false,
+      selectedIndex: selectedBodyIndex,
+      isolatedIndex: isolatedBodyIndex,
+    };
+    return;
+  }
+  const allVisible = bodiesComponents.every((c) => c.visible);
   viewerState.bodies = {
-    count: result.count,
-    components: (bodiesComponents || []).map((comp) => ({
+    count: bodiesComponents.length,
+    components: bodiesComponents.map((comp) => ({
       triangles: comp.triangles,
       visible: comp.visible,
       dimensions: comp.dimensions,
       surfaceArea: comp.surfaceArea,
     })),
-    allVisible: true,
+    allVisible,
     measuring: false,
+    selectedIndex: selectedBodyIndex,
+    isolatedIndex: isolatedBodyIndex,
   };
+}
+
+function selectBody(index, { frame = false, scroll = false } = {}) {
+  if (bodiesComponents) {
+    for (const comp of bodiesComponents) {
+      if (comp.mesh && solidMaterial) comp.mesh.material = solidMaterial;
+    }
+  } else if (meshObject && solidMaterial) {
+    for (const child of meshObject.children) {
+      if (child.isMesh) child.material = solidMaterial;
+    }
+  }
+
+  if (index === null || index === undefined || index < 0) {
+    selectedBodyIndex = null;
+  } else if (bodiesComponents && bodiesComponents[index]) {
+    selectedBodyIndex = index;
+    bodiesComponents[index].mesh.material = getBodySelectionMaterial();
+    if (scroll && bodiesDom && bodiesDom.rows[index] && bodiesDom.rows[index].row.scrollIntoView) {
+      bodiesDom.rows[index].row.scrollIntoView({ block: "nearest" });
+    }
+    if (frame) {
+      frameBody(index);
+    }
+  } else if (!bodiesComponents && index === 0 && meshObject) {
+    selectedBodyIndex = 0;
+    for (const child of meshObject.children) {
+      if (child.isMesh) {
+        child.material = getBodySelectionMaterial();
+        break;
+      }
+    }
+    if (frame) {
+      const fit = currentFit();
+      orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+    }
+  } else {
+    selectedBodyIndex = null;
+  }
+
+  syncBodiesState();
   renderBodiesPanel();
+  requestRender();
+  publishState();
+}
+
+function setBodyVisibility(index, visible) {
+  if (bodiesComponents && bodiesComponents[index]) {
+    const comp = bodiesComponents[index];
+    comp.visible = !!visible;
+    comp.mesh.visible = comp.visible;
+    if (!comp.visible && selectedBodyIndex === index) {
+      if (solidMaterial) comp.mesh.material = solidMaterial;
+      selectedBodyIndex = null;
+    }
+    if (isolatedBodyIndex !== null) {
+      const stillIsolated = bodiesComponents.every((c, i) => (i === isolatedBodyIndex ? c.visible : !c.visible));
+      if (!stillIsolated) isolatedBodyIndex = null;
+    }
+    refreshEdgesVisibility();
+    syncBodiesState();
+    renderBodiesPanel();
+    requestRender();
+    publishState();
+    return;
+  }
+  if (!bodiesComponents && index === 0 && meshObject) {
+    for (const child of meshObject.children) {
+      if (child.isMesh) {
+        child.visible = !!visible;
+        if (!visible && selectedBodyIndex === 0) {
+          if (solidMaterial) child.material = solidMaterial;
+          selectedBodyIndex = null;
+        }
+      }
+    }
+    if (edgesObject) edgesObject.visible = showEdges && !!visible;
+    if (!visible) isolatedBodyIndex = null;
+    syncBodiesState();
+    requestRender();
+    publishState();
+  }
+}
+
+function isolateBody(index) {
+  if (bodiesComponents && bodiesComponents[index]) {
+    if (isolatedBodyIndex === index) {
+      isolatedBodyIndex = null;
+      for (const comp of bodiesComponents) {
+        comp.visible = true;
+        comp.mesh.visible = true;
+      }
+      refreshEdgesVisibility();
+      syncBodiesState();
+      renderBodiesPanel();
+      requestRender();
+      publishState();
+      return;
+    }
+    isolatedBodyIndex = index;
+    for (let i = 0; i < bodiesComponents.length; i++) {
+      const vis = i === index;
+      bodiesComponents[i].visible = vis;
+      bodiesComponents[i].mesh.visible = vis;
+    }
+    refreshEdgesVisibility();
+    frameBody(index);
+    syncBodiesState();
+    renderBodiesPanel();
+    requestRender();
+    publishState();
+    return;
+  }
+  if (!bodiesComponents && index === 0 && meshObject) {
+    if (isolatedBodyIndex === 0) {
+      isolatedBodyIndex = null;
+    } else {
+      isolatedBodyIndex = 0;
+      for (const child of meshObject.children) {
+        if (child.isMesh) child.visible = true;
+      }
+      if (edgesObject) edgesObject.visible = showEdges;
+      const fit = currentFit();
+      orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+    }
+    syncBodiesState();
+    requestRender();
+    publishState();
+  }
+}
+
+function showAllBodies({ focusFirst = false } = {}) {
+  isolatedBodyIndex = null;
+  if (bodiesComponents) {
+    for (const comp of bodiesComponents) {
+      comp.visible = true;
+      comp.mesh.visible = true;
+    }
+    refreshEdgesVisibility();
+    syncBodiesState();
+    renderBodiesPanel();
+    if (focusFirst) {
+      const firstToggle = bodiesDom && bodiesDom.rows[0]
+        ? bodiesDom.rows[0].toggle
+        : els.bodiesList.querySelector("button.body-toggle");
+      if (firstToggle) firstToggle.focus();
+    }
+  } else if (meshObject) {
+    for (const child of meshObject.children) {
+      if (child.isMesh) child.visible = true;
+    }
+    if (edgesObject) edgesObject.visible = showEdges;
+    syncBodiesState();
+  }
+  requestRender();
   publishState();
 }
 
@@ -1187,7 +1750,7 @@ function renderBodiesPanel() {
     // Only reachable while the chunked labeling is still yielding
     // across frames (a Dodge-scale mesh): tiny meshes finish inside
     // the same task, before the next paint.
-    els.bodiesList.innerHTML = `<p class="dim">measuring visual components…</p>`;
+    els.bodiesList.innerHTML = `<p class="dim">${escapeHtml(t("bodies.measuring"))}</p>`;
     bodiesDom = null;
     return;
   }
@@ -1199,14 +1762,8 @@ function renderBodiesPanel() {
       const comp = bodiesComponents[k];
       const row = document.createElement("div");
       row.className = "body-row";
-
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "body-toggle";
-      toggle.dataset.body = String(k);
-      toggle.setAttribute("aria-label", `Show Component ${k + 1}`);
-      toggle.textContent = "Show";
-      row.appendChild(toggle);
+      row.dataset.body = String(k);
+      row.setAttribute("aria-selected", "false");
 
       const infoEl = document.createElement("div");
       infoEl.className = "body-info";
@@ -1216,33 +1773,67 @@ function renderBodiesPanel() {
 
       const nameEl = document.createElement("span");
       nameEl.className = "body-name";
-      nameEl.textContent = `Component ${k + 1}`;
+      nameEl.textContent = t("bodies.component", { n: k + 1 });
       topEl.appendChild(nameEl);
 
       const triEl = document.createElement("span");
       triEl.className = "body-tri-count dim";
-      triEl.textContent = `${comp.triangles.toLocaleString("en")} tri`;
+      triEl.textContent = t("bodies.triCount", {
+        count: comp.triangles,
+        formatted: comp.triangles.toLocaleString("en"),
+      });
       topEl.appendChild(triEl);
 
       infoEl.appendChild(topEl);
 
-      if (comp.dimensions && Number.isFinite(comp.surfaceArea)) {
+      if ((comp.boundingBox || comp.dimensions) && Number.isFinite(comp.surfaceArea)) {
         const metricsEl = document.createElement("div");
         metricsEl.className = "body-metrics";
-        metricsEl.textContent = `${formatDimensions(comp.dimensions, false)} · ${formatArea(comp.surfaceArea)}`;
+        const bbox = comp.boundingBox || { min: [0, 0, 0], max: comp.dimensions };
+        metricsEl.textContent = `${formatExtents(bbox)} · ${formatArea(comp.surfaceArea)}`;
         infoEl.appendChild(metricsEl);
       }
 
       row.appendChild(infoEl);
+
+      const actionsEl = document.createElement("div");
+      actionsEl.className = "body-actions";
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "body-toggle";
+      toggle.dataset.body = String(k);
+      toggle.setAttribute("aria-label", t("bodies.showComponentAria", { n: k + 1 }));
+      toggle.textContent = t("bodies.show");
+      actionsEl.appendChild(toggle);
+
+      const isoBtn = document.createElement("button");
+      isoBtn.type = "button";
+      isoBtn.className = "body-isolate";
+      isoBtn.dataset.body = String(k);
+      isoBtn.setAttribute("aria-label", `Isolate Component ${k + 1}`);
+      isoBtn.setAttribute("aria-pressed", "false");
+      isoBtn.textContent = "Isolate";
+      actionsEl.appendChild(isoBtn);
+
+      const fitBtn = document.createElement("button");
+      fitBtn.type = "button";
+      fitBtn.className = "body-fit";
+      fitBtn.dataset.body = String(k);
+      fitBtn.setAttribute("aria-label", `Fit Component ${k + 1} to window`);
+      fitBtn.textContent = "Fit";
+      actionsEl.appendChild(fitBtn);
+
+      row.appendChild(actionsEl);
       frag.appendChild(row);
-      rows.push({ row, toggle });
+      rows.push({ row, toggle, isoBtn, fitBtn });
     }
 
     const showAllBtn = document.createElement("button");
     showAllBtn.type = "button";
     showAllBtn.id = "bodies-show-all";
     showAllBtn.className = "bodies-show-all";
-    showAllBtn.textContent = "Show all";
+    showAllBtn.textContent = t("bodies.showAll");
     frag.appendChild(showAllBtn);
 
     els.bodiesList.replaceChildren(frag);
@@ -1252,67 +1843,15 @@ function renderBodiesPanel() {
   for (let k = 0; k < count; k++) {
     const comp = bodiesComponents[k];
     const entry = bodiesDom.rows[k];
+    const isSel = selectedBodyIndex === k;
+    const isIso = isolatedBodyIndex === k;
     entry.row.classList.toggle("body-hidden", !comp.visible);
+    entry.row.classList.toggle("selected", isSel);
+    entry.row.setAttribute("aria-selected", isSel ? "true" : "false");
     entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
+    entry.isoBtn.setAttribute("aria-pressed", isIso ? "true" : "false");
   }
   bodiesDom.showAllBtn.hidden = !!state.allVisible;
-}
-
-/* ---- Geometric Properties panel (Part Mode) ---- */
-
-function renderGeometryPropertiesPanel(metrics, loading = false) {
-  if (!els.geometryPanel || !els.geometryProps) return;
-  if (loading) {
-    els.geometryPanel.hidden = false;
-    els.geometryProps.innerHTML = `<p class="dim">Computing geometric properties…</p>`;
-    return;
-  }
-  if (!metrics || metrics.triangleCount === 0) {
-    els.geometryPanel.hidden = true;
-    els.geometryProps.innerHTML = "";
-    return;
-  }
-  els.geometryPanel.hidden = false;
-  const dims = formatDimensions(metrics.dimensions, true);
-  const area = formatArea(metrics.surfaceArea);
-  const volText = formatVolume(metrics);
-  const volClass = metrics.volume === null ? "geom-unavailable" : "";
-  const closureText = formatClosureLabel(metrics.closureStatus);
-  els.geometryProps.innerHTML = `
-    <dl class="geom-dl">
-      <div class="geom-row">
-        <dt>Dimensions (X × Y × Z)</dt>
-        <dd>${esc(dims)}</dd>
-      </div>
-      <div class="geom-row">
-        <dt>Surface area</dt>
-        <dd>${esc(area)}</dd>
-      </div>
-      <div class="geom-row">
-        <dt>Enclosed volume</dt>
-        <dd class="${volClass}">${esc(volText)}</dd>
-      </div>
-      <div class="geom-row">
-        <dt>Closure</dt>
-        <dd>${esc(closureText)}</dd>
-      </div>
-    </dl>
-    <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
-  `;
-}
-
-async function computePartGeometryMetrics(vertices, triangles, summary) {
-  const epoch = ++metricsEpoch;
-  renderGeometryPropertiesPanel(null, true);
-  const meshMeta = summary && summary.mesh ? summary.mesh : null;
-  const metrics = await computeGeometryMetrics(vertices, triangles, {
-    manifold: meshMeta ? meshMeta.manifold : undefined,
-    closed: meshMeta ? meshMeta.closed : undefined,
-  });
-  if (epoch !== metricsEpoch || viewerState.mode !== "part") return;
-  viewerState.geometryMetrics = metrics;
-  renderGeometryPropertiesPanel(metrics, false);
-  publishState();
 }
 
 function updateAssemblySizeReadout() {
@@ -1323,7 +1862,7 @@ function updateAssemblySizeReadout() {
     return;
   }
   const b = bboxFromBox3(box);
-  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -1369,6 +1908,7 @@ function buildDisplayCarriers(points, curveSegments) {
     radius: Math.max(sphere.radius, 1e-6),
   };
   refreshOriginAxes(sceneBounds.radius);
+  refreshReferenceGrid(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
@@ -1420,7 +1960,7 @@ function updateSizeReadout() {
   if (!els.sizeReadout) return;
   const b = (lastExport && lastExport.bbox) ||
     (viewerState.mode === "assembly" ? bboxFromBox3(assemblyScene.catiaBoundingBox) : null);
-  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
 }
 
 function collectCurrentExport(scope = "entire") {
@@ -1443,10 +1983,13 @@ function collectCurrentExport(scope = "entire") {
   });
 }
 
+const overlayController = createOverlayController();
+
 const exportDialog = createExportDialog({
   modal: els.exportModal,
   triggerBtn: els.exportBtn,
   collectScene: collectCurrentExport,
+  overlayController,
 });
 
 function setExport(next) {
@@ -1518,8 +2061,8 @@ function fmtFileSize(bytes) {
 }
 
 function fmtFileKind(kind) {
-  if (kind === "part") return "Part";
-  if (kind === "product") return "Assembly";
+  if (kind === "part") return t("meta.kindPart");
+  if (kind === "product") return t("meta.kindAssembly");
   return kind || "—";
 }
 
@@ -1527,32 +2070,33 @@ function renderGate(summary) {
   const record = scoreExport(summary);
   const passed = record.status === "pass";
   const badge = passed ? "pill good" : "pill bad";
-  const statusLabel = passed ? "Ready" : "Check failed";
+  const statusLabel = passed ? t("gate.ready") : t("gate.checkFailed");
+  const enAttr = enLangAttr();
   const failed = record.failed_check
-    ? `<div class="kv"><span>Issue</span><code>${esc(record.failed_check)}</code></div>`
+    ? `<div class="kv"><span>${escapeHtml(t("gate.issue"))}</span><code>${escapeHtml(record.failed_check)}</code></div>`
     : "";
   const warnings = (summary.warnings || [])
-    .map((w) => `<li>${esc(w.detail || w.class)}</li>`)
+    .map((w) => `<li${enAttr}>${escapeHtml(w.detail || w.class)}</li>`)
     .join("");
   const rawWarnings = (summary.warnings || [])
-    .map((w) => `<li><code>${esc(w.class)}</code> — ${esc(w.detail)}</li>`)
+    .map((w) => `<li${enAttr}><code>${escapeHtml(w.class)}</code> — ${escapeHtml(w.detail)}</li>`)
     .join("");
   els.gate.innerHTML = `
-    <div class="kv"><span>Status</span><span class="${badge}">${statusLabel}</span></div>
+    <div class="kv"><span>${escapeHtml(t("gate.status"))}</span><span class="${badge}">${escapeHtml(statusLabel)}</span></div>
     ${failed}
-    <div class="kv"><span>Vertices</span><code>${record.vertex_count.toLocaleString("en-US")}</code></div>
-    <div class="kv"><span>Triangles</span><code>${record.triangle_count.toLocaleString("en-US")}</code></div>
-    <div class="kv"><span>Size</span><code>${fmtSize(record.bounding_box)}</code></div>
-    ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
+    <div class="kv"><span>${escapeHtml(t("gate.vertices"))}</span><code>${record.vertex_count.toLocaleString("en-US")}</code></div>
+    <div class="kv"><span>${escapeHtml(t("gate.triangles"))}</span><code>${record.triangle_count.toLocaleString("en-US")}</code></div>
+    <div class="kv"><span>${escapeHtml(t("gate.size"))}</span><code>${fmtSize(record.bounding_box)}</code></div>
+    ${warnings ? `<div class="kv"><span>${escapeHtml(t("gate.warnings"))}</span></div><ul class="warns">${warnings}</ul>` : ""}
     <details class="tech-details">
-      <summary>Technical details</summary>
+      <summary>${escapeHtml(t("tech.details"))}</summary>
       <div class="tech-details-body">
-        <p class="dim">Gate: spec §3.4 (<code>_score_export</code> mirror)</p>
-        <div class="kv"><span>gate status</span><code>${esc(record.status)}</code></div>
-        ${record.failed_check ? `<div class="kv"><span>failed check</span><code>${esc(record.failed_check)}</code></div>` : ""}
-        <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
-        <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
-        ${rawWarnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${rawWarnings}</ul>` : ""}
+        <p class="dim">${t("gate.specMirror", { fn: "<code>_score_export</code>" })}</p>
+        <div class="kv"><span>${escapeHtml(t("gate.gateStatus"))}</span><code>${escapeHtml(record.status)}</code></div>
+        ${record.failed_check ? `<div class="kv"><span>${escapeHtml(t("gate.failedCheck"))}</span><code>${escapeHtml(record.failed_check)}</code></div>` : ""}
+        <div class="kv"><span>${escapeHtml(t("gate.degenerate"))}</span><code>${record.degenerate_triangle_count}</code> <span class="dim">${escapeHtml(t("gate.maxDegenerate", { max: MAX_DEGENERATE_TRIANGLES }))}</span></div>
+        <div class="kv"><span>${escapeHtml(t("gate.boundingBox"))}</span><code>${fmtBbox(record.bounding_box)}</code></div>
+        ${rawWarnings ? `<div class="kv"><span>${escapeHtml(t("gate.warnings"))}</span></div><ul class="warns">${rawWarnings}</ul>` : ""}
       </div>
     </details>
   `;
@@ -1568,7 +2112,7 @@ function renderQualityBadge(summary) {
   const badges = summary ? qualityBadges(summary.quality) : [];
   els.qualityBadge.hidden = badges.length === 0;
   els.qualityBadge.innerHTML = badges.length
-    ? badges.map((b) => `<span class="q ${b.kind}" title="${esc(b.title)}">${esc(b.text)}</span>`).join("") +
+    ? badges.map((b) => `<span class="q ${b.kind}" title="${escapeHtml(b.title)}">${escapeHtml(b.text)}</span>`).join("") +
       `<span class="q-note">Mesh is viewable, but some surfaces were skipped or estimated.</span>`
     : "";
 }
@@ -1693,27 +2237,27 @@ function renderFeatureTree(tree, hasGeometry) {
   const rows = tree.features
     .map(
       (feature) =>
-        `<li><button type="button" class="feature-row" data-type="${esc(feature.type)}" ` +
+        `<li><button type="button" class="feature-row" data-type="${escapeHtml(feature.type)}" ` +
         `data-count="${feature.count}" data-offset="${feature.first_offset}" aria-pressed="false">` +
-        `<span class="feature-type">${esc(feature.type)}</span>` +
+        `<span class="feature-type">${escapeHtml(feature.type)}</span>` +
         `<span class="feature-count">${feature.count}</span></button></li>`,
     )
     .join("");
   const badge = hasGeometry
     ? ""
-    : `<div class="feature-head"><span class="feature-badge">No 3D geometry</span></div>`;
+    : `<div class="feature-head"><span class="feature-badge">${escapeHtml(t("feature.noGeometry"))}</span></div>`;
   els.featureTree.innerHTML = `
     ${badge}
     <ul class="feature-list">
-      ${rows || `<li class="feature-row dim"><span class="feature-type">No named features found</span></li>`}
+      ${rows || `<li class="feature-row dim"><span class="feature-type">${escapeHtml(t("feature.noneFound"))}</span></li>`}
     </ul>
-    <p class="feature-note dim">${tree.feature_names} parametric feature record(s) listed by name (not 3D geometry).</p>
+    <p class="feature-note dim">${escapeHtml(t("feature.recordCountNote", { count: tree.feature_names }))}</p>
     <details class="tech-details">
-      <summary>Technical details</summary>
+      <summary>${escapeHtml(t("tech.details"))}</summary>
       <div class="tech-details-body">
-        <div class="kv"><span>mode</span><code>feature-tree-only</code></div>
+        <div class="kv"><span>${escapeHtml(t("feature.mode"))}</span><code>feature-tree-only</code></div>
         <div class="kv"><span>CATPrtCont</span><code>${tree.containers.catprtcont}</code></div>
-        <p class="feature-note dim">${tree.feature_names} framed feature-name record(s), byte order — a name census of the parametric records.</p>
+        <p class="feature-note dim">${escapeHtml(t("feature.framedRecordNote", { count: tree.feature_names }))}</p>
       </div>
     </details>
   `;
@@ -1745,20 +2289,17 @@ function onFeatureRowClick(button) {
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
     els.featureDetail.innerHTML = `
-      <div>${esc(type)}: ${count} feature record(s) in this part (name list only, not 3D geometry).</div>
+      <div>${escapeHtml(t("feature.detailSummary", { type, count }))}</div>
       <details class="tech-details">
-        <summary>Technical details</summary>
+        <summary>${escapeHtml(t("tech.details"))}</summary>
         <div class="tech-details-body">
-          <div class="kv"><span>first offset</span><code>byte ${offset} (${hexOffset})</code></div>
+          <div class="kv"><span>${escapeHtml(t("feature.firstOffset"))}</span><code>byte ${offset} (${hexOffset})</code></div>
         </div>
       </details>
     `;
   }
   if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
-    const isEs = document.documentElement.lang === "es";
-    const summary = isEs
-      ? `${type}: ${count} registro(s) de operación en esta pieza — primero en el byte ${offset} (${hexOffset}).`
-      : `${type}: ${count} feature record(s) in this part — first at byte ${offset} (${hexOffset}).`;
+    const summary = t("feature.announceSelection", { type, count, offset, hexOffset });
     window.CARDIS.announceStatus(summary);
   }
 }
@@ -1774,39 +2315,32 @@ function clearFeatureTree() {
   }
 }
 
-function esc(text) {
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
 function renderMeta(doc) {
   if (!els.meta) return;
   const containers = (doc.containers || [])
     .map(
       (c) =>
-        `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
+        `<tr><th scope="row">${escapeHtml(c.name)}</th><td>${escapeHtml(c.parent_name)}</td><td>${c.index}</td></tr>`,
     )
     .join("");
   const trailer = doc.trailer
     ? `A=${doc.trailer.a} G=${doc.trailer.tail_region_length}`
     : "null";
   els.meta.innerHTML = `
-    <div class="kv"><span>Document</span><code>${doc.document_name ? esc(doc.document_name) : "—"}</code></div>
-    <div class="kv"><span>CATIA version</span><code>${esc(doc.detected_version || "—")}</code></div>
-    <div class="kv"><span>File type</span><span>${esc(fmtFileKind(doc.kind))}</span></div>
-    <div class="kv"><span>File size</span><code>${fmtFileSize(doc.file_size)}</code></div>
+    <div class="kv"><span>${escapeHtml(t("meta.document"))}</span><code>${doc.document_name ? escapeHtml(doc.document_name) : "—"}</code></div>
+    <div class="kv"><span>${escapeHtml(t("meta.catiaVersion"))}</span><code>${escapeHtml(doc.detected_version || "—")}</code></div>
+    <div class="kv"><span>${escapeHtml(t("meta.fileType"))}</span><span>${escapeHtml(fmtFileKind(doc.kind))}</span></div>
+    <div class="kv"><span>${escapeHtml(t("meta.fileSize"))}</span><code>${fmtFileSize(doc.file_size)}</code></div>
     <details class="tech-details">
-      <summary>Technical details</summary>
+      <summary>${escapeHtml(t("tech.details"))}</summary>
       <div class="tech-details-body">
-        <div class="kv"><span>schema</span><code>v${doc.schema_version}</code></div>
-        <div class="kv"><span>kind</span><code>${esc(doc.kind)}</code></div>
-        <div class="kv"><span>size (bytes)</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
-        <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
-        <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
-        <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
-        ${containers ? `<table class="ctable"><caption class="sr">Container metadata</caption><thead><tr><th scope="col">name</th><th scope="col">parent</th><th scope="col">idx</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
+        <div class="kv"><span>${escapeHtml(t("meta.schema"))}</span><code>v${doc.schema_version}</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.kind"))}</span><code>${escapeHtml(doc.kind)}</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.sizeBytes"))}</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.magic"))}</span><code>${escapeHtml(doc.magic)}</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.trailer"))}</span><code>${escapeHtml(trailer)}</code></div>
+        <div class="kv"><span>${escapeHtml(t("meta.containers", { count: (doc.containers || []).length }))}</span></div>
+        ${containers ? `<table class="ctable"><caption class="sr">${escapeHtml(t("meta.containerCaption"))}</caption><thead><tr><th scope="col">${escapeHtml(t("meta.colName"))}</th><th scope="col">${escapeHtml(t("meta.colParent"))}</th><th scope="col">${escapeHtml(t("meta.colIdx"))}</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
       </div>
     </details>
   `;
@@ -1916,6 +2450,7 @@ function buildIssueReportUrl(cls, detail, inspect, fileName) {
 function showError(cls, detail) {
   els.errorPanel.hidden = false;
   els.errorClass.textContent = cls;
+  setEnglishLang(els.errorDetail, detail);
   els.errorDetail.textContent = detail;
   const next = document.getElementById("error-next");
   if (next) next.textContent = nextStep(cls);
@@ -1933,8 +2468,10 @@ function showError(cls, detail) {
 }
 
 function clearError() {
+  clearRemoteFetchError();
   els.errorPanel.hidden = true;
   els.errorClass.textContent = "";
+  setEnglishLang(els.errorDetail, "");
   els.errorDetail.textContent = "";
   const next = document.getElementById("error-next");
   if (next) next.textContent = "";
@@ -1975,12 +2512,12 @@ const viewerState = {
   evenShading: false, // flat shading: every fragment shades front-facing
   shading: "smooth", // "smooth" | "flat" (the material state)
   materialPreset: "native", // "native" | "cad-gray"
+  gridVisible: showReferenceGrid,
   creaseAngleDeg: displaySettings.creaseAngleDeg,
   displaySettings: { ...displaySettings },
   resolvedBackground,
   view: null, // the CAD-view pose readout (cadviews.js)
   bodies: null, // the visual components (never decoded body boundaries)
-  geometryMetrics: null, // client-side Part Mode geometric properties
   featureSelection: null, // the highlighted feature-census row
   display: null,
   render: null, // the uploaded buffers' readout (publishRenderReadout)
@@ -1995,6 +2532,7 @@ function publishState() {
   viewerState.evenShading = showEvenShading;
   viewerState.shading = showEvenShading ? "flat" : "smooth";
   viewerState.materialPreset = materialPreset;
+  viewerState.gridVisible = showReferenceGrid;
   viewerState.creaseAngleDeg = displaySettings.creaseAngleDeg;
   viewerState.displaySettings = { ...displaySettings };
   viewerState.resolvedBackground = resolvedBackground;
@@ -2018,6 +2556,15 @@ function publishState() {
       ),
     };
   }
+  viewerState.partBatch = activePartBatch
+    ? {
+        count: activePartBatch.entries.length,
+        index: activePartBatch.index,
+        activeName: activePartBatch.entries[activePartBatch.index]?.name || null,
+        activePath: activePartBatch.entries[activePartBatch.index]?.path || null,
+        labels: activePartBatch.labels.slice(),
+      }
+    : null;
   window.viewer = viewerState;
 }
 
@@ -2027,15 +2574,13 @@ function updateDropCompactPrompt(missingPartCount = 0) {
   if (count > 0) {
     els.drop.classList.add("has-missing-parts");
     if (els.dropCompactPrompt) {
-      const noun = count === 1 ? "file" : "files";
-      const pronoun = count === 1 ? "it" : "them";
       els.dropCompactPrompt.innerHTML =
         `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
         `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>` +
         `<polyline points="17 8 12 3 7 8"/>` +
         `<line x1="12" y1="3" x2="12" y2="15"/>` +
         `</svg>` +
-        `<span>${count} missing <code>.CATPart</code> ${noun} — drop ${pronoun} here or click to add to this assembly</span>`;
+        `<span>${t("dropCompact.missingParts", { count, token: "<code>.CATPart</code>" })}</span>`;
       els.dropCompactPrompt.hidden = false;
     }
   } else {
@@ -2047,7 +2592,10 @@ function updateDropCompactPrompt(missingPartCount = 0) {
   }
 }
 
-function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
+function resetBeforeDecode(mode, fileName = null, { resetPartControls = false, preservePartBatch = false } = {}) {
+  if (!preservePartBatch) {
+    clearPartBatch();
+  }
   setUIMode(mode);
   els.drop.classList.add("compact");
   updateDropCompactPrompt(0);
@@ -2072,14 +2620,15 @@ function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } 
   viewerState.render = null;
   viewerState.assembly = null;
   viewerState.bodies = null;
-  viewerState.geometryMetrics = null;
   viewerState.featureSelection = null;
   publishState();
 }
 
 function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "iso", kind = null }) {
   const sphereData = assemblyScene.computeBoundingSphere("world");
-  refreshOriginAxes(Math.max(sphereData.radius, 1e-6));
+  const radius = Math.max(sphereData.radius, 1e-6);
+  refreshOriginAxes(radius);
+  refreshReferenceGrid(radius);
   updateAssemblySizeReadout();
   orbit.setPreset(preset, {
     center: sphereData.center,
@@ -2263,6 +2812,14 @@ async function loadFlatAssemblyFromQuery() {
   }
   setModelControlsEnabled(true);
   viewerState.status = "loaded";
+  if (typeof activateSavedViewsForModel === "function") {
+    activateSavedViewsForModel({
+      mode: "assembly",
+      rootName: manifest.title || "flat-assembly",
+      fileName: manifest.title || "flat-assembly",
+      flatAssembly: new URLSearchParams(location.search).get("flatAssembly") || manifest.title || "flat-assembly",
+    });
+  }
   if (typeof applySection === "function") applySection();
   publishState();
   resize();
@@ -2280,6 +2837,29 @@ function currentFit() {
     return assemblyScene.computeBoundingSphere("world");
   }
   return sceneBounds || { center: new THREE.Vector3(), radius: 10 };
+}
+
+function fitToWindow({ forceFull = false } = {}) {
+  if (!forceFull) {
+    if (viewerState.mode === "assembly") {
+      const sel = assemblyUI.getSelectedInstance();
+      if (sel && sel.instance_name) {
+        const sphere = assemblyScene.frameInstance(sel.instance_name, orbit);
+        if (sphere) {
+          requestRender();
+          publishState();
+          return;
+        }
+      }
+    } else if (viewerState.mode === "part" && selectedBodyIndex !== null && bodiesComponents && bodiesComponents[selectedBodyIndex]) {
+      frameBody(selectedBodyIndex);
+      return;
+    }
+  }
+  const fit = currentFit();
+  orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+  requestRender();
+  publishState();
 }
 
 /* The even-shading option (w22): flat shading on the material only —
@@ -2302,10 +2882,12 @@ function applyMaterialPreset(name) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
+        let targetMat = child.material;
+        if (targetMat === assemblyScene.selectionMaterial) {
+          targetMat = assemblyScene._savedSelectionMaterials.get(child);
+        } else if (targetMat === assemblyScene.ghostMaterial) {
+          targetMat = assemblyScene._savedMaterials.get(child);
+        }
         if (!targetMat) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
@@ -2335,13 +2917,23 @@ function applyEvenShading(on) {
     solidMaterial.flatShading = showEvenShading;
     solidMaterial.needsUpdate = true;
   }
+  if (bodySelectionMaterial) {
+    bodySelectionMaterial.flatShading = showEvenShading;
+    bodySelectionMaterial.needsUpdate = true;
+  }
+  if (assemblyScene.selectionMaterial) {
+    assemblyScene.selectionMaterial.flatShading = showEvenShading;
+    assemblyScene.selectionMaterial.needsUpdate = true;
+  }
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
+        let targetMat = child.material;
+        if (targetMat === assemblyScene.selectionMaterial) {
+          targetMat = assemblyScene._savedSelectionMaterials.get(child);
+        } else if (targetMat === assemblyScene.ghostMaterial) {
+          targetMat = assemblyScene._savedMaterials.get(child);
+        }
         if (targetMat && targetMat.flatShading !== showEvenShading) {
           targetMat.flatShading = showEvenShading;
           targetMat.needsUpdate = true;
@@ -2354,10 +2946,13 @@ function applyEvenShading(on) {
 
 /* ---- loading (Part Mode) ---- */
 
-async function loadFile(file, epoch = nextLoadEpoch()) {
+async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = false } = {}) {
   pendingAssemblyCatalog = null;
-  activeCatalog = null;
-  resetBeforeDecode("part", file.name, { resetPartControls: true });
+  if (!preservePartBatch) {
+    activeCatalog = null;
+    clearPartBatch();
+  }
+  resetBeforeDecode("part", file.name, { resetPartControls: true, preservePartBatch });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
   try {
@@ -2424,7 +3019,6 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
         triColors: decoded.triColors || null,
         bbox: summary && summary.bounding_box ? summary.bounding_box : null,
       });
-      computePartGeometryMetrics(decoded.vertices, decoded.triangles, summary);
     }
     buildCurves(decoded.curves);
   }
@@ -2444,9 +3038,9 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
     };
     renderMeta(doc);
   } else if (inspectError && els.meta) {
-    els.meta.innerHTML = `<div class="kv"><span>inspect failed</span><code>${esc(
+    els.meta.innerHTML = `<div class="kv"><span>${escapeHtml(t("meta.inspectFailed"))}</span><code>${escapeHtml(
       inspectError.error_class || "unknown",
-    )}</code></div><p class="dim">${esc(inspectError.detail || "")}</p>`;
+    )}</code></div><p class="dim"${enLangAttr()}>${escapeHtml(inspectError.detail || "")}</p>`;
   }
 
   if (summary) {
@@ -2536,6 +3130,9 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
     );
     setModelControlsEnabled(true);
     viewerState.status = "loaded";
+    if (typeof activateSavedViewsForModel === "function") {
+      activateSavedViewsForModel({ mode: "part", fileName: file.name, byteSize: file.size });
+    }
   } else {
     setStatus(
       `${file.name} — ${summary.vertex_count} vertices, ` +
@@ -2543,6 +3140,9 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
     );
     setModelControlsEnabled(true);
     viewerState.status = "loaded";
+    if (typeof activateSavedViewsForModel === "function") {
+      activateSavedViewsForModel({ mode: "part", fileName: file.name, byteSize: file.size });
+    }
   }
   if (typeof applySection === "function") applySection();
   publishState();
@@ -2611,6 +3211,18 @@ function finalizeAssemblyUI(doc, catalog, rootName, counts) {
   );
   setModelControlsEnabled(true);
   viewerState.status = "loaded";
+  if (typeof activateSavedViewsForModel === "function") {
+    const rootEntry =
+      (catalog && typeof catalog.resolveProduct === "function" && catalog.resolveProduct(rootName)) ||
+      (catalog && catalog.byPath && catalog.byPath.get(rootName)) ||
+      null;
+    const rootSize = rootEntry && Number.isFinite(rootEntry.size)
+      ? rootEntry.size
+      : rootEntry && rootEntry.file && Number.isFinite(rootEntry.file.size)
+        ? rootEntry.file.size
+        : null;
+    activateSavedViewsForModel({ mode: "assembly", rootName, fileName: rootName, byteSize: rootSize });
+  }
   if (typeof applySection === "function") applySection();
   publishState();
   resize();
@@ -2808,6 +3420,13 @@ async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   setModelControlsEnabled(true);
   viewerState.status = "loaded";
+  if (typeof activateSavedViewsForModel === "function") {
+    activateSavedViewsForModel({
+      mode: "assembly",
+      rootName: manifest.title || "TR-1700-S42",
+      fileName: manifest.title || "TR-1700-S42",
+    });
+  }
   if (typeof applySection === "function") applySection();
   publishState();
   resize();
@@ -3026,26 +3645,18 @@ async function handleUploadedInputs(
     } else if (result.partsCount > 0 && result.productsCount === 0) {
       pendingAssemblyCatalog = null;
       const parts = result.catalog.getParts();
-      const firstPart = parts[0];
       if (parts.length > 1) {
-        const extra = parts.slice(1).map((p) => p.name);
-        const extraShown = extra.length <= 5
-          ? extra.join(", ")
-          : `${extra.slice(0, 5).join(", ")} (+${extra.length - 5} more)`;
-        noticeParts.push(
-          `Opened ${firstPart.name}; skipped ${extra.length} extra .CATPart ${extra.length === 1 ? "file" : "files"} without a .CATProduct: ${extraShown}. Drop a .CATProduct with its parts or choose a single .CATPart.`,
-        );
-      }
-      const bytes = await firstPart.getBytes();
-      if (isStaleLoad(epoch)) return;
-      const fakeFile = new File([bytes], firstPart.name);
-      await loadFile(fakeFile, epoch);
-      if (isStaleLoad(epoch)) return;
-      const extraCount = parts.length - 1;
-      if (extraCount > 0) {
-        const currentStatus = els.status ? els.status.textContent : "";
-        const notice = `${extraCount} extra .CATPart file${extraCount === 1 ? "" : "s"} ignored — a .CATProduct file is required to load an assembly.`;
-        setStatus(currentStatus ? `${currentStatus} (${notice})` : notice);
+        setPartBatch(result.catalog, parts, 0);
+        await loadPartBatchEntry(0, epoch);
+        if (isStaleLoad(epoch)) return;
+      } else {
+        clearPartBatch();
+        const firstPart = parts[0];
+        const bytes = await firstPart.getBytes();
+        if (isStaleLoad(epoch)) return;
+        const fakeFile = new File([bytes], firstPart.name);
+        await loadFile(fakeFile, epoch);
+        if (isStaleLoad(epoch)) return;
       }
     } else {
       pendingAssemblyCatalog = result.catalog;
@@ -3063,6 +3674,7 @@ async function handleUploadedInputs(
     if (isStaleLoad(epoch)) return;
     clearScene();
     activeCatalog = null;
+    clearPartBatch();
     updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
@@ -3101,7 +3713,14 @@ function clearModelHash() {
   }
 }
 
-async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEpoch()) {
+async function loadFromUrls(urls, { updateHash = true, preserveActiveScene = false } = {}, epoch = nextLoadEpoch()) {
+  const hadActiveScene = Boolean(
+    preserveActiveScene && (viewerState.status === "loaded" || hasActiveScene()),
+  );
+  if (viewerState.status === "loaded" && els.status) {
+    lastLoadedStatusText = els.status.textContent || "";
+  }
+  const prevStatusText = lastLoadedStatusText || (els.status ? els.status.textContent : "");
   clearError();
   viewerState.status = "decoding";
   viewerState.error = null;
@@ -3124,14 +3743,25 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
     });
   } catch (err) {
     if (isStaleLoad(epoch)) return false;
+    const errorClass = (err && err.error_class) || "remote-cors-error";
+    const detail = (err && err.detail) || String(err);
+    if (hadActiveScene) {
+      viewerState.status = "loaded";
+      viewerState.error = null;
+      if (prevStatusText) {
+        setStatus(prevStatusText);
+      }
+      showRemoteFetchError(detail);
+      publishState();
+      return false;
+    }
     clearScene();
     activeCatalog = null;
+    clearPartBatch();
     updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
     els.drop.classList.remove("compact");
-    const errorClass = (err && err.error_class) || "remote-cors-error";
-    const detail = (err && err.detail) || String(err);
     viewerState.status = "failed";
     viewerState.fileName = null;
     viewerState.error = { error_class: errorClass, detail };
@@ -3243,6 +3873,7 @@ els.curvesBtn.addEventListener("click", () => {
 els.wireBtn.addEventListener("click", () => {
   showWireframe = !showWireframe;
   if (solidMaterial) solidMaterial.wireframe = showWireframe;
+  if (bodySelectionMaterial) bodySelectionMaterial.wireframe = showWireframe;
   assemblyScene.setWireframe(showWireframe);
   refreshToggles(viewerState.curveCount);
   requestRender();
@@ -3331,7 +3962,7 @@ if (els.cogToggle) {
 if (els.massCopyJson) {
   const defaultMassCopyLabel =
     els.massCopyJson.textContent ||
-    (document.documentElement && document.documentElement.lang === "es" ? "Copiar JSON" : "Copy JSON");
+    (isSpanish() ? "Copiar JSON" : "Copy JSON");
   let massCopyResetTimer = 0;
 
   const setMassCopyFeedback = (buttonLabel, statusMessage) => {
@@ -3351,7 +3982,7 @@ if (els.massCopyJson) {
 
   els.massCopyJson.addEventListener("click", async () => {
     if (!currentMassSummary) return;
-    const isEs = Boolean(document.documentElement && document.documentElement.lang === "es");
+    const isEs = isSpanish();
     const snapshot = buildMassPropertiesSnapshot({
       fileName: viewerState.fileName,
       bbox: currentMassSummary.bounding_box || null,
@@ -3400,11 +4031,72 @@ if (els.projectionBtn) {
   });
 }
 
+if (els.upZBtn) {
+  els.upZBtn.addEventListener("click", () => {
+    orbit.setUpAxis("+z");
+    orientationGizmo.setUpAxis("+z");
+    saveUpAxisPref("+z");
+    refreshReferenceGrid();
+    syncOrientationControls();
+    requestRender();
+    publishState();
+  });
+}
+
+if (els.upYBtn) {
+  els.upYBtn.addEventListener("click", () => {
+    orbit.setUpAxis("+y");
+    orientationGizmo.setUpAxis("+y");
+    saveUpAxisPref("+y");
+    refreshReferenceGrid();
+    syncOrientationControls();
+    requestRender();
+    publishState();
+  });
+}
+
+if (els.upFlipBtn) {
+  els.upFlipBtn.addEventListener("click", () => {
+    orbit.flipUpAxis();
+    const nextUp = orbit.readout().upAxis;
+    orientationGizmo.setUpAxis(nextUp);
+    saveUpAxisPref(nextUp);
+    refreshReferenceGrid();
+    syncOrientationControls();
+    requestRender();
+    publishState();
+  });
+}
+
+if (els.orbitModeBtn) {
+  els.orbitModeBtn.addEventListener("click", () => {
+    const nextMode = orbit.readout().orbitMode === "free" ? "fixed" : "free";
+    orbit.setOrbitMode(nextMode);
+    saveOrbitModePref(nextMode);
+    syncOrientationControls();
+    requestRender();
+    publishState();
+  });
+}
+
 if (els.axesBtn) {
   els.axesBtn.addEventListener("click", () => {
     showOriginAxes = !showOriginAxes;
     els.axesBtn.setAttribute("aria-pressed", showOriginAxes ? "true" : "false");
     if (originAxesGroup) originAxesGroup.visible = showOriginAxes;
+    requestRender();
+    publishState();
+  });
+}
+
+if (els.gridBtn) {
+  els.gridBtn.setAttribute("aria-pressed", showReferenceGrid ? "true" : "false");
+  els.gridBtn.addEventListener("click", () => {
+    showReferenceGrid = !showReferenceGrid;
+    displaySettings = { ...displaySettings, showGrid: showReferenceGrid };
+    saveDisplaySettings(safeLocalStorage(), displaySettings);
+    els.gridBtn.setAttribute("aria-pressed", showReferenceGrid ? "true" : "false");
+    if (referenceGridGroup) referenceGridGroup.visible = showReferenceGrid;
     requestRender();
     publishState();
   });
@@ -3470,41 +4162,34 @@ els.bodiesList.addEventListener("click", (ev) => {
     const k = Number(toggle.dataset.body);
     const comp = bodiesComponents && bodiesComponents[k];
     if (!comp) return;
-    comp.visible = !comp.visible;
-    comp.mesh.visible = comp.visible;
-    refreshEdgesVisibility();
-    const allVisible = bodiesComponents.every((c) => c.visible);
-    viewerState.bodies = {
-      count: bodiesComponents.length,
-      components: bodiesComponents.map((c) => ({ triangles: c.triangles, visible: c.visible })),
-      allVisible,
-      measuring: false,
-    };
-    renderBodiesPanel();
-    requestRender();
-    publishState();
+    setBodyVisibility(k, !comp.visible);
+    return;
+  }
+  const isoBtn = ev.target.closest("button.body-isolate");
+  if (isoBtn) {
+    const k = Number(isoBtn.dataset.body);
+    if (Number.isInteger(k)) isolateBody(k);
+    return;
+  }
+  const fitBtn = ev.target.closest("button.body-fit");
+  if (fitBtn) {
+    const k = Number(fitBtn.dataset.body);
+    if (Number.isInteger(k)) {
+      selectBody(k, { frame: true, scroll: false });
+    }
     return;
   }
   const showAll = ev.target.closest("button.bodies-show-all");
   if (showAll) {
-    for (const comp of bodiesComponents) {
-      comp.visible = true;
-      comp.mesh.visible = true;
+    showAllBodies({ focusFirst: true });
+    return;
+  }
+  const row = ev.target.closest(".body-row");
+  if (row) {
+    const k = Number(row.dataset.body);
+    if (Number.isInteger(k)) {
+      selectBody(k, { frame: true, scroll: false });
     }
-    refreshEdgesVisibility();
-    viewerState.bodies = {
-      count: bodiesComponents.length,
-      components: bodiesComponents.map((c) => ({ triangles: c.triangles, visible: c.visible })),
-      allVisible: true,
-      measuring: false,
-    };
-    const firstToggle = bodiesDom && bodiesDom.rows[0]
-      ? bodiesDom.rows[0].toggle
-      : els.bodiesList.querySelector("button.body-toggle");
-    if (firstToggle) firstToggle.focus();
-    renderBodiesPanel();
-    requestRender();
-    publishState();
   }
 });
 
@@ -3523,6 +4208,7 @@ async function loadSample(file) {
     if (!response.ok) {
       const detail = `Could not fetch sample "${file}" (HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}).`;
       clearScene();
+      clearPartBatch();
       viewerState.status = "failed";
       viewerState.fileName = file;
       viewerState.error = { error_class: "sample-fetch-error", detail };
@@ -3541,6 +4227,7 @@ async function loadSample(file) {
     if (isStaleLoad(epoch)) return;
     const detail = `Could not fetch sample "${file}": ${err && err.message ? err.message : String(err)}`;
     clearScene();
+    clearPartBatch();
     viewerState.status = "failed";
     viewerState.fileName = file;
     viewerState.error = { error_class: "sample-fetch-error", detail };
@@ -3693,44 +4380,208 @@ if (searchInput) {
     .observe(els.assemblyTreeContainer, { childList: true });
 }
 
-// Tap or click a part of an assembly in 3D to select it in the tree.
+// 3D left-click picking (Part Mode & Assembly Mode) + short right-click viewport context menu.
 {
   const raycaster = new THREE.Raycaster();
-  let down = null;
-  els.canvas.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0 || ev.shiftKey) {
-      down = null;
-      return;
+  let leftDown = null;
+  let rightDown = null;
+
+  function isEffectivelyVisible(obj) {
+    for (let cur = obj; cur; cur = cur.parent) {
+      if (cur.visible === false) return false;
     }
-    down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
-  });
-  els.canvas.addEventListener("pointerup", (ev) => {
-    const d = down;
-    down = null;
-    if (measuring) return;
-    if (ev.button !== 0 || ev.shiftKey) return;
-    if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
-    if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
+    return true;
+  }
+
+  function pickSceneTarget(clientX, clientY) {
     const rect = els.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
     const ndc = new THREE.Vector2(
-      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-      -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(ndc, camera);
     if (camera.isOrthographicCamera) {
       raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
     }
-    const hit = firstVisibleHit(
-      raycaster
-        .intersectObject(assemblyScene.root, true)
-        .filter((h) => /__mesh$/.test(h.object.name || "")),
-      renderer.clippingPlanes,
-    );
-    if (!hit) return;
-    const name = hit.object.name.replace(/__mesh$/, "");
-    assemblyUI.selectInstance(name);
-    const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
-    if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+
+    if (viewerState.mode === "assembly" && assemblyScene.root) {
+      const hit = firstVisibleHit(
+        raycaster
+          .intersectObject(assemblyScene.root, true)
+          .filter((h) => /__mesh$/.test(h.object.name || "") && isEffectivelyVisible(h.object)),
+        renderer.clippingPlanes,
+      );
+      if (!hit) return null;
+      return {
+        kind: "assembly-instance",
+        instanceId: hit.object.name.replace(/__mesh$/, ""),
+        hit,
+      };
+    }
+
+    if (viewerState.mode === "part" && meshObject) {
+      const targets = bodiesComponents
+        ? bodiesComponents.filter((c) => c.visible && c.mesh).map((c) => c.mesh)
+        : meshObject.children.filter((c) => c.isMesh && c.visible);
+      if (!targets.length) return null;
+      const hit = firstVisibleHit(
+        raycaster.intersectObjects(targets, false),
+        renderer.clippingPlanes,
+      );
+      if (!hit) return null;
+      if (bodiesComponents) {
+        const match = /^body-(\d+)$/.exec(hit.object.name || "");
+        const bodyIndex = match
+          ? Number(match[1])
+          : bodiesComponents.findIndex((c) => c.mesh === hit.object);
+        if (bodyIndex >= 0 && bodyIndex < bodiesComponents.length) {
+          return { kind: "part-body", bodyIndex, hit };
+        }
+        return null;
+      }
+      return { kind: "part-surface", bodyIndex: 0, hit };
+    }
+
+    return null;
+  }
+
+  const sceneWrapEl = document.getElementById("scene-wrap") || els.canvas.parentElement;
+  viewportContextMenu = createViewportContextMenu({
+    container: sceneWrapEl,
+    document: window.document,
+    returnFocusTo: els.canvas,
+    onAction: (actionId, ctx) => {
+      if (viewerState.mode === "assembly") {
+        const targetId = ctx && ctx.kind === "assembly-instance" ? ctx.instanceId : null;
+        if (actionId === "hide" && targetId) {
+          if (assemblyUI.getIsolatedInstance() === targetId) {
+            assemblyUI.isolatedInstanceId = null;
+            assemblyScene.isolatedInstanceId = null;
+          }
+          assemblyUI.setInstanceVisibility(targetId, false);
+          if (assemblyUI.getSelectedInstance() && assemblyUI.getSelectedInstance().instance_name === targetId) {
+            assemblyUI.clearSelection();
+          }
+          requestRender();
+          publishState();
+        } else if (actionId === "isolate" && targetId) {
+          assemblyUI.isolateInstance(targetId);
+        } else if (actionId === "fit") {
+          if (targetId) {
+            assemblyScene.frameInstance(targetId, orbit);
+            requestRender();
+            publishState();
+          } else {
+            fitToWindow();
+          }
+        } else if (actionId === "show-all") {
+          assemblyUI.showAllInstances();
+        }
+        return;
+      }
+
+      if (viewerState.mode === "part") {
+        const bodyIndex = ctx && (ctx.kind === "part-body" || ctx.kind === "part-surface")
+          ? ctx.bodyIndex
+          : null;
+        if (actionId === "hide" && bodyIndex !== null) {
+          setBodyVisibility(bodyIndex, false);
+        } else if (actionId === "isolate" && bodyIndex !== null) {
+          isolateBody(bodyIndex);
+        } else if (actionId === "fit") {
+          if (bodyIndex !== null) {
+            frameBody(bodyIndex);
+          } else {
+            fitToWindow();
+          }
+        } else if (actionId === "show-all") {
+          showAllBodies();
+        }
+      }
+    },
+  });
+
+  els.canvas.addEventListener("pointerdown", (ev) => {
+    if (ev.button === 0 && !ev.shiftKey && !(ev.buttons & 4)) {
+      leftDown = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+      rightDown = null;
+      return;
+    }
+    if (ev.button === 2) {
+      rightDown = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+      leftDown = null;
+      return;
+    }
+    leftDown = null;
+    rightDown = null;
+  });
+
+  els.canvas.addEventListener("pointerup", (ev) => {
+    if (ev.button === 0) {
+      const d = leftDown;
+      leftDown = null;
+      if (measuring) return;
+      if (ev.shiftKey) return;
+      if (!d || d.id !== ev.pointerId) return;
+      if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
+      if (viewportContextMenu && viewportContextMenu.isOpen()) {
+        viewportContextMenu.close();
+      }
+      if (viewerState.status !== "loaded") return;
+
+      const picked = pickSceneTarget(ev.clientX, ev.clientY);
+      if (!picked) {
+        if (viewerState.mode === "assembly") {
+          assemblyUI.clearSelection();
+        } else if (viewerState.mode === "part") {
+          selectBody(null);
+        }
+        return;
+      }
+
+      if (picked.kind === "assembly-instance") {
+        assemblyUI.selectInstance(picked.instanceId);
+        const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
+        if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+      } else if (picked.kind === "part-body" || picked.kind === "part-surface") {
+        selectBody(picked.bodyIndex, { frame: false, scroll: true });
+      }
+      return;
+    }
+
+    if (ev.button === 2) {
+      const d = rightDown;
+      rightDown = null;
+      if (measuring) return;
+      if (viewerState.status !== "loaded") return;
+      const up = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+      if (!isShortRightClick(d, up)) return;
+
+      const picked = pickSceneTarget(ev.clientX, ev.clientY);
+      let isIsolated = false;
+      if (picked) {
+        if (picked.kind === "assembly-instance") {
+          assemblyUI.selectInstance(picked.instanceId, { frame: false });
+          const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
+          if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+          isIsolated = assemblyUI.getIsolatedInstance() === picked.instanceId;
+        } else if (picked.kind === "part-body" || picked.kind === "part-surface") {
+          selectBody(picked.bodyIndex, { frame: false, scroll: true });
+          isIsolated = isolatedBodyIndex === picked.bodyIndex;
+        }
+      }
+
+      if (viewportContextMenu) {
+        viewportContextMenu.open({
+          clientX: ev.clientX,
+          clientY: ev.clientY,
+          hasTarget: Boolean(picked),
+          isIsolated,
+          context: picked,
+        });
+      }
+    }
   });
 }
 
@@ -3965,6 +4816,7 @@ function applyBackground() {
   if (typeof renderer.setClearAlpha === "function") {
     renderer.setClearAlpha(1);
   }
+  refreshReferenceGrid();
   publishState();
   requestRender();
 }
@@ -4052,9 +4904,6 @@ function syncDisplayControls() {
     document.querySelectorAll("[data-bg-preset]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.bgPreset === displaySettings.backgroundPreset));
     });
-    document.querySelectorAll("[data-snap-bg]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === displaySettings.backgroundPreset));
-    });
     document.querySelectorAll("[data-light-preset]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.lightPreset === displaySettings.lightingPreset));
     });
@@ -4073,6 +4922,9 @@ function syncDisplayControls() {
   if (displayEdgeAngleValue) {
     displayEdgeAngleValue.textContent = `${displaySettings.creaseAngleDeg}°`;
   }
+  if (els.gridBtn) {
+    els.gridBtn.setAttribute("aria-pressed", showReferenceGrid ? "true" : "false");
+  }
 }
 
 function setBackgroundPreset(preset, customHex = null) {
@@ -4090,28 +4942,24 @@ function setBackgroundPreset(preset, customHex = null) {
 }
 
 function closeDisplayPopover() {
-  if (!displayPopover || displayPopover.hidden) return;
-  displayPopover.hidden = true;
-  if (displayToggle) displayToggle.setAttribute("aria-expanded", "false");
+  overlayController.closePopover({ restoreFocus: false });
 }
 
 if (displayToggle && displayPopover) {
   syncDisplayControls();
-  displayToggle.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    const opening = displayPopover.hidden;
-    displayPopover.hidden = !opening;
-    displayToggle.setAttribute("aria-expanded", String(opening));
+  overlayController.registerPopover({
+    element: displayPopover,
+    trigger: displayToggle,
   });
-  displayPopover.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-  });
-  document.addEventListener("click", (ev) => {
-    if (displayPopover.hidden) return;
-    if (ev.target && displayToggle.contains && displayToggle.contains(ev.target)) return;
-    if (ev.target && displayPopover.contains && displayPopover.contains(ev.target)) return;
-    closeDisplayPopover();
-  });
+  // From #1557: tabbing out of the Display control closes the popover.
+  const displayControl = typeof displayToggle.closest === "function"
+    ? displayToggle.closest(".display-control")
+    : null;
+  if (displayControl) {
+    displayControl.addEventListener("focusout", (ev) => {
+      if (ev.relatedTarget && !displayControl.contains(ev.relatedTarget)) closeDisplayPopover();
+    });
+  }
   if (typeof displayPopover.querySelectorAll === "function") {
     displayPopover.querySelectorAll("[data-bg-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4165,9 +5013,9 @@ if (displayToggle && displayPopover) {
 document.addEventListener("cardis-theme", () => {
   if (displaySettings.backgroundPreset === "theme") {
     applyBackground();
-    if (snapshotDialog && snapshotDialog.open) {
-      updateSnapshotPreview();
-    }
+  }
+  if (snapshotDialog && snapshotDialog.open && snapshotBackgroundPreset === "theme") {
+    updateSnapshotPreview();
   }
 });
 if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
@@ -4175,9 +5023,9 @@ if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
   const onSchemeChange = () => {
     if (displaySettings.backgroundPreset === "theme") {
       applyBackground();
-      if (snapshotDialog && snapshotDialog.open) {
-        updateSnapshotPreview();
-      }
+    }
+    if (snapshotDialog && snapshotDialog.open && snapshotBackgroundPreset === "theme") {
+      updateSnapshotPreview();
     }
   };
   if (colorSchemeMedia && typeof colorSchemeMedia.addEventListener === "function") {
@@ -4200,9 +5048,33 @@ const snapshotWidthInput = document.getElementById("snapshot-width");
 const snapshotHeightInput = document.getElementById("snapshot-height");
 const snapshotLockAspect = document.getElementById("snapshot-lock-aspect");
 const snapshotTransparent = document.getElementById("snapshot-transparent");
+const snapshotBgColorInput = document.getElementById("snapshot-bg-color");
 
 let snapshotPreset = "current";
 let snapshotAspectRatio = 16 / 9;
+let snapshotBackgroundPreset = displaySettings.backgroundPreset;
+let snapshotCustomBackground = displaySettings.customBackground;
+
+function getSnapshotBackgroundColor() {
+  return resolveBackgroundColor(
+    snapshotBackgroundPreset,
+    snapshotCustomBackground,
+    getActiveThemeName(),
+  );
+}
+
+function syncSnapshotBackgroundControls() {
+  if (snapshotDialog && typeof snapshotDialog.querySelectorAll === "function") {
+    snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === snapshotBackgroundPreset));
+    });
+  }
+  if (snapshotBgColorInput) {
+    snapshotBgColorInput.value = snapshotCustomBackground;
+    const pill = snapshotBgColorInput.closest ? snapshotBgColorInput.closest(".display-color-pill") : null;
+    if (pill) pill.classList.toggle("active", snapshotBackgroundPreset === "custom");
+  }
+}
 
 function getWebGLLimits() {
   const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
@@ -4234,9 +5106,10 @@ function getSelectedSnapshotDimensions() {
   );
 }
 
-function renderOffscreenFrame(width, height, transparent, captureFn) {
+function renderOffscreenFrame(width, height, transparent, captureFn, backgroundColor = resolvedBackground) {
   const limits = getWebGLLimits();
   const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  const clearBg = sanitizeHexColor(backgroundColor, resolvedBackground);
   isCapturingSnapshot = true;
   try {
     renderer.setPixelRatio(1);
@@ -4247,12 +5120,12 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
     orbit.setAspect(aspect);
     orbit.update();
     if (transparent) {
-      renderer.setClearColor(resolvedBackground, 0);
+      renderer.setClearColor(clearBg, 0);
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(0);
       }
     } else {
-      renderer.setClearColor(resolvedBackground, 1);
+      renderer.setClearColor(clearBg, 1);
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(1);
       }
@@ -4274,15 +5147,16 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
   }
 }
 
-function captureSnapshotDataUrl(width, height, transparent) {
+function captureSnapshotDataUrl(width, height, transparent, backgroundColor = resolvedBackground) {
   return renderOffscreenFrame(width, height, transparent, () => {
     return typeof els.canvas.toDataURL === "function" ? els.canvas.toDataURL("image/png") : "";
-  });
+  }, backgroundColor);
 }
 
-function captureSnapshotBlob(width, height, transparent) {
+function captureSnapshotBlob(width, height, transparent, backgroundColor = resolvedBackground) {
   const limits = getWebGLLimits();
   const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  const clearBg = sanitizeHexColor(backgroundColor, resolvedBackground);
   isCapturingSnapshot = true;
   return new Promise((resolve) => {
     let restored = false;
@@ -4308,12 +5182,12 @@ function captureSnapshotBlob(width, height, transparent) {
       orbit.setAspect(aspect);
       orbit.update();
       if (transparent) {
-        renderer.setClearColor(resolvedBackground, 0);
+        renderer.setClearColor(clearBg, 0);
         if (typeof renderer.setClearAlpha === "function") {
           renderer.setClearAlpha(0);
         }
       } else {
-        renderer.setClearColor(resolvedBackground, 1);
+        renderer.setClearColor(clearBg, 1);
         if (typeof renderer.setClearAlpha === "function") {
           renderer.setClearAlpha(1);
         }
@@ -4353,7 +5227,12 @@ function updateSnapshotPreview() {
   }
   if (snapshotPreviewImg) {
     const previewDims = computePreviewDimensions(dims.width, dims.height, 640);
-    const dataUrl = captureSnapshotDataUrl(previewDims.width, previewDims.height, transparent);
+    const dataUrl = captureSnapshotDataUrl(
+      previewDims.width,
+      previewDims.height,
+      transparent,
+      getSnapshotBackgroundColor(),
+    );
     if (dataUrl) {
       snapshotPreviewImg.src = dataUrl;
     }
@@ -4387,9 +5266,8 @@ function selectSnapshotPreset(preset) {
 }
 
 function openSnapshotDialog() {
-  closeDisplayPopover();
-  if (!snapshotDialog || typeof snapshotDialog.showModal !== "function") {
-    // Fallback for environments without native <dialog>.showModal
+  if (!snapshotDialog) {
+    // Fallback when snapshot dialog element is absent
     const cur = currentCanvasDimensions();
     captureSnapshotBlob(cur.width, cur.height, false).then((blob) => {
       if (!blob) return;
@@ -4404,15 +5282,7 @@ function openSnapshotDialog() {
     });
     return;
   }
-  setSnapshotStatus("");
-  syncDisplayControls();
-  if (snapshotPreset === "current") {
-    selectSnapshotPreset("current");
-  } else {
-    syncSnapshotPresetButtons();
-    updateSnapshotPreview();
-  }
-  snapshotDialog.showModal();
+  overlayController.openDialog("snapshot", savePng);
 }
 
 if (savePng) {
@@ -4420,16 +5290,28 @@ if (savePng) {
 }
 
 if (snapshotDialog) {
+  overlayController.registerDialog("snapshot", {
+    element: snapshotDialog,
+    defaultTrigger: savePng,
+    getInitialFocus: () => snapshotCloseBtn || snapshotDownloadBtn,
+    onBeforeOpen: () => {
+      setSnapshotStatus("");
+      snapshotBackgroundPreset = displaySettings.backgroundPreset;
+      snapshotCustomBackground = displaySettings.customBackground;
+      syncSnapshotBackgroundControls();
+      if (snapshotPreset === "current") {
+        selectSnapshotPreset("current");
+      } else {
+        syncSnapshotPresetButtons();
+        updateSnapshotPreview();
+      }
+    },
+  });
   const closeDialog = () => {
-    if (snapshotDialog.open && typeof snapshotDialog.close === "function") {
-      snapshotDialog.close();
-    }
+    overlayController.closeDialog("snapshot");
   };
   if (snapshotCloseBtn) snapshotCloseBtn.addEventListener("click", closeDialog);
   if (snapshotCancelBtn) snapshotCancelBtn.addEventListener("click", closeDialog);
-  snapshotDialog.addEventListener("click", (ev) => {
-    if (ev.target === snapshotDialog) closeDialog();
-  });
   if (typeof snapshotDialog.querySelectorAll === "function") {
     snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4439,9 +5321,23 @@ if (snapshotDialog) {
     });
     snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        setBackgroundPreset(btn.dataset.snapBg);
+        snapshotBackgroundPreset = btn.dataset.snapBg;
+        syncSnapshotBackgroundControls();
+        setSnapshotStatus("");
+        updateSnapshotPreview();
       });
     });
+  }
+  if (snapshotBgColorInput) {
+    const onSnapshotCustomBg = () => {
+      snapshotBackgroundPreset = "custom";
+      snapshotCustomBackground = sanitizeHexColor(snapshotBgColorInput.value, snapshotCustomBackground);
+      syncSnapshotBackgroundControls();
+      setSnapshotStatus("");
+      updateSnapshotPreview();
+    };
+    snapshotBgColorInput.addEventListener("input", onSnapshotCustomBg);
+    snapshotBgColorInput.addEventListener("change", onSnapshotCustomBg);
   }
   const onDimChange = (axis) => {
     snapshotPreset = "custom";
@@ -4483,7 +5379,12 @@ if (snapshotDialog) {
       const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
       snapshotDownloadBtn.disabled = true;
       try {
-        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        const blob = await captureSnapshotBlob(
+          dims.width,
+          dims.height,
+          transparent,
+          getSnapshotBackgroundColor(),
+        );
         if (!blob) {
           setSnapshotStatus("Could not render snapshot.");
           return;
@@ -4517,7 +5418,12 @@ if (snapshotDialog) {
           setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
           return;
         }
-        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        const blob = await captureSnapshotBlob(
+          dims.width,
+          dims.height,
+          transparent,
+          getSnapshotBackgroundColor(),
+        );
         if (!blob) {
           setSnapshotStatus("Could not render snapshot.");
           return;
@@ -4590,11 +5496,23 @@ function disposeObject3D(obj) {
   });
 }
 
+var measureStatusRafId = 0;
+
 function setMeasureStatus(text, isWarn = false) {
   if (!measureReadout) return;
-  measureReadout.textContent = text;
+  if (measureStatusRafId) {
+    cancelAnimationFrame(measureStatusRafId);
+    measureStatusRafId = 0;
+  }
+  const nextText = text == null ? "" : String(text);
+  measureReadout.textContent = "";
   measureReadout.classList.toggle("warn", Boolean(isWarn));
-  measureReadout.hidden = !text;
+  measureReadout.classList.toggle("sr-only", !nextText);
+  if (!nextText) return;
+  measureStatusRafId = requestAnimationFrame(() => {
+    measureStatusRafId = 0;
+    measureReadout.textContent = nextText;
+  });
 }
 
 function clearPendingPick() {
@@ -4653,24 +5571,22 @@ function hideHoverReticle() {
   }
 }
 
-function raycastMeasureTarget(ev) {
+function raycastMeasureAtNdc(ndcX, ndcY) {
   const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
   if (!target) return null;
-  const rect = els.canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  measureNdc.set(
-    ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-    -((ev.clientY - rect.top) / rect.height) * 2 + 1,
-  );
-  measureRaycaster.setFromCamera(measureNdc, camera);
-  if (camera.isOrthographicCamera) {
-    measureRaycaster.ray.origin.set(measureNdc.x, measureNdc.y, -1).unproject(camera);
-  }
-  return firstVisibleHit(measureRaycaster.intersectObject(target, true), renderer.clippingPlanes) || null;
+  const hits = raycastObjectAtNdc(measureRaycaster, ndcX, ndcY, camera, target, measureNdc);
+  return firstVisibleHit(hits, renderer.clippingPlanes) || null;
 }
 
-function updateHoverReticle(ev) {
-  const hit = raycastMeasureTarget(ev);
+function raycastMeasureTarget(ev) {
+  const rect = els.canvas.getBoundingClientRect();
+  const ndc = clientToNdc(ev.clientX, ev.clientY, rect);
+  if (!ndc) return null;
+  return raycastMeasureAtNdc(ndc.x, ndc.y);
+}
+
+function updateHoverReticleAtNdc(ndcX, ndcY) {
+  const hit = raycastMeasureAtNdc(ndcX, ndcY);
   if (!hit) {
     hideHoverReticle();
     return;
@@ -4692,6 +5608,16 @@ function updateHoverReticle(ev) {
   reticle.scale.setScalar(scale);
   reticle.visible = true;
   requestRender();
+}
+
+function updateHoverReticle(ev) {
+  const rect = els.canvas.getBoundingClientRect();
+  const ndc = clientToNdc(ev.clientX, ev.clientY, rect);
+  if (!ndc) {
+    hideHoverReticle();
+    return;
+  }
+  updateHoverReticleAtNdc(ndc.x, ndc.y);
 }
 
 function addMarkerDot(group, point, radius, color) {
@@ -4814,41 +5740,33 @@ function renderMeasureList() {
   measureList.innerHTML = "";
   measureListBox.hidden = measureEntries.length === 0;
   for (const entry of measureEntries) {
+    const isActive = entry.id === activeMeasureId;
     const li = document.createElement("li");
-    li.className = "measure-row" + (entry.id === activeMeasureId ? " active" : "");
+    li.className = "measure-row" + (isActive ? " active" : "");
     li.dataset.measureId = String(entry.id);
-    li.tabIndex = 0;
 
-    const text = document.createElement("span");
-    text.className = "measure-row-text";
-    text.textContent = formatMeasurementRow(entry, measureUnit);
+    const selectBtn = document.createElement("button");
+    selectBtn.type = "button";
+    selectBtn.className = "measure-select";
+    selectBtn.setAttribute("aria-pressed", String(isActive));
+    selectBtn.textContent = formatMeasurementRow(entry, measureUnit);
+    selectBtn.addEventListener("click", () => setActiveMeasurement(entry.id));
 
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
     removeBtn.className = "measure-remove";
     removeBtn.setAttribute("aria-label", "Remove measurement");
     removeBtn.textContent = "×";
-    removeBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      removeMeasurement(entry.id);
-    });
+    removeBtn.addEventListener("click", () => removeMeasurement(entry.id));
 
-    li.addEventListener("click", () => setActiveMeasurement(entry.id));
-    li.addEventListener("keydown", (ev) => {
-      if (ev.target !== li) return;
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        setActiveMeasurement(entry.id);
-      }
-    });
-
-    li.appendChild(text);
+    li.appendChild(selectBtn);
     li.appendChild(removeBtn);
     measureList.appendChild(li);
   }
   if (focused !== undefined) {
     const row = measureList.querySelector(`li[data-measure-id="${focused}"]`) || measureList.lastElementChild;
-    (row || measureBtn)?.focus();
+    const targetBtn = row?.querySelector(".measure-select");
+    (targetBtn || measureBtn)?.focus();
   }
 }
 
@@ -4901,8 +5819,8 @@ function appendMeasurement(entry) {
   setMeasureStatus(formatMeasurementRow(entry, measureUnit), false);
 }
 
-function measureAt(ev) {
-  const hit = raycastMeasureTarget(ev);
+function measureAtNdc(ndcX, ndcY) {
+  const hit = raycastMeasureAtNdc(ndcX, ndcY);
   if (!hit) {
     setMeasureStatus("Measure: that tap missed the model, try again", true);
     return;
@@ -4975,19 +5893,34 @@ function measureAt(ev) {
   }
 }
 
+function measureAt(ev) {
+  const rect = els.canvas.getBoundingClientRect();
+  const ndc = clientToNdc(ev.clientX, ev.clientY, rect);
+  if (!ndc) return;
+  measureAtNdc(ndc.x, ndc.y);
+}
+
+function setMeasuring(active) {
+  measuring = Boolean(active);
+  if (measureBtn) measureBtn.setAttribute("aria-pressed", String(measuring));
+  if (els.canvas) els.canvas.classList.toggle("measuring", measuring);
+  if (measureTools) measureTools.hidden = !measuring;
+  clearPendingPick();
+  if (measuring && viewportContextMenu) viewportContextMenu.close();
+  if (!measuring) {
+    hideHoverReticle();
+    setMeasureStatus("", false);
+  } else {
+    setMeasureStatus(measurePrompt(measureMode, 0), false);
+    if (document.activeElement === els.canvas) {
+      updateHoverReticleAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y);
+    }
+  }
+}
+
 if (measureBtn) {
   measureBtn.addEventListener("click", () => {
-    measuring = measureBtn.getAttribute("aria-pressed") !== "true";
-    measureBtn.setAttribute("aria-pressed", String(measuring));
-    els.canvas.classList.toggle("measuring", measuring);
-    if (measureTools) measureTools.hidden = !measuring;
-    clearPendingPick();
-    if (!measuring) {
-      hideHoverReticle();
-      setMeasureStatus("", false);
-    } else {
-      setMeasureStatus(measurePrompt(measureMode, 0), false);
-    }
+    setMeasuring(measureBtn.getAttribute("aria-pressed") !== "true");
   });
 
   if (measureModeSelect) {
@@ -5017,7 +5950,7 @@ if (measureBtn) {
 
   els.canvas.addEventListener("pointerdown", (ev) => {
     hideHoverReticle();
-    if (ev.button !== 0 || ev.shiftKey) {
+    if (ev.button !== 0 || ev.shiftKey || (ev.buttons & 4)) {
       down = null;
       return;
     }
@@ -5056,9 +5989,33 @@ if (measureBtn) {
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
-    if (!measuring || ev.button !== 0 || ev.shiftKey || !d || d.id !== ev.pointerId) return;
+    if (!measuring || ev.button !== 0 || ev.shiftKey || (ev.buttons & 4) || !d || d.id !== ev.pointerId) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     measureAt(ev);
+  });
+
+  els.canvas.addEventListener("focus", () => {
+    if (measuring) updateHoverReticleAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y);
+  });
+
+  els.canvas.addEventListener("blur", () => {
+    hideHoverReticle();
+  });
+
+  els.canvas.addEventListener("keydown", (ev) => {
+    if (!measuring) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    if (
+      (snapshotDialog && snapshotDialog.open) ||
+      isAnyModalOpen() ||
+      (exportDialog && exportDialog.isOpen()) ||
+      (displayPopover && !displayPopover.hidden)
+    ) {
+      return;
+    }
+    ev.preventDefault();
+    measureAtNdc(CENTER_RETICLE_NDC.x, CENTER_RETICLE_NDC.y);
   });
 }
 
@@ -5081,27 +6038,26 @@ const shareModalHosted = document.getElementById("share-modal-hosted");
 const shareModalLocal = document.getElementById("share-modal-local");
 const shareLocalClose = document.getElementById("share-local-close");
 const shareOpenUrlBtn = document.getElementById("share-open-url-btn");
+const shareLocalSaveBookmark = document.getElementById("share-local-save-bookmark");
+const shareLocalCopyJson = document.getElementById("share-local-copy-json");
+const shareLocalExportJson = document.getElementById("share-local-export-json");
+const shareLocalStatus = document.getElementById("share-local-status");
 const shareIncludeCamera = document.getElementById("share-include-camera");
 const shareIncludeCut = document.getElementById("share-include-cut");
+const shareCutHint = document.getElementById("share-cut-hint");
 const shareDirectLink = document.getElementById("share-direct-link");
 const shareEmbedCode = document.getElementById("share-embed-code");
 const shareCopyLink = document.getElementById("share-copy-link");
 const shareCopyEmbed = document.getElementById("share-copy-embed");
 const shareModalStatus = document.getElementById("share-modal-status");
 
-let modalReturnFocus = null;
-
 function isAnyModalOpen() {
-  return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
+  return overlayController.isAnyDialogOpen();
 }
 
 function closeModals({ restoreFocus = true } = {}) {
-  if (urlModal) urlModal.hidden = true;
-  if (shareModal) shareModal.hidden = true;
-  if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
-    modalReturnFocus.focus();
-  }
-  modalReturnFocus = null;
+  overlayController.closeDialog("url", { restoreFocus });
+  overlayController.closeDialog("share", { restoreFocus });
 }
 const SHARE_MSG_TIMEOUT_MS = 5000;
 function clearShareMsg() {
@@ -5153,7 +6109,7 @@ function viewLink({ includeCamera = true, includeCut = true } = {}) {
 function refreshShareModalFields() {
   if (!shareSource || !shareDirectLink || !shareEmbedCode) return;
   const includeCamera = shareIncludeCamera ? shareIncludeCamera.checked : true;
-  const includeCut = shareIncludeCut ? shareIncludeCut.checked : false;
+  const includeCut = shareIncludeCut ? !shareIncludeCut.disabled && shareIncludeCut.checked : false;
   const pose = orbit.pose();
   const cut = currentSectionState();
   const direct = buildDirectLink({
@@ -5178,47 +6134,104 @@ function refreshShareModalFields() {
   shareEmbedCode.value = buildEmbedSnippet(embedUrl);
 }
 
-function openUrlModal(triggerEl = openUrlBtn) {
-  if (!urlModal) return;
-  closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
+function clearUrlModalError() {
   if (urlModalError) {
     urlModalError.textContent = "";
     urlModalError.hidden = true;
   }
-  if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
-    urlModalInput.value = shareSource.models.join("\n");
+  if (urlModalInput) {
+    urlModalInput.removeAttribute("aria-invalid");
+    urlModalInput.removeAttribute("aria-describedby");
   }
-  urlModal.hidden = false;
-  if (urlModalInput && typeof urlModalInput.focus === "function") {
-    urlModalInput.focus();
+}
+
+function showUrlModalError(message) {
+  if (urlModalError) {
+    urlModalError.textContent = message;
+    urlModalError.hidden = false;
   }
+  if (urlModalInput) {
+    urlModalInput.setAttribute("aria-invalid", "true");
+    if (urlModalError && urlModalError.id) {
+      urlModalInput.setAttribute("aria-describedby", urlModalError.id);
+    }
+    if (typeof urlModalInput.focus === "function") {
+      urlModalInput.focus();
+    }
+  }
+}
+
+let pendingUrlPrefill = null;
+
+if (urlModal) {
+  overlayController.registerDialog("url", {
+    element: urlModal,
+    defaultTrigger: openUrlBtn,
+    getInitialFocus: () => urlModalInput || urlModalClose,
+    onBeforeOpen: () => {
+      clearUrlModalError();
+      if (!urlModalInput) return;
+      if (pendingUrlPrefill) {
+        urlModalInput.value = pendingUrlPrefill;
+      } else if (!urlModalInput.value && shareSource?.models?.length) {
+        urlModalInput.value = shareSource.models.join("\n");
+      }
+    },
+  });
+}
+
+if (shareModal) {
+  overlayController.registerDialog("share", {
+    element: shareModal,
+    defaultTrigger: shareBtn,
+    getInitialFocus: () =>
+      (shareSource ? shareDirectLink : shareLocalSaveBookmark || shareOpenUrlBtn) || shareModalClose,
+    onBeforeOpen: () => {
+      if (shareModalStatus) {
+        shareModalStatus.textContent = "";
+        shareModalStatus.hidden = true;
+      }
+      if (shareLocalStatus) {
+        shareLocalStatus.textContent = "";
+        shareLocalStatus.hidden = true;
+      }
+      if (shareSource) {
+        if (shareModalHosted) shareModalHosted.hidden = false;
+        if (shareModalLocal) shareModalLocal.hidden = true;
+        if (shareIncludeCut) {
+        const sectionToggleActive = !sectionBtn || sectionBtn.getAttribute("aria-pressed") === "true";
+        const hasActiveCut = sectionToggleActive && Boolean(encodeSectionCut(sectionState));
+        shareIncludeCut.disabled = !hasActiveCut;
+        shareIncludeCut.checked = hasActiveCut;
+        const cutLabel = shareIncludeCut.closest ? shareIncludeCut.closest(".share-check") : null;
+        if (cutLabel) cutLabel.classList.toggle("is-disabled", !hasActiveCut);
+        if (shareCutHint) {
+          shareCutHint.hidden = hasActiveCut;
+          if (hasActiveCut) {
+            shareIncludeCut.removeAttribute("aria-describedby");
+          } else {
+            shareIncludeCut.setAttribute("aria-describedby", shareCutHint.id);
+          }
+        }
+      }
+        refreshShareModalFields();
+      } else {
+        if (shareModalHosted) shareModalHosted.hidden = true;
+        if (shareModalLocal) shareModalLocal.hidden = false;
+      }
+    },
+  });
+}
+
+function openUrlModal(triggerEl = openUrlBtn, { prefillText = null } = {}) {
+  if (!urlModal) return;
+  pendingUrlPrefill = prefillText;
+  overlayController.openDialog("url", triggerEl || openUrlBtn);
 }
 
 function openShareModal(triggerEl = shareBtn) {
   if (!shareModal) return;
-  closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
-  if (shareModalStatus) {
-    shareModalStatus.textContent = "";
-    shareModalStatus.hidden = true;
-  }
-  if (shareSource) {
-    if (shareModalHosted) shareModalHosted.hidden = false;
-    if (shareModalLocal) shareModalLocal.hidden = true;
-    if (shareIncludeCut) {
-      shareIncludeCut.checked = Boolean(encodeSectionCut(sectionState));
-    }
-    refreshShareModalFields();
-  } else {
-    if (shareModalHosted) shareModalHosted.hidden = true;
-    if (shareModalLocal) shareModalLocal.hidden = false;
-  }
-  shareModal.hidden = false;
-  const focusTarget = shareSource ? shareDirectLink : shareOpenUrlBtn;
-  if (focusTarget && typeof focusTarget.focus === "function") {
-    focusTarget.focus();
-  }
+  overlayController.openDialog("share", triggerEl || shareBtn);
 }
 
 async function copyFieldText(inputEl, statusText) {
@@ -5255,6 +6268,7 @@ function applySharedView() {
   const v = viewRaw.split(",").map(Number);
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+    syncOrientationControls();
   }
   const projRaw = hashState.proj || q.get("proj") || "";
   if (shareSource && (projRaw === "ortho" || projRaw === "orthographic")) {
@@ -5274,31 +6288,29 @@ if (openUrlBtn) {
   openUrlBtn.addEventListener("click", () => openUrlModal(openUrlBtn));
 }
 if (urlModalClose) {
-  urlModalClose.addEventListener("click", () => closeModals());
+  urlModalClose.addEventListener("click", () => overlayController.closeDialog("url"));
 }
 if (urlModalCancel) {
-  urlModalCancel.addEventListener("click", () => closeModals());
+  urlModalCancel.addEventListener("click", () => overlayController.closeDialog("url"));
 }
-if (urlModal) {
-  urlModal.addEventListener("click", (ev) => {
-    if (ev.target === urlModal) closeModals();
-  });
+if (urlModalInput) {
+  urlModalInput.addEventListener("input", clearUrlModalError);
 }
 if (urlModalLoad) {
   urlModalLoad.addEventListener("click", async () => {
-    const rawLines = String(urlModalInput?.value || "")
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    if (rawLines.length === 0) {
-      if (urlModalError) {
-        urlModalError.textContent = "Please enter at least one HTTPS URL.";
-        urlModalError.hidden = false;
-      }
+    const rawValue = String(urlModalInput?.value || "");
+    let validatedUrls;
+    try {
+      validatedUrls = parseUrlList(rawValue);
+    } catch (err) {
+      const msg = (err && err.detail) || (err && err.message) || "Please enter at least one HTTPS URL.";
+      showUrlModalError(msg);
       return;
     }
-    closeModals({ restoreFocus: false });
-    await loadFromUrls(rawLines, { updateHash: true });
+    clearUrlModalError();
+    lastSubmittedUrlInput = rawValue.trim() || validatedUrls.join("\n");
+    overlayController.closeDialog("url", { restoreFocus: false });
+    await loadFromUrls(validatedUrls, { updateHash: true, preserveActiveScene: true });
   });
 }
 
@@ -5314,18 +6326,13 @@ if (shareBtn) {
   });
 }
 if (shareModalClose) {
-  shareModalClose.addEventListener("click", () => closeModals());
+  shareModalClose.addEventListener("click", () => overlayController.closeDialog("share"));
 }
 if (shareLocalClose) {
-  shareLocalClose.addEventListener("click", () => closeModals());
+  shareLocalClose.addEventListener("click", () => overlayController.closeDialog("share"));
 }
 if (shareOpenUrlBtn) {
   shareOpenUrlBtn.addEventListener("click", () => openUrlModal(shareBtn));
-}
-if (shareModal) {
-  shareModal.addEventListener("click", (ev) => {
-    if (ev.target === shareModal) closeModals();
-  });
 }
 if (shareIncludeCamera) {
   shareIncludeCamera.addEventListener("change", refreshShareModalFields);
@@ -5340,12 +6347,686 @@ if (shareCopyEmbed) {
   shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
+/* ---- Named camera bookmarks (Saved views panel + offline JSON) ------ */
+const savedViewsPanel = document.getElementById("saved-views-panel");
+const savedViewsToggle = document.getElementById("saved-views-toggle");
+const savedViewsBody = document.getElementById("saved-views-body");
+const saveViewForm = document.getElementById("save-view-form");
+const saveViewNameInput = document.getElementById("save-view-name");
+const savedViewsError = document.getElementById("saved-views-error");
+const savedViewsStatus = document.getElementById("saved-views-status");
+const savedViewsList = document.getElementById("saved-views-list");
+const savedViewsEmpty = document.getElementById("saved-views-empty");
+const savedViewsCopyJsonBtn = document.getElementById("saved-views-copy-json");
+const savedViewsPasteJsonBtn = document.getElementById("saved-views-paste-json");
+const savedViewsExportJsonBtn = document.getElementById("saved-views-export-json");
+const savedViewsImportJsonBtn = document.getElementById("saved-views-import-json");
+const savedViewsFileInput = document.getElementById("saved-views-file-input");
+const savedViewsPasteBox = document.getElementById("saved-views-paste-box");
+const savedViewsPasteInput = document.getElementById("saved-views-paste-input");
+const savedViewsPasteApplyBtn = document.getElementById("saved-views-paste-apply");
+const savedViewsPasteCancelBtn = document.getElementById("saved-views-paste-cancel");
+
+let currentModelFingerprint = null;
+let currentModelDisplayName = "";
+let savedBookmarks = [];
+let activeBookmarkId = null;
+let editingBookmarkId = null;
+
+function clearSavedViewsMessages() {
+  if (savedViewsError) {
+    savedViewsError.textContent = "";
+    savedViewsError.hidden = true;
+  }
+  if (savedViewsStatus) {
+    savedViewsStatus.textContent = "";
+    savedViewsStatus.hidden = true;
+    savedViewsStatus.classList.remove("is-warning");
+  }
+}
+
+function showSavedViewsError(msg) {
+  if (savedViewsStatus) {
+    savedViewsStatus.textContent = "";
+    savedViewsStatus.hidden = true;
+    savedViewsStatus.classList.remove("is-warning");
+  }
+  if (savedViewsError) {
+    savedViewsError.textContent = msg;
+    savedViewsError.hidden = !msg;
+  }
+}
+
+function showSavedViewsStatus(msg, { warning = false } = {}) {
+  if (savedViewsError) {
+    savedViewsError.textContent = "";
+    savedViewsError.hidden = true;
+  }
+  if (savedViewsStatus) {
+    savedViewsStatus.textContent = msg;
+    savedViewsStatus.hidden = !msg;
+    savedViewsStatus.classList.toggle("is-warning", Boolean(warning));
+  }
+}
+
+function resetSavedViewsPanel() {
+  currentModelFingerprint = null;
+  currentModelDisplayName = "";
+  savedBookmarks = [];
+  activeBookmarkId = null;
+  editingBookmarkId = null;
+  clearSavedViewsMessages();
+  if (saveViewNameInput) saveViewNameInput.value = "";
+  if (savedViewsPasteBox) savedViewsPasteBox.hidden = true;
+  if (savedViewsPasteInput) savedViewsPasteInput.value = "";
+  if (savedViewsList) savedViewsList.innerHTML = "";
+  if (savedViewsEmpty) savedViewsEmpty.hidden = false;
+  if (savedViewsPanel) savedViewsPanel.hidden = true;
+}
+
+function activateSavedViewsForModel(info) {
+  currentModelFingerprint = buildModelFingerprint(info);
+  currentModelDisplayName = String(info.rootName || info.fileName || "model");
+  savedBookmarks = loadModelBookmarks(safeLocalStorage(), currentModelFingerprint);
+  activeBookmarkId = null;
+  editingBookmarkId = null;
+  clearSavedViewsMessages();
+  if (savedViewsPasteBox) savedViewsPasteBox.hidden = true;
+  if (savedViewsPanel) savedViewsPanel.hidden = false;
+  renderSavedViewsList();
+}
+
+function expandSavedViewsPanel({ focusInput = false, scroll = false } = {}) {
+  if (!savedViewsPanel || savedViewsPanel.hidden) return;
+  if (savedViewsToggle && savedViewsBody) {
+    savedViewsToggle.setAttribute("aria-expanded", "true");
+    savedViewsBody.hidden = false;
+  }
+  if (scroll && typeof savedViewsPanel.scrollIntoView === "function") {
+    savedViewsPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  if (focusInput && saveViewNameInput && typeof saveViewNameInput.focus === "function") {
+    saveViewNameInput.focus();
+  }
+}
+
+function toggleSavedViewsPanel() {
+  if (!savedViewsPanel || savedViewsPanel.hidden || !savedViewsToggle || !savedViewsBody) return;
+  const expanded = savedViewsToggle.getAttribute("aria-expanded") === "true";
+  if (expanded) {
+    savedViewsToggle.setAttribute("aria-expanded", "false");
+    savedViewsBody.hidden = true;
+  } else {
+    expandSavedViewsPanel({ focusInput: true, scroll: true });
+  }
+}
+
+function captureCurrentViewState(name) {
+  const hiddenParts = [];
+  let explodedScale = 0;
+  let ghostedTargetId = null;
+  if (viewerState.mode === "assembly" && assemblyScene) {
+    explodedScale = Number(assemblyScene.explodedScale) || 0;
+    ghostedTargetId = typeof assemblyScene.getGhostedTargetId === "function"
+      ? assemblyScene.getGhostedTargetId()
+      : null;
+    if (assemblyScene.instances) {
+      for (const inst of assemblyScene.instances.values()) {
+        if (inst && inst.userData && inst.userData.isPlacedSpatial && !inst.visible) {
+          hiddenParts.push(inst.name);
+        }
+      }
+      hiddenParts.sort();
+    }
+  }
+  const sectionSnapshot = {
+    open: Boolean(sectionState.open),
+    showPlanes: Boolean(sectionState.showPlanes),
+    axes: {
+      x: { ...sectionState.axes.x },
+      y: { ...sectionState.axes.y },
+      z: { ...sectionState.axes.z },
+    },
+  };
+  return createViewState({
+    name: name || `View ${savedBookmarks.length + 1}`,
+    pose: orbit.pose(),
+    projection: projectionMode,
+    section: sectionSnapshot,
+    assembly: {
+      explodedScale,
+      hiddenParts,
+      ghostedTargetId,
+    },
+  });
+}
+
+function applyViewState(rawView, { announce = true } = {}) {
+  const validated = validateViewState(rawView);
+  if (!validated.ok) {
+    showSavedViewsError(validated.error);
+    return { ok: false, error: validated.error, unknownParts: [] };
+  }
+  const view = validated.value;
+
+  // 1. Camera pose & projection
+  orbit.setPose(view.camera);
+  setProjection(view.projection);
+
+  // 2. Section planes
+  sectionState.open = view.section.open;
+  sectionState.showPlanes = view.section.showPlanes;
+  for (const axis of SECTION_AXES) {
+    sectionState.axes[axis] = { ...view.section.axes[axis] };
+  }
+  applySection();
+
+  // 3. Assembly explode, visibility, and ghosting (ignoring unknown parts gracefully)
+  const unknownParts = [];
+  if (viewerState.mode === "assembly" && assemblyScene && assemblyUI) {
+    if (typeof assemblyUI.setExplodedScale === "function") {
+      assemblyUI.setExplodedScale(view.assembly.explodedScale);
+    } else if (typeof assemblyScene.setExplodedScale === "function") {
+      assemblyScene.setExplodedScale(view.assembly.explodedScale);
+    }
+
+    if (typeof assemblyUI.showAll === "function") {
+      assemblyUI.showAll();
+    } else if (typeof assemblyScene.setAllVisibility === "function") {
+      assemblyScene.clearIsolation();
+      assemblyScene.setAllVisibility(true);
+    }
+
+    for (const partId of view.assembly.hiddenParts) {
+      if (assemblyScene.getInstance(partId)) {
+        if (typeof assemblyUI.setInstanceVisibility === "function") {
+          assemblyUI.setInstanceVisibility(partId, false);
+        } else {
+          assemblyScene.setInstanceVisibility(partId, false);
+        }
+      } else {
+        unknownParts.push(partId);
+      }
+    }
+
+    if (typeof assemblyUI.toggleGhostOthers === "function") {
+      assemblyUI.toggleGhostOthers(false);
+    } else if (typeof assemblyScene.clearGhosting === "function") {
+      assemblyScene.clearGhosting();
+    }
+    if (view.assembly.ghostedTargetId) {
+      if (assemblyScene.getInstance(view.assembly.ghostedTargetId)) {
+        if (typeof assemblyUI.selectInstance === "function") {
+          assemblyUI.selectInstance(view.assembly.ghostedTargetId);
+        }
+        if (typeof assemblyUI.toggleGhostOthers === "function") {
+          assemblyUI.toggleGhostOthers(true);
+        } else if (typeof assemblyScene.ghostOthers === "function") {
+          assemblyScene.ghostOthers(view.assembly.ghostedTargetId, true);
+        }
+      } else if (!unknownParts.includes(view.assembly.ghostedTargetId)) {
+        unknownParts.push(view.assembly.ghostedTargetId);
+      }
+    }
+  } else {
+    for (const partId of view.assembly.hiddenParts) unknownParts.push(partId);
+    if (view.assembly.ghostedTargetId && !unknownParts.includes(view.assembly.ghostedTargetId)) {
+      unknownParts.push(view.assembly.ghostedTargetId);
+    }
+  }
+
+  requestRender();
+  publishState();
+
+  activeBookmarkId = savedBookmarks.some((b) => b.id === view.id) ? view.id : null;
+  renderSavedViewsList();
+
+  if (announce) {
+    if (unknownParts.length === 1) {
+      showSavedViewsStatus(`Restored view "${view.name}" (1 unknown part ignored).`, { warning: true });
+    } else if (unknownParts.length > 1) {
+      showSavedViewsStatus(`Restored view "${view.name}" (${unknownParts.length} unknown parts ignored).`, { warning: true });
+    } else {
+      showSavedViewsStatus(`Restored view "${view.name}".`);
+    }
+  }
+  return { ok: true, view, unknownParts };
+}
+
+function persistBookmarks(nextList) {
+  const res = saveModelBookmarks(safeLocalStorage(), currentModelFingerprint, nextList);
+  if (!res.ok) {
+    showSavedViewsError(res.error);
+    return false;
+  }
+  savedBookmarks = res.bookmarks;
+  return true;
+}
+
+function makeIconSvg(kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  if (kind === "update") {
+    path.setAttribute("fill-rule", "evenodd");
+    path.setAttribute("clip-rule", "evenodd");
+    path.setAttribute("d", "M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z");
+  } else if (kind === "rename") {
+    path.setAttribute("d", "M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z");
+  } else {
+    path.setAttribute("fill-rule", "evenodd");
+    path.setAttribute("clip-rule", "evenodd");
+    path.setAttribute("d", "M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z");
+  }
+  svg.appendChild(path);
+  return svg;
+}
+
+function renderSavedViewsList() {
+  if (!savedViewsList) return;
+  savedViewsList.innerHTML = "";
+  if (savedViewsEmpty) {
+    savedViewsEmpty.hidden = savedBookmarks.length > 0;
+  }
+  for (const bm of savedBookmarks) {
+    const li = document.createElement("li");
+    li.className = "saved-view-row" + (bm.id === activeBookmarkId ? " is-active" : "");
+    li.dataset.viewId = bm.id;
+
+    if (editingBookmarkId === bm.id) {
+      const form = document.createElement("form");
+      form.className = "saved-view-rename-form";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "saved-view-rename-input";
+      input.maxLength = 80;
+      input.value = bm.name;
+      input.setAttribute("aria-label", `Rename ${bm.name}`);
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "submit";
+      saveBtn.className = "saved-views-foot-btn";
+      saveBtn.textContent = "Save";
+      saveBtn.setAttribute("aria-label", "Save name");
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "saved-views-foot-btn";
+      cancelBtn.textContent = "×";
+      cancelBtn.setAttribute("aria-label", "Cancel rename");
+      cancelBtn.addEventListener("click", () => {
+        editingBookmarkId = null;
+        renderSavedViewsList();
+      });
+
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const res = renameBookmark(savedBookmarks, bm.id, input.value);
+        if (!res.ok) {
+          showSavedViewsError(res.error);
+          return;
+        }
+        if (persistBookmarks(res.bookmarks)) {
+          editingBookmarkId = null;
+          renderSavedViewsList();
+          showSavedViewsStatus(`Renamed view to "${input.value.trim()}".`);
+        }
+      });
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          editingBookmarkId = null;
+          renderSavedViewsList();
+        }
+      });
+
+      form.append(input, saveBtn, cancelBtn);
+      li.appendChild(form);
+      savedViewsList.appendChild(li);
+      queueMicrotask(() => {
+        input.focus();
+        input.select();
+      });
+      continue;
+    }
+
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "saved-view-apply";
+    const nameEl = document.createElement("span");
+    nameEl.className = "saved-view-name";
+    nameEl.textContent = bm.name;
+    const metaEl = document.createElement("span");
+    metaEl.className = "saved-view-meta";
+    metaEl.textContent = formatBookmarkMeta(bm);
+    applyBtn.append(nameEl, metaEl);
+    applyBtn.addEventListener("click", () => {
+      applyViewState(bm);
+    });
+
+    const actions = document.createElement("div");
+    actions.className = "saved-view-actions";
+
+    const updateBtn = document.createElement("button");
+    updateBtn.type = "button";
+    updateBtn.className = "saved-view-icon-btn";
+    updateBtn.title = "Update with current view";
+    updateBtn.setAttribute("aria-label", `Update ${bm.name} with current view`);
+    updateBtn.appendChild(makeIconSvg("update"));
+    updateBtn.addEventListener("click", () => {
+      const captured = captureCurrentViewState(bm.name);
+      if (!captured.ok) {
+        showSavedViewsError(captured.error);
+        return;
+      }
+      const res = overwriteBookmark(savedBookmarks, bm.id, captured.value);
+      if (!res.ok) {
+        showSavedViewsError(res.error);
+        return;
+      }
+      if (persistBookmarks(res.bookmarks)) {
+        activeBookmarkId = bm.id;
+        renderSavedViewsList();
+        showSavedViewsStatus(`Updated view "${bm.name}".`);
+      }
+    });
+
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "saved-view-icon-btn";
+    renameBtn.title = "Rename view";
+    renameBtn.setAttribute("aria-label", `Rename ${bm.name}`);
+    renameBtn.appendChild(makeIconSvg("rename"));
+    renameBtn.addEventListener("click", () => {
+      editingBookmarkId = bm.id;
+      renderSavedViewsList();
+    });
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "saved-view-icon-btn is-danger";
+    deleteBtn.title = "Delete view";
+    deleteBtn.setAttribute("aria-label", `Delete ${bm.name}`);
+    deleteBtn.appendChild(makeIconSvg("delete"));
+    deleteBtn.addEventListener("click", () => {
+      const res = deleteBookmark(savedBookmarks, bm.id);
+      if (!res.ok) return;
+      if (persistBookmarks(res.bookmarks)) {
+        if (activeBookmarkId === bm.id) activeBookmarkId = null;
+        renderSavedViewsList();
+        showSavedViewsStatus(`Deleted view "${bm.name}".`);
+      }
+    });
+
+    actions.append(updateBtn, renameBtn, deleteBtn);
+    li.append(applyBtn, actions);
+    savedViewsList.appendChild(li);
+  }
+}
+
+function buildViewStateExportJson({ singleCurrent = false } = {}) {
+  const modelMeta = {
+    name: currentModelDisplayName || viewerState.fileName || "model",
+    fingerprint: currentModelFingerprint || undefined,
+  };
+  if (singleCurrent || savedBookmarks.length === 0) {
+    const captured = captureCurrentViewState(currentModelDisplayName ? `${currentModelDisplayName} view` : "Saved view");
+    if (!captured.ok) return { ok: false, error: captured.error };
+    return { ok: true, count: 1, isSet: false, json: serializeSingleView(captured.value, modelMeta) };
+  }
+  return {
+    ok: true,
+    count: savedBookmarks.length,
+    isSet: true,
+    json: serializeBookmarkSet(savedBookmarks, modelMeta),
+  };
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* fall back to execCommand */
+    }
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = Boolean(document.execCommand && document.execCommand("copy"));
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function downloadJsonFile(jsonText, suffix = "views") {
+  const base = String(currentModelDisplayName || "cardis-model")
+    .replace(/\.[^.]+$/, "")
+    .replace(/[^a-z0-9._-]+/gi, "-")
+    .replace(/^-+|-+$/g, "") || "cardis-model";
+  const filename = `${base}-${suffix}.json`;
+  const blob = new Blob([jsonText], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function importViewStateJsonText(text) {
+  const parsed = parseViewStateJson(text);
+  if (!parsed.ok) {
+    showSavedViewsError(parsed.error);
+    return false;
+  }
+  const merged = mergeImportedBookmarks(savedBookmarks, parsed.views);
+  if (!merged.ok) {
+    showSavedViewsError(merged.error || "Could not import views.");
+    return false;
+  }
+  if (!persistBookmarks(merged.bookmarks)) {
+    return false;
+  }
+  const firstAdded = merged.bookmarks[merged.bookmarks.length - merged.addedCount];
+  const applied = firstAdded ? applyViewState(firstAdded, { announce: false }) : { ok: true, unknownParts: [] };
+  renderSavedViewsList();
+
+  const unknownCount = applied.unknownParts ? applied.unknownParts.length : 0;
+  if (unknownCount > 0) {
+    if (merged.addedCount === 1 && unknownCount === 1) {
+      showSavedViewsStatus("Imported 1 view (1 unknown part ignored).", { warning: true });
+    } else {
+      showSavedViewsStatus(`Imported ${merged.addedCount} views (${unknownCount} unknown parts ignored).`, { warning: true });
+    }
+  } else if (merged.addedCount === 1) {
+    showSavedViewsStatus("Imported 1 view and applied it.");
+  } else {
+    showSavedViewsStatus(`Imported ${merged.addedCount} views and applied "${firstAdded.name}".`);
+  }
+  return true;
+}
+
+if (els.saveViewBtn) {
+  els.saveViewBtn.addEventListener("click", () => {
+    expandSavedViewsPanel({ focusInput: true, scroll: true });
+  });
+}
+
+if (saveViewForm) {
+  saveViewForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (viewerState.status !== "loaded" || !currentModelFingerprint) return;
+    const rawName = saveViewNameInput ? saveViewNameInput.value : "";
+    const captured = captureCurrentViewState(rawName);
+    if (!captured.ok) {
+      showSavedViewsError(captured.error);
+      return;
+    }
+    const added = addBookmark(savedBookmarks, captured.value);
+    if (!added.ok) {
+      showSavedViewsError(added.error);
+      return;
+    }
+    if (persistBookmarks(added.bookmarks)) {
+      activeBookmarkId = added.bookmark.id;
+      if (saveViewNameInput) saveViewNameInput.value = "";
+      renderSavedViewsList();
+      showSavedViewsStatus(`Saved view "${added.bookmark.name}".`);
+    }
+  });
+}
+
+if (savedViewsCopyJsonBtn) {
+  savedViewsCopyJsonBtn.addEventListener("click", async () => {
+    if (viewerState.status !== "loaded") return;
+    const out = buildViewStateExportJson({ singleCurrent: false });
+    if (!out.ok) {
+      showSavedViewsError(out.error);
+      return;
+    }
+    const copied = await copyTextToClipboard(out.json);
+    if (copied) {
+      showSavedViewsStatus(out.isSet ? `${out.count} saved views copied as JSON.` : "View JSON copied to clipboard.");
+    } else {
+      showSavedViewsError("Could not copy JSON to clipboard; use Export JSON instead.");
+    }
+  });
+}
+
+if (savedViewsExportJsonBtn) {
+  savedViewsExportJsonBtn.addEventListener("click", () => {
+    if (viewerState.status !== "loaded") return;
+    const out = buildViewStateExportJson({ singleCurrent: false });
+    if (!out.ok) {
+      showSavedViewsError(out.error);
+      return;
+    }
+    downloadJsonFile(out.json, out.isSet ? "views" : "view");
+    showSavedViewsStatus(out.isSet ? `Exported ${out.count} saved views as JSON.` : "View JSON exported.");
+  });
+}
+
+if (savedViewsImportJsonBtn && savedViewsFileInput) {
+  savedViewsImportJsonBtn.addEventListener("click", () => {
+    savedViewsFileInput.value = "";
+    savedViewsFileInput.click();
+  });
+  savedViewsFileInput.addEventListener("change", async () => {
+    const file = savedViewsFileInput.files && savedViewsFileInput.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importViewStateJsonText(text);
+    } catch {
+      showSavedViewsError("Invalid JSON syntax.");
+    }
+  });
+}
+
+if (savedViewsPasteJsonBtn) {
+  savedViewsPasteJsonBtn.addEventListener("click", async () => {
+    if (viewerState.status !== "loaded") return;
+    let clipText = "";
+    if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+      try {
+        clipText = await navigator.clipboard.readText();
+      } catch {
+        clipText = "";
+      }
+    }
+    if (clipText && clipText.trim()) {
+      const ok = importViewStateJsonText(clipText);
+      if (ok) {
+        if (savedViewsPasteBox) savedViewsPasteBox.hidden = true;
+        return;
+      }
+    }
+    if (savedViewsPasteBox) {
+      savedViewsPasteBox.hidden = false;
+      if (savedViewsPasteInput) {
+        if (clipText && clipText.trim()) savedViewsPasteInput.value = clipText;
+        savedViewsPasteInput.focus();
+      }
+      if (!clipText || !clipText.trim()) {
+        showSavedViewsStatus("Clipboard read unavailable. Paste JSON below.");
+      }
+    }
+  });
+}
+
+if (savedViewsPasteApplyBtn && savedViewsPasteInput) {
+  savedViewsPasteApplyBtn.addEventListener("click", () => {
+    const ok = importViewStateJsonText(savedViewsPasteInput.value);
+    if (ok && savedViewsPasteBox) {
+      savedViewsPasteInput.value = "";
+      savedViewsPasteBox.hidden = true;
+    }
+  });
+}
+
+if (savedViewsPasteCancelBtn && savedViewsPasteBox) {
+  savedViewsPasteCancelBtn.addEventListener("click", () => {
+    savedViewsPasteBox.hidden = true;
+    clearSavedViewsMessages();
+  });
+}
+
+if (shareLocalSaveBookmark) {
+  shareLocalSaveBookmark.addEventListener("click", () => {
+    closeModals({ restoreFocus: false });
+    expandSavedViewsPanel({ focusInput: true, scroll: true });
+  });
+}
+
+if (shareLocalCopyJson) {
+  shareLocalCopyJson.addEventListener("click", async () => {
+    const out = buildViewStateExportJson({ singleCurrent: true });
+    if (!out.ok) return;
+    const copied = await copyTextToClipboard(out.json);
+    if (shareLocalStatus) {
+      shareLocalStatus.textContent = copied
+        ? "View JSON copied to clipboard."
+        : "Could not copy JSON to clipboard; use Export JSON instead.";
+      shareLocalStatus.hidden = false;
+    }
+  });
+}
+
+if (shareLocalExportJson) {
+  shareLocalExportJson.addEventListener("click", () => {
+    const out = buildViewStateExportJson({ singleCurrent: true });
+    if (!out.ok) return;
+    downloadJsonFile(out.json, "view");
+    if (shareLocalStatus) {
+      shareLocalStatus.textContent = "View JSON exported.";
+      shareLocalStatus.hidden = false;
+    }
+  });
+}
+
 // Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, A axes, S section, M measure, ? the list.
 // Configurable via #shortcut-mode (on / focus / off, persisted in localStorage) with
 // Alt+Shift+<key> fallback when single-character shortcuts are disabled.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
 const shortcutModeSelect = document.getElementById("shortcut-mode");
+const navStyleSelect = document.getElementById("nav-style");
+const sceneHintEl = document.getElementById("scene-hint");
+const keysMouseSummaryEl = document.getElementById("keys-mouse-summary");
 const stageEl = els.canvas ? els.canvas.closest(".stage") : null;
 let shortcutMode = loadShortcutMode();
 if (shortcutModeSelect) {
@@ -5354,26 +7035,82 @@ if (shortcutModeSelect) {
     shortcutMode = saveShortcutMode(shortcutModeSelect.value);
   });
 }
+
+const NAVIGATION_HINTS = {
+  cardis: {
+    scene:
+      "drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)",
+    summary:
+      "Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+  catia: {
+    scene:
+      "CATIA V5: middle-drag to pan · middle+left or middle+right drag to orbit · wheel or middle-hold+click drag to zoom",
+    summary:
+      "Mouse (CATIA V5): middle-drag to pan, middle+left or middle+right drag to orbit, wheel / Ctrl+middle-drag / middle-hold+click drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+  solidworks: {
+    scene:
+      "SolidWorks: middle-drag to orbit · Ctrl+middle-drag to pan · wheel or Shift+middle-drag to zoom",
+    summary:
+      "Mouse (SolidWorks): middle-drag to orbit, Ctrl+middle-drag to pan, wheel or Shift+middle-drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+  unigraphics: {
+    scene:
+      "Unigraphics (NX): middle-drag to orbit · Shift+middle or middle+right drag to pan · wheel, Ctrl+middle, or middle+left drag to zoom",
+    summary:
+      "Mouse (Unigraphics / NX): middle-drag to orbit, Shift+middle-drag or middle+right drag to pan, wheel / Ctrl+middle-drag / middle+left drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+  proengineer: {
+    scene:
+      "Pro/Engineer (Creo): middle-drag to orbit · Shift+middle-drag to pan · wheel or Ctrl+middle-drag to zoom",
+    summary:
+      "Mouse (Pro/Engineer / Creo): middle-drag to orbit, Shift+middle-drag to pan, wheel or Ctrl+middle-drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  },
+};
+
+function syncNavigationHints(style) {
+  const copy = NAVIGATION_HINTS[style] || NAVIGATION_HINTS.cardis;
+  if (sceneHintEl) sceneHintEl.textContent = copy.scene;
+  if (keysMouseSummaryEl) keysMouseSummaryEl.textContent = copy.summary;
+}
+
+if (navStyleSelect) {
+  navStyleSelect.value = navigationStyle;
+  navStyleSelect.addEventListener("change", () => {
+    navigationStyle = saveNavigationStyle(navStyleSelect.value);
+    orbit.setNavigationStyle(navigationStyle);
+    syncNavigationHints(navigationStyle);
+    publishState();
+  });
+}
+if (navigationStyle !== "cardis") {
+  syncNavigationHints(navigationStyle);
+}
 function toggleKeys() {
   keysHelp.hidden = !keysHelp.hidden;
   keysBtn.setAttribute("aria-expanded", String(!keysHelp.hidden));
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
-    closeDisplayPopover();
-    if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
+  if (overlayController.isAnyDialogOpen()) return;
+  if (ev.key === "Escape" && overlayController.isPopoverOpen()) return;
+  if (ev.key === "Escape" && viewportContextMenu && viewportContextMenu.isOpen()) {
+    viewportContextMenu.close({ restoreFocus: true });
     ev.preventDefault();
     return;
   }
-  if (snapshotDialog && snapshotDialog.open) return;
-  if (ev.key === "Escape" && isAnyModalOpen()) {
-    closeModals();
+  if (ev.key === "Escape" && measuring) {
+    if (pendingPick) {
+      clearPendingPick();
+      setMeasureStatus(measurePrompt(measureMode, 0), false);
+    } else {
+      setMeasuring(false);
+      if (measureBtn && typeof measureBtn.focus === "function") measureBtn.focus();
+    }
     ev.preventDefault();
     return;
   }
-  if (isAnyModalOpen()) return;
-  if (exportDialog && exportDialog.isOpen()) return;
   const action = resolveShortcutAction(ev, shortcutMode, {
     canvas: els.canvas,
     stage: stageEl,
@@ -5383,8 +7120,7 @@ document.addEventListener("keydown", (ev) => {
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
   switch (action) {
     case "fit": {
-      const fit = currentFit();
-      orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+      fitToWindow({ forceFull: isFitAllShortcut(ev) });
       break;
     }
     case "view-iso": click("view-iso"); break;
@@ -5395,11 +7131,22 @@ document.addEventListener("keydown", (ev) => {
     case "view-left": click("view-left"); break;
     case "view-right": click("view-right"); break;
     case "projection-toggle": click("projection-toggle"); break;
+    case "orbit-mode-toggle": click("orbit-mode-toggle"); break;
     case "wire-toggle": click("wire-toggle"); break;
     case "edges-toggle": click("edges-toggle"); break;
     case "axes-toggle": click("axes-toggle"); break;
+    case "grid-toggle": click("grid-toggle"); break;
     case "section-toggle": click("section-toggle"); break;
     case "measure-toggle": click("measure-toggle"); break;
+    case "part-prev":
+      if (!activePartBatch || activePartBatch.entries.length < 2) return;
+      if (activePartBatch.index > 0) loadPartBatchEntry(activePartBatch.index - 1);
+      break;
+    case "part-next":
+      if (!activePartBatch || activePartBatch.entries.length < 2) return;
+      if (activePartBatch.index < activePartBatch.entries.length - 1) loadPartBatchEntry(activePartBatch.index + 1);
+      break;
+    case "saved-views-toggle": toggleSavedViewsPanel(); break;
     case "keys-help": if (keysHelp) toggleKeys(); break;
     default: return;
   }

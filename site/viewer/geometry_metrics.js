@@ -387,32 +387,6 @@ export function formatDimensions(dims, includeUnit = true) {
 }
 
 /**
- * Formats surface area in file units squared (most likely mm²).
- *
- * @param {number} area
- * @returns {string}
- */
-export function formatArea(area) {
-  if (!Number.isFinite(area)) return "—";
-  return `${formatMetricNumber(area)} mm²`;
-}
-
-/**
- * Formats guarded enclosed volume or explicit unavailability notice.
- *
- * @param {{ volume: number|null, volumeUnavailableReason?: string|null }} metrics
- * @returns {string}
- */
-export function formatVolume(metrics) {
-  if (!metrics) return "—";
-  if (metrics.volume !== null && Number.isFinite(metrics.volume)) {
-    return `${formatMetricNumber(metrics.volume)} mm³`;
-  }
-  const reason = metrics.volumeUnavailableReason || "open shell";
-  return `Unavailable (${reason})`;
-}
-
-/**
  * Formats closure status into a short human-readable label.
  *
  * @param {string} status
@@ -429,20 +403,4 @@ export function formatClosureLabel(status) {
     default:
       return "Unverified";
   }
-}
-
-/**
- * Formats the compact toolbar #size-readout string matching Part Mode's convention.
- *
- * @param {number[]} dims - [dx, dy, dz]
- * @returns {string}
- */
-export function formatSizeReadout(dims) {
-  if (!Array.isArray(dims) || dims.length < 3) return "";
-  if (!dims.every((v) => Number.isFinite(v))) return "";
-  return (
-    "size " +
-    dims.slice(0, 3).map((v) => Number(v.toPrecision(4))).join(" × ") +
-    " (file units, most likely mm)"
-  );
 }

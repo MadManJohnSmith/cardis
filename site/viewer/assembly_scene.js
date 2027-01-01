@@ -772,8 +772,24 @@ export class AssemblyScene {
     /** @type {string|null} ID of instance kept solid while others are ghosted */
     this.ghostedTargetId = null;
 
+    /** @type {string|null} ID of currently selected/highlighted instance */
+    this.selectedInstanceId = null;
+
     /** @type {Map<THREE.Object3D, THREE.Material>} Original material references saved while ghosting */
     this._savedMaterials = new Map();
+
+    /** @type {Map<THREE.Object3D, THREE.Material>} Original material references saved while selected */
+    this._savedSelectionMaterials = new Map();
+
+    /** @type {THREE.MeshStandardMaterial} Shared terracotta highlight material for selected instance */
+    this.selectionMaterial = new THREE.MeshStandardMaterial({
+      color: 0xc84b31,
+      emissive: 0x3d140c,
+      emissiveIntensity: 0.25,
+      metalness: 0.1,
+      roughness: 0.45,
+      side: THREE.DoubleSide,
+    });
 
     /** @type {THREE.MeshStandardMaterial} Shared translucent material for ghosted instances */
     this.ghostMaterial = new THREE.MeshStandardMaterial({
@@ -1997,6 +2013,96 @@ export class AssemblyScene {
   }
 
   /**
+   * Restores all mesh materials swapped during selection highlighting without
+   * mutating shared geometry pool materials.
+   *
+   * @private
+   */
+  _restoreSelectionMaterials() {
+    for (const [obj, origMat] of this._savedSelectionMaterials.entries()) {
+      if (obj) {
+        if (this._savedMaterials.has(obj)) {
+          obj.material = this.ghostMaterial;
+        } else {
+          obj.material = origMat;
+        }
+        if (obj.isMesh && origMat && "wireframe" in origMat) {
+          origMat.wireframe = this.wireframe;
+        }
+      }
+    }
+    this._savedSelectionMaterials.clear();
+  }
+
+  /**
+   * Applies the shared selection highlight material to `instanceId` without
+   * mutating shared GeometryPool materials.
+   *
+   * @private
+   * @param {string} instanceId
+   */
+  _applySelectionHighlight(instanceId) {
+    const target = this.getInstance(instanceId);
+    if (!target || !target.userData || !target.userData.isPlacedSpatial) return;
+
+    this.selectionMaterial.wireframe = this.wireframe;
+    target.traverse((child) => {
+      if (child.isMesh) {
+        const origMat = this._savedMaterials.has(child)
+          ? this._savedMaterials.get(child)
+          : child.material;
+        if (!this._savedSelectionMaterials.has(child)) {
+          this._savedSelectionMaterials.set(child, origMat);
+        }
+        child.material = this.selectionMaterial;
+      }
+    });
+  }
+
+  /**
+   * Highlights the specified instance in 3D using a non-mutating material swap.
+   * Pass null/undefined to clear the active highlight.
+   *
+   * @param {string|null} instanceId
+   * @returns {string|null} The highlighted instance ID, or null
+   */
+  setSelectedInstance(instanceId) {
+    this._restoreSelectionMaterials();
+    if (!instanceId) {
+      this.selectedInstanceId = null;
+      return null;
+    }
+    const target = this.getInstance(instanceId);
+    if (!target || !target.userData || !target.userData.isPlacedSpatial) {
+      this.selectedInstanceId = null;
+      return null;
+    }
+    this.selectedInstanceId = instanceId;
+    this._applySelectionHighlight(instanceId);
+    return this.selectedInstanceId;
+  }
+
+  /**
+   * Clears the active 3D selection highlight and restores original materials.
+   *
+   * @returns {null}
+   */
+  clearSelection() {
+    this._restoreSelectionMaterials();
+    this.selectedInstanceId = null;
+    return null;
+  }
+
+  /**
+   * Returns the currently highlighted instance ID, or null.
+   *
+   * @returns {string|null}
+   */
+  getSelectedInstanceId() {
+    return this.selectedInstanceId;
+  }
+
+  /**
    * Restores all mesh and edge materials swapped during ghosting without
    * mutating shared geometry pool materials.
    *
@@ -2037,6 +2143,8 @@ export class AssemblyScene {
       return this.clearGhosting();
     }
 
+    const prevSelected = this.selectedInstanceId;
+    this._restoreSelectionMaterials();
     this._restoreGhostedMaterials();
     this.ghostedTargetId = instanceId;
     this.ghostMaterial.wireframe = this.wireframe;
@@ -2060,6 +2168,10 @@ export class AssemblyScene {
       });
     }
 
+    if (prevSelected) {
+      this._applySelectionHighlight(prevSelected);
+    }
+
     return this.ghostedTargetId;
   }
 
@@ -2069,8 +2181,13 @@ export class AssemblyScene {
    * @returns {null}
    */
   clearGhosting() {
+    const prevSelected = this.selectedInstanceId;
+    this._restoreSelectionMaterials();
     this._restoreGhostedMaterials();
     this.ghostedTargetId = null;
+    if (prevSelected) {
+      this._applySelectionHighlight(prevSelected);
+    }
     return null;
   }
 
@@ -2102,7 +2219,15 @@ export class AssemblyScene {
     if (this.ghostMaterial) {
       this.ghostMaterial.wireframe = this.wireframe;
     }
+    if (this.selectionMaterial) {
+      this.selectionMaterial.wireframe = this.wireframe;
+    }
     for (const origMat of this._savedMaterials.values()) {
+      if (origMat && "wireframe" in origMat) {
+        origMat.wireframe = this.wireframe;
+      }
+    }
+    for (const origMat of this._savedSelectionMaterials.values()) {
       if (origMat && "wireframe" in origMat) {
         origMat.wireframe = this.wireframe;
       }
@@ -2299,6 +2424,7 @@ export class AssemblyScene {
   clear() {
     this._sceneGeneration += 1;
     this._cancelEdgeBuild();
+    this.clearSelection();
     this.clearGhosting();
     for (const inst of this.instances.values()) {
       this.root.remove(inst);
@@ -2328,6 +2454,9 @@ export class AssemblyScene {
     }
     if (this.ghostEdgesMaterial && typeof this.ghostEdgesMaterial.dispose === "function") {
       this.ghostEdgesMaterial.dispose();
+    }
+    if (this.selectionMaterial && typeof this.selectionMaterial.dispose === "function") {
+      this.selectionMaterial.dispose();
     }
     this.geometryPool.dispose();
     if (this.scene) {
