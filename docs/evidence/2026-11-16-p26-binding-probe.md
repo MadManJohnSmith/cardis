@@ -1,7 +1,7 @@
 # P2.6 — Instance Binding Probe: Resolving the Transform-to-Instance Gap (2026-11-16)
 
 **Ticket #46 / Spec F #45 (Phase 6, prerequisite to P3 Viewer Assembly Mode).**  
-**Context**: Follows P2.5's decode of the 56-byte transform value encoding (`[tx, ty, tz, qw, qx, qy, qz]` f64le, w-first) at [`f3531a9`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p25-position-encoding.md). P2.5 identified the per-instance binding and record count discrepancy (lengua: 177 records vs 143 dot names; head: 85 records vs 46 dot names; 220 placed files with 0 ctorproxy records) as THE remaining gap for the P4 Assembly Bar ([docs/evidence/2026-11-14-p4-assembly-bar.md](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md)).
+**Context**: Follows P2.5's decode of the 56-byte transform value encoding (`[tx, ty, tz, qw, qx, qy, qz]` f64le, w-first) at [`f3531a9`](2026-11-14-p25-position-encoding.md). P2.5 identified the per-instance binding and record count discrepancy (lengua: 177 records vs 143 dot names; head: 85 records vs 46 dot names; 220 placed files with 0 ctorproxy records) as THE remaining gap for the P4 Assembly Bar ([docs/evidence/2026-11-14-p4-assembly-bar.md](2026-11-14-p4-assembly-bar.md)).
 
 ---
 

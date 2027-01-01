@@ -16,6 +16,7 @@ For step-by-step usage, see the [Viewer manual](viewer-manual.md) or [CLI refere
 | `.stl` | Export | Yes | Yes (`cardis export --format stl`) | Binary STL; merged triangles for 3D printing and slicers |
 | `.obj` | Export | Yes | Yes (`cardis export --format obj`) | Wavefront OBJ; merged mesh (with named object groups per instance in the viewer) |
 | `.ply` | Export | No | Yes (`cardis export`, default) | Binary little-endian PLY written by the CLI alongside a JSON summary report |
+| `.png` | Export | Yes (viewport snapshot) | Yes (`cardis render`) | Rendered image, not geometry |
 
 The browser viewer also exports assembly bills of materials as **CSV** and **JSON**, and viewport snapshots as **PNG**.
 
