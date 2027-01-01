@@ -1035,13 +1035,13 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   const isIsolated = !!options.isolated;
   const isSelected = !!options.selected;
 
-  const li = d.createElement("li");
-  li.className = `tree-node status-${normStatus}${isSelected ? " selected" : ""}`;
-  li.setAttribute("data-instance-id", name);
-  li.setAttribute("data-part-number", pn);
-  li.setAttribute("data-status", normStatus);
-  li.setAttribute("role", "row");
-  li.setAttribute("aria-selected", isSelected ? "true" : "false");
+  const node = d.createElement("div");
+  node.className = `tree-node status-${normStatus}${isSelected ? " selected" : ""}`;
+  node.setAttribute("data-instance-id", name);
+  node.setAttribute("data-part-number", pn);
+  node.setAttribute("data-status", normStatus);
+  node.setAttribute("role", "row");
+  node.setAttribute("aria-selected", isSelected ? "true" : "false");
 
   const row = d.createElement("div");
   row.className = "node-row";
@@ -1134,7 +1134,22 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
     meshBadge.className = "status-badge badge-mesh pill";
     meshBadge.title = "Flat world-space mesh preview";
     meshBadge.setAttribute("data-status", "mesh");
-    meshBadge.textContent = "Mesh";
+
+    const meshLabel = d.createElement("span");
+    meshLabel.className = "badge-label";
+    meshLabel.textContent = "Mesh";
+    meshBadge.appendChild(meshLabel);
+
+    const meshSep = d.createElement("span");
+    meshSep.className = "sr-only";
+    meshSep.textContent = ": ";
+    meshBadge.appendChild(meshSep);
+
+    const meshDesc = d.createElement("span");
+    meshDesc.className = "badge-desc sr-only";
+    meshDesc.textContent = "Flat world-space mesh preview";
+    meshBadge.appendChild(meshDesc);
+
     badgeCell.appendChild(meshBadge);
   } else {
     const badgeEl = createBadgeElement(normStatus, { ...options, includeDescription: true }, d);
@@ -1153,11 +1168,14 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
     browseBtn.title = "Browse for missing .CATPart file";
     browseBtn.textContent = "Browse";
     badgeCell.appendChild(browseBtn);
+  } else {
+    badgeCell.setAttribute("tabindex", "-1");
+    badgeCell.setAttribute("data-instance-id", name);
   }
   row.appendChild(badgeCell);
 
-  li.appendChild(row);
-  return { row: li, visBtn, isoBtn, selBtn, browseBtn };
+  node.appendChild(row);
+  return { row: node, visBtn, isoBtn, selBtn, browseBtn, statusCell: badgeCell };
 }
 
 export function createTreeNodeElement(instance, options = {}, doc = null) {
@@ -2394,16 +2412,16 @@ export class AssemblyUI {
     this.treeContainer.appendChild(createStatusDescriptionsElement(this.doc));
     this.treeContainer.appendChild(createStatusLegendElement(this.doc));
 
-    // 2. Create instance <ul> grid with delegated click, focusin, and keyboard listeners
-    const ul = this.doc.createElement("ul");
-    ul.id = "assembly-tree";
-    ul.className = "assembly-tree";
-    ul.setAttribute("role", "grid");
-    ul.setAttribute(
+    // 2. Create instance <div> grid with delegated click, focusin, and keyboard listeners
+    const grid = this.doc.createElement("div");
+    grid.id = "assembly-tree";
+    grid.className = "assembly-tree";
+    grid.setAttribute("role", "grid");
+    grid.setAttribute(
       "aria-labelledby",
       this.options.treeLabelledBy || this.options.listLabelledBy || "assembly-panel-heading"
     );
-    this.treeListEl = ul;
+    this.treeListEl = grid;
     this._activeGridButton = null;
 
     const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview || this.isFlatPreview);
@@ -2414,30 +2432,32 @@ export class AssemblyUI {
       const isIso = this.isolatedInstanceId === name;
       const isSel = this.selectedInstanceId === name;
 
-      const { row: li, visBtn, isoBtn, selBtn, browseBtn } = _createTreeNodeParts(inst, {
+      const { row: node, visBtn, isoBtn, selBtn, browseBtn, statusCell } = _createTreeNodeParts(inst, {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
         flatPreview: Boolean(flatPreview || options.flatPreview),
       }, this.doc);
 
-      const buttons = browseBtn ? [visBtn, isoBtn, selBtn, browseBtn] : [visBtn, isoBtn, selBtn];
+      const statusTarget = browseBtn || statusCell;
+      const buttons = [visBtn, isoBtn, selBtn, statusTarget];
       const entry = {
-        row: li,
+        row: node,
         visBtn,
         isoBtn,
         selBtn,
         browseBtn,
+        statusCell,
         buttons,
         index: this._orderedRows.length,
       };
       this.rowCache.set(name, entry);
       this._orderedRows.push(entry);
-      ul.appendChild(li);
+      grid.appendChild(node);
     }
 
-    this._bindTreeListEvents(ul);
-    this.treeContainer.appendChild(ul);
+    this._bindTreeListEvents(grid);
+    this.treeContainer.appendChild(grid);
     this.syncRovingTabindex();
   }
 
@@ -2453,7 +2473,7 @@ export class AssemblyUI {
   }
 
   /**
-   * Returns the ordered interactive buttons [vis, isolate, select, browse?] for a row.
+   * Returns the ordered focusable grid targets [vis, isolate, select, browse|statusCell] for a row.
    *
    * @private
    * @param {any} row
@@ -2473,7 +2493,7 @@ export class AssemblyUI {
       row.querySelector(".inst-vis-toggle"),
       row.querySelector(".inst-isolate-btn"),
       row.querySelector(".node-select-btn"),
-      row.querySelector(".inst-browse-btn"),
+      row.querySelector(".inst-browse-btn") || row.querySelector(".node-cell-status[tabindex]"),
     ].filter(Boolean);
   }
 
@@ -2598,7 +2618,7 @@ export class AssemblyUI {
     }
 
     const currentBtn = ev.target && typeof ev.target.closest === "function"
-      ? ev.target.closest("button")
+      ? ev.target.closest("button, .node-cell-status[tabindex]")
       : null;
     if (!currentBtn) return;
 
@@ -2718,31 +2738,34 @@ export class AssemblyUI {
   }
 
   /**
-   * Binds delegated click and keyboard listeners on the instance <ul> element.
+   * Binds delegated click and keyboard listeners on the instance <div> grid element.
    *
    * @private
-   * @param {any} ul
+   * @param {any} grid
    */
-  _bindTreeListEvents(ul) {
+  _bindTreeListEvents(grid) {
     const findClosestFromTarget = (rawTarget, sel) => {
       if (!rawTarget) return null;
       const target = rawTarget.nodeType === 1 ? rawTarget : rawTarget.parentElement || rawTarget.parentNode;
       if (!target) return null;
       if (typeof target.closest === "function") return target.closest(sel);
+      const selectors = String(sel).split(",").map((s) => s.trim()).filter(Boolean);
       let cur = target;
       while (cur && cur.nodeType === 1) {
-        if (elementMatches(cur, sel)) return cur;
+        for (const s of selectors) {
+          if (elementMatches(cur, s)) return cur;
+        }
         cur = cur.parentNode;
       }
       return null;
     };
 
-    ul.addEventListener("click", (ev) => {
+    grid.addEventListener("click", (ev) => {
       const rawTarget = ev && ev.target;
       if (!rawTarget) return;
 
       const visBtn = findClosestFromTarget(rawTarget, ".inst-vis-toggle");
-      if (visBtn && visBtn !== ul) {
+      if (visBtn && visBtn !== grid) {
         if (visBtn.disabled) return;
         this.syncRovingTabindex(visBtn);
         const id = visBtn.getAttribute("data-instance-id");
@@ -2751,7 +2774,7 @@ export class AssemblyUI {
       }
 
       const isoBtn = findClosestFromTarget(rawTarget, ".inst-isolate-btn");
-      if (isoBtn && isoBtn !== ul) {
+      if (isoBtn && isoBtn !== grid) {
         if (isoBtn.disabled) return;
         this.syncRovingTabindex(isoBtn);
         const id = isoBtn.getAttribute("data-instance-id");
@@ -2760,7 +2783,7 @@ export class AssemblyUI {
       }
 
       const browseBtn = findClosestFromTarget(rawTarget, ".inst-browse-btn");
-      if (browseBtn && browseBtn !== ul) {
+      if (browseBtn && browseBtn !== grid) {
         if (!browseBtn.disabled) this.syncRovingTabindex(browseBtn);
         const id = browseBtn.getAttribute("data-instance-id") || "";
         const partNumber = browseBtn.getAttribute("data-part-number") || "";
@@ -2769,7 +2792,7 @@ export class AssemblyUI {
       }
 
       const row = findClosestFromTarget(rawTarget, ".tree-node");
-      if (row && row !== ul) {
+      if (row && row !== grid) {
         const id = row.getAttribute("data-instance-id");
         const cached = id ? this.rowCache.get(id) : null;
         const selBtn = (cached && cached.selBtn) || (typeof row.querySelector === "function" ? row.querySelector(".node-select-btn") : null);
@@ -2778,10 +2801,10 @@ export class AssemblyUI {
       }
     });
 
-    ul.addEventListener("keydown", (ev) => this._handleTreeKeydown(ev));
-    ul.addEventListener("focusin", (ev) => {
-      const btn = findClosestFromTarget(ev && ev.target, "button");
-      if (btn && btn !== ul && !btn.disabled) {
+    grid.addEventListener("keydown", (ev) => this._handleTreeKeydown(ev));
+    grid.addEventListener("focusin", (ev) => {
+      const btn = findClosestFromTarget(ev && ev.target, "button, .node-cell-status[tabindex]");
+      if (btn && btn !== grid && !btn.disabled) {
         if (btn === this._activeGridButton && btn.getAttribute("tabindex") === "0") {
           return;
         }

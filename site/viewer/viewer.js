@@ -3616,11 +3616,11 @@ const searchInput = document.getElementById("assembly-search");
 const searchCount = document.getElementById("assembly-search-count");
 function filterTree() {
   const q = (searchInput.value || "").trim().toLowerCase();
-  const items = document.querySelectorAll("#assembly-tree-container .assembly-tree > li");
+  const items = document.querySelectorAll("#assembly-tree-container .assembly-tree > .tree-node");
   let shown = 0;
-  items.forEach((li) => {
-    const hit = !q || li.textContent.toLowerCase().includes(q);
-    li.hidden = !hit;
+  items.forEach((node) => {
+    const hit = !q || node.textContent.toLowerCase().includes(q);
+    node.hidden = !hit;
     if (hit) shown += 1;
   });
   if (searchCount) {
