@@ -137,6 +137,11 @@ def test_added_camera_is_a_saved_view():
     assert "Saved view (camera, not the design): 3 added." in text
 
 
+def test_removed_camera_is_a_saved_view():
+    diff = diff_versions(parameter("Hole_Depth", 1.0) + camera(13.5, 9.0, 0.1), parameter("Hole_Depth", 1.0))
+    assert [entry["saved_view"] for entry in diff["parameters"]["removed"]] == [True] * 3
+
+
 def test_last_bits_of_a_value_are_not_a_change():
     a = parameter("Hole_Depth", 62.5) + parameter("Hole_Depth", 20.0)
     b = parameter("Hole_Depth", 62.49999999999994) + parameter("Hole_Depth", 21.0)

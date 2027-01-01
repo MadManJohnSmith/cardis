@@ -186,6 +186,7 @@ def test_relation_text_and_signature():
         "Formula.1",
         attributes=attributes + s.attribute("param", TEXT, s.text(signature)),
     )
+    s.add("NotARelation", attributes=attributes)  # a body with no signature
     (relation,) = scan_typed_values(s.build()).relations
     assert (relation.name, relation.body) == ("Formula.1", body)
     assert signature_parameters(relation.signature) == (1, 2)
@@ -199,6 +200,54 @@ def test_a_record_that_does_not_close_is_counted_not_guessed():
     result = scan_typed_values(s.build())
     assert [v.name for v in result.values] == ["Good"]
     assert result.unparsed == 2
+
+
+def test_a_stray_magic_before_a_stream_does_not_repeat_its_values():
+    s = Stream()
+    s.literal("Depth", "LENGTH", MAGNITUDE, real(12.5))
+    result = scan_typed_values(b"OSMX\xa0" * 3 + s.build())
+    assert [v.value for v in result.values] == [12.5]
+    assert (result.streams, result.streams_skipped) == (1, 3)
+
+
+def test_damaged_text_count_and_object_tag_give_no_value():
+    s = Stream()
+    s.literal("Material", "String", TEXT, s.text("Steel"))
+    s.add("List", attributes=s.attribute("A", INT, b"\x80\xff\xff\xff\xff\x81", LIST))
+    s.literal("Good", "LENGTH", MAGNITUDE, real(4.5))
+    result = scan_typed_values(s.build().replace(b"Steel", b"Ste\xffl"))
+    assert [v.name for v in result.values] == ["Good"]
+    assert result.unparsed == 2
+    damaged = scan_typed_values(s.build().replace(b"\x7c\x06", b"\x7c\x66"))
+    assert (damaged.values, damaged.unparsed) == ((), 3)
+
+
+def test_each_record_check_refuses_a_value():
+    s = Stream()
+    s.literal("Zero", "String", TEXT, b"\x32" + struct.pack("<I", 0))
+    s.literal("Other", "LENGTH", MAGNITUDE, real(1.0))
+    s.objects[-1] = s.objects[-1].replace(
+        integer(1) + s.text("LENGTH") + b"\xe7", integer(2) + s.text("LENGTH") + b"\xe7"
+    )
+    s.add("Any", "ANGLE", literal=integer(3) + integer(INT) + integer(1) + s.text("MASS") + integer(5))
+    s.add("Open", attributes=s.attribute("Mode", INT, integer(4)))
+    # The attribute chunk ends in something other than the closing marker.
+    s.objects[-1] = s.objects[-1][:-1] + integer(0)
+    result = scan_typed_values(s.build())
+    assert (result.values, result.unparsed) == ((), 4)
+
+
+def test_a_pool_or_object_table_that_does_not_close_skips_the_stream():
+    s = Stream()
+    s.literal("Depth", "LENGTH", MAGNITUDE, real(12.5))
+    data = s.build()
+    count = chunk(0x02, integer(len(s.pool)))[6:]
+    at = data.rindex(b"\x7c\x02") + 6
+    wrong_count = data[:at] + integer(len(s.pool) + 1) + data[at + len(count) :]
+    no_end_mark = data.replace(b"\xde" + chunk(0x08, b""), b"\xdf" + chunk(0x08, b""))
+    for damaged in (wrong_count, no_end_mark):
+        result = scan_typed_values(damaged)
+        assert (result.values, result.streams_skipped) == ((), 1)
 
 
 def test_truncated_or_mutated_streams_never_raise():
