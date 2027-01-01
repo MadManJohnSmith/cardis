@@ -520,7 +520,9 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
         default=None,
         help=(
             "output format: ply, stl, obj, glb, or step (default: inferred "
-            "from -o/--output suffix when given, otherwise ply)"
+            "from -o/--output suffix when given, otherwise ply). step files "
+            "are not validated with OpenCASCADE (OCCT) on export; check them "
+            "in your CAD tool before relying on them"
         ),
     )
     parser.add_argument(
