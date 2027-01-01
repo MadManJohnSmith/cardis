@@ -524,3 +524,80 @@ def round_trip(tail: bytes) -> bool | None:
     if catalog is None:
         return None
     return catalog.to_bytes() == bytes(tail)
+
+
+# ---------------------------------------------------------------------------
+# catalogs embedded in the body (tail-catalog.md 2.6)
+
+_V5_MAGIC = b"V5_CFV2\x00"
+
+
+@dataclasses.dataclass(frozen=True)
+class EmbeddedCatalog:
+    """A ``CB0001`` catalog that sits in the body, at ``[start, end)``.
+
+    ``base`` is the offset its region records count from: the ``V5_CFV2``
+    header of the nested document whose dword8 points at ``start``, or 0 when
+    no nested header does (``nested`` is then ``False``).
+    """
+
+    start: int
+    end: int
+    base: int
+    nested: bool
+    catalog: TailCatalog
+
+    @property
+    def regions(self) -> tuple[tuple[int, int, str], ...]:
+        """``(start, end, name)`` of the named regions that lie before the catalog.
+
+        The entries' regions plus the trailer's own record, as for the tail
+        (TL-trailer-xrec: ``[1][B][C][D]`` with ``C == D``).
+        """
+        named = [(e.x, e.y, e.name.text) for e in self.catalog.entries]
+        last = self.catalog.trailer
+        if last is not None and last["a"] == 1 and last["c"] == last["d"]:
+            named.append((last["b"], last["c"], "(trailer xrec)"))
+        return tuple(
+            (self.base + x, self.base + x + y, name)
+            for x, y, name in named
+            if y and self.base + x + y <= self.start
+        )
+
+
+def find_embedded_catalogs(data, limit: int, *, resync: bool = True) -> list[EmbeddedCatalog]:
+    """The catalogs inside ``data[1:limit]`` (``bytes`` or :class:`mmap.mmap`).
+
+    A hit counts only when it is self-delimiting: a ``CB__END`` trailer whose
+    ``G`` dword equals the distance from the magic to the end of that marker.
+    A magic with no such trailer is not reported.
+    """
+    bases = {}
+    for at in _positions(data, _V5_MAGIC, 1, limit):
+        d8 = int.from_bytes(data[at + 8 : at + 12], "big")
+        bases[at + d8] = at
+    # One pass over the markers, keyed by the start each trailer names: a
+    # search from every magic is quadratic on a damaged file.
+    ends: dict[int, int] = {}
+    for marker in _positions(data, CB_END, 1, limit):
+        end = marker + len(CB_END)
+        start = end - int.from_bytes(data[marker - 4 : marker], "big")
+        if 1 <= start <= marker:
+            ends.setdefault(start, end)
+    out: list[EmbeddedCatalog] = []
+    for start in _positions(data, CB0001, 1, limit):
+        end = ends.get(start)
+        if end is None or (out and start < out[-1].end):
+            continue
+        catalog = parse_tail_catalog(bytes(data[start:end]), resync=resync)
+        if catalog is not None:
+            base = bases.get(start, 0)
+            out.append(EmbeddedCatalog(start, end, base, start in bases, catalog))
+    return out
+
+
+def _positions(data, needle: bytes, start: int, limit: int):
+    at = data.find(needle, start, limit)
+    while at >= 0:
+        yield at
+        at = data.find(needle, at + 1, limit)

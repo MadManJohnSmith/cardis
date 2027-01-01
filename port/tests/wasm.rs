@@ -1056,6 +1056,24 @@ fn truncated_block_name_header_returns_classified_error() {
 }
 
 #[wasm_bindgen_test]
+fn export_truncated_catprtcont_pool_wrapper_returns_classified_error() {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(b"V5_CFV2\x00");
+    payload.extend_from_slice(&[0u8; 24]);
+    payload.extend_from_slice(b"\x34\x12CATStorageProperty");
+    payload.extend_from_slice(b"CATUnicodeString\xa0\x02\x00\x00\x00\x00\x34");
+    payload.push(b"CATPrtCont".len() as u8);
+    payload.extend_from_slice(b"CATPrtCont");
+    payload.extend_from_slice(b"\x01\x01\x01\x02\x01\x00");
+    payload.extend_from_slice(b"\x10\x24\x04\xff\xff\x00\x00\x00\x01\x06");
+    assert_eq!(payload.len(), 102);
+
+    let err = decode_export(&payload).unwrap_err();
+    assert_eq!(error_class(&err), "missing-geometry-store");
+    assert!(!error_detail(&err).is_empty());
+}
+
+#[wasm_bindgen_test]
 fn wrapping_store_header_offset_returns_malformed_store_header() {
     // 300-byte buffer: valid 64-byte CB0001..CB__END tail at [0..64),
     // CATStdCont block at [64..116), V5_CFV2\0 header at j=200 with

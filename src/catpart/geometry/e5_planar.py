@@ -269,6 +269,14 @@ def _decode_body(
             cap = _triangulate_torus_cap(
                 face_id, records[surface_id][1], loops[0], coordinates
             )
+            if cap is None and _edges_on_fillet(
+                records[surface_id], loops[0], coordinates, tolerance
+            ):
+                cap = _triangulate_fillet_patch(
+                    face_id, records[surface_id], loops[0], coordinates
+                ) or _triangulate_curved_polygon(
+                    face_id, records[surface_id], loops[0], coordinates
+                )
             if cap is None:
                 return None
             triangles, inner_points = cap
@@ -302,6 +310,20 @@ def _decode_body(
                 # A plain wall keeps the strip that it had before this route.
                 if polygon is not None or surface_class == FILLET:
                     triangles = polygon
+            if triangles is None and wall[0] == CONE:
+                triangles = _triangulate_cone_tip(wall, loops[0], coordinates)
+            twisted = (
+                wall[0] == CONE
+                and triangles is not None
+                and _strip_is_twisted(wall, triangles, loops[0], coordinates)
+            )
+            if (triangles is None or twisted) and wall[0] in (CONE, TORUS, SPHERE):
+                notched = _triangulate_curved_polygon(
+                    face_id, wall, loops[0], coordinates
+                )
+                if notched is not None:
+                    triangles, inner_points = notched
+                    mid_points.update(inner_points)
             if triangles is None:
                 return None
             per_face_triangles.append(triangles)
@@ -1765,6 +1787,118 @@ def _spline_a0_points(
     return tuple(points), tuple(uv_points)
 
 
+#: Marks of a ratio of cosine groups: ``u16 3, u16 2`` before the numerator
+#: and ``u16 2`` before the denominator.
+_RATIO_HEAD = b"\x03\x00\x02\x00"
+_RATIO_SPLIT = b"\x02\x00"
+_RATIO_BYTES = 70
+
+
+def _cosine_ratio(
+    remainder: bytes, offset: int
+) -> tuple[float, float, float, float, float, float] | None:
+    """``(amplitude, phase, offset, den_amplitude, den_phase, den_offset,``
+    ``wave)`` of one ratio, without a pole; the wave is returned last."""
+    if (
+        remainder[offset : offset + 4] != _RATIO_HEAD
+        or remainder[offset + 36 : offset + 38] != _RATIO_SPLIT
+    ):
+        return None
+    num = struct.unpack_from("<4d", remainder, offset + 4)
+    den = struct.unpack_from("<4d", remainder, offset + 38)
+    if (
+        not all(math.isfinite(value) for value in (*num, *den))
+        or num[2] <= 0.0
+        or num[2] != den[2]
+        or not abs(den[0]) < abs(den[3])
+    ):
+        return None
+    return num[0], num[1], num[3], den[0], den[1], den[3], num[2]
+
+
+def _ratio_at(ratio: tuple[float, ...], parameter: float) -> float:
+    amplitude, phase, offset, den_amplitude, den_phase, den_offset, wave = ratio
+    angle = wave * parameter
+    return (amplitude * math.cos(angle - phase) + offset) / (
+        den_amplitude * math.cos(angle - den_phase) + den_offset
+    )
+
+
+def _conic_9b_points(
+    payload: bytes,
+    surface_id: int,
+    surface_record: tuple[int, bytes],
+    start_parameter: float,
+    end_parameter: float,
+) -> tuple[tuple[Vec3, ...], tuple[Vec2, ...]] | None:
+    """A class-0x9b rim between a plane and a cone.
+
+    The curve is a conic, so each coordinate is a ratio of two cosine
+    groups. On the cone u is the parameter and only v is a ratio; on the
+    plane both are. Measured on ``fou``: the two forms of each rim give
+    the same points within 2e-14 mm.
+    """
+    refs = _references(payload)
+    if refs is None or refs[0] != [surface_id]:
+        return None
+    remainder = payload[refs[1] :]
+    if (
+        not math.isfinite(start_parameter)
+        or not math.isfinite(end_parameter)
+        or not -UNBOUNDED_PARAMETER < start_parameter < end_parameter
+        or not end_parameter < UNBOUNDED_PARAMETER
+        or len(remainder) < 32
+    ):
+        return None
+    head = struct.unpack_from("<4d", remainder, 0)
+    if not all(math.isfinite(value) for value in head):
+        return None
+    # The first pair of the header is the range of this rim.
+    slack = 1e-9 * max(1.0, abs(head[0]), abs(head[1]))
+    if start_parameter < head[0] - slack or end_parameter > head[1] + slack:
+        return None
+    if surface_record[0] == CONE:
+        fixed = b"\x01\x00\x01\x00" + b"\x00" * 16 + b"\xf0\x3f"
+        basis = _cone_basis(surface_record[1])
+        if len(remainder) != 54 + _RATIO_BYTES or remainder[32:54] != fixed:
+            return None
+        v_ratio = _cosine_ratio(remainder, 54)
+        if (
+            basis is None
+            or v_ratio is None
+            or abs(v_ratio[6] - 1.0 / basis[6]) > 1e-9 * v_ratio[6]
+        ):
+            return None
+        u_ratio = None
+    elif surface_record[0] == PLANE:
+        if len(remainder) != 32 + 2 * _RATIO_BYTES:
+            return None
+        u_ratio = _cosine_ratio(remainder, 32)
+        v_ratio = _cosine_ratio(remainder, 32 + _RATIO_BYTES)
+        if u_ratio is None or v_ratio is None or u_ratio[6] != v_ratio[6]:
+            return None
+    else:
+        return None
+    segments = _arc_segments(v_ratio[6] * (end_parameter - start_parameter))
+    if segments is None:
+        return None
+    points: list[Vec3] = []
+    uv_points: list[Vec2] = []
+    for step in range(segments + 1):
+        parameter = start_parameter + (end_parameter - start_parameter) * (
+            step / segments
+        )
+        u = parameter if u_ratio is None else _ratio_at(u_ratio, parameter)
+        evaluated = _surface_uv_point(surface_record, u, _ratio_at(v_ratio, parameter))
+        if evaluated is None:
+            return None
+        point, uv = evaluated
+        points.append(point)
+        if uv is not None:
+            uv_points.append(uv)
+    return tuple(points), tuple(uv_points)
+
+
 def _cosine_9b_points(
     payload: bytes,
     surface_id: int,
@@ -1789,6 +1923,10 @@ def _cosine_9b_points(
     if refs is None or refs[0] != [surface_id]:
         return None
     remainder = payload[refs[1] :]
+    if surface_record[0] == CONE or len(remainder) == 32 + 2 * _RATIO_BYTES:
+        return _conic_9b_points(
+            payload, surface_id, surface_record, start_parameter, end_parameter
+        )
     if (
         not math.isfinite(start_parameter)
         or not math.isfinite(end_parameter)
@@ -1812,7 +1950,12 @@ def _cosine_9b_points(
         if len(remainder) != 96 or remainder[32:64] != fixed:
             return None
         basis = _cylinder_basis(surface_record[1])
-        if basis is None or (head_c, head_d) != (basis[4], basis[5]):
+        # The header repeats the surface's u range; the writer can round it
+        # differently by a few ulp.
+        if basis is None or not all(
+            math.isclose(head, bound, rel_tol=1e-12, abs_tol=1e-12)
+            for head, bound in ((head_c, basis[4]), (head_d, basis[5]))
+        ):
             return None
         amplitude, phase, wave_number, offset = struct.unpack_from("<4d", remainder, 64)
         if (
@@ -2434,6 +2577,96 @@ def _trimmed_range(
     return low, high
 
 
+def _first_points(
+    records: dict[int, tuple[int, bytes]],
+    attempts: list[tuple[int, float, float]],
+    surface_classes: tuple[int, ...],
+) -> tuple[tuple[Vec3, ...], tuple[Vec2, ...]] | None:
+    """The points of the first attempt whose form lies on one of the classes."""
+    points_and_uv = None
+    for candidate_id, start_parameter, end_parameter in attempts:
+        candidate = records.get(candidate_id)
+        if candidate is None or candidate[0] not in (
+            PCURVE,
+            SPLINE_PCURVE,
+            COSINE_PCURVE,
+            ELLIPSE_PCURVE,
+        ):
+            continue
+        candidate_refs = _references(candidate[1])
+        if candidate_refs is None or len(candidate_refs[0]) != 1:
+            continue
+        surface_record = records.get(candidate_refs[0][0])
+        if surface_record is None:
+            continue
+        if surface_record[0] == FILLET:
+            # N-250: a fillet is its ref0 surface; the p-curve keeps the
+            # fillet id as its surface key, the ref0 payload does the maths.
+            surface_record = _fillet_surface(records, candidate_refs[0][0])
+            if surface_record is None:
+                continue
+        elif surface_record[0] not in surface_classes:
+            continue
+        if candidate[0] == PCURVE:
+            evaluator = _pcurve96_points
+        elif candidate[0] == SPLINE_PCURVE:
+            evaluator = _spline_a0_points
+        elif candidate[0] == ELLIPSE_PCURVE:
+            evaluator = _ellipse98_points
+        else:
+            evaluator = _cosine_9b_points
+        points_and_uv = evaluator(
+            candidate[1],
+            candidate_refs[0][0],
+            surface_record,
+            start_parameter,
+            end_parameter,
+            records,
+        )
+        if points_and_uv is not None:
+            break
+    return points_and_uv
+
+
+def _vertex_trimmed_range(
+    records: dict[int, tuple[int, bytes]],
+    form_id: int,
+    vertices: tuple[int, int],
+    values: tuple[dict[int, float], dict[int, float]],
+) -> tuple[float, float] | None:
+    """The range of a 0x96 form that only one end of the edge keys.
+
+    The other end is the native end that gives the point of its vertex.
+    Measured on the cone rims of ``fou``, where that end carries the value
+    of a paired form alone, and the whole native range is a half turn.
+    """
+    form = records.get(form_id)
+    if form is None or form[0] != PCURVE:
+        return None
+    coeffs = _pcurve96_coeffs(form[1])
+    keyed = [index for index in (0, 1) if form_id in values[index]]
+    if coeffs is None or len(keyed) != 1:
+        return None
+    native = coeffs[4], coeffs[5]
+    value = values[keyed[0]][form_id]
+    slack = 1e-9 * max(1.0, *(abs(end) for end in native))
+    if not native[0] + slack < value < native[1] - slack:
+        return None
+    truth = _vertex_truth(records, vertices[1 - keyed[0]])
+    if truth is None:
+        return None
+    found = []
+    for end in native:
+        point = _form_point(records, form_id, end)
+        if point is not None and math.dist(point, truth) <= 1e-7 * max(
+            1.0, *(abs(value) for value in truth)
+        ):
+            found.append(end)
+    if len(found) != 1:
+        return None
+    return min(value, found[0]), max(value, found[0])
+
+
 def _decode_edge(
     pcurve_id: int,
     edge_id: int,
@@ -2714,58 +2947,38 @@ def _decode_edge(
             attempts.append((pcurve_record_id, *_spline_a0_range(record[1])))
 
     for candidate_id in candidate_order:
-        native_attempt(candidate_id)
-    for candidate_id, start_parameter, end_parameter in attempts:
-        candidate = records.get(candidate_id)
-        if candidate is None or candidate[0] not in (
-            PCURVE,
-            SPLINE_PCURVE,
-            COSINE_PCURVE,
-            ELLIPSE_PCURVE,
-        ):
-            continue
-        candidate_refs = _references(candidate[1])
-        if candidate_refs is None or len(candidate_refs[0]) != 1:
-            continue
-        surface_record = records.get(candidate_refs[0][0])
-        if surface_record is None:
-            continue
-        if surface_record[0] == FILLET:
-            # N-250: a fillet is its ref0 surface; the p-curve keeps the
-            # fillet id as its surface key, the ref0 payload does the maths.
-            surface_record = _fillet_surface(records, candidate_refs[0][0])
-            if surface_record is None:
-                continue
-        elif surface_record[0] not in (
-            PLANE,
-            CYLINDER,
-            CONE,
-            EXTRUSION,
-            SPHERE,
-        ):
-            continue
-        if candidate[0] == PCURVE:
-            evaluator = _pcurve96_points
-        elif candidate[0] == SPLINE_PCURVE:
-            evaluator = _spline_a0_points
-        elif candidate[0] == ELLIPSE_PCURVE:
-            evaluator = _ellipse98_points
-        else:
-            evaluator = _cosine_9b_points
-        points_and_uv = evaluator(
-            candidate[1],
-            candidate_refs[0][0],
-            surface_record,
-            start_parameter,
-            end_parameter,
+        trimmed = _vertex_trimmed_range(
             records,
+            candidate_id,
+            (v0, v1),
+            tuple(
+                values
+                or {
+                    form_id: value
+                    for form_id, (value, marker) in (entries or {}).items()
+                    if marker == 1
+                }
+                for values, entries in (
+                    (start_values, start_entries),
+                    (end_values, end_entries),
+                )
+            ),
         )
-        if points_and_uv is not None:
-            break
+        if trimmed is not None:
+            attempts.append((candidate_id, *trimmed))
+    for candidate_id in candidate_order:
+        native_attempt(candidate_id)
+    points_and_uv = _first_points(
+        records, attempts, (PLANE, CYLINDER, CONE, EXTRUSION, SPHERE)
+    )
     if points_and_uv is None:
         points_and_uv = _torus_edge_points(
             records, flattened_refs, start_values or {}, end_values or {}
         )
+    if points_and_uv is None:
+        # Forms that lie on a torus itself, when nothing else
+        # gives the edge.
+        points_and_uv = _first_points(records, attempts, (TORUS,))
     if points_and_uv is None:
         return None
     points, uv_points = points_and_uv
@@ -3893,14 +4106,129 @@ def _triangulate_fillet_patch(
             else:
                 triangles.append((keys[outer], line[inside + 1], line[inside]))
                 inside += 1
-    # Every triangle looks to the same side of the surface.
+    if not _one_sense(surface, triangles, points3):
+        return None
+    return triangles, inner
+
+
+def _cone_uv(
+    basis: tuple[
+        Vec3, Vec3, Vec3, Vec3, float, float, float, float, float, float, float
+    ],
+    point: Vec3,
+) -> Vec2:
+    """Inverse of the cone map; u is NaN at the apex."""
+    origin, u_axis, v_axis, w_axis, wall_angle, radius, scale, *_limits = basis
+    relative = tuple(point[i] - origin[i] for i in range(3))
+    x = sum(relative[i] * u_axis[i] for i in range(3))
+    y = sum(relative[i] * v_axis[i] for i in range(3))
+    height = sum(relative[i] * w_axis[i] for i in range(3))
+    # The slant distance, from both parts of the generator.
+    slant = height * math.sin(wall_angle) + (math.hypot(x, y) - radius) * math.cos(
+        wall_angle
+    )
+    if math.hypot(x, y) <= 1e-7 * scale:
+        return math.nan, slant
+    return scale * math.atan2(y, x), slant
+
+
+def _cone_inward(
+    basis: tuple[
+        Vec3, Vec3, Vec3, Vec3, float, float, float, float, float, float, float
+    ],
+    point: Vec3,
+) -> Vec3:
+    """A point one unit from ``point`` against the outward normal of the cone."""
+    origin, u_axis, v_axis, w_axis, wall_angle, *_rest = basis
+    theta = math.atan2(
+        sum((point[i] - origin[i]) * v_axis[i] for i in range(3)),
+        sum((point[i] - origin[i]) * u_axis[i] for i in range(3)),
+    )
+    return tuple(
+        point[i]
+        - math.sin(wall_angle)
+        * (math.cos(theta) * u_axis[i] + math.sin(theta) * v_axis[i])
+        + math.cos(wall_angle) * w_axis[i]
+        for i in range(3)
+    )  # type: ignore[return-value]
+
+
+def _triangulate_cone_tip(
+    surface: tuple[int, bytes], loop: _Face, coordinates: dict[int, Vec3]
+) -> list[tuple[tuple[str, int, int], ...]] | None:
+    """Fan a cone face that is two rulings and one rim, from the apex.
+
+    u has no meaning at the apex, so no (u, v) route takes this face.
+    Measured on the drill points of the ``CAAMaiUdfForMfgHole`` block.
+    """
+    basis = _cone_basis(surface[1])
+    if basis is None or len(loop.edges) != 3:
+        return None
+    for rim in loop.edges:
+        rulings = [edge for edge in loop.edges if edge is not rim]
+        if any(edge.mid_points for edge in rulings):
+            continue
+        shared = {rulings[0].v0, rulings[0].v1} & {rulings[1].v0, rulings[1].v1}
+        if len(shared) != 1:
+            continue
+        apex = shared.pop()
+        ends = {v for edge in rulings for v in (edge.v0, edge.v1)} - {apex}
+        if apex in (rim.v0, rim.v1) or ends != {rim.v0, rim.v1}:
+            continue
+        if not math.isnan(_cone_uv(basis, coordinates[apex])[0]):
+            continue
+        keys = [key for key, _point, _uv in _edge_entries(rim, coordinates)]
+        return [(("v", apex, 0), a, b) for a, b in itertools.pairwise(keys)]
+    return None
+
+
+def _strip_is_twisted(
+    surface: tuple[int, bytes],
+    triangles: list[tuple[tuple[str, int, int], ...]],
+    loop: _Face,
+    coordinates: dict[int, Vec3],
+) -> bool:
+    """True when a side of a strip triangle turns more than two arc steps.
+
+    The zipper pairs two rims of different point counts by length along the
+    rim and its side, which turns one rim against the other. The chords then
+    cut far inside a cone. Measured on the neck of ``fou``: 74 degrees.
+    """
+    basis = _cone_basis(surface[1])
+    if basis is None:
+        return False
+    # The angle about the axis; NaN at the apex, which compares as not wide.
+    angles = {
+        key: _cone_uv(basis, point)[0] / basis[6]
+        for edge in loop.edges
+        for key, point, _uv in _edge_entries(edge, coordinates)
+    }
+    return any(
+        abs(math.remainder(angles[triangle[i - 1]] - angles[triangle[i]], math.tau))
+        > 2.0 * _ARC_STEP_RAD * (1.0 + 1e-9)
+        for triangle in triangles
+        for i in range(3)
+    )
+
+
+def _one_sense(
+    surface: tuple[int, bytes],
+    triangles: list[tuple[tuple[str, int, int], ...]],
+    points3: dict[tuple[str, int, int], Vec3],
+) -> bool:
+    """True when every triangle looks to the same side of the surface."""
     senses = set()
+    cone = _cone_basis(surface[1]) if surface[0] == CONE else None
     for triangle in triangles:
         a, b, c = (points3[key] for key in triangle)
         centre = tuple((a[i] + b[i] + c[i]) / 3.0 for i in range(3))
-        ball = _ball_centre(surface, centre)  # type: ignore[arg-type]
+        ball = (
+            _ball_centre(surface, centre)  # type: ignore[arg-type]
+            if cone is None
+            else (_cone_inward(cone, centre), 0.0)  # type: ignore[arg-type]
+        )
         if ball is None:
-            return None
+            return False
         first = tuple(b[i] - a[i] for i in range(3))
         second = tuple(c[i] - a[i] for i in range(3))
         normal = (
@@ -3910,11 +4238,218 @@ def _triangulate_fillet_patch(
         )
         facing = sum(normal[i] * (centre[i] - ball[0][i]) for i in range(3))
         if not math.isfinite(facing) or facing == 0.0:
-            return None
+            return False
         senses.add(facing > 0.0)
-    if len(senses) != 1:
+    return len(senses) == 1
+
+
+def _in_circle(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool:
+    """True when d lies inside the circle of the counterclockwise a, b, c."""
+    rows = [(p[0] - d[0], p[1] - d[1]) for p in (a, b, c)]
+    squares = [x * x + y * y for x, y in rows]
+    determinant = (
+        rows[0][0] * (rows[1][1] * squares[2] - squares[1] * rows[2][1])
+        - rows[0][1] * (rows[1][0] * squares[2] - squares[1] * rows[2][0])
+        + squares[0] * (rows[1][0] * rows[2][1] - rows[1][1] * rows[2][0])
+    )
+    return determinant > 1e-12
+
+
+def _refine_in_angles(
+    clipped: list[tuple[int, int, int]], points: list[Vec2], limit: float
+) -> list[tuple[int, int, int]] | None:
+    """Delaunay flips and midpoint splits of the inner edges of a polygon.
+
+    ``clipped`` triangulates the polygon of the first points, each triangle
+    counterclockwise. Inner edges are flipped to the Delaunay choice, and one
+    that still spans more than ``limit`` is split; ``points`` grows with the
+    midpoints. The edges of the polygon stay as they are, so a polygon with
+    an edge far longer than ``limit`` can use up the points and give None.
+    """
+    count = len(points)
+    triangles: dict[int, tuple[int, int, int]] = {}
+    owners: dict[tuple[int, int], int] = {}
+    pending: list[tuple[int, int]] = []
+    serial = 0
+
+    def add(triangle: tuple[int, int, int]) -> None:
+        nonlocal serial
+        triangles[serial] = triangle
+        for i in range(3):
+            owners[triangle[i], triangle[(i + 1) % 3]] = serial
+            pending.append((triangle[i], triangle[(i + 1) % 3]))
+        serial += 1
+
+    def remove(number: int) -> None:
+        triangle = triangles.pop(number)
+        for i in range(3):
+            del owners[triangle[i], triangle[(i + 1) % 3]]
+
+    def apex(number: int, a: int, b: int) -> int:
+        return next(index for index in triangles[number] if index not in (a, b))
+
+    def flip() -> None:
+        budget = 64 * (len(points) + 16)
+        while pending and budget:
+            a, b = pending.pop()
+            if (a, b) not in owners or (b, a) not in owners:
+                continue
+            left, right = owners[a, b], owners[b, a]
+            c, d = apex(left, a, b), apex(right, a, b)
+            if (
+                _orientation(points[c], points[a], points[d]) <= 1e-12
+                or _orientation(points[d], points[b], points[c]) <= 1e-12
+                or (d, c) in owners
+                or (c, d) in owners
+                or not _in_circle(points[a], points[b], points[c], points[d])
+            ):
+                continue
+            budget -= 1
+            remove(left)
+            remove(right)
+            add((c, a, d))
+            add((d, b, c))
+        pending.clear()
+
+    for triangle in clipped:
+        add(triangle)
+    flip()
+    while True:
+        longest, split = limit * (1.0 + 1e-9), None
+        # In the order of the triangles, so that a tie is broken the same way.
+        for a, b in (
+            (triangle[i], triangle[(i + 1) % 3])
+            for triangle in triangles.values()
+            for i in range(3)
+        ):
+            if (b, a) not in owners:
+                continue
+            span = max(
+                abs(points[a][0] - points[b][0]), abs(points[a][1] - points[b][1])
+            )
+            if span > longest:
+                longest, split = span, (a, b)
+        if split is None:
+            return [triangles[number] for number in sorted(triangles)]
+        if len(points) - count >= MAX_FACE_VERTICES:
+            return None
+        a, b = split
+        middle = len(points)
+        points.append(
+            (0.5 * (points[a][0] + points[b][0]), 0.5 * (points[a][1] + points[b][1]))
+        )
+        for first, second in ((a, b), (b, a)):
+            number = owners[first, second]
+            other = apex(number, a, b)
+            remove(number)
+            add((first, middle, other))
+            add((middle, second, other))
+        flip()
+
+
+def _triangulate_curved_polygon(
+    face_id: int,
+    surface: tuple[int, bytes],
+    loop: _Face,
+    coordinates: dict[int, Vec3],
+) -> (
+    tuple[
+        list[tuple[tuple[str, int, int], ...]],
+        dict[tuple[str, int, int], Vec3],
+    ]
+    | None
+):
+    """Triangulate a torus or cone face that no strip or patch takes.
+
+    The loop must be one simple polygon in (u, v). It is ear clipped, and
+    then the inner edges that span more than two arc steps are split, with
+    the new points on the surface. No edge of the loop is split, so the
+    neighbouring faces keep the same points. Measured on ``fou``: a fillet
+    with a notch in one side, and cone faces under a conic rim.
+    """
+    order = _cycle_edge_order(loop.edges)
+    if surface[0] == TORUS:
+        basis = _torus_basis(surface[1])
+        if basis is None:
+            return None
+        major, minor = basis[4], basis[-1]
+        evaluate = _torus_point
+        turns = (2.0 * math.pi * major, 2.0 * math.pi * minor)
+    elif surface[0] == CONE:
+        basis = _cone_basis(surface[1])
+        if basis is None:
+            return None
+        major = minor = basis[6]
+        evaluate = _cone_point
+        turns = (2.0 * math.pi * major, 0.0)
+    else:
         return None
-    return triangles, inner
+    if order is None:
+        return None
+    keys: list[tuple[str, int, int]] = []
+    uvs: list[Vec2] = []
+    points3: dict[tuple[str, int, int], Vec3] = {}
+    for edge, forward in order:
+        entries = _edge_entries(edge, coordinates)
+        if not forward:
+            entries.reverse()
+        for key, point, _uv in entries[:-1]:
+            uv = (
+                _fillet_uv(surface, point)
+                if surface[0] == TORUS
+                else _cone_uv(basis, point)
+            )
+            if uv is None or math.isnan(uv[0]):
+                return None
+            u, v = uv
+            if uvs:
+                u = _unwrap(u, uvs[-1][0], turns[0])
+                if turns[1]:
+                    v = _unwrap(v, uvs[-1][1], turns[1])
+            points3[key] = point
+            keys.append(key)
+            uvs.append((u, v))
+    # The same bound as the other polygon route: ear clipping is not linear.
+    if not 3 <= len(keys) <= MAX_FACE_VERTICES or len(set(keys)) != len(keys):
+        return None
+    # The walk must close in (u, v) too: no turn around an axis.
+    closing = (
+        _unwrap(uvs[0][0], uvs[-1][0], turns[0]),
+        _unwrap(uvs[0][1], uvs[-1][1], turns[1]) if turns[1] else uvs[0][1],
+    )
+    if math.dist(closing, uvs[0]) > 1e-6 * max(turns):
+        return None
+    if not _is_simple_polygon2d(uvs):
+        return None
+    ids = list(range(len(uvs)))
+    if _signed_area(uvs) < 0.0:
+        ids.reverse()
+    # A greedy scan can end with one straight side left over; another start
+    # corner clears it.
+    clipped = None
+    for start in range(0, len(ids), max(1, len(ids) // 32)):
+        turned = ids[start:] + ids[:start]
+        clipped = _ear_clip([uvs[index] for index in turned], turned)
+        if clipped is not None:
+            break
+    if clipped is None:
+        return None
+    angles = [(u / major, v / minor) for u, v in uvs]
+    triangles = _refine_in_angles(clipped, angles, 2.0 * _ARC_STEP_RAD)
+    if triangles is None:
+        return None
+    inner: dict[tuple[str, int, int], Vec3] = {}
+    for angle in angles[len(keys) :]:
+        point = evaluate(basis, angle[0] * major, angle[1] * minor)
+        if point is None:
+            return None
+        key = ("f", face_id, len(inner))
+        inner[key] = points3[key] = point
+        keys.append(key)
+    keyed = [tuple(keys[index] for index in triangle) for triangle in triangles]
+    if not _one_sense(surface, keyed, points3):
+        return None
+    return keyed, inner
 
 
 def _solve_vertex_coordinates(

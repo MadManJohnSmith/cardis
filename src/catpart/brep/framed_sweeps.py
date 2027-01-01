@@ -512,8 +512,14 @@ def _head(payload: bytes) -> tuple[Sequence[float], int] | None:
     return None
 
 
-def _read(record_class: int, payload: bytes) -> Fillet | Ruled | None:
-    """The surface of a payload, or None when the law of its class fails."""
+def _read(
+    record_class: int, payload: bytes, max_angle: float = _MAX_ANGLE
+) -> Fillet | Ruled | None:
+    """The surface of a payload, or None when the law of its class fails.
+
+    ``max_angle`` is the limit of the B-spline, :attr:`Fillet.params`.  A caller
+    that only asks for points of the arcs can go further.
+    """
     head = _head(payload)
     if head is None:
         return None
@@ -539,7 +545,7 @@ def _read(record_class: int, payload: bytes) -> Fillet | Ruled | None:
     )
     if record_class == _RULED:
         return _ruled(knots, jets, end)
-    return _fillet(knots, jets, end)
+    return _fillet(knots, jets, end, max_angle)
 
 
 def _ruled(knots, jets, end: Sequence[float]) -> Ruled | None:
@@ -560,7 +566,9 @@ def _ruled(knots, jets, end: Sequence[float]) -> Ruled | None:
     return Ruled(knots, jets, ((low - first) / size, (high - first) / size))
 
 
-def _fillet(knots, jets, end: Sequence[float]) -> Fillet | None:
+def _fillet(
+    knots, jets, end: Sequence[float], max_angle: float = _MAX_ANGLE
+) -> Fillet | None:
     radius = end[3]
     if radius <= 0.0:
         return None
@@ -573,7 +581,7 @@ def _fillet(knots, jets, end: Sequence[float]) -> Fillet | None:
             abs(math.hypot(*u) - radius) > _LAW_TOL
             or abs(math.hypot(*v) - radius) > _LAW_TOL
             or not (angle > 0.0 or (angle > -_LAW_TOL and index in (0, len(jets) - 1)))
-            or angle >= _MAX_ANGLE
+            or angle >= max_angle
             or abs(math.atan2(math.hypot(*_cross(u, v)), _dot(u, v)) - angle) > _LAW_TOL
         ):
             return None

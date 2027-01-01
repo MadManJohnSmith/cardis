@@ -308,6 +308,41 @@ def test_the_length_of_a_patch_tells_its_markers_apart(marker, weights, end) -> 
     assert fs._spline_surface(0, patch(marker, weights, end + 3), True) is None
 
 
+def trailer(first: bytes, second: bytes, flags: bytes = b"\1\1\1") -> bytes:
+    """The trailer of a packed patch; each option is ``00`` or ``01`` and a number."""
+    head = b"\x05\x11\x05\x11" + bytes(64) + flags + bytes(64)
+    return head + b"\x09" + first + b"\x0d" + second + b"\x07\x07"
+
+
+@pytest.mark.parametrize("flags", [b"\1\1\1", b"\5\5\1"])
+@pytest.mark.parametrize(
+    ("first", "second"), [(b"\x01\x0d", b"\0"), (b"\x01\x0d", b"\x01\x0d")]
+)
+def test_a_trailer_with_options_is_read(first, second, flags) -> None:
+    body = patch(b"\x01", (), 0)
+    plain = fs._spline_surface(0, body + trailer(b"\0", b"\0"), True)
+    found = fs._spline_surface(0, body + trailer(first, second, flags), True)
+    assert ss._nurbs(b"\x80" + found).point(4.0, 1.0) == pytest.approx((4.0, 1.0, 0.0))
+    # The same knots and poles, whatever comes after them.
+    assert found[: len(found) - len(trailer(first, second))] == plain[: len(plain) - 141]
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        bytes(143),
+        trailer(b"\x01\x0d", b"\x01\x0d")[:-2] + b"\x07\x00",
+        trailer(b"\x02\x0d", b"\x01\x0d"),
+        trailer(b"\x01\x0d", b"\x01\x0d", b"\5\1\1"),
+        # Two bytes too many inside the poles leave the trailer out of place.
+        bytes(2) + trailer(b"\0", b"\0"),
+    ],
+)
+def test_a_longer_end_that_is_not_a_trailer_is_refused(end) -> None:
+    assert len(end) == 143
+    assert fs._spline_surface(0, patch(b"\x01", (), 0) + end, True) is None
+
+
 def test_a_line_of_poles_is_the_profile_of_a_sweep() -> None:
     found = fs._spline_surface(0, patch(b"\1\0", (1.0, 1.0, 0.5, 0.5), 152), True)
     surface = ss._nurbs(b"\x80" + found)

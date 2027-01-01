@@ -11,6 +11,7 @@ list, the standard single-property PLY face element.
 
 from __future__ import annotations
 
+import itertools
 import struct
 
 _HEADER_TEMPLATE = (
@@ -28,6 +29,10 @@ _HEADER_TEMPLATE = (
 )
 
 
+_VERTEX = struct.Struct("<fff")
+_FACE = struct.Struct("<Biii")
+
+
 def write_binary_little_endian_ply(fh, vertices, faces) -> None:
     """Write the PLY to the open binary file handle ``fh``.
 
@@ -39,7 +44,7 @@ def write_binary_little_endian_ply(fh, vertices, faces) -> None:
             "ascii"
         )
     )
-    for x, y, z in vertices:
-        fh.write(struct.pack("<fff", x, y, z))
-    for a, b, c in faces:
-        fh.write(struct.pack("<Biii", 3, a, b, c))
+    # writelines drains the generators without joining them in memory.
+    fh.writelines(itertools.starmap(_VERTEX.pack, vertices))
+    face = _FACE.pack
+    fh.writelines(face(3, a, b, c) for a, b, c in faces)

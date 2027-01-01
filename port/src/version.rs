@@ -33,6 +33,8 @@
 //! crate docs in ``lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::sort::SharedSort;
+
 /// The ``unknown`` bucket (twin: :data:`catpart.version.UNKNOWN`).
 pub const UNKNOWN: &str = "unknown";
 /// Primary window (twin: :data:`catpart.version.PRIMARY_WINDOW`) —
@@ -165,7 +167,7 @@ pub fn prer15_candidates(view: &[u8]) -> Vec<(usize, u32)> {
             cands.push((at, release));
         }
     }
-    cands.sort_unstable();
+    cands.shared_sort();
     cands
 }
 

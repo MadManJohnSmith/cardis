@@ -74,6 +74,9 @@ PLANE, CYLINDER, CONE, SPHERE, TORUS = 0xC8, 0xC9, 0xCA, 0xCB, 0xCC
 EXTRUSION, REVOLUTION, NURBS = 0xD2, 0xD3, 0xE7
 OFFSET = 0xD7
 FILLET, RULED = 0xD8, 0xF3
+#: A surface moved to another place.  Its E5 class is not known, so this is the
+#: class of the framed record (:func:`catpart.brep.framed_solid._moved_surface`).
+MOVED = 0x3D
 #: A surface that says how it was made: the first record it names is the surface
 #: itself, and the others are where it came from.  A copy (0xd4), an offset
 #: (0xd6), a rolling-ball fillet (0xf1), and two kinds of chamfer.
@@ -401,11 +404,18 @@ def _stored_sweep(
         if found is None and kind == FILLET:
             found = framed_sweeps.open_fillet(body)
         if found is not None:
-            knots, start = framed_sweeps._head(body)
-            columns = 10 if kind == FILLET else 6
-            end = struct.unpack_from("<5d", body, start + 24 * columns * len(knots))
-            return found, (0.0, end[4]) if kind == FILLET else end[2:4]
+            return found, sweep_section(kind, body)
     return None
+
+
+def sweep_section(kind: int, body: bytes) -> tuple[float, float] | None:
+    """The second parameter of a sweep at the two ends of its section."""
+    head = framed_sweeps._head(body)
+    columns = 10 if kind == FILLET else 6
+    if head is None or head[1] + 24 * columns * len(head[0]) + 40 > len(body):
+        return None
+    end = struct.unpack_from("<5d", body, head[1] + 24 * columns * len(head[0]))
+    return (0.0, end[4]) if kind == FILLET else end[2:4]
 
 
 def swept_limits(kind: int, payload: bytes) -> tuple[float, ...] | None:
@@ -454,6 +464,48 @@ def _swept(kind: int, payload: bytes) -> Surface | None:
 
     return dataclasses.replace(
         written, point=lambda u, v: written.point(*there(u, v)), written=there
+    )
+
+
+def _moved(base: Surface, move: bytes) -> Surface | None:
+    """A surface after a move: the images of the three axes, and where the origin goes.
+
+    (u, v) is the one of the surface before the move.  Only moves that keep the
+    hand were seen, so a mirror or a change of size is refused.
+    """
+    if len(move) != 96:
+        return None
+    numbers = struct.unpack("<12d", move)
+    *axes, place = (numbers[i : i + 3] for i in range(0, 12, 3))
+    if (
+        not all(map(math.isfinite, numbers))
+        or not _orthonormal(*axes)
+        or math.dist(_cross(axes[0], axes[1]), axes[2]) > 1e-9
+    ):
+        return None
+
+    def there(point: Point3) -> Point3:
+        return _along(place, *zip(point, axes))
+
+    def turned(frame: tuple | dict | None) -> tuple | dict | None:
+        if frame is None:
+            return None
+        if isinstance(frame, dict):
+            poles = tuple(tuple(map(there, row)) for row in frame["control_points"])
+            return {**frame, "control_points": poles}
+        origin, *units = frame[:4]
+        nowhere = (0.0, 0.0, 0.0)
+        return (
+            there(origin),
+            *(_along(nowhere, *zip(unit, axes)) for unit in units),
+            *frame[4:],
+        )
+
+    return dataclasses.replace(
+        base,
+        point=lambda u, v: there(base.point(u, v)),
+        frame=turned(base.frame),
+        patch=turned(base.patch),
     )
 
 
@@ -1055,6 +1107,11 @@ class Store:
             named = references(payload)
             if named is not None and named[0]:
                 found = self._surface(named[0][0], depth + 1)
+        elif kind == MOVED and depth < 4:
+            named = references(payload)
+            if named is not None and len(named[0]) == 1:
+                base = self._surface(named[0][0], depth + 1)
+                found = _moved(base, payload[named[1] :])
         elif kind == OFFSET and depth < 4:
             found = self._offset(payload, depth + 1)
         elif kind in (EXTRUSION, REVOLUTION):
@@ -1663,6 +1720,10 @@ class _Writer:
         self.points: dict[tuple[int, int], Point3] = {}
         #: The corner at the start and at the end of an edge.
         self.ends: dict[int, tuple[tuple[int, int], tuple[int, int]]] = {}
+        #: The corner made on a plane for a corner that is off it.
+        self._raised: dict[tuple, tuple[int, int]] = {}
+        #: The B-spline written for an edge, and whether it runs with it.
+        self._curves: dict[int, tuple[dict, bool]] = {}
         self._steps: collections.Counter = collections.Counter()
         self._edges: dict[int, int] = {}
         self._surfaces: dict[int, int] = {}
@@ -1723,13 +1784,12 @@ class _Writer:
             curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
         elif (circle := _circle(edge)) is not None:
             curve = arena.circle(circle.centre, circle.axis, circle.radius, circle.towards)
-        elif (line := _patch_line(edge)) is not None:
-            curve, forward = line
+        else:
+            curve, forward = _patch_line(edge) or (_fitted_curve(edge, start, end), True)
+            self._curves[edge.record_id] = curve, forward
             return arena.edge_curve(
                 start, end, arena.b_spline_curve_with_knots(**curve), forward
             )
-        else:
-            curve = arena.b_spline_curve_with_knots(**_fitted_curve(edge, start, end))
         return arena.edge_curve(start, end, curve)
 
     def surface(self, record_id: int) -> int:
@@ -1753,12 +1813,155 @@ class _Writer:
         wall, radius = numbers
         return arena.conical_surface(origin, w_axis, radius, math.pi / 2.0 - wall, u_axis)
 
-    def face(self, face_id: int, sense: int) -> int:
-        """One face with its outside on the hand of ``sense``."""
+    def _level_corner(self, vertex: int, height: Callable) -> tuple[int, int] | None:
+        """The corner of a vertex that is on the plane, when it has one."""
+        number = 0
+        while (vertex, number) in self.points:
+            if abs(height(self.points[vertex, number])) <= SAME_POINT_MM:
+                return vertex, number
+            number += 1
+        return None
+
+    def _lifted(self, surface: Surface, uses: list) -> dict[int, list[tuple[int, int]]]:
+        """The corners on the plane for the sides that the store has off it.
+
+        Where a letter stands a micrometre out of its ground, the store has one
+        edge for the two long sides of a wall, on the ground or on the letter.
+        The outline of the other face then goes to it and back, and OCCT reads
+        a wire that crosses itself.  That face gets its own side, and ``_wall``
+        closes the gap.
+        """
+        if surface.kind != PLANE or isinstance(surface.frame, dict):
+            return {}
+        origin, normal = surface.frame[0], surface.frame[3]
+
+        def height(point: Point3) -> float:
+            return _dot(tuple(p - o for p, o in zip(point, origin)), normal)
+
+        corners = [
+            [self.ends[edge][(use == 1) == (side == 1)] for side in (0, 1)]
+            for edge, use, _ends in uses
+        ]
+        off = []
+        for (edge_id, _use, _ends), pair in zip(uses, corners):
+            low, high = (height(self.points[corner]) for corner in pair)
+            found = SAME_POINT_MM < abs(low) <= VERTEX_TOL_MM and abs(high - low) <= SAME_POINT_MM
+            if found:
+                edge = self.store.edge(edge_id)
+                # A circle has no wall here.
+                found = _straight(edge) or (
+                    _circle(edge) is None
+                    and all(
+                        abs(height(edge.point(edge.t_start + step / 8 * (edge.t_end - edge.t_start))) - low)
+                        <= SAME_POINT_MM
+                        for step in range(9)
+                    )
+                )
+            off.append(found)
+        count = len(uses)
+        lifted: dict[int, list[tuple[int, int]]] = {}
+        for first in range(count):
+            if not off[first] or off[first - 1]:
+                continue
+            run = [first]
+            while off[(run[-1] + 1) % count]:
+                run.append((run[-1] + 1) % count)
+            # Both neighbours come to the plane at a vertex with two corners.
+            if any(
+                theirs != self._level_corner(theirs[0], height)
+                for theirs in (corners[first - 1][1], corners[(run[-1] + 1) % count][0])
+            ):
+                continue
+            for index in run:
+                pair = []
+                for corner in corners[index]:
+                    level = self._level_corner(corner[0], height)
+                    if level is None:
+                        # One corner for the two sides that meet here.
+                        level = self._raised.setdefault(
+                            (corner, origin, normal), (corner[0], -1 - len(self._raised))
+                        )
+                        point = self.points[corner]
+                        self.points[level] = _along(point, (-height(point), normal))
+                    pair.append(level)
+                lifted[index] = pair
+        return lifted
+
+    def _side_on_plane(self, edge_id: int, use: int, pair: list) -> tuple[int, tuple]:
+        """The side of a face again, between the corners ``pair`` on its plane.
+
+        Returns the edge and what ``_wall`` needs to close the gap under it.
+        """
+        arena = self.arena
+        side = arena.oriented_edge(self.edge(edge_id), use == 1)
+        low = [self.ends[edge_id][use != 1], self.ends[edge_id][use == 1]]
+        a, b = (self.points[corner] for corner in (pair if use == 1 else pair[::-1]))
+        lift = tuple(y - x for x, y in zip(self.points[low[0]], self.points[pair[0]]))
+        written = self._curves.get(edge_id)
+        if written is None:
+            along = tuple(y - x for x, y in zip(a, b))
+            top = arena.edge_curve(a, b, arena.line(a, along))
+            normal = _cross(along if use == 1 else tuple(-x for x in along), lift)
+            length = math.sqrt(_dot(normal, normal))
+            _need(length > 0.0, "wall-of-no-area")
+            normal = tuple(x / length for x in normal)
+            start = self.points[low[0]]
+            wall = (
+                arena.plane(start, normal, along),
+                FaceSurface("PLANE", {"origin": start, "normal": normal}, True, "decoded", 0.0, 0.0),
+            )
+        else:
+            curve, forward = written
+            moved = dict(curve, control_points=[_along(p, (1.0, lift)) for p in curve["control_points"]])
+            top = arena.edge_curve(a, b, arena.b_spline_curve_with_knots(**moved), forward)
+            weights = curve.get("weights") or [1.0] * len(curve["control_points"])
+            grid = _extruded(dict(curve, weights=weights), lift, 0.0, 1.0)
+            wall = (
+                arena.b_spline_surface_with_knots(grid),
+                FaceSurface(
+                    "B_SPLINE_SURFACE_WITH_KNOTS",
+                    grid,
+                    (use == 1) == forward,
+                    "decoded",
+                    0.0,
+                    0.0,
+                ),
+            )
+        return arena.oriented_edge(top, use == 1), (low, pair, side, top, use != 1, *wall)
+
+    def _wall(
+        self,
+        low: list,
+        high: list,
+        side: int,
+        top: int,
+        forward: bool,
+        surface: int,
+        read: FaceSurface,
+    ) -> int:
+        """The face between a side of the store and the same side on the plane.
+
+        ``side`` goes from ``low[0]`` to ``low[1]``, and ``top`` back above it.
+        """
+        steps = [
+            side,
+            self.step(low[1], high[1]),
+            self.arena.oriented_edge(top, forward),
+            self.step(high[0], low[0]),
+        ]
+        bound = self.arena.face_outer_bound(self.arena.edge_loop(steps))
+        self.faces.append(read)
+        return self.arena.advanced_face(
+            len(self.faces), "decoded", [bound], surface, read.same_sense
+        )
+
+    def face(self, face_id: int, sense: int) -> list[int]:
+        """A face with its outside on the hand of ``sense``, and the walls it needs."""
         ids, tail = self.store.topology.parts(face_id, FACE)
         own = struct.unpack_from("<h", tail)[0]
         surface = self.surface(ids[0])
         bounds = []
+        walls = []
         for loop_id in ids[1:]:
             uses = [
                 (edge, use * own * sense, self.store.ends(edge)[1:])
@@ -1773,9 +1976,20 @@ class _Writer:
                 "loop-not-in-order",
             )
             steps = []
-            for (edge, use, _ends), (after, after_use, _) in zip(uses, uses[1:] + uses[:1]):
-                steps.append(self.arena.oriented_edge(self.edge(edge), use == 1))
-                corners = self.ends[edge][use == 1], self.ends[after][after_use != 1]
+            lifted = self._lifted(self.store.surface(ids[0]), uses)
+            for index, (edge, use, _ends) in enumerate(uses):
+                after = (index + 1) % len(uses)
+                next_edge, next_use, _ = uses[after]
+                if index in lifted:
+                    top, wall = self._side_on_plane(edge, use, lifted[index])
+                    steps.append(top)
+                    walls.append(wall)
+                else:
+                    steps.append(self.arena.oriented_edge(self.edge(edge), use == 1))
+                corners = (
+                    lifted[index][1] if index in lifted else self.ends[edge][use == 1],
+                    lifted[after][0] if after in lifted else self.ends[next_edge][next_use != 1],
+                )
                 if corners[0] != corners[1]:
                     steps.append(self.step(*corners))
             loop = self.arena.edge_loop(steps)
@@ -1783,16 +1997,21 @@ class _Writer:
                 self.arena.face_bound(loop) if bounds else self.arena.face_outer_bound(loop)
             )
         read = self.store.surface(ids[0])
-        same = (own * sense == 1) != read.flipped
+        # ``own`` turns the edges only.  In the sense too, it contradicts the
+        # loop, and a reader then takes the rest of a torus (dyn-943).
+        same = (sense == 1) != read.flipped
         self.faces.append(_face_surface(read, same))
-        return self.arena.advanced_face(len(self.faces), "decoded", bounds, surface, same)
+        written = self.arena.advanced_face(len(self.faces), "decoded", bounds, surface, same)
+        return [written, *(self._wall(*wall) for wall in walls)]
 
     def lump(self, lump: Lump) -> None:
         """A solid for each cell.  The wall of a cavity is written from inside it."""
         for cell in lump.cells:
             shells = [
                 self.arena.closed_shell(
-                    self.face(face, sense * shell.side) for face, sense in shell.faces
+                    written
+                    for face, sense in shell.faces
+                    for written in self.face(face, sense * shell.side)
                 )
                 for shell in cell.shells
             ]

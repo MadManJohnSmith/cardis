@@ -36,6 +36,7 @@ from catpart.brep.exact_solid import (
     _solve_corner,
     _solve_tangent_corner,
     build_shell_topology,
+    record_balanced_corners,
 )
 
 Point = tuple[float, float, float]
@@ -482,7 +483,9 @@ def test_a_tangent_corner_goes_between_two_surfaces_that_are_apart() -> None:
     # in the middle.
     gap, envelope = 5.9e-6, 4.6e-6
     points, groups, surfaces = _bar_with_a_round_side_past_the_flat_one(gap, envelope)
-    topology = build_shell_topology(points, groups, surfaces)
+    with record_balanced_corners() as balanced:
+        topology = build_shell_topology(points, groups, surfaces)
+    assert balanced
     on_the_line = [
         position
         for corner in topology.corners
