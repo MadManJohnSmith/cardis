@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import io
 import os
 import subprocess
 import sys
@@ -9,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from catpart import _cli_contract
 from fixtures_gen import build_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,3 +94,47 @@ def test_closed_stdout_pipe_in_module_clis(tmp_path: Path, module: str) -> None:
         os.close(write_end)
     assert "BrokenPipeError" not in proc.stderr, proc.stderr
     assert proc.returncode == 1
+
+
+class _EinvalStdout(io.StringIO):
+    """Stdout as Windows behaves once the reader has gone: EINVAL, no filename."""
+
+    def __init__(self, failing: str) -> None:
+        super().__init__()
+        self.failing = failing
+
+    def write(self, text: str) -> int:
+        if self.failing == "write":
+            raise OSError(errno.EINVAL, "Invalid argument")
+        return super().write(text)
+
+    def flush(self) -> None:
+        if self.failing == "flush":
+            raise OSError(errno.EINVAL, "Invalid argument")
+
+
+@pytest.mark.parametrize("failing", ["write", "flush"])
+def test_windows_einval_on_closed_pipe_is_quiet(monkeypatch, failing: str) -> None:
+    monkeypatch.setattr(_cli_contract, "_WINDOWS", True)
+    monkeypatch.setattr(sys, "stdout", _EinvalStdout(failing))
+
+    @_cli_contract.quiet_broken_pipe
+    def main() -> int:
+        print("x")
+        return 0
+
+    assert main() == 1
+
+
+@pytest.mark.parametrize(
+    "windows, filename", [(True, "bad?name"), (False, None)], ids=["bad-path", "posix"]
+)
+def test_other_einval_errors_still_raise(monkeypatch, windows: bool, filename) -> None:
+    monkeypatch.setattr(_cli_contract, "_WINDOWS", windows)
+
+    @_cli_contract.quiet_broken_pipe
+    def main() -> int:
+        raise OSError(errno.EINVAL, "Invalid argument", filename)
+
+    with pytest.raises(OSError):
+        main()

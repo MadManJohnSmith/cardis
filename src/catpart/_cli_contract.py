@@ -48,14 +48,16 @@ class InputValidationError(ValueError):
         self.detail = detail
 
 
-def _flush_stdout() -> None:
-    try:
-        sys.stdout.flush()
-    except OSError as exc:
-        # Windows reports a closed pipe as EINVAL instead of EPIPE.
-        if os.name == "nt" and exc.errno == errno.EINVAL:
-            raise BrokenPipeError(str(exc)) from exc
-        raise
+_WINDOWS = os.name == "nt"
+
+
+def _is_windows_closed_pipe(exc: OSError) -> bool:
+    """Windows reports a write to a closed pipe as EINVAL instead of EPIPE.
+
+    A failed stream write names no file, so an EINVAL from opening a bad path
+    stays an ordinary error.
+    """
+    return _WINDOWS and exc.errno == errno.EINVAL and exc.filename is None
 
 
 def quiet_broken_pipe(main: Callable[..., int]) -> Callable[..., int]:
@@ -72,11 +74,14 @@ def quiet_broken_pipe(main: Callable[..., int]) -> Callable[..., int]:
             try:
                 code = main(*args, **kwargs)
             except SystemExit:
-                _flush_stdout()  # --help and usage errors leave through here
+                sys.stdout.flush()  # --help and usage errors leave through here
                 raise
-            _flush_stdout()  # a short output fails here, not in main
+            sys.stdout.flush()  # a short output fails here, not in main
             return code
-        except BrokenPipeError:
+        except OSError as exc:
+            # A long output fails inside main, a short one at the flush.
+            if not (isinstance(exc, BrokenPipeError) or _is_windows_closed_pipe(exc)):
+                raise
             try:
                 devnull = os.open(os.devnull, os.O_WRONLY)
                 os.dup2(devnull, sys.stdout.fileno())
