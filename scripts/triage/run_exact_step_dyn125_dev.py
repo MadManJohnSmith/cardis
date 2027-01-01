@@ -50,11 +50,14 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # with the closed shells of the mesh only; loose open sheets are counted in the
 # row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
 # and the emitter are unchanged.
+# Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
+# stored-solid roads, that joins the faces of one stored cylinder. Rules and
+# tolerances are unchanged.
 # Re-pinned for PR #1386 (per #837): exact_step_emitter.py adds deferred
 # open-component-excluded refusal and pre-emission non-positive-mesh-volume guard.
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
-    "scripts/triage/exact_step_emitter.py": "a1788ac8578b1030b0ab7e55f6162eed348e2e3e507226824ad89f1df467d260",
+    "scripts/triage/exact_step_emitter.py": "55e51714abfc9ea1b37014907c5232f5392af0aef6f11d97425e632667de42e0",
     "scripts/triage/exact_step_validate.py": "93837da9af9ebe69db0b76d2b46dc6b574af0be3d23bed1d16afd4fd34545bb9",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }

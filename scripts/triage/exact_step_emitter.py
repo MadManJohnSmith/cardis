@@ -83,6 +83,7 @@ from catpart.brep.stored_spindles import read_stored_spindles
 from catpart.brep.stored_surfaces import (
     StoredSurface,
     TwoPatches,
+    join_same_cylinders,
     read_stored_surfaces,
     refine_with_stored_surfaces,
 )
@@ -196,23 +197,38 @@ def _apply_deferred_excluded_refusal(export: ExactStepExport) -> ExactStepExport
     return dataclasses.replace(export, metadata=metadata)
 
 
-def _aabb_distance(point: Point, low: Point, high: Point) -> float:
-    dx = (
-        low[0] - point[0]
-        if point[0] < low[0]
-        else (point[0] - high[0] if point[0] > high[0] else 0.0)
-    )
-    dy = (
-        low[1] - point[1]
-        if point[1] < low[1]
-        else (point[1] - high[1] if point[1] > high[1] else 0.0)
-    )
-    dz = (
-        low[2] - point[2]
-        if point[2] < low[2]
-        else (point[2] - high[2] if point[2] > high[2] else 0.0)
-    )
-    return math.sqrt(dx * dx + dy * dy + dz * dz)
+def _face_lb_for_point(
+    point: Point,
+    surface: FaceSurface,
+    low: Point,
+    high: Point,
+    pad: float,
+    surf_margin: float,
+    threshold_mm: float,
+) -> float:
+    """Fast O(1) lower bound on distance from ``point`` to one emitted face."""
+    px, py, pz = point
+    limit = pad + threshold_mm
+    dx = low[0] - px if px < low[0] else (px - high[0] if px > high[0] else 0.0)
+    if dx > limit:
+        return dx - pad
+    dy = low[1] - py if py < low[1] else (py - high[1] if py > high[1] else 0.0)
+    if dy > limit:
+        return dy - pad
+    dz = low[2] - pz if pz < low[2] else (pz - high[2] if pz > high[2] else 0.0)
+    if dz > limit:
+        return dz - pad
+    box_lb = math.sqrt(dx * dx + dy * dy + dz * dz) - pad
+    if box_lb > threshold_mm or surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        return box_lb
+    try:
+        surf_lb = max(
+            0.0,
+            abs(_surface_signed_distance(surface, point)) - surf_margin,
+        )
+    except (TypeError, ValueError, ZeroDivisionError):
+        surf_lb = 0.0
+    return surf_lb if surf_lb > box_lb else box_lb
 
 
 def _excluded_vertex_exceeds_rule3(
@@ -230,90 +246,20 @@ def _excluded_vertex_exceeds_rule3(
     length, or B-spline positive-weight control-point convex-hull AABB).
     """
     emitted_verts: set[int] = set()
-    face_bounds: list[tuple[FaceSurface, Point, Point, float, float]] = []
+    emitted_faces: list[tuple[Any, FaceSurface]] = []
     for solid in solids:
         for shell in (solid.outer, *solid.voids):
             for face in shell.faces:
                 surface = surfaces.get(int(face.face_id))
                 if surface is None:
                     return None
-                f_verts: set[int] = set()
-                max_edge = 0.0
+                emitted_faces.append((face, surface))
                 for tri in face.triangles:
-                    a, b, c = int(tri[0]), int(tri[1]), int(tri[2])
-                    f_verts.update((a, b, c))
-                    va, vb, vc = vertices[a], vertices[b], vertices[c]
-                    max_edge = max(
-                        max_edge,
-                        math.dist(va, vb),
-                        math.dist(vb, vc),
-                        math.dist(vc, va),
-                    )
-                emitted_verts.update(f_verts)
-                if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-                    weights = surface.params.get("weights")
-                    if weights is not None:
-                        flat_w = [
-                            float(w)
-                            for row in weights
-                            for w in (row if isinstance(row, (list, tuple)) else (row,))
-                        ]
-                        if not flat_w or any(not math.isfinite(w) or w <= 0.0 for w in flat_w):
-                            return None
-                    poles = [
-                        (float(p[0]), float(p[1]), float(p[2]))
-                        for row in surface.params.get("control_points", ())
-                        for p in row
-                    ]
-                    if not poles:
-                        return None
-                    low = (
-                        min(p[0] for p in poles),
-                        min(p[1] for p in poles),
-                        min(p[2] for p in poles),
-                    )
-                    high = (
-                        max(p[0] for p in poles),
-                        max(p[1] for p in poles),
-                        max(p[2] for p in poles),
-                    )
-                    face_bounds.append((surface, low, high, 0.0, 0.0))
-                elif surface.entity in _ANALYTIC_ENTITIES:
-                    if not f_verts:
-                        return None
-                    pts = [
-                        (float(vertices[i][0]), float(vertices[i][1]), float(vertices[i][2]))
-                        for i in f_verts
-                    ]
-                    low = (
-                        min(p[0] for p in pts),
-                        min(p[1] for p in pts),
-                        min(p[2] for p in pts),
-                    )
-                    high = (
-                        max(p[0] for p in pts),
-                        max(p[1] for p in pts),
-                        max(p[2] for p in pts),
-                    )
-                    surf_margin = 0.0
-                    if surface.entity == "PLANE":
-                        # _split_nonplanar_plane_faces can split a fitted plane into
-                        # per-triangle planes passing through the face's vertices, so
-                        # emitted points can sit up to max_mm (or vertex deviation)
-                        # closer than the fitted plane.
-                        try:
-                            max_dev = max(
-                                abs(_surface_signed_distance(surface, p)) for p in pts
-                            )
-                        except (TypeError, ValueError, ZeroDivisionError):
-                            max_dev = 0.0
-                        surf_margin = max(0.0, float(surface.max_mm), max_dev)
-                    pad = max_edge + exact_solid.CORNER_REFIT_TOLERANCE_MM
-                    face_bounds.append((surface, low, high, pad, surf_margin))
-                else:
-                    return None
+                    emitted_verts.add(int(tri[0]))
+                    emitted_verts.add(int(tri[1]))
+                    emitted_verts.add(int(tri[2]))
 
-    if not face_bounds:
+    if not emitted_faces:
         return None
     excluded_verts = sorted(
         {
@@ -323,26 +269,135 @@ def _excluded_vertex_exceeds_rule3(
             if int(idx) not in emitted_verts
         }
     )
+    if not excluded_verts:
+        return None
+
+    face_bounds: list[tuple[FaceSurface, Point, Point, float, float]] = []
+    for face, surface in emitted_faces:
+        entity = surface.entity
+        if entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+            weights = surface.params.get("weights")
+            if weights is not None:
+                has_w = False
+                for row in weights:
+                    for w in (row if isinstance(row, (list, tuple)) else (row,)):
+                        fw = float(w)
+                        if not math.isfinite(fw) or fw <= 0.0:
+                            return None
+                        has_w = True
+                if not has_w:
+                    return None
+            lx = ly = lz = math.inf
+            hx = hy = hz = -math.inf
+            has_pole = False
+            for row in surface.params.get("control_points", ()):
+                for p in row:
+                    px, py, pz = float(p[0]), float(p[1]), float(p[2])
+                    if px < lx:
+                        lx = px
+                    if px > hx:
+                        hx = px
+                    if py < ly:
+                        ly = py
+                    if py > hy:
+                        hy = py
+                    if pz < lz:
+                        lz = pz
+                    if pz > hz:
+                        hz = pz
+                    has_pole = True
+            if not has_pole:
+                return None
+            face_bounds.append((surface, (lx, ly, lz), (hx, hy, hz), 0.0, 0.0))
+        elif entity in _ANALYTIC_ENTITIES:
+            f_verts: set[int] = set()
+            max_edge_sq = 0.0
+            for tri in face.triangles:
+                a, b, c = int(tri[0]), int(tri[1]), int(tri[2])
+                f_verts.add(a)
+                f_verts.add(b)
+                f_verts.add(c)
+                va, vb, vc = vertices[a], vertices[b], vertices[c]
+                dx = va[0] - vb[0]
+                dy = va[1] - vb[1]
+                dz = va[2] - vb[2]
+                d2 = dx * dx + dy * dy + dz * dz
+                if d2 > max_edge_sq:
+                    max_edge_sq = d2
+                dx = vb[0] - vc[0]
+                dy = vb[1] - vc[1]
+                dz = vb[2] - vc[2]
+                d2 = dx * dx + dy * dy + dz * dz
+                if d2 > max_edge_sq:
+                    max_edge_sq = d2
+                dx = vc[0] - va[0]
+                dy = vc[1] - va[1]
+                dz = vc[2] - va[2]
+                d2 = dx * dx + dy * dy + dz * dz
+                if d2 > max_edge_sq:
+                    max_edge_sq = d2
+            if not f_verts:
+                return None
+            lx = ly = lz = math.inf
+            hx = hy = hz = -math.inf
+            surf_margin = 0.0
+            is_plane = entity == "PLANE"
+            max_dev = 0.0
+            for vi in f_verts:
+                v = vertices[vi]
+                px, py, pz = float(v[0]), float(v[1]), float(v[2])
+                if px < lx:
+                    lx = px
+                if px > hx:
+                    hx = px
+                if py < ly:
+                    ly = py
+                if py > hy:
+                    hy = py
+                if pz < lz:
+                    lz = pz
+                if pz > hz:
+                    hz = pz
+                if is_plane:
+                    # _split_nonplanar_plane_faces can split a fitted plane into
+                    # per-triangle planes passing through the face's vertices, so
+                    # emitted points can sit up to max_mm (or vertex deviation)
+                    # closer than the fitted plane.
+                    try:
+                        dev = abs(_surface_signed_distance(surface, (px, py, pz)))
+                        if dev > max_dev:
+                            max_dev = dev
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        pass
+            if is_plane:
+                surf_margin = max(0.0, float(surface.max_mm), max_dev)
+            pad = math.sqrt(max_edge_sq) + exact_solid.CORNER_REFIT_TOLERANCE_MM
+            face_bounds.append((surface, (lx, ly, lz), (hx, hy, hz), pad, surf_margin))
+        else:
+            return None
+
+    last_hit = 0
+    n_faces = len(face_bounds)
     for idx in excluded_verts:
         raw = vertices[idx]
         point: Point = (float(raw[0]), float(raw[1]), float(raw[2]))
-        min_lb = math.inf
-        for surface, low, high, pad, surf_margin in face_bounds:
-            box_lb = _aabb_distance(point, low, high) - pad
-            if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-                face_lb = box_lb
-            else:
-                try:
-                    surf_lb = max(
-                        0.0,
-                        abs(_surface_signed_distance(surface, point)) - surf_margin,
-                    )
-                except (TypeError, ValueError, ZeroDivisionError):
-                    surf_lb = 0.0
-                face_lb = max(surf_lb, box_lb)
+        surface, low, high, pad, surf_margin = face_bounds[last_hit]
+        min_lb = _face_lb_for_point(
+            point, surface, low, high, pad, surf_margin, threshold_mm
+        )
+        if min_lb <= threshold_mm:
+            continue
+        for fi in range(n_faces):
+            if fi == last_hit:
+                continue
+            surface, low, high, pad, surf_margin = face_bounds[fi]
+            face_lb = _face_lb_for_point(
+                point, surface, low, high, pad, surf_margin, threshold_mm
+            )
             if face_lb < min_lb:
                 min_lb = face_lb
                 if min_lb <= threshold_mm:
+                    last_hit = fi
                     break
         if min_lb > threshold_mm:
             return min_lb
@@ -354,9 +409,9 @@ def _signed_mesh_volume(
     triangles: Sequence[Sequence[int]],
 ) -> float:
     """Signed volume of the triangle soup, matching Rule 3's reference metric."""
-    points = [tuple(float(component) for component in vertex) for vertex in vertices]
-    tris = [tuple(int(index) for index in triangle[:3]) for triangle in triangles]
-    return signed_volume(points, tris)
+    if triangles and len(triangles[0]) != 3:
+        triangles = [(int(tri[0]), int(tri[1]), int(tri[2])) for tri in triangles]
+    return signed_volume(vertices, triangles)  # type: ignore[arg-type]
 
 
 def _with_metadata(export: ExactStepExport, extra: dict[str, Any]) -> ExactStepExport:
@@ -623,6 +678,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    join_cylinders: bool = False,
     defer_excluded_refusal: bool = False,
     closure_cache: dict[
         tuple[bool, bool],
@@ -843,6 +899,11 @@ def _emit_from_groups(
         base["refined_group_count"] = len(refined)
         if stored_surfaces is not None:
             base["stored_surface_groups"] = stored_count
+            joined_groups, joined_fits, joined = join_same_cylinders(refined, fitted)
+            if joined:
+                base["same_cylinder_faces"] = joined
+                if join_cylinders:
+                    refined, fitted = joined_groups, joined_fits
 
         if absorb_slivers_enabled:
             try:
@@ -996,6 +1057,7 @@ def _emit_from_groups(
                         e5_surfaces=e5_surfaces,
                         repair_facets=repair_facets,
                         patches_first=patches_first,
+                        join_cylinders=join_cylinders,
                         defer_excluded_refusal=defer_excluded_refusal,
                     )
                     if capped.refusal is None:
@@ -1025,7 +1087,7 @@ def _emit_from_groups(
                         _refusal("open-component-excluded", {**base, **excluded_meta}),
                         final_triangles,
                     )
-        if export.refusal is None:
+        if export.refusal is None and not defer_excluded_refusal:
             mesh_volume = _signed_mesh_volume(vertices, final_triangles)
             if not math.isfinite(mesh_volume) or mesh_volume <= 0.0:
                 return (
@@ -1241,7 +1303,19 @@ def emit_exact_step(
         work_triangles += fit_triangles
         return True
 
+    def repair_the_facets(
+        export: ExactStepExport, triangle_list: list[Triangle], retry: dict[str, Any]
+    ) -> tuple[ExactStepExport, list[Triangle]]:
+        if export.refusal is not None or not (export.metadata or {}).get("facet_pieces"):
+            return export, triangle_list
+        again, again_triangles = emit(repair_facets=True, **retry)
+        error = (again.metadata or {}).get("facet_error")
+        if again.refusal is None and not error:
+            return _with_metadata(again, {"facet_repair": "taken"}), again_triangles
+        return _with_metadata(export, {"facet_repair": again.refusal or error}), triangle_list
+
     retry: dict[str, Any] = {}
+    join_options: dict[str, Any] = {}
     export, triangle_list = emit()
     # A fitted arc is a surface that nobody stored, so the file goes first (#1191).
     arcs = export.refusal is None and any(
@@ -1269,6 +1343,8 @@ def emit_exact_step(
                 again = _with_metadata(again, {"patches_first": True, **second})
             else:
                 budget_exhausted = True
+        if not arcs and again.refusal is not None and again.metadata.get("same_cylinder_faces"):
+            join_options = {**options, "join_cylinders": True}
         if budget_exhausted:
             export = _with_metadata(
                 export,
@@ -1285,14 +1361,7 @@ def emit_exact_step(
         elif not arcs:
             kept = {k: v for k, v in again.metadata.items() if k in ("patches_first", "second_refusal")}
             export = _with_metadata(export, {"stored_surface_retry": again.refusal, **kept})
-    if export.refusal is None and (export.metadata or {}).get("facet_pieces"):
-        again, again_triangles = emit(repair_facets=True, **retry)
-        error = (again.metadata or {}).get("facet_error")
-        if again.refusal is None and not error:
-            export = _with_metadata(again, {"facet_repair": "taken"})
-            triangle_list = again_triangles
-        else:
-            export = _with_metadata(export, {"facet_repair": again.refusal or error})
+    export, triangle_list = repair_the_facets(export, triangle_list, retry)
     export = _apply_deferred_excluded_refusal(export)
     if framed and export.refusal is not None:
         name = header_name or "catpart_exact_solid"
@@ -1308,6 +1377,24 @@ def emit_exact_step(
                 triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
                 break
             export = _with_metadata(export, {road: solid.refusal})
+    if join_options and export.refusal is not None:
+        # Last of all, one face for the faces that touch on one stored cylinder:
+        # no part that another road writes changes or waits for this try.
+        if _consume_retry_budget():
+            joined_try, joined_triangles = emit(**join_options)
+            if joined_try.refusal is None:
+                joined_try = _with_metadata(joined_try, {"first_refusal": export.refusal})
+                export, triangle_list = repair_the_facets(joined_try, joined_triangles, join_options)
+                export = _apply_deferred_excluded_refusal(export)
+        else:
+            export = _with_metadata(
+                export,
+                {
+                    "retry_budget_exceeded": True,
+                    "retry_work_triangles": work_triangles,
+                    "retry_budget_triangles": retry_budget,
+                },
+            )
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     if export.refusal is None and triangle_list:
         mesh_volume = _signed_mesh_volume(vertex_list, triangle_list)
