@@ -1406,3 +1406,44 @@ def test_dyn939_occt_classifier_finds_a_solid_inside_another() -> None:
     assert export.refusal is None
 
     assert dyn939_nested_solids.occt_nested_pairs(export.step_text) == [(1, 0, 1.0)]
+
+
+def _box(origin: float, first: int) -> tuple[list[list[float]], list[list[int]]]:
+    vertices = [
+        [origin + 10.0 * x, 10.0 * y, 10.0 * z]
+        for x in (0, 1)
+        for y in (0, 1)
+        for z in (0, 1)
+    ]
+    faces = "0132 4675 0451 2376 0264 1573".split()
+    triangles = []
+    for a, b, c, d in ([first + int(i) for i in face] for face in faces):
+        triangles += [[a, b, c], [a, c, d]]
+    return vertices, triangles
+
+
+def test_loose_open_sheet_is_left_out_of_rule3_volume() -> None:
+    vertices, triangles = _box(0.0, 0)
+    sheet = [[50.0, 0.0, 5.0], [60.0, 0.0, 5.0], [60.0, 10.0, 5.0]]
+    with_sheet = (vertices + sheet, triangles + [[8, 9, 10]])
+    assert esv._signed_mesh_volume_mm3(*with_sheet) != pytest.approx(1000.0)
+    assert esv._effective_mesh_volume_mm3(None, *with_sheet) == pytest.approx(1000.0)
+    assert esv._split_loose_sheets(*with_sheet) == (triangles, 1)
+
+
+def test_closed_shells_and_fully_open_meshes_keep_their_volume() -> None:
+    vertices, triangles = _box(0.0, 0)
+    other_vertices, other_triangles = _box(20.0, 8)
+    both = (vertices + other_vertices, triangles + other_triangles)
+    assert esv._split_loose_sheets(*both) == (both[1], 0)
+    assert esv._effective_mesh_volume_mm3(None, *both) == pytest.approx(2000.0)
+    cracked = triangles[1:]
+    assert esv._split_loose_sheets(vertices, cracked) == (cracked, 0)
+
+
+def test_points_with_equal_coordinates_join_a_shell() -> None:
+    vertices, triangles = _box(0.0, 0)
+    a, b, c = triangles[0]
+    unwelded = vertices + [list(vertices[a])]
+    triangles = [[8, b, c], *triangles[1:]]
+    assert esv._split_loose_sheets(unwelded, triangles) == (triangles, 0)
