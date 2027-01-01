@@ -287,8 +287,9 @@ their bytes.
   ([dyn-129 census](evidence/2026-12-11-dyn-129-l2-l1-ceiling-census.md),
   [reference-plane negative](evidence/2026-11-29-reference-plane-only.md)).
   That bound is not tight: a later census found no model face in 76 Dev parts
-  ([dyn-948](evidence/2027-01-01-dyn-948-l2-no-face-census.md), scanners not
-  committed). It does not change the published ceiling or any credited set.
+  ([dyn-948](evidence/2027-01-01-dyn-948-l2-no-face-census.md), read again with
+  committed scanners in
+  [dyn-983](evidence/2027-01-01-dyn-983-l2-no-face-rescan.md)). It does not change the published ceiling or any credited set.
 - Phase 4 closed on 2026-11-13 at the re-adjusted bar of 74.80% (original bar
   80%); the bar was set to the measured ceiling at the time
   ([close-out](evidence/2026-11-13-phase4-close.md)). The accepted run of

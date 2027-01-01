@@ -1,0 +1,42 @@
+page,claim_id,rates,outcome,reason
+container-table.md,(f7),,no-oracle,The claim is the meaning of f7. No byte count gives a meaning.
+container-table.md,(field sketch),,not-checked,"The directory rows are not contiguous (4-byte arrays sit between them) and no committed reader parses them. The laws on d5, d6 and d7 are already established rows."
+geometry.md,unnamed-bulk,,no-oracle,"Codec and record meaning are open. tail-catalog.md 2.7 names the bulk as further extents of one stream, which does not decode it."
+geometry.md,GE-N6a-AE (N6a),GE-N6a-AE,no-oracle,The A/E pairing is measurable and is at the bar; what A and E mark is not.
+geometry.md,GE-P4-scale (P4/P9),GE-P4-scale,below-bar,Under 0.98 by parts and by groups. The unit itself has no decoded field.
+geometry.md,GE-P5-facet (P5/P6),GE-P5-facet,below-bar,The committed strict parser reads a facet in under 0.98 of the parts that have strip candidates.
+geometry.md,GE-V7 (V7),GE-V7,below-bar,"Present in few parts: a content tag, as the row says, not a format law. The search here is whole-file, not only CGMGeom regions."
+geometry.md,GE-F8-composite (F8),,not-checked,The numbering is open in the row itself; no committed check of a numbering exists to run.
+geometry.md,GE-E1-edge (C6 refinement),GE-E1-edge,below-bar,The committed edge walk does not land exactly on 0.98 of the edge-carrying stores.
+geometry.md,GE-E3-unwrapped,GE-E3-unwrapped,below-bar,"Under 0.98 of composite stores carry such a list. This is a prevalence, not a law that can fail."
+geometry.md,GE-N2N3-countlaw,,not-checked,The committed audit uses the max-over-all-nodes reading that the row calls superseded. The row's own rates are under 0.98 and were not measured again.
+geometry.md,GE-N6b-extent,,not-checked,"The law lives in the composite/see-body decoders; counting the parts that take it needs an instrumented export of all Dev parts, which this run did not do."
+geometry.md,GE-N6c-attr,,not-checked,"The law lives in the composite/see-body decoders; counting the parts that take it needs an instrumented export of all Dev parts, which this run did not do."
+geometry.md,GE-SB1-countfirst,,not-checked,"The law lives in the composite/see-body decoders; counting the parts that take it needs an instrumented export of all Dev parts, which this run did not do."
+geometry.md,GE-SB2-leadingkeep,,not-checked,"The law lives in the composite/see-body decoders; counting the parts that take it needs an instrumented export of all Dev parts, which this run did not do."
+geometry.md,GE-M1-numbering,,not-checked,Anchor-based reading of a global numbering; no committed corpus-wide check of it exists.
+payload-blocks.md,PL-C1b-join,PL-C1b-join,below-bar,"The GUID join is under 0.98 on all of Dev, lower than on the earlier sample."
+payload-blocks.md,u32le ASCII,,no-oracle,A sub-format with no model: there is nothing to test yet.
+payload-blocks.md,C4,C4,below-bar,The raw rate is far under 0.98.
+payload-blocks.md,C4b / PL-C4b-u16le,PL-C4b-u16le,no-oracle,"A framing share, not a law; its driver (content or writer) is not in the bytes of one file."
+payload-blocks.md,C5 / C5b,C5,below-bar,Under 0.98.
+tail-catalog.md,TL-walk-ok,TL-walk-ok,superseded,"The primary walk is still under 0.98, but decode_extent_catalog (2.7) reads all but a few Dev catalogs."
+tail-catalog.md,(ts8),,no-oracle,Three time-like values with no meaning to test against.
+tail-catalog.md,Space flag,TL-space-flag,below-bar,"Both directions are under 0.98, and naming each record by the name before it (2.7) makes the match far worse."
+tail-catalog.md,TL-emb-before,TL-emb-before,meets-bar,"No exception among bare catalogs for ""every region ends before it"". Which save wrote the catalog stays open."
+tail-catalog.md,TL-emb-padding,TL-emb-padding,below-bar,A zero byte follows few embedded catalogs; what the writer claims is not visible in one file.
+trailer.md,041803,UT-reg-others,no-oracle,The meaning of the code stays open. Which occurrence B targets is the last one (see UT-reg-others).
+validation.md,TL-walk-ok,TL-walk-ok,superseded,Same statistic as the tail-catalog.md row.
+validation.md,PL-C4b-u16le,PL-C4b-u16le,no-oracle,Same driver question as the payload-blocks.md row.
+validation.md,UT-dual-dwords,UT-dual-dwords,no-data,"No dual-region Dev file is R19 or R21, so the differential has nothing to compare. The dwords' meaning is open."
+validation.md,UT-header-28-32,UT-header-28-32,meets-bar,Bytes 28-31 are zero on every Dev file.
+validation.md,UT-F-nonzero,UT-F-nonzero,no-oracle,Nonzero F is counted; what it means is not in the count.
+validation.md,UT-reg-tag-meaning,UT-reg-tag-meaning,no-oracle,Both tags are common; no meaning follows from the split.
+validation.md,UT-cnt-high-byte,UT-cnt-high-byte,no-data,"Every file with a high byte is over R19's size range, and no R19 file reaches it, so no equal-size comparison exists in Dev."
+validation.md,UT-tail-var8,,no-oracle,File-dependent bytes with no model to test.
+validation.md,UT-e0-M-driver,UT-e0-M-driver,meets-bar,Answered by tail-catalog.md 2.7: M is set by the number of free extents.
+validation.md,UT-reg-others,UT-reg-others,meets-bar,What marks the B target is its place: it is the last registration block of the file.
+validation.md,UT-tag-0x55,UT-tag-0x55,no-oracle,Confirmed to occur only on files with no trailer and unknown version; what the tag means is open.
+validation.md,UT-osmx-cb0001,,not-checked,"No reader for OSMX, so ""is every region end a stream header"" cannot be asked of it."
+validation.md,UT-u32le-subformat,,no-oracle,Same as the payload-blocks.md u32le row.
+validation.md,UT-strip-semantics,,not-checked,"Needs the composite index space (GE-F8), which is open."
