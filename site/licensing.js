@@ -191,7 +191,7 @@
       sel.addRange(range);
       if (typeof el.focus === "function") el.focus();
       return true;
-    } catch (e) {
+    } catch {
       return false;
     }
   }
@@ -214,7 +214,7 @@
         } else {
           onSuccess();
         }
-      } catch (e) {
+      } catch {
         onFailure();
       }
     } else {
