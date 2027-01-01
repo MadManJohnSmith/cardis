@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import bisect
 import dataclasses
+import itertools
 import math
 import re
 import struct
@@ -366,7 +367,7 @@ def _f64le(data, off: int) -> float:
 
 
 def _strictly_increasing(values) -> bool:
-    return all(a < b for a, b in zip(values, values[1:]))
+    return all(a < b for a, b in itertools.pairwise(values))
 
 
 def _parse_frame(data, pos: int, hi: int):
