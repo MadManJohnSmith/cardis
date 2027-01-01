@@ -61,7 +61,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::bytes::{f32_le_widen, outer_dword8};
+use crate::bytes::{f32_be_widen, f32_le_widen, outer_dword8};
 
 use super::{facets, grid, pool, store};
 
@@ -1196,10 +1196,6 @@ fn line_segment(
     Some((first, second))
 }
 
-fn be_f32(data: &[u8], off: usize) -> f64 {
-    f32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) as f64
-}
-
 /// The decoded center of a ``33 33`` / ``33 37`` / ``33 38`` record.
 fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
     let payload = record.payload;
@@ -1211,10 +1207,10 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v = [
-                be_f32(data, payload),
-                be_f32(data, payload + 4),
-                be_f32(data, payload + 8),
-                be_f32(data, payload + 12),
+                f32_be_widen(data, payload),
+                f32_be_widen(data, payload + 4),
+                f32_be_widen(data, payload + 8),
+                f32_be_widen(data, payload + 12),
             ];
             if !v.iter().all(|value| value.is_finite()) || v[3] == 0.0 {
                 return None;
@@ -1227,7 +1223,7 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v: Vec<f64> = (0..6)
-                .map(|index| be_f32(data, payload + 4 * index))
+                .map(|index| f32_be_widen(data, payload + 4 * index))
                 .collect();
             if !v
                 .iter()
@@ -1252,7 +1248,7 @@ fn centre(data: &[u8], record: &CurveRecord) -> Option<(f64, f64, f64)> {
                 return None;
             }
             let v: Vec<f64> = (0..7)
-                .map(|index| be_f32(data, payload + 4 * index))
+                .map(|index| f32_be_widen(data, payload + 4 * index))
                 .collect();
             if !v
                 .iter()

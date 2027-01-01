@@ -48,7 +48,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::bytes::{f64_le, outer_dword8, u16_le, u32_le};
+use crate::bytes::{f64_le, outer_dword8, u16_le, u32_be, u32_le};
 
 use super::mesh;
 use super::store;
@@ -142,10 +142,6 @@ impl GridScan {
     pub fn has_candidates(&self) -> bool {
         self.shaped > 0
     }
-}
-
-fn u32be(data: &[u8], off: usize) -> u32 {
-    u32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
 }
 
 pub(crate) fn distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
@@ -275,8 +271,8 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
         if start + 12 > hi {
             break;
         }
-        let total = u32be(data, start) as usize;
-        let count = u32be(data, start + 8);
+        let total = u32_be(data, start) as usize;
+        let count = u32_be(data, start + 8);
         if !(32..=(1 << 20)).contains(&total) || !(1..=128).contains(&count) {
             continue;
         }
@@ -292,9 +288,9 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
                 ok = false;
                 break;
             }
-            let size = u32be(data, pos) as usize;
+            let size = u32_be(data, pos) as usize;
             let value_type = u16::from_be_bytes([data[pos + 8], data[pos + 9]]);
-            let value_bytes = u32be(data, pos + 10) as usize;
+            let value_bytes = u32_be(data, pos + 10) as usize;
             if size != 14 + value_bytes || pos + size > end {
                 ok = false;
                 break;
