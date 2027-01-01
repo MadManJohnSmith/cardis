@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Build the dyn-955 CSV and the Result table of its note (issue #798).
+"""Build the dyn-957 CSV and the Result table of its note (issue #798).
 
 Scaffolded by scripts/agents/new_note.py.  Fill in FIELDS and build(); the
 rest writes and checks the outputs:
 
-* docs/evidence/data/dyn-955-mesh-export-speed.csv
+* docs/evidence/data/dyn-957-mesh-export-speed.csv
 * the table between the markers under Result in
-  docs/evidence/2027-01-01-dyn-955-mesh-export-speed.md
+  docs/evidence/2027-01-01-dyn-957-mesh-export-speed.md
 
 Run::
 
-    python scripts/triage/build_dyn955_mesh_export_speed.py          # write both
-    python scripts/triage/build_dyn955_mesh_export_speed.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn957_mesh_export_speed.py          # write both
+    python scripts/triage/build_dyn957_mesh_export_speed.py --check  # recompute, compare, write nothing
 
 After changing build(), re-probe the registry entry::
 
-    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn955_mesh_export_speed.py
+    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn957_mesh_export_speed.py
 """
 
 from __future__ import annotations
@@ -27,13 +27,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2027-01-01-dyn-955-mesh-export-speed.md"
-CSV = ROOT / "docs/evidence/data/dyn-955-mesh-export-speed.csv"
-BEGIN = "<!-- dyn-955:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-955:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2027-01-01-dyn-957-mesh-export-speed.md"
+CSV = ROOT / "docs/evidence/data/dyn-957-mesh-export-speed.csv"
+BEGIN = "<!-- dyn-957:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-957:result-table:end -->"
 
-RUNS = ROOT / "docs/evidence/data/dyn-955-runs.csv"
-PARTS = ROOT / "docs/evidence/data/dyn-955-all-dev.csv"
+RUNS = ROOT / "docs/evidence/data/dyn-957-runs.csv"
+PARTS = ROOT / "docs/evidence/data/dyn-957-all-dev.csv"
 ARMS = ("base", "new", "am", "both")
 FIELDS = ("key", "value")
 
@@ -109,13 +109,13 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-955: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(f"dyn-957: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
             return 1
-        print(f"dyn-955: ok, {len(rows)} row(s)")
+        print(f"dyn-957: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-955: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(f"dyn-957: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
     return 0
 
 

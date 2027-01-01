@@ -934,7 +934,7 @@ seconds = 0.3
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn955_mesh_export_speed.py"
+script = "scripts/triage/build_dyn957_mesh_export_speed.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0

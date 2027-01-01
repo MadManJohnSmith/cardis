@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Time `catpart-inspect` and `catpart-export` per Dev part (dyn-955).
+"""Time `catpart-inspect` and `catpart-export` per Dev part (dyn-957).
 
-    python scripts/triage/dyn955_mesh_export_sweep.py <checkout> <out.csv> [sha12-list]
+    python scripts/triage/dyn957_mesh_export_sweep.py <checkout> <out.csv> [sha12-list]
 
 Run from the repo root: the manifest and corpus are read there, `catpart` is
 imported from <checkout>. Each file runs in a forked child of a warm parent
@@ -50,7 +50,7 @@ def run_one(cli, command: str, path: str, mesh: Path) -> tuple[float, str, str]:
 
 
 def child(cli, pipe, path: str, kind: str) -> None:
-    mesh = Path(f"/tmp/dyn955-{os.getpid()}.ply")
+    mesh = Path(f"/tmp/dyn957-{os.getpid()}.ply")
     result = {"inspect": run_one(cli, "inspect", path, mesh)}
     if kind == "part":
         result["export"] = run_one(cli, "export", path, mesh)
