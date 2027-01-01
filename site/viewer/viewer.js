@@ -147,6 +147,7 @@ import {
   buildEmbedUrl,
   buildViewerHash,
   fetchRemoteModels,
+  parseDisplayParams,
   parseViewerHash,
 } from "./url_loader.js";
 
@@ -6070,6 +6071,7 @@ const shareLocalClose = document.getElementById("share-local-close");
 const shareOpenUrlBtn = document.getElementById("share-open-url-btn");
 const shareIncludeCamera = document.getElementById("share-include-camera");
 const shareIncludeCut = document.getElementById("share-include-cut");
+const shareIncludeDisplay = document.getElementById("share-include-display");
 const shareDirectLink = document.getElementById("share-direct-link");
 const shareEmbedCode = document.getElementById("share-embed-code");
 const shareCopyLink = document.getElementById("share-copy-link");
@@ -6186,20 +6188,37 @@ function viewLink({ includeCamera = true, includeCut = true } = {}) {
   });
 }
 
+function currentDisplayShareState() {
+  return {
+    backgroundPreset: displaySettings.backgroundPreset,
+    customBackground: displaySettings.customBackground,
+    themeName: getActiveThemeName(),
+    lightingPreset: displaySettings.lightingPreset,
+    showEdges,
+    edgeColor: displaySettings.edgeColor,
+    creaseAngleDeg: displaySettings.creaseAngleDeg,
+    materialPreset,
+  };
+}
+
 function refreshShareModalFields() {
   if (!shareSource || !shareDirectLink || !shareEmbedCode) return;
   const includeCamera = shareIncludeCamera ? shareIncludeCamera.checked : true;
   const includeCut = shareIncludeCut ? shareIncludeCut.checked : false;
+  const includeDisplay = shareIncludeDisplay ? shareIncludeDisplay.checked : false;
   const pose = orbit.pose();
   const cut = currentSectionState();
+  const display = currentDisplayShareState();
   const direct = buildDirectLink({
     pageUrl: location.href,
     shareSource,
     pose,
     cut,
     projection: projectionMode,
+    display,
     includeCamera,
     includeCut,
+    includeDisplay,
   });
   const embedUrl = buildEmbedUrl({
     pageUrl: location.href,
@@ -6207,8 +6226,10 @@ function refreshShareModalFields() {
     pose,
     cut,
     projection: projectionMode,
+    display,
     includeCamera,
     includeCut,
+    includeDisplay,
   });
   shareDirectLink.value = direct;
   shareEmbedCode.value = buildEmbedSnippet(embedUrl);
@@ -6302,6 +6323,63 @@ function applySharedView() {
     applyDecodedCut(sectionState, decodedCut);
     applySection();
   }
+  if (shareSource) {
+    const parsedDisplay = parseDisplayParams({
+      bg: hashState.bg || q.get("bg"),
+      edges: hashState.edges || q.get("edges"),
+      mat: hashState.mat || q.get("mat"),
+      light: hashState.light || q.get("light"),
+    });
+    let displayUpdated = false;
+    if (parsedDisplay.hasBg && !parsedDisplay.transparent) {
+      displaySettings = {
+        ...displaySettings,
+        backgroundPreset: parsedDisplay.bgPreset,
+        customBackground:
+          parsedDisplay.bgPreset === "custom" && parsedDisplay.bgColor
+            ? parsedDisplay.bgColor
+            : displaySettings.customBackground,
+      };
+      applyBackground();
+      displayUpdated = true;
+    }
+    if (parsedDisplay.hasLight) {
+      displaySettings = {
+        ...displaySettings,
+        lightingPreset: parsedDisplay.lightingPreset,
+      };
+      applyLighting();
+      displayUpdated = true;
+    }
+    if (parsedDisplay.hasMat) {
+      applyMaterialPreset(parsedDisplay.materialPreset);
+      if (els.materialBtn) {
+        els.materialBtn.setAttribute("aria-pressed", materialPreset === "native" ? "true" : "false");
+      }
+    }
+    if (parsedDisplay.hasEdges) {
+      showEdges = parsedDisplay.showEdges;
+      refreshEdgesVisibility();
+      assemblyScene.setEdges(showEdges);
+      refreshToggles(viewerState.curveCount);
+      if (parsedDisplay.showEdges) {
+        displaySettings = {
+          ...displaySettings,
+          edgeColor: parsedDisplay.edgeColor,
+          creaseAngleDeg: parsedDisplay.creaseAngleDeg,
+        };
+        applyEdgeColor();
+        rebuildPartEdges(parsedDisplay.creaseAngleDeg);
+        assemblyScene.setEdgeAngle(parsedDisplay.creaseAngleDeg);
+        displayUpdated = true;
+      }
+      requestRender();
+      publishState();
+    }
+    if (displayUpdated) {
+      syncDisplayControls();
+    }
+  }
 }
 
 if (openUrlBtn) {
@@ -6387,6 +6465,9 @@ if (shareIncludeCamera) {
 }
 if (shareIncludeCut) {
   shareIncludeCut.addEventListener("change", refreshShareModalFields);
+}
+if (shareIncludeDisplay) {
+  shareIncludeDisplay.addEventListener("change", refreshShareModalFields);
 }
 if (shareCopyLink) {
   shareCopyLink.addEventListener("click", () => copyFieldText(shareDirectLink, "Direct link copied."));
