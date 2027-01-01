@@ -87,6 +87,9 @@ VERTEX_TOL_MM = 5e-2
 CORNER_TOL_MM = 2e-2
 #: How far a vertex of the mesh may be from its face in the metric (Rule 3).
 RULE_3_MM = 1e-3
+#: Where two forms of an edge are compared, and the steps of the search on one.
+FOLLOW_SAMPLES = 16
+FOLLOW_STEPS = 64
 #: Two points closer than this are one, in mm.
 SAME_POINT_MM = 1e-4
 #: Edge ends closer than this to their middle leave the vertex at the middle.
@@ -176,6 +179,8 @@ class Edge:
     surface: Surface
     t_start: float
     t_end: float
+    #: The ends of each form of the curve, this one among them.
+    stated: tuple[tuple[Point3, Point3], ...] = ()
 
     def point(self, t: float) -> Point3:
         return self.surface.point(*self.form.uv(t))
@@ -1177,10 +1182,16 @@ class Store:
         return edge[0][:3]
 
     def _edge(self, edge_id: int) -> Edge:
-        """An edge on the simplest of its forms that has both ends."""
+        """An edge on the simplest of its forms that stays on the first one.
+
+        The first form has the parameter of the curve.  On a tolerant edge the
+        forms of the two faces part by micrometres, and the mesh follows the
+        first one.
+        """
         curve_id, start, end = self.ends(edge_id)
         at_start, at_end = map(self._parameters, self.topology.parts(edge_id, EDGE)[0][3:])
         choices = []
+        first = None
         first_reason = None
         for index, form_id in enumerate(self.forms(curve_id)):
             keys = (form_id, curve_id) if index == 0 else (form_id,)
@@ -1197,6 +1208,8 @@ class Store:
                 continue
             _need(values[0] != values[1], "edge-of-no-length")
             choices.append(Edge(edge_id, start, end, form, surface, *values))
+            if index == 0:
+                first = choices[-1]
         if not choices:
             raise first_reason or Unread("edge-without-form")
         order = list(_FORMS)
@@ -1206,7 +1219,34 @@ class Store:
         for other in choices:
             for mine, its in zip(best.ends, other.ends):
                 _need(math.dist(mine, its) <= VERTEX_TOL_MM, "edge-forms-apart")
-        return best
+        if first is not None and best is not first and not _follows(best, first):
+            best = first
+        return dataclasses.replace(best, stated=tuple(other.ends for other in choices))
+
+
+def _follows(edge: Edge, first: Edge) -> bool:
+    """Whether ``edge`` stays within Rule 3 of the curve of ``first``."""
+
+    def at(k: float) -> float:
+        return first.t_start + (first.t_end - first.t_start) * k
+
+    coarse = [first.point(at(i / FOLLOW_STEPS)) for i in range(FOLLOW_STEPS + 1)]
+    for step in range(1, FOLLOW_SAMPLES):
+        there = edge.point(edge.t_start + (edge.t_end - edge.t_start) * step / FOLLOW_SAMPLES)
+        near = min(range(FOLLOW_STEPS + 1), key=lambda i: math.dist(coarse[i], there))
+        low = max(near - 1, 0) / FOLLOW_STEPS
+        high = min(near + 1, FOLLOW_STEPS) / FOLLOW_STEPS
+        for _ in range(30):
+            third = (high - low) / 3.0
+            if math.dist(first.point(at(low + third)), there) < math.dist(
+                first.point(at(high - third)), there
+            ):
+                high -= third
+            else:
+                low += third
+        if math.dist(first.point(at(low)), there) > RULE_3_MM:
+            return False
+    return True
 
 
 # -- sweeps as B-splines ------------------------------------------------------
@@ -1498,6 +1538,32 @@ def _corner(middle: Point3, ends: Sequence[tuple[Edge, int]]) -> Point3:
     return found[0]
 
 
+def _agreed_end(ends: Sequence[tuple[Edge, int]]) -> Point3 | None:
+    """The end that the chosen forms of most edges of a vertex have.
+
+    With no such end, the one point where every edge has some form that ends
+    there.  None when the chosen forms all agree, or when nothing settles it.
+    """
+    chosen = [edge.ends[side] for edge, side in ends]
+
+    def near(a: Point3, b: Point3) -> bool:
+        return math.dist(a, b) <= SAME_POINT_MM
+
+    if all(near(chosen[0], p) for p in chosen[1:]):
+        return None
+    votes = [sum(near(p, q) for q in chosen) for p in chosen]
+    best = [p for p, n in zip(chosen, votes, strict=True) if n == max(votes)]
+    if max(votes) > 1 and all(near(best[0], p) for p in best[1:]):
+        return best[0]
+    found: list[Point3] = []
+    for point in (pair[ends[0][1]] for pair in ends[0][0].stated):
+        if not any(near(point, p) for p in found) and all(
+            any(near(point, pair[side]) for pair in edge.stated) for edge, side in ends
+        ):
+            found.append(point)
+    return found[0] if len(found) == 1 else None
+
+
 def _straight(edge: Edge) -> bool:
     if edge.form.kind == LINE_FORM and edge.surface.kind == PLANE:
         return True
@@ -1695,9 +1761,9 @@ class _Writer:
                 points = [ends[i][2] for i in group]
                 middle = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
                 _need(all(math.dist(middle, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
-                self.points[vertex, number] = _corner(
-                    middle, [(self.store.edge(ends[i][0]), ends[i][1]) for i in group]
-                )
+                here = [(self.store.edge(ends[i][0]), ends[i][1]) for i in group]
+                agreed = _agreed_end(here)
+                self.points[vertex, number] = agreed or _corner(middle, here)
                 placed.update({ends[i][:2]: (vertex, number) for i in group})
         for edge_id in edge_ids:
             self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
