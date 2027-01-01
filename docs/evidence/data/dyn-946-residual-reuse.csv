@@ -1,0 +1,14 @@
+sha12,base_cpu_s,base_result,base_step_sha12,reuse_cpu_s,reuse_result,reuse_step_sha12
+03b5adb6c020,10.74,step,4e2b8dc50049,10.72,step,4e2b8dc50049
+09e21caddca9,0.12,step,aa5f6a730766,0.12,step,aa5f6a730766
+0eaa4a6d73ec,23.45,step,0af82c8795cc,22.95,step,0af82c8795cc
+2934e5a9d2b1,0.48,step,af1d746733d8,0.47,step,af1d746733d8
+4184a863298c,6.69,step,06c059b84ec0,6.68,step,06c059b84ec0
+49d43a336870,3.11,step,eefcfa330a35,3.10,step,eefcfa330a35
+521f08e35ad8,0.00,refusal,,0.00,refusal,
+96d00c3749b3,0.23,step,8342fea2a104,0.23,step,8342fea2a104
+ade902ae8ffb,0.12,step,3286a7578744,0.11,step,3286a7578744
+b1984dff1fe4,7.93,step,284efaf55172,7.95,step,284efaf55172
+c73c54b1b6a7,6.55,step,bb445eac1227,6.49,step,bb445eac1227
+cf45374a7bf4,0.34,step,4a1fe90afd64,0.34,step,4a1fe90afd64
+ee8b7579e49f,13.49,step,80495d21563e,13.59,step,80495d21563e

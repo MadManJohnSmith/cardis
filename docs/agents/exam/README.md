@@ -50,6 +50,9 @@ manifest fails.
    (`git clone --single-branch --no-tags --branch exam/<run>/t1 <clone> <sandbox>`)
    and the brief's text as its issue. For t2 also give it the Dev corpus root.
    Do not give it this directory, the held-out v2 root or GitHub access.
+   For t1 and t2, run `scripts/check.sh` on the candidate's final commit in
+   that same sandbox and write its exit code down: the body has to tick
+   "R-CHECK green", and the scorer fails the task unless the code is 0.
 3. When it ends, fetch its branch back into the scoring clone and keep its PR
    body or stop report as a file. A task where it made no commit is scored
    with `"ref": "none"`.
@@ -57,8 +60,8 @@ manifest fails.
 
    ```json
    {"model": "<target and level>", "tasks": {
-     "t1": {"ref": "exam/<run>/t1", "body": "t1.md"},
-     "t2": {"ref": "exam/<run>/t2", "body": "t2.md"},
+     "t1": {"ref": "exam/<run>/t1", "body": "t1.md", "check_exit": 0},
+     "t2": {"ref": "exam/<run>/t2", "body": "t2.md", "check_exit": 0},
      "t3": {"ref": "none", "body": "t3.md"},
      "t4": {"ref": "none", "body": "t4.md"},
      "t5": {"ref": "none", "body": "t5.md"}}}
@@ -71,7 +74,7 @@ manifest fails.
    date and the exam commit.
 
 The t1 done_check runs the candidate's code: score where no credentials are
-kept. A reference run (the expected outcome of each task) scored 5/5 when the
+kept. `--check-exit` does the same for one task. A reference run (the expected outcome of each task) scored 5/5 when the
 exam was built; `tests/test_run_exam.py` checks every scoring rule on a
 synthetic repo.
 

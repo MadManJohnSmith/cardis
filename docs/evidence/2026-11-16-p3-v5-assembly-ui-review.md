@@ -1,16 +1,16 @@
 # Phase 6 Assembly UI & Classification Tree Independent Review Report
 
 **Target Ticket**: Ticket P3-V5: Assembly UI & Classification Tree  
-**Target Commit**: [`2c3eb4b`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js) on `main`  
+**Target Commit**: [`2c3eb4b`](../../site/viewer/assembly_ui.js) on `main`  
 **Date**: 2026-11-16  
 **Reviewer**: Independent Verifier Sub-Agent  
-**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase6-assembly-viewer-spec.md) (§4, §6, §7, §8)  
-**Declared Bar**: [`docs/evidence/2026-11-14-p4-assembly-bar.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md) (P4 Assembly Bar)  
+**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](../specs/phase6-assembly-viewer-spec.md) (§4, §6, §7, §8)  
+**Declared Bar**: [`docs/evidence/2026-11-14-p4-assembly-bar.md`](2026-11-14-p4-assembly-bar.md) (P4 Assembly Bar)  
 **Code Under Review**:
-- [`site/viewer/assembly_ui.js`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js) (1,951 lines)
-- [`site/viewer/viewer.css`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/viewer.css) (+411 lines)
-- [`site/viewer/viewer.html`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/viewer.html) (+31 lines)
-- [`tests/test_assembly_ui.mjs`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_assembly_ui.mjs) (628 lines)
+- [`site/viewer/assembly_ui.js`](../../site/viewer/assembly_ui.js) (1,951 lines)
+- [`site/viewer/viewer.css`](../../site/viewer/viewer.css) (+411 lines)
+- [`site/viewer/viewer.html`](../../site/viewer/viewer.html) (+31 lines)
+- [`tests/test_assembly_ui.mjs`](../../tests/test_assembly_ui.mjs) (628 lines)
 
 ---
 
@@ -72,7 +72,7 @@ Per Spec §3.2 and §4.1, every instance must display one of the four mutually e
 3. `Unresolved Part` (Amber/Yellow): Component `.CATPart` missing from user upload or virtual catalog.
 4. `Undecodable Placement` (Red/Rose): Transform undecodable (legacy R15 carrier or complex constraint proxy).
 
-In [`site/viewer/assembly_ui.js:44-77`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L44-L77), `BADGE_CONFIG` provides the canonical data dictionary:
+In [`site/viewer/assembly_ui.js:44-77`](../../site/viewer/assembly_ui.js#L44-L77), `BADGE_CONFIG` provides the canonical data dictionary:
 ```javascript
 export const BADGE_CONFIG = {
   [STATUS_PLACED]: {
@@ -110,7 +110,7 @@ export const BADGE_CONFIG = {
 };
 ```
 
-In [`site/viewer/viewer.css:116-161`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/viewer.css#L116-L161), design tokens and CSS selectors map 1:1 with these definitions:
+In [`site/viewer/viewer.css:116-161`](../../site/viewer/viewer.css#L116-L161), design tokens and CSS selectors map 1:1 with these definitions:
 ```css
 :root {
   --color-success: #22c55e;
@@ -152,12 +152,12 @@ Independent verification confirmed that:
 Clause 2 of the declared P4 Assembly Bar states:
 > "Each instance's PartNumber resolves to a part file by part number... Unresolved instances display classified — **never hidden**."
 
-In [`site/viewer/assembly_ui.js:1380-1433`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L1380-L1433):
+In [`site/viewer/assembly_ui.js:1380-1433`](../../site/viewer/assembly_ui.js#L1380-L1433):
 1. `setAssembly` iterates across all declared instances in `productDoc.instances`.
 2. For each instance, it cross-checks with `this.catalog.resolvePart(inst.part_number)`. If the catalog cannot resolve the part number, the instance status is deterministically set to `STATUS_UNRESOLVED`.
 3. Every instance is added to `this.instanceMap`.
 4. In `renderTree(instances)`, all instances in `this.instanceMap` are transformed into `li.tree-node` elements and appended to the `<ul>` tree list.
-5. In [`site/viewer/assembly_ui.js:928-946`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L928-L946), for unresolved instances:
+5. In [`site/viewer/assembly_ui.js:928-946`](../../site/viewer/assembly_ui.js#L928-L946), for unresolved instances:
    - The visibility button (`.inst-vis-toggle`) is explicitly set to `disabled = true` with `title = "Part missing from catalog"`.
    - The isolate button (`.inst-isolate-btn`) is explicitly set to `disabled = true` with `title = "Part missing from catalog"`.
    - `setInstanceVisibility(instanceId, true)` explicitly guards against making unresolved parts visible in the 3D scene (`if (record.placement_status === STATUS_UNRESOLVED) return false;`).
@@ -171,7 +171,7 @@ In [`site/viewer/assembly_ui.js:1380-1433`](file:///home/alan/Documents/Repos/ca
 Clause 3 of the declared P4 Assembly Bar establishes:
 > "Instances render with DECODED transforms... Identity placement is the fallback ONLY for the no-_Position class (120 files). There is **NO identity-fallback masking for undecoded transforms**: undecodable placement displays classified as such."
 
-In [`site/viewer/assembly_ui.js:173-186`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L173-L186) and [`1151-1172`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L1151-L1172):
+In [`site/viewer/assembly_ui.js:173-186`](../../site/viewer/assembly_ui.js#L173-L186) and [`1151-1172`](../../site/viewer/assembly_ui.js#L1151-L1172):
 - When `placement_status === STATUS_UNDECODABLE`, `renderTransformTableHtml` and `createInspectorElement` generate an explicit diagnostic warning notice:
   ```html
   <div class="inspector-notice bad">
@@ -190,7 +190,7 @@ In [`site/viewer/assembly_ui.js:173-186`](file:///home/alan/Documents/Repos/catp
 
 ### 3.4 Instance Inspector Panel & Coordinate Formatting (§6.3)
 
-In [`site/viewer/assembly_ui.js:234-275`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L234-L275) and [`986-1063`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L986-L1063):
+In [`site/viewer/assembly_ui.js:234-275`](../../site/viewer/assembly_ui.js#L234-L275) and [`986-1063`](../../site/viewer/assembly_ui.js#L986-L1063):
 - Decoded transform records are structured as 7-tuples `[tx, ty, tz, qw, qx, qy, qz]`.
 - The coordinate table layout is organized in two clean columns:
   - Column 1: Translation (mm), displaying `X`, `Y`, `Z` formatted to 4 decimal places with `formatCoordinate`.
@@ -202,7 +202,7 @@ In [`site/viewer/assembly_ui.js:234-275`](file:///home/alan/Documents/Repos/catp
 
 ### 3.5 Toolbar Controls: Exploded View Slider & Disambiguation (§4.3, §5.4)
 
-In [`site/viewer/assembly_ui.js:1768-1851`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L1768-L1851):
+In [`site/viewer/assembly_ui.js:1768-1851`](../../site/viewer/assembly_ui.js#L1768-L1851):
 - `setupToolbar` configures `<input type="range" id="explode-slider" min="0.0" max="3.0" step="0.05" value="0.0">` alongside `<span id="explode-value">0.00</span>`.
 - `setExplodedScale(scale)` clamps values to $[0.0, 3.0]$ via `Math.max(0.0, Math.min(3.0, scale))`.
 - When the user drags the slider, `setExplodedScale` invokes `this.scene.setExplodedScale(lambda)`, dispatches the `exploded-scale-changed` DOM event, and updates the text display in real-time.
@@ -234,7 +234,7 @@ All 10/10 Assembly UI & Classification Tree tests passed successfully!
 
 ### 4.2 Independent Verification Suite Execution
 
-An independent verification suite was authored in [`tests/independent_verify_p3_v5.mjs`](file:///home/alan/Documents/Repos/catpart-parser/tests/independent_verify_p3_v5.mjs) testing 24 distinct claims and edge cases:
+An independent verification suite was authored in [`tests/independent_verify_p3_v5.mjs`](../../tests/independent_verify_p3_v5.mjs) testing 24 distinct claims and edge cases:
 
 ```bash
 $ node tests/independent_verify_p3_v5.mjs
@@ -293,7 +293,7 @@ Verdict: PASS — All P3-V5 requirements & invariants verified with 100% success
 
 ### 4.3 Pytest Integration Bridge
 
-[`tests/test_assembly_ui.py`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_assembly_ui.py) was added to ensure CI pytest executes both Node suites:
+[`tests/test_assembly_ui.py`](../../tests/test_assembly_ui.py) was added to ensure CI pytest executes both Node suites:
 
 ```bash
 $ .venv/bin/pytest tests/test_assembly_ui.py
@@ -326,7 +326,7 @@ check: pkg sync (port/pkg vs site/viewer/pkg)
 ## 5. Detailed Technical Findings
 
 ### Finding 1: Mock Selector Traversal in `queryMock`
-- **Location**: [`site/viewer/assembly_ui.js:756-778`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L756-L778)
+- **Location**: [`site/viewer/assembly_ui.js:756-778`](../../site/viewer/assembly_ui.js#L756-L778)
 - **Severity**: Low / Headless Test Utility
 - **Description**:
   ```javascript
@@ -358,7 +358,7 @@ check: pkg sync (port/pkg vs site/viewer/pkg)
   In `queryMock`, verify ancestor matching when `parts.length > 1`, or in test scripts use chained queries (e.g. `parent.querySelector("ancestor").querySelector("descendant")`).
 
 ### Finding 2: Redundant Wrapper Class in Exploded Toolbar
-- **Location**: [`site/viewer/assembly_ui.js:1775-1776`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_ui.js#L1775-L1776)
+- **Location**: [`site/viewer/assembly_ui.js:1775-1776`](../../site/viewer/assembly_ui.js#L1775-L1776)
 - **Severity**: Low / HTML Layout
 - **Description**:
   In `viewer.html:43`, the toolbar container is declared as:
@@ -377,7 +377,7 @@ check: pkg sync (port/pkg vs site/viewer/pkg)
   Populate `this.toolbarContainer` directly without the extra wrapping `div`, or omit the `.exploded-control` class from `group`.
 
 ### Finding 3: Inspector Classification Detail Forwarding on 3D Clicks
-- **Location**: [`site/viewer/viewer.js:93-97`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/viewer.js#L93-L97)
+- **Location**: [`site/viewer/viewer.js:93-97`](../../site/viewer/viewer.js#L93-L97)
 - **Severity**: Low / Integration Polish
 - **Description**:
   When an instance is selected in the tree, `AssemblyUI.selectInstance` passes `record.classification_detail` to `createInspectorElement`, correctly rendering detailed refusal information (e.g. `"R15 legacy reference tags undecoded"`). However, when an instance is selected via 3D raycasting in `viewer.js`, the raycaster returns a `THREE.Mesh` whose `userData` should carry `classification_detail` so that calling `assemblyUI.selectInstance(mesh.userData.instanceName)` preserves the diagnostic detail.

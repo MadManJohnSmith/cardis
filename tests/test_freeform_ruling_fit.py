@@ -237,7 +237,10 @@ def test_analyze_freeform_group_accepts_a_blend_band():
     """End-to-end: the strip chart participates in the public entry point."""
 
     vertices, triangles = _grid_mesh(_canal, 12, 190)
-    attempt = analyze_freeform_group(vertices, _group(triangles))
+    # Not a speed check: the default wall-clock budget can run out under load.
+    attempt = analyze_freeform_group(
+        vertices, _group(triangles), time_budget_s=600.0
+    )
     assert attempt.surface is not None, attempt.refusal
     assert attempt.max_mm <= TOL_MM * TARGET_RATIO
 

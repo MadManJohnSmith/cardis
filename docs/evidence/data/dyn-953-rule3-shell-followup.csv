@@ -1,0 +1,12 @@
+sha12,cohort,commit,status,refusal,rel_volume_err,volume_tol_rel,stored_solid,mesh_triangles,mesh_boundary_edges,mesh_z_extent_mm
+4e6b486b9e25,dyn-941,dfbbf360,emitter_refused,no-closed-shell,,,stored-solid: mesh-with-no-body; stored-solid: no-store,174,26,23.8152
+c7697f19d643,dyn-941,360f01a6,exact_ok,,2.7761424389099374e-05,0.002188290575598003,1,6621,73,91.0529
+c7697f19d643,dyn-941,dfbbf360,emitter_refused,no-closed-shell,,,stored-solid: surface-0xff,6621,73,91.0529
+f2096cf22029,dyn-941,dfbbf360,emitter_refused,no-closed-shell,,,stored-solid: surface-0xd7,30166,22,27.2
+f3bf7fb88aa3,dyn-941,dfbbf360,emitter_refused,no-closed-shell,,,stored-solid: mesh-with-no-body,866,4,0
+1d1dfa2ab283,dyn-942,dfbbf360,exact_ok,,0.01151515992746047,0.034515842320616656,,92,0,20
+24173b9c1a4a,dyn-942,dfbbf360,exact_ok,,0.0005686395341575287,0.0017044550507234284,,112,0,60
+5983e0b638d3,dyn-942,dfbbf360,exact_ok,,0.0012818561046620742,0.004213289420054849,,684,0,20
+c807a7adb074,dyn-942,dfbbf360,exact_ok,,0.0010856678109507538,0.004719308700745623,,84,0,20
+f826165a255c,dyn-942,dfbbf360,exact_ok,,0.011456685379039624,0.03434056917579634,,204,0,70.1
+fb489a7efbfd,dyn-942,dfbbf360,exact_ok,,0.01151515992746538,0.034515842320613936,,92,0,20
