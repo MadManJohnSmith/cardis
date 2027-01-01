@@ -176,7 +176,7 @@ def test_law_failing_line_constrains_nothing():
 
 def test_unpinnable_loop_fails_closed(cset):
     els, pins = _els((1, None), (0, RING[0]), (0, RING[2]))
-    row = dup_pin_oracle.verify_loop(0x42, None, [0, 1, 2], els, pins, cset)
+    row = dup_pin_oracle.verify_loop(None, [0, 1, 2], els, pins, cset)
     assert row["verdict"] == dup_pin_oracle.UNPINNABLE
     assert row["battery"] == "unpinnable"
 
@@ -190,7 +190,7 @@ def test_partial_loop_and_battery_crosstab(cset):
         (0, (500.0, 500.0, 500.0)), (1, None), (0, (600.0, 500.0, 500.0)),
     )
     row = dup_pin_oracle.verify_loop(
-        0x42, None, [0, 1, 2, 3, 4, 5], els, pins, cset
+        None, [0, 1, 2, 3, 4, 5], els, pins, cset
     )
     assert row["verdict"] == "partial"
     assert row["battery"] == "normal-less"
