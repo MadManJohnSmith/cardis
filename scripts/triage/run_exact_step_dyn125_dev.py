@@ -50,12 +50,15 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # with the closed shells of the mesh only; loose open sheets are counted in the
 # row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
 # and the emitter are unchanged.
+# Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
+# stored-solid roads, that joins the faces of one stored cylinder. Rules and
+# tolerances are unchanged.
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
     # Re-pinned per #837: split empty-mesh-no-surface / open-sheet-not-solid
     # refusals, closure_diagnostics, midpoint seam bridging as a side attempt
     # that never changes the planar-cap retry.
-    "scripts/triage/exact_step_emitter.py": "bd83816755150e71946eb15d0a0e6e0b7a7f08597df479315e700a7c1a8bb893",
+    "scripts/triage/exact_step_emitter.py": "f9a6c2a03fca45120325f3616d0eb6563a7a85229fd1bb2355cfaff6a2afa2a9",
     "scripts/triage/exact_step_validate.py": "93837da9af9ebe69db0b76d2b46dc6b574af0be3d23bed1d16afd4fd34545bb9",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }
