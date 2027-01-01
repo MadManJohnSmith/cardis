@@ -5,6 +5,8 @@
 
 use std::collections::HashSet;
 
+use crate::bytes::{f32_le_widen, u32_le};
+
 use super::face_record::{self, read_body, unit_normal};
 use super::grid::COORD_CEIL;
 use super::{mesh, store};
@@ -73,14 +75,6 @@ pub struct FaceMeta {
     pub source_marker: String,
     pub source_offset: usize,
     pub rgb: (u8, u8, u8),
-}
-
-fn u32_le(data: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
-}
-
-fn f32_wide(data: &[u8], at: usize) -> f64 {
-    f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as f64
 }
 
 fn normal_at(data: &[u8], at: usize) -> [i16; 3] {
@@ -322,7 +316,7 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
         }
         let count = u32_le(data, head);
         let faces = u32_le(data, head + 4);
-        let sag = f32_wide(data, head + 12);
+        let sag = f32_le_widen(data, head + 12);
         if !count.is_multiple_of(3) || !(9..=MAX_FLOATS).contains(&count) {
             continue;
         }
@@ -337,7 +331,7 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
             continue;
         }
         let words: Vec<f64> = (0..count as usize)
-            .map(|i| f32_wide(data, head + 16 + 4 * i))
+            .map(|i| f32_le_widen(data, head + 16 + 4 * i))
             .collect();
         if !head_gate(&words[..HEAD_WORDS.min(words.len())]) || !words.iter().all(|&w| word_ok(w)) {
             continue;
