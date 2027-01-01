@@ -835,3 +835,4 @@ id,family,note,issue,date,collision
 967,dyn-967-n480-recheck,docs/evidence/2027-01-01-dyn-967-n480-recheck.md,881,2027-01-01,
 969,dyn-969-rust-export-memory,docs/evidence/2027-01-01-dyn-969-rust-export-memory.md,798,2027-01-01,
 970,dyn-970-cli-cost,docs/evidence/2027-01-01-dyn-970-cli-cost.md,798,2027-01-01,
+973,dyn-973-srf05-l3-claims,docs/evidence/2027-01-01-dyn-973-srf05-l3-claims.md,829,2027-01-01,
