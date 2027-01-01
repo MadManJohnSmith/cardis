@@ -1,19 +1,19 @@
 # Phase 6 Headless Assembly Viewer Acceptance Independent Review Report
 
 **Target Ticket**: Ticket P3-V6: Acceptance & Reproduction Suite  
-**Target Commit**: [`a2693d7`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py) on `main`  
+**Target Commit**: [`a2693d7`](../../scripts/assembly_viewer_acceptance.py) on `main`  
 **Date**: 2026-11-16  
 **Reviewer**: Independent Verifier Sub-Agent  
-**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase6-assembly-viewer-spec.md) (§8, §9.2)  
-**Declared Bar**: [`docs/evidence/2026-11-14-p4-assembly-bar.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md) (P4 Assembly Bar)  
+**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](../specs/phase6-assembly-viewer-spec.md) (§8, §9.2)  
+**Declared Bar**: [`docs/evidence/2026-11-14-p4-assembly-bar.md`](2026-11-14-p4-assembly-bar.md) (P4 Assembly Bar)  
 **Code Under Review**:
-- [`scripts/assembly_viewer_acceptance.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py) (381 lines)
-- [`tests/test_assembly_acceptance.py`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_assembly_acceptance.py) (164 lines)
-- [`src/catpart/fixtures_assembly.py`](file:///home/alan/Documents/Repos/catpart-parser/src/catpart/fixtures_assembly.py) (728 lines)
-- [`site/viewer/viewer.js`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/viewer.js) (+335 lines)
-- [`port/src/product/framing.rs`](file:///home/alan/Documents/Repos/catpart-parser/port/src/product/framing.rs) (+37 lines)
-- [`port/src/product/mod.rs`](file:///home/alan/Documents/Repos/catpart-parser/port/src/product/mod.rs) (+59 lines)
-- [`site/viewer/assembly_scene.js`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/assembly_scene.js) (+16 lines)
+- [`scripts/assembly_viewer_acceptance.py`](../../scripts/assembly_viewer_acceptance.py) (381 lines)
+- [`tests/test_assembly_acceptance.py`](../../tests/test_assembly_acceptance.py) (164 lines)
+- [`src/catpart/fixtures_assembly.py`](../../src/catpart/fixtures_assembly.py) (728 lines)
+- [`site/viewer/viewer.js`](../../site/viewer/viewer.js) (+335 lines)
+- [`port/src/product/framing.rs`](../../port/src/product/framing.rs) (+37 lines)
+- [`port/src/product/mod.rs`](../../port/src/product/mod.rs) (+59 lines)
+- [`site/viewer/assembly_scene.js`](../../site/viewer/assembly_scene.js) (+16 lines)
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### Formal Verdict: PASS WITH FINDINGS
 
-The implementation of Ticket P3-V6 (Headless Assembly Viewer Acceptance & Reproduction Suite) delivered in commit `a2693d7` is **VERIFIED** by independent technical review, boundary analysis, browser automation tracing, and rigorous test reproduction against the Phase 6 Design Authority ([`docs/specs/phase6-assembly-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase6-assembly-viewer-spec.md) §8 and §9.2) and the declared P4 Assembly Bar ([`docs/evidence/2026-11-14-p4-assembly-bar.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md)).
+The implementation of Ticket P3-V6 (Headless Assembly Viewer Acceptance & Reproduction Suite) delivered in commit `a2693d7` is **VERIFIED** by independent technical review, boundary analysis, browser automation tracing, and rigorous test reproduction against the Phase 6 Design Authority ([`docs/specs/phase6-assembly-viewer-spec.md`](../specs/phase6-assembly-viewer-spec.md) §8 and §9.2) and the declared P4 Assembly Bar ([`docs/evidence/2026-11-14-p4-assembly-bar.md`](2026-11-14-p4-assembly-bar.md)).
 
 The deliverable successfully implements:
 1. **The Automated Headless Playwright Acceptance Runner (`scripts/assembly_viewer_acceptance.py`)**:
@@ -78,7 +78,7 @@ All 8 tests in `tests/test_assembly_acceptance.py`, all 5 independent verificati
 
 #### Clause 1: Total Instance Count Matches Decoded Pairing Count
 Per Spec §9.2: *"Total instance count equals decoded pairing count."*
-In [`scripts/assembly_viewer_acceptance.py:153-162`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py#L153-L162):
+In [`scripts/assembly_viewer_acceptance.py:153-162`](../../scripts/assembly_viewer_acceptance.py#L153-L162):
 ```python
 expected_total = len(fixture.expected_classifications)
 assert asm["totalInstances"] == expected_total, (
@@ -92,14 +92,14 @@ Across all 4 fixtures, `asm["totalInstances"]` matches the number of declared in
 
 #### Clause 2: The 4-State Classification Tallies Match Ground Truth
 Per Spec §9.2: *"4-state classification tallies match expected fixture ground truth."*
-In [`scripts/assembly_viewer_acceptance.py:164-193`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py#L164-L193):
+In [`scripts/assembly_viewer_acceptance.py:164-193`](../../scripts/assembly_viewer_acceptance.py#L164-L193):
 - Expected counts for `placed`, `identity`, `unresolved`, and `undecodable` are computed directly from fixture metadata.
 - `asm["tallies"]` is asserted to match each category exactly.
 - Individual instances are iterated and their `inst["status"]` verified against `fixture.expected_classifications[inst["instanceName"]]`.
 
 #### Clause 3: Placed Assembly Bounding Sphere is Finite and Non-Zero
 Per Spec §9.2: *"Bounding sphere of placed assembly is finite and non-zero."*
-In [`scripts/assembly_viewer_acceptance.py:194-212`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py#L194-L212):
+In [`scripts/assembly_viewer_acceptance.py:194-212`](../../scripts/assembly_viewer_acceptance.py#L194-L212):
 ```python
 sphere = asm["boundingSphere"]
 center = sphere["center"]
@@ -119,7 +119,7 @@ On `fixture_assembly_canonical`, the radius evaluates to $98.81$ mm with center 
 
 #### Clause 4: Instancing Proof — Unique GPU Mesh Allocations
 Per Spec §9.2 and §1.3: *"GPU mesh allocations equal the unique PartNumber count (instancing proof)."*
-In [`scripts/assembly_viewer_acceptance.py:214-227`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py#L214-L227):
+In [`scripts/assembly_viewer_acceptance.py:214-227`](../../scripts/assembly_viewer_acceptance.py#L214-L227):
 ```python
 expected_unique_geometries = len(fixture.part_files)
 assert asm["uniqueGeometries"] == expected_unique_geometries, (
@@ -133,7 +133,7 @@ In `site/viewer/assembly_scene.js`, `GeometryPool` caches decoded `THREE.BufferG
 
 #### Clause 5: Anti-Masking Invariant
 Per P4 Assembly Bar Clause 3: *"There is NO identity-fallback masking for undecoded transforms: undecodable placement displays classified as such."*
-In [`scripts/assembly_viewer_acceptance.py:229-247`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py#L229-L247):
+In [`scripts/assembly_viewer_acceptance.py:229-247`](../../scripts/assembly_viewer_acceptance.py#L229-L247):
 ```python
 for inst in instances:
     status = inst["status"]
@@ -218,7 +218,7 @@ The script adheres to explicit exit code semantics:
     ```
 
 ### 4.3 CI & Pytest Integration
-In [`tests/test_assembly_acceptance.py`](file:///home/alan/Documents/Repos/catpart-parser/tests/test_assembly_acceptance.py):
+In [`tests/test_assembly_acceptance.py`](../../tests/test_assembly_acceptance.py):
 - Non-browser tests (`test_acceptance_script_cli_help`, `test_acceptance_script_cli_unknown_fixture`, `test_assembly_fixture_generation_and_packaging`) execute deterministically in all environments without requiring Playwright or a browser binary.
 - Live in-browser tests (`test_live_browser_assembly_acceptance_canonical`, `test_live_browser_assembly_acceptance_full_suite`) detect environment capabilities via `chromium_available()`:
   - If Playwright or Chromium is absent, tests skip cleanly (`pytest.skip("Chromium browser binary not installed in environment (spec §7)")`).
@@ -229,7 +229,7 @@ In [`tests/test_assembly_acceptance.py`](file:///home/alan/Documents/Repos/catpa
 ## 5. Detailed Technical Findings
 
 ### Finding 1: Exit Code 2 Distinction for Missing Browser Binaries
-- **Location**: [`scripts/assembly_viewer_acceptance.py:341-366`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py#L341-L366)
+- **Location**: [`scripts/assembly_viewer_acceptance.py:341-366`](../../scripts/assembly_viewer_acceptance.py#L341-L366)
 - **Severity**: Low / Ergonomics & Environment Handling
 - **Description**:
   The acceptance runner checks whether the `playwright` Python module is importable:
@@ -254,7 +254,7 @@ In [`tests/test_assembly_acceptance.py`](file:///home/alan/Documents/Repos/catpa
 ---
 
 ### Finding 2: Static Server Termination & Temp Directory Lifecycles
-- **Location**: [`scripts/assembly_viewer_acceptance.py:351-368`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py#L351-L368)
+- **Location**: [`scripts/assembly_viewer_acceptance.py:351-368`](../../scripts/assembly_viewer_acceptance.py#L351-L368)
 - **Severity**: Low / Process Hygiene
 - **Description**:
   In `main()`, `server = StaticServer(args.port)` is instantiated before entering the `try` block:
@@ -277,7 +277,7 @@ In [`tests/test_assembly_acceptance.py`](file:///home/alan/Documents/Repos/catpa
 ---
 
 ### Finding 3: WebGL Context Reuse Across Multi-Fixture Scenarios
-- **Location**: [`scripts/assembly_viewer_acceptance.py:265-298`](file:///home/alan/Documents/Repos/catpart-parser/scripts/assembly_viewer_acceptance.py#L265-L298)
+- **Location**: [`scripts/assembly_viewer_acceptance.py:265-298`](../../scripts/assembly_viewer_acceptance.py#L265-L298)
 - **Severity**: Low / Scalability & Test Isolation
 - **Description**:
   In `run_assembly_acceptance`:
@@ -320,7 +320,7 @@ tests/test_assembly_acceptance.py::test_live_browser_assembly_acceptance_full_su
 ```
 
 ### 6.2 Independent Verification Suite Execution
-Executing the independent verification suite [`tests/independent_verify_p3_v6.py`](file:///home/alan/Documents/Repos/catpart-parser/tests/independent_verify_p3_v6.py):
+Executing the independent verification suite [`tests/independent_verify_p3_v6.py`](../../tests/independent_verify_p3_v6.py):
 ```bash
 $ .venv/bin/python tests/independent_verify_p3_v6.py
 Check 1: Fixtures contract and ground truth...
