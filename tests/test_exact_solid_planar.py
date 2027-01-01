@@ -32,6 +32,7 @@ from catpart.brep.exact_solid import (
     extract_face_boundary_loops,
     render_exact_solid_step,
 )
+from timing_guard import best_seconds
 
 OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 OCC_AVAILABLE = OCC_PYTHON.is_file()
@@ -885,10 +886,6 @@ def _watertight_torus(n_faces: int) -> tuple[list[Point], list[FaceGroup]]:
 
 def test_extract_closed_components_scales_linearly_with_face_count() -> None:
     """Guard against O(F * T) face-group scanning regressions."""
-    import gc
-    import sys
-    import time
-
     # Warm up allocator / bytecode caches on a small mesh.
     warm_v, warm_g = _watertight_torus(100)
     extract_closed_components(warm_v, warm_g)
@@ -896,31 +893,10 @@ def test_extract_closed_components_scales_linearly_with_face_count() -> None:
     small_v, small_g = _watertight_torus(500)
     large_v, large_g = _watertight_torus(2500)
 
-    # Best of several alternating samples with the garbage collector off:
-    # its passes grow with the whole test process's heap, not with this
-    # code. CPU time of this thread, because a long sample is preempted more
-    # often than a short one and wall time then inflates the ratio under load
-    # (#1644). Windows keeps wall time: its thread clock ticks every 16 ms.
-    clock = time.perf_counter if sys.platform == "win32" else time.thread_time
-    t_small = t_large = float("inf")
-    collecting = gc.isenabled()
-    try:
-        for _ in range(5):
-            gc.collect()
-            gc.disable()
-            t0 = clock()
-            small_res = extract_closed_components(small_v, small_g)
-            t_small = min(t_small, clock() - t0)
-
-            t0 = clock()
-            large_res = extract_closed_components(large_v, large_g)
-            t_large = min(t_large, clock() - t0)
-            gc.enable()
-    finally:
-        if collecting:
-            gc.enable()
-        else:
-            gc.disable()
+    (t_small, t_large), (small_res, large_res) = best_seconds(
+        lambda: extract_closed_components(small_v, small_g),
+        lambda: extract_closed_components(large_v, large_g),
+    )
 
     assert len(small_res.solids) == 1 and not small_res.excluded
     assert len(small_res.solids[0].outer.faces) == 500
@@ -1199,8 +1175,6 @@ def test_group_solids_precomputed_bbox_edge_cases() -> None:
 
 def test_group_solids_scales_linearly_with_disjoint_bodies() -> None:
     """Guard against O(N^2 * T) pairwise bbox/triangle scans in ``_group_solids``."""
-    import time
-
     from catpart.brep.exact_solid import _group_solids
 
     def build_disjoint_bodies(count: int, divs: int = 4) -> tuple[list[tuple[float, float, float]], list[FaceGroup]]:
@@ -1238,13 +1212,11 @@ def test_group_solids_scales_linearly_with_disjoint_bodies() -> None:
     small_v, small_shells = extract_shells(20)
     large_v, large_shells = extract_shells(80)
 
-    t0 = time.perf_counter()
-    small_solids, small_orphans = _group_solids(small_shells, small_v)
-    t_small = time.perf_counter() - t0
-
-    t0 = time.perf_counter()
-    large_solids, large_orphans = _group_solids(large_shells, large_v)
-    t_large = time.perf_counter() - t0
+    (t_small, t_large), results = best_seconds(
+        lambda: _group_solids(small_shells, small_v),
+        lambda: _group_solids(large_shells, large_v),
+    )
+    (small_solids, small_orphans), (large_solids, large_orphans) = results
 
     assert len(small_solids) == 20 and not small_orphans
     assert all(len(solid.voids) == 1 for solid in small_solids)
