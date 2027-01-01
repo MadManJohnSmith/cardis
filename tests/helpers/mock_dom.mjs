@@ -203,15 +203,6 @@ export function createMockElement(tag, ownerDoc = null) {
       });
     },
 
-    closest(selector) {
-      let cur = el;
-      while (cur) {
-        if (elementMatches(cur, selector)) return cur;
-        cur = cur.parentElement;
-      }
-      return null;
-    },
-
     _rawHtml: "",
     get innerHTML() {
       if (children.length > 0) {

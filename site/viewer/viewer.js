@@ -35,8 +35,7 @@ import {
   getGizmoViewportRect,
 } from "./orientation_gizmo.js";
 import { createReferenceGridGroup } from "./reference_grid.js";
-import { VirtualFileCatalog } from "./catalog.js";
-import { ingestFiles, isZipFile } from "./ingest.js";
+import { ingestFiles } from "./ingest.js";
 import {
   buildS42FlatManifest,
   isS42Catalog,
@@ -56,10 +55,6 @@ import {
 import {
   AssemblyScene,
   firstVisibleHit,
-  STATUS_PLACED,
-  STATUS_IDENTITY,
-  STATUS_UNRESOLVED,
-  STATUS_UNDECODABLE,
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import {
@@ -90,7 +85,6 @@ import {
 import {
   CENTER_RETICLE_NDC,
   PARALLEL_TOLERANCE_DEG,
-  clientToNdc,
   computeCircleFrom3Points,
   computeDistance,
   computeFaceAngle,
@@ -106,7 +100,6 @@ import {
   measurePrompt,
   nextMeasureFocusTarget,
   normalizeUnit,
-  raycastObjectAtNdc,
   nudgeReticleNdc,
   unitAssumptionNote,
   worldFaceNormal,
@@ -161,6 +154,8 @@ import {
   isShortRightClick,
 } from "./context_menu.js";
 import {
+  DEFAULT_DISPLAY_SETTINGS,
+  RENDER_MODES,
   SNAPSHOT_PRESETS,
   applyAspectLock,
   clampCreaseAngle,
@@ -169,8 +164,10 @@ import {
   computePreviewDimensions,
   computeXrayEdgeOpacity,
   formatSnapshotCaption,
+  isDefaultDisplaySettings,
   loadDisplaySettings,
   resolveBackgroundColor,
+  resolveEffectiveEdgeColor,
   resolveLightingPreset,
   resolveThemeName,
   sanitizeHexColor,
@@ -281,6 +278,7 @@ const els = {
   curvesBtn: document.getElementById("curve-toggle"),
   wireBtn: document.getElementById("wire-toggle"),
   xrayBtn: document.getElementById("xray-toggle"),
+  hlrBtn: document.getElementById("hlr-toggle"),
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
@@ -295,7 +293,9 @@ const els = {
   shareBtn: document.getElementById("share-view"),
   saveViewBtn: document.getElementById("save-view-btn"),
   searchInput: document.getElementById("assembly-search"),
+  searchClearBtn: document.getElementById("assembly-search-clear"),
   searchCount: document.getElementById("assembly-search-count"),
+  assemblyHiddenSelectionBanner: document.getElementById("assembly-hidden-selection-banner"),
   sizeReadout: document.getElementById("size-readout"),
   bboxReadout: document.getElementById("bbox-readout"),
   viewButtons: {
@@ -604,7 +604,7 @@ function syncBoundingBoxOverlay() {
   bboxOverlayScene.add(bboxOverlayGroup);
 
   if (els.bboxReadout) {
-    els.bboxReadout.textContent = formatBoundingBoxReadout(size, measureUnit, instanceLabel);
+    els.bboxReadout.textContent = formatBoundingBoxReadout(size, displayUnit, instanceLabel);
     els.bboxReadout.hidden = false;
   }
   requestRender();
@@ -752,8 +752,17 @@ let meshObject = null;
 let curveGroup = null;
 let displayGroup = null;
 let solidMaterial = null;
+const hlrMaterial = new THREE.MeshBasicMaterial({
+  color: resolvedBackground,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: 1,
+  polygonOffsetUnits: 1,
+});
 let showCurves = false;
 let showWireframe = false;
+let showHiddenLine = displaySettings.renderMode === RENDER_MODES.hlr;
+if (showHiddenLine) displaySettings = { ...displaySettings, xrayEnabled: false };
 let showEdges = true; // CATIA-style crease edges: on by default
 let showEvenShading = false;
 const CREASE_ANGLE_DEG = 28;
@@ -776,9 +785,10 @@ let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 let cogMarkerGroup = null; // 3D Center of Gravity crosshair pin in Part mode
 let showCogMarker = false;
-let massUnit = DEFAULT_UNIT;
+let displayUnit = DEFAULT_UNIT;
 let massMaterialId = DEFAULT_MATERIAL_ID;
 let massDensityGcm3 = DEFAULT_DENSITY_GCM3;
+let massDensityValid = true;
 let currentMassSummary = null; // latest decoded Part summary for live unit/material updates
 
 function nextLoadEpoch() {
@@ -800,7 +810,13 @@ const assemblyScene = new AssemblyScene(scene, {
   xrayOpacity: displaySettings.xrayOpacity / 100,
   onEdgesUpdated: requestRender,
 });
-assemblyScene.setEdgeColor(displaySettings.edgeColor);
+assemblyScene.setHlrBackgroundColor(resolvedBackground);
+assemblyScene.setEdgeColor(
+  resolveEffectiveEdgeColor(displaySettings.edgeColor, resolvedBackground, displaySettings.renderMode),
+);
+if (showHiddenLine) {
+  assemblyScene.setHiddenLineRemoved(true);
+}
 
 let activeCatalog = null;
 let activePartBatch = null;
@@ -919,6 +935,10 @@ const assemblyUI = new AssemblyUI({
   summaryContainer: els.assemblySummaryBar,
   massRollupContainer: els.assemblyMassRollup,
   missingBannerContainer: els.assemblyMissingBanner,
+  hiddenSelectionBanner: els.assemblyHiddenSelectionBanner,
+  searchInput: els.searchInput,
+  searchClearBtn: els.searchClearBtn,
+  searchCountEl: els.searchCount,
   actionsContainer: els.assemblyActions,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
@@ -964,6 +984,9 @@ const assemblyUI = new AssemblyUI({
   },
   onGhostChange: () => {
     requestRender();
+  },
+  onUnitChange: (nextUnit) => {
+    setDisplayUnit(nextUnit);
   },
 
   onSwitchProduct: async (cand) => {
@@ -1113,6 +1136,15 @@ function syncCogMarker(centroid) {
   requestRender();
 }
 
+function setMassDensityInvalid(invalid) {
+  massDensityValid = !invalid;
+  if (els.massDensity) {
+    els.massDensity.setAttribute("aria-invalid", invalid ? "true" : "false");
+    const wrap = els.massDensity.closest(".mass-density-wrap");
+    if (wrap) wrap.classList.toggle("is-invalid", invalid);
+  }
+}
+
 let lastAnnouncedMassNotice = "";
 const sceneLoaderAnnounceState = {
   active: false,
@@ -1161,6 +1193,7 @@ function clearMassProperties() {
   if (els.massWeight) els.massWeight.textContent = "—";
   if (els.massNotice) {
     els.massNotice.hidden = true;
+    els.massNotice.classList.toggle("is-error", false);
     els.massNotice.textContent = "";
   }
   if (els.cogToggle) {
@@ -1179,27 +1212,42 @@ function renderMassProperties(summary) {
   const mp = summary.mass_properties;
   const bbox = summary.bounding_box || null;
   const valid = Boolean(mp.volume_valid && typeof mp.volume === "number");
+  const densityValid =
+    massDensityValid &&
+    typeof massDensityGcm3 === "number" &&
+    Number.isFinite(massDensityGcm3) &&
+    massDensityGcm3 > 0;
 
   if (els.massPanel) els.massPanel.hidden = false;
-  if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, massUnit);
-  if (els.massArea) els.massArea.textContent = formatArea(mp.surface_area, massUnit);
+  if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, displayUnit);
+  if (els.massArea) els.massArea.textContent = formatArea(mp.surface_area, displayUnit);
 
-  const massGrams = valid ? computeMassGrams(mp.volume, massDensityGcm3) : null;
-  if (els.massVolume) els.massVolume.textContent = valid ? formatVolume(mp.volume, massUnit) : "—";
-  if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, massUnit) : "—";
-  if (els.massWeight) els.massWeight.textContent = valid ? formatMass(massGrams) : "—";
+  const massGrams = valid && densityValid ? computeMassGrams(mp.volume, massDensityGcm3) : null;
+  if (els.massVolume) els.massVolume.textContent = valid ? formatVolume(mp.volume, displayUnit) : "—";
+  if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, displayUnit) : "—";
+  if (els.massWeight) els.massWeight.textContent = valid && densityValid ? formatMass(massGrams) : "—";
 
   if (els.massNotice) {
     if (!valid) {
       const notice = formatInvalidVolumeNotice(mp.volume_invalid_reason);
       els.massNotice.textContent = notice;
+      els.massNotice.classList.toggle("is-error", false);
       els.massNotice.hidden = false;
       if (notice && notice !== lastAnnouncedMassNotice) {
         lastAnnouncedMassNotice = notice;
         announceViewerStatus(notice);
       }
+    } else if (!densityValid) {
+      els.massNotice.textContent = t("mass.invalidDensity");
+      els.massNotice.classList.toggle("is-error", true);
+      els.massNotice.hidden = false;
+      if (lastAnnouncedMassNotice !== els.massNotice.textContent) {
+        lastAnnouncedMassNotice = els.massNotice.textContent;
+        announceViewerStatus(lastAnnouncedMassNotice);
+      }
     } else {
       els.massNotice.hidden = true;
+      els.massNotice.classList.toggle("is-error", false);
       els.massNotice.textContent = "";
       lastAnnouncedMassNotice = "";
     }
@@ -1216,9 +1264,9 @@ function renderMassProperties(summary) {
   syncCogMarker(valid ? mp.centroid : null);
 
   viewerState.massProperties = {
-    unit: massUnit,
+    unit: displayUnit,
     materialId: massMaterialId,
-    densityGcm3: massDensityGcm3,
+    densityGcm3: densityValid ? massDensityGcm3 : null,
     cogMarkerVisible: showCogMarker && valid,
     massGrams,
     raw: mp,
@@ -1344,6 +1392,7 @@ function setModelControlsEnabled(enabled) {
     els.edgesBtn,
     els.wireBtn,
     els.xrayBtn,
+    els.hlrBtn,
     els.shadingBtn,
     els.materialBtn,
     ...Object.values(els.viewButtons),
@@ -1434,7 +1483,7 @@ function clearScene() {
     scene.remove(obj);
     obj.traverse((child) => {
       if (child.geometry) child.geometry.dispose();
-      if (child.material) child.material.dispose();
+      if (child.material && child.material !== hlrMaterial) child.material.dispose();
     });
   }
   if (viewportContextMenu) viewportContextMenu.close();
@@ -1444,6 +1493,10 @@ function clearScene() {
   bodySelectionMaterial = null;
   selectedBodyIndex = null;
   isolatedBodyIndex = null;
+  if (solidMaterial && solidMaterial !== hlrMaterial) {
+    solidMaterial.dispose();
+  }
+  solidMaterial = null;
   meshObject = null;
   edgesObject = null;
   curveGroup = null;
@@ -1579,8 +1632,9 @@ function buildMesh(vertices, triangles, triColors = null) {
   // per component once a multi-component labeling lands (each with its
   // own draw range over the shared attributes — no duplicated data).
   meshObject = new THREE.Group();
-  const surface = new THREE.Mesh(geometry, solidMaterial);
+  const surface = new THREE.Mesh(geometry, showHiddenLine ? hlrMaterial : solidMaterial);
   surface.name = "surface";
+  surface.renderOrder = 0;
   meshObject.add(surface);
   scene.add(meshObject);
 
@@ -1595,12 +1649,17 @@ function buildMesh(vertices, triangles, triColors = null) {
   edgesObject = new THREE.LineSegments(
     edgesGeometry,
     new THREE.LineBasicMaterial({
-      color: displaySettings.edgeColor,
+      color: resolveEffectiveEdgeColor(
+        displaySettings.edgeColor,
+        resolvedBackground,
+        displaySettings.renderMode,
+      ),
       transparent: true,
       opacity: computeXrayEdgeOpacity(xrayOn, xrayAlpha),
     }),
   );
-  edgesObject.visible = showEdges;
+  edgesObject.renderOrder = 1;
+  edgesObject.visible = showEdges || showHiddenLine;
   publishRenderReadout(geometry, edgesGeometry, useVertColors);
   scene.add(edgesObject);
 
@@ -1669,8 +1728,9 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices
         new THREE.BufferAttribute(index.subarray(range.start, range.start + range.count), 1),
       );
       compGeometry.setDrawRange(0, range.count);
-      const mesh = new THREE.Mesh(compGeometry, solidMaterial);
+      const mesh = new THREE.Mesh(compGeometry, showHiddenLine ? hlrMaterial : solidMaterial);
       mesh.name = `body-${k}`;
+      mesh.renderOrder = 0;
       mesh.visible = true;
       meshObject.add(mesh);
       const cm = compMetrics[k] || null;
@@ -1955,7 +2015,7 @@ function showAllBodies({ focusFirst = false } = {}) {
 function refreshEdgesVisibility() {
   if (!edgesObject) return;
   const allVisible = !bodiesComponents || bodiesComponents.every((comp) => comp.visible);
-  edgesObject.visible = showEdges && allVisible;
+  edgesObject.visible = (showEdges || showHiddenLine) && allVisible;
 }
 
 function renderBodiesPanel() {
@@ -2008,11 +2068,12 @@ function renderBodiesPanel() {
 
       infoEl.appendChild(topEl);
 
+      let metricsEl = null;
       if ((comp.boundingBox || comp.dimensions) && Number.isFinite(comp.surfaceArea)) {
-        const metricsEl = document.createElement("div");
+        metricsEl = document.createElement("div");
         metricsEl.className = "body-metrics";
         const bbox = comp.boundingBox || { min: [0, 0, 0], max: comp.dimensions };
-        metricsEl.textContent = `${formatExtents(bbox)} · ${formatArea(comp.surfaceArea)}`;
+        metricsEl.textContent = `${formatExtents(bbox, displayUnit)} · ${formatArea(comp.surfaceArea, displayUnit)}`;
         infoEl.appendChild(metricsEl);
       }
 
@@ -2048,7 +2109,7 @@ function renderBodiesPanel() {
 
       row.appendChild(actionsEl);
       frag.appendChild(row);
-      rows.push({ row, toggle, isoBtn, fitBtn });
+      rows.push({ row, toggle, isoBtn, fitBtn, metricsEl });
     }
 
     const showAllBtn = document.createElement("button");
@@ -2072,6 +2133,10 @@ function renderBodiesPanel() {
     entry.row.setAttribute("aria-selected", isSel ? "true" : "false");
     entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
     entry.isoBtn.setAttribute("aria-pressed", isIso ? "true" : "false");
+    if (entry.metricsEl && (comp.boundingBox || comp.dimensions) && Number.isFinite(comp.surfaceArea)) {
+      const bbox = comp.boundingBox || { min: [0, 0, 0], max: comp.dimensions };
+      entry.metricsEl.textContent = `${formatExtents(bbox, displayUnit)} · ${formatArea(comp.surfaceArea, displayUnit)}`;
+    }
   }
   bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
@@ -2084,7 +2149,7 @@ function updateAssemblySizeReadout() {
     return;
   }
   const b = bboxFromBox3(box);
-  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, displayUnit) : "";
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -2177,13 +2242,11 @@ function bboxFromBox3(box) {
   };
 }
 
-var measureUnit = "mm";
-
 function updateSizeReadout() {
   if (!els.sizeReadout) return;
   const b = (lastExport && lastExport.bbox) ||
     (viewerState.mode === "assembly" ? bboxFromBox3(assemblyScene.catiaBoundingBox) : null);
-  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, displayUnit) : "";
 }
 
 function collectCurrentExport(scope = "entire") {
@@ -2717,6 +2780,9 @@ function refreshToggles(curveCount) {
   if (els.xrayBtn) {
     els.xrayBtn.setAttribute("aria-pressed", displaySettings.xrayEnabled ? "true" : "false");
   }
+  if (els.hlrBtn) {
+    els.hlrBtn.setAttribute("aria-pressed", showHiddenLine ? "true" : "false");
+  }
   els.edgesBtn.setAttribute("aria-pressed", showEdges ? "true" : "false");
   els.shadingBtn.setAttribute("aria-pressed", showEvenShading ? "true" : "false");
   els.materialBtn.setAttribute("aria-pressed", materialPreset === "native" ? "true" : "false");
@@ -2739,6 +2805,8 @@ const viewerState = {
   wireframe: false,
   xrayEnabled: displaySettings.xrayEnabled,
   xrayOpacity: displaySettings.xrayOpacity,
+  hiddenLineRemoved: showHiddenLine,
+  renderMode: showHiddenLine ? RENDER_MODES.hlr : RENDER_MODES.shaded,
   edgesVisible: true,
   evenShading: false, // flat shading: every fragment shades front-facing
   shading: "smooth", // "smooth" | "flat" (the material state)
@@ -2761,6 +2829,8 @@ function publishState() {
   viewerState.wireframe = showWireframe;
   viewerState.xrayEnabled = displaySettings.xrayEnabled;
   viewerState.xrayOpacity = displaySettings.xrayOpacity;
+  viewerState.hiddenLineRemoved = showHiddenLine;
+  viewerState.renderMode = showHiddenLine ? RENDER_MODES.hlr : RENDER_MODES.shaded;
   viewerState.edgesVisible = showEdges;
   viewerState.boundingBoxVisible = showBoundingBox;
   viewerState.evenShading = showEvenShading;
@@ -4203,8 +4273,47 @@ els.curvesBtn.addEventListener("click", () => {
   publishState();
 });
 
+function applyPartHlrMaterial() {
+  if (!meshObject) return;
+  const targetMat = showHiddenLine ? hlrMaterial : solidMaterial;
+  if (!targetMat) return;
+  meshObject.traverse((child) => {
+    if (child.isMesh) {
+      child.material = targetMat;
+      child.renderOrder = 0;
+    }
+  });
+}
+
+function setHiddenLineMode(enabled, { persist = true } = {}) {
+  if (enabled && displaySettings.xrayEnabled) setXrayState(false);
+  showHiddenLine = !!enabled;
+  if (showHiddenLine && showWireframe) {
+    showWireframe = false;
+    if (solidMaterial) solidMaterial.wireframe = false;
+    assemblyScene.setWireframe(false);
+  }
+  displaySettings = {
+    ...displaySettings,
+    renderMode: showHiddenLine ? RENDER_MODES.hlr : RENDER_MODES.shaded,
+  };
+  if (persist) {
+    saveDisplaySettings(safeLocalStorage(), displaySettings);
+  }
+  applyPartHlrMaterial();
+  refreshEdgesVisibility();
+  assemblyScene.setHiddenLineRemoved(showHiddenLine);
+  applyEdgeColor();
+  refreshToggles(viewerState.curveCount);
+  requestRender();
+  publishState();
+}
+
 els.wireBtn.addEventListener("click", () => {
   showWireframe = !showWireframe;
+  if (showWireframe && showHiddenLine) {
+    setHiddenLineMode(false);
+  }
   if (solidMaterial) solidMaterial.wireframe = showWireframe;
   if (bodySelectionMaterial) bodySelectionMaterial.wireframe = showWireframe;
   assemblyScene.setWireframe(showWireframe);
@@ -4216,6 +4325,12 @@ els.wireBtn.addEventListener("click", () => {
 if (els.xrayBtn) {
   els.xrayBtn.addEventListener("click", () => {
     setXrayState(!displaySettings.xrayEnabled);
+  });
+}
+
+if (els.hlrBtn) {
+  els.hlrBtn.addEventListener("click", () => {
+    setHiddenLineMode(!showHiddenLine);
   });
 }
 
@@ -4235,25 +4350,52 @@ els.shadingBtn.addEventListener("click", () => {
   publishState();
 });
 
+function setDisplayUnit(nextUnit) {
+  const normalized = normalizeUnit(nextUnit);
+  displayUnit = normalized;
+  if (els.massUnitToggle) {
+    for (const b of els.massUnitToggle.querySelectorAll("button[data-unit]")) {
+      const active = b.getAttribute("data-unit") === displayUnit;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  }
+  if (measureUnitsGroup) {
+    measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.unit === displayUnit));
+    });
+  }
+  if (currentMassSummary) {
+    renderMassProperties(currentMassSummary);
+  }
+  if (assemblyUI && typeof assemblyUI.setMassUnit === "function") {
+    assemblyUI.setMassUnit(displayUnit);
+  }
+  for (const entry of measureEntries) {
+    rebuildEntryOverlay(entry);
+  }
+  updateSizeReadout();
+  syncBoundingBoxOverlay();
+  renderBodiesPanel();
+  renderMeasureList();
+  if (measuring && activeMeasureId !== null && pendingPicks.length === 0) {
+    const active = measureEntries.find((e) => e.id === activeMeasureId);
+    if (active) setMeasureStatus(formatMeasurementRow(active, displayUnit), false);
+  }
+  if (typeof setSectionUnit === "function") {
+    setSectionUnit(displayUnit);
+  } else {
+    publishState();
+  }
+}
+
 if (els.massUnitToggle) {
   els.massUnitToggle.addEventListener("click", (ev) => {
     const btn = ev.target && ev.target.closest ? ev.target.closest("button[data-unit]") : null;
     if (!btn) return;
     const nextUnit = btn.getAttribute("data-unit");
-    if (!nextUnit || nextUnit === massUnit) return;
-    massUnit = nextUnit;
-    for (const b of els.massUnitToggle.querySelectorAll("button[data-unit]")) {
-      const active = b.getAttribute("data-unit") === massUnit;
-      b.classList.toggle("active", active);
-      b.setAttribute("aria-pressed", active ? "true" : "false");
-    }
-    if (currentMassSummary) {
-      renderMassProperties(currentMassSummary);
-      publishState();
-    }
-    if (typeof setSectionUnit === "function") {
-      setSectionUnit(massUnit);
-    }
+    if (!nextUnit || nextUnit === displayUnit) return;
+    setDisplayUnit(nextUnit);
   });
 }
 
@@ -4262,6 +4404,7 @@ if (els.massMaterial) {
     massMaterialId = els.massMaterial.value;
     const preset = getMaterialPreset(massMaterialId);
     if (preset && typeof preset.densityGcm3 === "number") {
+      setMassDensityInvalid(false);
       massDensityGcm3 = preset.densityGcm3;
       if (els.massDensity) els.massDensity.value = preset.densityGcm3.toFixed(2);
     }
@@ -4274,15 +4417,20 @@ if (els.massMaterial) {
 
 if (els.massDensity) {
   els.massDensity.addEventListener("input", () => {
-    const parsed = Number.parseFloat(els.massDensity.value);
-    if (Number.isFinite(parsed) && parsed > 0) {
+    const raw = String(els.massDensity.value || "").trim();
+    const parsed = Number.parseFloat(raw);
+    if (raw !== "" && Number.isFinite(parsed) && parsed > 0) {
+      setMassDensityInvalid(false);
       massDensityGcm3 = parsed;
       massMaterialId = "custom";
       if (els.massMaterial) els.massMaterial.value = "custom";
-      if (currentMassSummary) {
-        renderMassProperties(currentMassSummary);
-        publishState();
-      }
+    } else {
+      setMassDensityInvalid(true);
+      massDensityGcm3 = null;
+    }
+    if (currentMassSummary) {
+      renderMassProperties(currentMassSummary);
+      publishState();
     }
   });
 }
@@ -4326,9 +4474,9 @@ if (els.massCopyJson) {
       fileName: viewerState.fileName,
       bbox: currentMassSummary.bounding_box || null,
       massProperties: currentMassSummary.mass_properties || null,
-      unit: massUnit,
+      unit: displayUnit,
       materialId: massMaterialId,
-      densityGcm3: massDensityGcm3,
+      densityGcm3: massDensityValid ? massDensityGcm3 : null,
     });
     const text = JSON.stringify(snapshot, null, 2);
     try {
@@ -4698,36 +4846,6 @@ document.querySelectorAll(".fold-toggle").forEach((btn) => {
    save image, full screen, keyboard. Each is camera, clipping or DOM work
    only: none changes what was decoded. ---- */
 
-// Find a part by name in the assembly tree (the submarine has 756).
-const searchInput = document.getElementById("assembly-search");
-const searchCount = document.getElementById("assembly-search-count");
-function filterTree() {
-  const q = (searchInput.value || "").trim().toLowerCase();
-  const items = document.querySelectorAll("#assembly-tree-container .assembly-tree > li");
-  let shown = 0;
-  items.forEach((li) => {
-    const hit = !q || li.textContent.toLowerCase().includes(q);
-    li.hidden = !hit;
-    if (hit) shown += 1;
-  });
-  if (searchCount) {
-    searchCount.textContent = q
-      ? `${shown} of ${items.length}`
-      : items.length > 0
-      ? `${items.length} part${items.length === 1 ? "" : "s"}`
-      : "";
-  }
-  if (assemblyUI && typeof assemblyUI.syncRovingTabindex === "function") {
-    assemblyUI.syncRovingTabindex();
-  }
-}
-if (searchInput) {
-  searchInput.addEventListener("input", filterTree);
-  // A new tree (another product or file) re-applies the current filter and part count.
-  new MutationObserver(() => { filterTree(); })
-    .observe(els.assemblyTreeContainer, { childList: true });
-}
-
 // 3D left-click picking (Part Mode & Assembly Mode) + short right-click viewport context menu.
 {
   const raycaster = new THREE.Raycaster();
@@ -4752,7 +4870,6 @@ if (searchInput) {
     if (camera.isOrthographicCamera) {
       raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
     }
-
     if (viewerState.mode === "assembly" && assemblyScene.root) {
       const hit = firstVisibleHit(
         raycaster
@@ -4891,7 +5008,7 @@ if (searchInput) {
       if (picked.kind === "assembly-instance") {
         assemblyUI.selectInstance(picked.instanceId);
         const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
-        if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+        if (row && !row.hidden && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
       } else if (picked.kind === "part-body" || picked.kind === "part-surface") {
         selectBody(picked.bodyIndex, { frame: false, scroll: true });
       }
@@ -4912,7 +5029,7 @@ if (searchInput) {
         if (picked.kind === "assembly-instance") {
           assemblyUI.selectInstance(picked.instanceId, { frame: false });
           const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
-          if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+          if (row && !row.hidden && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
           isIsolated = assemblyUI.getIsolatedInstance() === picked.instanceId;
         } else if (picked.kind === "part-body" || picked.kind === "part-surface") {
           selectBody(picked.bodyIndex, { frame: false, scroll: true });
@@ -5154,6 +5271,7 @@ const displayEdgeAngleInput = document.getElementById("display-edge-angle");
 const displayEdgeAngleValue = document.getElementById("display-edge-angle-value");
 const displayOpacityInput = document.getElementById("display-opacity");
 const displayOpacityValue = document.getElementById("display-opacity-value");
+const displayResetBtn = document.getElementById("display-reset");
 let edgeRebuildTimerId = null;
 
 function applyBackground() {
@@ -5162,6 +5280,17 @@ function applyBackground() {
     displaySettings.customBackground,
     getActiveThemeName(),
   );
+  hlrMaterial.color.set(resolvedBackground);
+  assemblyScene.setHlrBackgroundColor(resolvedBackground);
+  const effectiveEdgeColor = resolveEffectiveEdgeColor(
+    displaySettings.edgeColor,
+    resolvedBackground,
+    displaySettings.renderMode,
+  );
+  if (edgesObject && edgesObject.material && edgesObject.material.color) {
+    edgesObject.material.color.set(effectiveEdgeColor);
+  }
+  assemblyScene.setEdgeColor(effectiveEdgeColor);
   renderer.setClearColor(resolvedBackground, 1);
   if (typeof renderer.setClearAlpha === "function") {
     renderer.setClearAlpha(1);
@@ -5180,10 +5309,15 @@ function applyLighting() {
 }
 
 function applyEdgeColor() {
+  const effectiveEdgeColor = resolveEffectiveEdgeColor(
+    displaySettings.edgeColor,
+    resolvedBackground,
+    displaySettings.renderMode,
+  );
   if (edgesObject && edgesObject.material && edgesObject.material.color) {
-    edgesObject.material.color.set(displaySettings.edgeColor);
+    edgesObject.material.color.set(effectiveEdgeColor);
   }
-  assemblyScene.setEdgeColor(displaySettings.edgeColor);
+  assemblyScene.setEdgeColor(effectiveEdgeColor);
   publishState();
   requestRender();
 }
@@ -5210,6 +5344,8 @@ function applyXray() {
 
 function setXrayState(enabled, opacityPct = null) {
   const nextEnabled = Boolean(enabled);
+  // Render styles are exclusive: X-ray and hidden line never stack.
+  if (nextEnabled && showHiddenLine) setHiddenLineMode(false);
   const nextOpacity =
     opacityPct === null ? displaySettings.xrayOpacity : clampXrayOpacity(opacityPct, displaySettings.xrayOpacity);
   displaySettings = {
@@ -5331,6 +5467,36 @@ function syncDisplayControls() {
   if (els.xrayBtn) {
     els.xrayBtn.setAttribute("aria-pressed", displaySettings.xrayEnabled ? "true" : "false");
   }
+  if (els.hlrBtn) {
+    // Hidden line persists across visits and assembly loads never call refreshToggles.
+    els.hlrBtn.setAttribute("aria-pressed", showHiddenLine ? "true" : "false");
+  }
+  if (displayResetBtn) {
+    displayResetBtn.disabled = isDefaultDisplaySettings(displaySettings);
+  }
+}
+
+function resetDisplaySettings() {
+  if (edgeRebuildTimerId !== null) {
+    clearTimeout(edgeRebuildTimerId);
+    edgeRebuildTimerId = null;
+  }
+  setHiddenLineMode(false);
+  displaySettings = { ...DEFAULT_DISPLAY_SETTINGS, showGrid: displaySettings.showGrid };
+  saveDisplaySettings(safeLocalStorage(), displaySettings);
+  syncDisplayControls();
+  refreshToggles(viewerState.curveCount);
+  applyBackground();
+  applyLighting();
+  applyEdgeColor();
+  applyXray();
+  rebuildPartEdges(displaySettings.creaseAngleDeg);
+  assemblyScene.setEdgeAngle(displaySettings.creaseAngleDeg);
+  publishState();
+  requestRender();
+  if (snapshotDialog && snapshotDialog.open) {
+    updateSnapshotPreview();
+  }
 }
 
 function setBackgroundPreset(preset, customHex = null) {
@@ -5413,6 +5579,9 @@ if (displayToggle && displayPopover) {
       scheduleEdgeAngleRebuild(angle);
     });
   }
+  if (displayResetBtn) {
+    displayResetBtn.addEventListener("click", resetDisplaySettings);
+  }
   if (displayOpacityInput) {
     displayOpacityInput.addEventListener("input", () => {
       const raw = Math.round(Number(displayOpacityInput.value));
@@ -5485,9 +5654,11 @@ function syncSnapshotBackgroundControls() {
   if (snapshotDialog && typeof snapshotDialog.querySelectorAll === "function") {
     snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === snapshotBackgroundPreset));
+      btn.disabled = Boolean(snapshotTransparent && snapshotTransparent.checked);
     });
   }
   if (snapshotBgColorInput) {
+    snapshotBgColorInput.disabled = Boolean(snapshotTransparent && snapshotTransparent.checked);
     snapshotBgColorInput.value = snapshotCustomBackground;
     const pill = snapshotBgColorInput.closest ? snapshotBgColorInput.closest(".display-color-pill") : null;
     if (pill) pill.classList.toggle("active", snapshotBackgroundPreset === "custom");
@@ -5542,6 +5713,10 @@ function renderOffscreenFrame(width, height, transparent, captureFn, backgroundC
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(0);
       }
+      if (showHiddenLine) {
+        hlrMaterial.colorWrite = false;
+        assemblyScene.setHlrTransparentPass(true);
+      }
     } else {
       renderer.setClearColor(clearBg, 1);
       if (typeof renderer.setClearAlpha === "function") {
@@ -5555,6 +5730,8 @@ function renderOffscreenFrame(width, height, transparent, captureFn, backgroundC
     renderBoundingBoxOverlay(w, h);
     return captureFn(w, h);
   } finally {
+    hlrMaterial.colorWrite = true;
+    assemblyScene.setHlrTransparentPass(false);
     renderer.setClearColor(resolvedBackground, 1);
     if (typeof renderer.setClearAlpha === "function") {
       renderer.setClearAlpha(1);
@@ -5610,6 +5787,8 @@ function captureSnapshotBlob(width, height, transparent, backgroundColor = resol
     const restore = () => {
       if (restored) return;
       restored = true;
+      hlrMaterial.colorWrite = true;
+      assemblyScene.setHlrTransparentPass(false);
       renderer.setClearColor(resolvedBackground, 1);
       if (typeof renderer.setClearAlpha === "function") {
         renderer.setClearAlpha(1);
@@ -5632,6 +5811,10 @@ function captureSnapshotBlob(width, height, transparent, backgroundColor = resol
         renderer.setClearColor(clearBg, 0);
         if (typeof renderer.setClearAlpha === "function") {
           renderer.setClearAlpha(0);
+        }
+        if (showHiddenLine) {
+          hlrMaterial.colorWrite = false;
+          assemblyScene.setHlrTransparentPass(true);
         }
       } else {
         renderer.setClearColor(clearBg, 1);
@@ -5825,6 +6008,7 @@ if (snapshotDialog) {
   }
   if (snapshotTransparent) {
     snapshotTransparent.addEventListener("change", () => {
+      syncSnapshotBackgroundControls();
       setSnapshotStatus("");
       updateSnapshotPreview();
     });
@@ -6174,7 +6358,7 @@ function syncMeasureReticle({ announce = false, focusTarget = document.activeEle
   }
   if (announce) {
     setMeasureStatus(
-      formatReticleStatus(hit ? { point: hit.point, partName: hitPartName(hit) } : null, measureUnit),
+      formatReticleStatus(hit ? { point: hit.point, partName: hitPartName(hit) } : null, displayUnit),
       false,
     );
   }
@@ -6578,7 +6762,7 @@ function buildEntryOverlay(entry, isActive) {
   }
 
   if (labelPos) {
-    const badge = makeMeasureLabelSprite(formatMeasurementBadge(entry, measureUnit), isActive);
+    const badge = makeMeasureLabelSprite(formatMeasurementBadge(entry, displayUnit), isActive);
     if (badge) {
       badge.position.copy(labelPos);
       badge.renderOrder = 13;
@@ -6635,7 +6819,7 @@ function removeMeasurement(id, { restoreFocus = false } = {}) {
 
 function renderMeasureList(focusPlan = null) {
   if (measureUnitNote) {
-    measureUnitNote.textContent = unitAssumptionNote(measureUnit);
+    measureUnitNote.textContent = unitAssumptionNote(displayUnit);
   }
   if (!measureList || !measureListBox) return;
   let prevFocus = null;
@@ -6654,7 +6838,7 @@ function renderMeasureList(focusPlan = null) {
   measureListBox.hidden = measureEntries.length === 0;
   measureEntries.forEach((entry, index) => {
     const isActive = entry.id === activeMeasureId;
-    const summary = formatMeasurementRow(entry, measureUnit);
+    const summary = formatMeasurementRow(entry, displayUnit);
 
     const li = document.createElement("li");
     li.className = "measure-row" + (isActive ? " active" : "");
@@ -6716,25 +6900,7 @@ function clearMeasure() {
 }
 
 function setMeasureUnit(nextUnit) {
-  measureUnit = normalizeUnit(nextUnit);
-  if (measureUnitsGroup) {
-    measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.dataset.unit === measureUnit));
-    });
-  }
-  for (const entry of measureEntries) {
-    rebuildEntryOverlay(entry);
-  }
-  updateSizeReadout();
-  syncBoundingBoxOverlay();
-  renderMeasureList();
-  if (measuring && activeMeasureId !== null && pendingPicks.length === 0) {
-    const active = measureEntries.find((e) => e.id === activeMeasureId);
-    if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit), false);
-  }
-  if (typeof setSectionUnit === "function") {
-    setSectionUnit(measureUnit);
-  }
+  setDisplayUnit(nextUnit);
 }
 
 function appendMeasurement(entry) {
@@ -6748,7 +6914,7 @@ function appendMeasurement(entry) {
   requestRender();
   measureEntries.push(entry);
   renderMeasureList();
-  setMeasureStatus(formatMeasurementRow(entry, measureUnit), false);
+  setMeasureStatus(formatMeasurementRow(entry, displayUnit), false);
 }
 
 function measureAtNdc(ndcX, ndcY, { source = "pointer" } = {}) {
@@ -7013,11 +7179,16 @@ if (measureBtn) {
   if (measureClearBtn) {
     measureClearBtn.addEventListener("click", () => clearMeasure());
   }
+  // The toolbar's Clear hides with Measure mode; the saved list outlives it.
+  document.getElementById("measure-clear-all")?.addEventListener("click", () => {
+    clearMeasure();
+    document.getElementById("measure-toggle")?.focus();
+  });
 
   if (measureCopyBtn) {
     measureCopyBtn.addEventListener("click", async () => {
       if (measureEntries.length === 0) return;
-      const text = formatMeasurementsText(measureEntries, measureUnit);
+      const text = formatMeasurementsText(measureEntries, displayUnit);
       if (
         typeof navigator === "undefined" ||
         !navigator.clipboard ||
@@ -7038,7 +7209,7 @@ if (measureBtn) {
   if (measureExportCsvBtn) {
     measureExportCsvBtn.addEventListener("click", () => {
       if (measureEntries.length === 0) return;
-      const csv = formatMeasurementsCsv(measureEntries, measureUnit);
+      const csv = formatMeasurementsCsv(measureEntries, displayUnit);
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -7943,19 +8114,6 @@ function sayShare(text, { autoDismiss = true } = {}) {
 
 function currentSectionState() {
   return sectionState;
-}
-
-function viewLink({ includeCamera = true, includeCut = true } = {}) {
-  if (!shareSource) return "";
-  return buildDirectLink({
-    pageUrl: location.href,
-    shareSource,
-    pose: orbit.pose(),
-    cut: currentSectionState(),
-    projection: projectionMode,
-    includeCamera,
-    includeCut,
-  });
 }
 
 function currentDisplayShareState() {
