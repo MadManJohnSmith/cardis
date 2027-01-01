@@ -1,0 +1,24 @@
+page,claim_id,before,rates,bar_measure,outcome,reason
+container-table.md,(field sketch),not-checked,TB-field-sketch,,below-bar,"Rows located by d4: the five constants and d7 == d6 hold together in 0.974 of rows. d0, d2, d9 pass alone; d1, d3, d7 do not."
+geometry.md,GE-F8-composite (F8),not-checked,GE-F8-composite,,below-bar,Both shares are under 0.98. The numbering the row calls open is GE-M1.
+geometry.md,GE-N2N3-countlaw,not-checked,GE-N2N3-countlaw,,below-bar,Largest-node reading: size >= max ref + 1 and size == max ref + 1 are both under 0.98.
+geometry.md,GE-N6b-extent,not-checked,GE-N6b-extent,,below-bar,"Only one extent ever walks exact (that is the gate of the law), but the independent check, a pool group re-listed, is 60 of 62. Most nodes that fail the greedy skip are not covered by this law."
+geometry.md,GE-N6c-attr,not-checked,GE-N6c-attr,nodes with the 01 00 01 0k header: the walk after the array is exact,meets-bar,"No exception, and the pool (not used as a gate here) is re-listed in all. Dev holds 8 such nodes; the array's meaning stays open."
+geometry.md,GE-SB1-countfirst,not-checked,GE-SB1-countfirst,,below-bar,"The committed see-body reader takes the form, but its points do not fit their own counts in 4 of 21 nodes; 5 of 21 counts are not u32le."
+geometry.md,GE-SB2-leadingkeep,not-checked,GE-SB2-leadingkeep,planar triangles that use the origin: same sense as the normal,meets-bar,"The stored plane normal, which the reading does not use, agrees on every triangle that uses the origin. Small sample: 18 triangles."
+geometry.md,GE-M1-numbering,not-checked,GE-M1-numbering,,below-bar,"The row's own loop criterion is under 0.98, and its 'lex-sorted' wording holds in only 0.601 of walk-exact stores."
+validation.md,UT-osmx-cb0001,not-checked,UT-osmx-cb0001,OSMX region ends: a whole stream parses there,meets-bar,Every CB0001 end is a catalog and all but one OSMX end parses as a whole stream.
+validation.md,UT-strip-semantics,not-checked,UT-strip-semantics,composite 0x49 triangles: face the stored normal,in-part,"On composite stores the shipped 0x49 and 0x4a (triangles, strips) and 0x4c (polygon) readings face the stored normal at over 0.98. 0x41 and 0x44 carry no normal and 0x4b and 0x4e were not measured."
+container-table.md,(f7),no-oracle,TB-f7,,no-oracle,Tested: fixed by the container name. It is not (0.899). It is a small integer with no field in the file it was found to equal.
+geometry.md,unnamed-bulk,no-oracle,,,in-part,Not a CATIA question. 2026-11-19-bulk-stream.md already shows no compression on 128 regions and a frame law; the record meaning is reverse engineering not done here.
+geometry.md,GE-N6a-AE (N6a),no-oracle,GE-N6a-AE,,no-oracle,"Tested: E (nonzero) is a start, end or length of one of the store's streams, or equals C. It does not (1 of 83)."
+payload-blocks.md,u32le ASCII,no-oracle,UT-u32le-subformat,,in-part,Not a CATIA question. Tested: the runs are string-pool items of OSMX streams. None is. The sub-format stays undecoded.
+payload-blocks.md,C4b / PL-C4b-u16le,no-oracle,PL-C4b-u16le,,below-bar,"The driver is measurable: a string seen in two or more files keeps one width in 0.952, so content explains most of it, not all."
+tail-catalog.md,(ts8),no-oracle,TL-ts8,"nonzero ts8 values: a FILETIME (low, high as u32be) in 1998-2027",meets-bar,"Decided: a Windows FILETIME, low word then high word, each u32be. ts2 is the oldest of the three in 0.99; calling it the creation time is an inference."
+trailer.md,041803,no-oracle,TR-041803,,no-oracle,"Proven: the code is the same in all 19,603 Dev blocks, so no file differs in a way that could say what it means."
+validation.md,PL-C4b-u16le,no-oracle,PL-C4b-u16le,,below-bar,Same measure as the payload-blocks.md row.
+validation.md,UT-F-nonzero,no-oracle,UT-F-nonzero,,no-oracle,Tested: F is nonzero exactly on dual-region files. It is not (0.907).
+validation.md,UT-reg-tag-meaning,no-oracle,UT-reg-tag-meaning,,no-oracle,"One file mostly keeps one tag, but the tag does not follow F or the header form. Two values and no byte that predicts them."
+validation.md,UT-tail-var8,no-oracle,UT-tail-var8,catalogs: the second u32be of the 8 bytes is the file size,in-part,Half decided: the second u32be is the file size (1744 of 1745). The first is under dword8 but is no stream boundary.
+validation.md,UT-tag-0x55,no-oracle,UT-tag-0x55,,no-oracle,"The 8 files have the same layout as the others (size field, extent records). Nothing in them names what the tag byte stands for."
+validation.md,UT-u32le-subformat,no-oracle,UT-u32le-subformat,,in-part,Same as the payload-blocks.md u32le row.
