@@ -1245,11 +1245,6 @@ function renderMassProperties(summary) {
         lastAnnouncedMassNotice = els.massNotice.textContent;
         announceViewerStatus(lastAnnouncedMassNotice);
       }
-      els.massNotice.hidden = false;
-      if (notice && notice !== lastAnnouncedMassNotice) {
-        lastAnnouncedMassNotice = notice;
-        announceViewerStatus(notice);
-      }
     } else {
       els.massNotice.hidden = true;
       els.massNotice.classList.toggle("is-error", false);
