@@ -797,6 +797,65 @@ def test_refused_run_does_not_hide_the_framed_one_inside_it(first: float) -> Non
     assert display._f32_point_runs(data, 0, len(data)) == [(44, 4)]
 
 
+def test_f32_point_runs_handles_short_and_empty_buffers() -> None:
+    assert display._f32_point_runs(b"", 0, 0) == []
+    assert display._f32_point_runs(b"\x52\x00\x03\x01" + bytes(7), 0, 11) == []
+    assert display._f32_point_runs(b"\x52\x00\x03\x01" + bytes(35), 0, 39) == []
+    # Empty or inverted slice bounds
+    data = _triples(10.0, 3)
+    assert display._f32_point_runs(data, 20, 20) == []
+    assert display._f32_point_runs(data, 30, 10) == []
+
+
+def test_f32_point_runs_finds_frame_preceding_lo() -> None:
+    # Frame sits at [lo - 4, lo); tag search must start at max(lo, 4) - 4.
+    data = bytes(12) + _triples(10.0, 4)
+    lo = 16  # points directly at the first triple, right after 52 00 04 01
+    assert display._f32_point_runs(data, lo, len(data)) == [(16, 4)]
+
+
+def test_f32_point_runs_preceded_by_triple_bytes_respects_maximality() -> None:
+    # bytes [start - 4 : start] are the 52 00 <n> 01 frame (~2.4e-38 as f32le),
+    # so the overlapping 12-byte triple at start - 12 sits outside (1e-2, 1e5)
+    # and the framed run at start = 12 stays maximal and accepted.
+    valid_triple = struct.pack("<3f", 1.0, 2.0, 3.0)
+    assert display._f32_run_triple_ok(valid_triple, 0)
+    framed = _triples(10.0, 3)
+    data = valid_triple[:8] + framed
+    assert not display._f32_run_triple_ok(data, 0)
+    assert display._f32_point_runs(data, 0, len(data)) == [(12, 3)]
+
+
+def test_f32_point_runs_refused_framed_candidate_does_not_hide_next_run() -> None:
+    # A framed tag with too few valid triples (or declared count < length)
+    # must advance by 1 byte so a valid framed run right after it is still found.
+    too_short = b"\x52\x00\x05\x01" + struct.pack("<3f", 1.0, 2.0, 3.0)
+    valid = _triples(20.0, 3)
+    data = too_short + valid
+    assert display._f32_point_runs(data, 0, len(data)) == [(len(too_short) + 4, 3)]
+
+    # Nested 52 00 tag immediately inside a refused header (wrong flag byte)
+    nested = b"\x52\x00\x52\x00\x03\x01" + valid[4:]
+    assert display._f32_point_runs(nested, 0, len(nested)) == [(6, 3)]
+
+    # Declared count smaller than actual maximal run length: refused, next kept
+    under_declared = b"\x52\x00\x03\x01" + _triples(5.0, 4)[4:]
+    data2 = under_declared + bytes(4) + valid
+    assert display._f32_point_runs(data2, 0, len(data2)) == [
+        (len(under_declared) + 8, 3)
+    ]
+
+
+def test_f32_point_runs_finds_back_to_back_runs() -> None:
+    run1 = _triples(10.0, 3)
+    run2 = _triples(50.0, 4)
+    data = run1 + run2
+    assert display._f32_point_runs(data, 0, len(data)) == [
+        (4, 3),
+        (len(run1) + 4, 4),
+    ]
+
+
 def test_bagrep_header_needs_a_real_sag() -> None:
     # The integer 2 reads as a float of 2.8e-45, which is no sag.
     header = struct.pack("<4I", 9, 6, 0, 2)

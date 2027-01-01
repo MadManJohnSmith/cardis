@@ -38,6 +38,9 @@ export const DEFAULT_DISPLAY_SETTINGS = Object.freeze({
   lightingPreset: "default",
   edgeColor: "#1c1d20",
   creaseAngleDeg: 28,
+  showGrid: false,
+  xrayEnabled: false,
+  xrayOpacity: 30,
 });
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -116,6 +119,34 @@ export function clampCreaseAngle(value, fallback = DEFAULT_DISPLAY_SETTINGS.crea
 }
 
 /**
+ * Clamps an X-ray opacity percentage to the integer range [10, 90].
+ *
+ * @param {unknown} value
+ * @param {number} [fallback=30]
+ * @returns {number}
+ */
+export function clampXrayOpacity(value, fallback = DEFAULT_DISPLAY_SETTINGS.xrayOpacity) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(10, Math.min(90, Math.round(n)));
+}
+
+/**
+ * Computes crease-edge line opacity so outlines stay legible in X-ray mode.
+ *
+ * @param {boolean} xrayEnabled
+ * @param {number} opacity01 - Surface opacity in [0.1, 1.0]
+ * @returns {number}
+ */
+export function computeXrayEdgeOpacity(xrayEnabled, opacity01) {
+  if (!xrayEnabled || !Number.isFinite(opacity01) || opacity01 >= 1) {
+    return 0.85;
+  }
+  const clamped = Math.max(0.1, Math.min(0.9, opacity01));
+  return Math.round((0.25 + clamped * 0.6) * 100) / 100;
+}
+
+/**
  * Validates and fills missing fields in a persisted display settings object.
  *
  * @param {unknown} raw
@@ -125,6 +156,9 @@ export function clampCreaseAngle(value, fallback = DEFAULT_DISPLAY_SETTINGS.crea
  *   lightingPreset: string,
  *   edgeColor: string,
  *   creaseAngleDeg: number,
+ *   showGrid: boolean,
+ *   xrayEnabled: boolean,
+ *   xrayOpacity: number,
  * }}
  */
 export function normalizeDisplaySettings(raw) {
@@ -141,6 +175,9 @@ export function normalizeDisplaySettings(raw) {
     lightingPreset,
     edgeColor: sanitizeHexColor(src.edgeColor, DEFAULT_DISPLAY_SETTINGS.edgeColor),
     creaseAngleDeg: clampCreaseAngle(src.creaseAngleDeg, DEFAULT_DISPLAY_SETTINGS.creaseAngleDeg),
+    showGrid: typeof src.showGrid === "boolean" ? src.showGrid : DEFAULT_DISPLAY_SETTINGS.showGrid,
+    xrayEnabled: Boolean(src.xrayEnabled),
+    xrayOpacity: clampXrayOpacity(src.xrayOpacity, DEFAULT_DISPLAY_SETTINGS.xrayOpacity),
   };
 }
 
