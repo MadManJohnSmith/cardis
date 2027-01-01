@@ -1300,7 +1300,10 @@ fn display_fallback(
             framed_brep::decode_with_blocks(data, blocks).map(|b| (b, WARN_FRAMED_BREP_BODY_MESHED))
         })
         // Some parts hold the E5 stream in big-endian order.
-        .or_else(|| big_endian_brep::decode(data).map(|b| (b, WARN_E5_PLANAR_BODY_MESHED)))
+        .or_else(|| {
+            big_endian_brep::decode_with_blocks(data, blocks)
+                .map(|b| (b, WARN_E5_PLANAR_BODY_MESHED))
+        })
     {
         return Ok(e5_planar_outcome(
             data, previous, scan, grid_scan, body, route,

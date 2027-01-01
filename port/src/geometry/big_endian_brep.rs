@@ -2,7 +2,7 @@
 //! the twin's `geometry/big_endian_brep.py`.
 
 use super::e5_planar::{self, PlanarBodyMesh, Records};
-use super::grid;
+use super::{grid, store};
 
 const HEADER_BYTES: usize = grid::E5_HEADER_BYTES;
 const MARK: [u8; 2] = [0xE5, 0x0D];
@@ -100,9 +100,17 @@ fn region_records<'a>(data: &'a [u8], lo: usize, hi: usize, out: &mut Vec<(u32, 
 
 /// The mesh of the largest body of a big-endian stream, or `None`.
 pub fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
+    decode_with_blocks(data, &store::valid_blocks(data))
+}
+
+/// [`decode`] over blocks that the caller has already scanned.
+pub(crate) fn decode_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Option<PlanarBodyMesh> {
     let mut framed = Vec::new();
     for container in ["CATPrtCont", "CATTTRSCont"] {
-        for (lo, hi) in grid::regions_in(data, container) {
+        for (lo, hi) in grid::regions_in_with_blocks(data, container, blocks) {
             region_records(data, lo, hi, &mut framed);
         }
         if !framed.is_empty() {
