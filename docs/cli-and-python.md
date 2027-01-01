@@ -17,9 +17,11 @@ $ cardis --help
 |---|---|
 | `cardis inspect` | Inspect one or more `.CATPart`/`.CATProduct` files and emit schema-v1 JSON |
 | `cardis export` | Export decoded geometry as binary PLY, binary STL, ASCII OBJ, or binary glTF 2.0 (GLB) for a single file or batch directory, and emit an `export-summary-v1` JSON report |
+| `cardis render` | Render decoded geometry to a PNG image and emit a `render-summary-v1` JSON report |
 | `cardis describe` | Describe a `.CATPart`/`.CATProduct` as compact prompt text or `describe-v1` JSON |
 | `cardis diff` | Compare two `.CATPart`/`.CATProduct` documents (`version-diff-v1`) |
 | `cardis assembly` | Build the assembly graph of a `.CATProduct` (`assembly-graph-v1`) |
+| `cardis properties` | Compute mesh surface area, guarded volume, and centroid as JSON |
 
 Every subcommand follows standard exit codes:
 
@@ -69,6 +71,8 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
 | `--output-dir`, `--out-dir DIR` | Directory where exported meshes are written (created if missing; preserves relative paths for directory inputs). Cannot be combined with `-o/--output`. |
 | `-r`, `--recursive` | Recursively search input directories for `.CATPart` files (case-insensitive). |
 | `-j`, `--jobs N` | Number of parallel worker processes for batch export (positive integer; default `1`). |
+| `--unit {mm,cm,m,in}` | Unit of the exported coordinates, converted from the assumed millimetres (default: `mm`). Cannot be combined with `--scale`. |
+| `--scale SCALE` | Positive factor applied to the exported vertices. The summary then carries `export_unit` and `scale_factor`, as it does with `--unit`. |
 | `--summary` | Print a one-line text summary to `stdout` instead of JSON. |
 | `--progress` | Print per-file progress to `stderr` in batch runs even when it is not a terminal (on by default in a terminal). |
 | `-q`, `--quiet` | Suppress progress lines. Error JSON lines are still printed. |
@@ -84,6 +88,29 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
   `"output_path"`, and `"format"` added), continues past individual file
   failures (writing one JSON error line per failure to `stderr`), and exits `1`
   if any file failed.
+
+### `cardis render`
+
+Render the decoded geometry of `.CATPart` files, or of every `.CATPart` in a directory (`.CATProduct` assemblies found there are skipped), to PNG images with the built-in software rasterizer (no display or GPU needed) and print a `render-summary-v1` JSON report to stdout.
+
+```console
+$ cardis render model.CATPart -o preview.png
+$ cardis render model.CATPart --view top --projection ortho
+```
+
+| Flag | Description |
+|---|---|
+| `-o`, `--output PATH` | Output PNG path for a single input file (default: input path with `.png`) |
+| `--output-dir`, `--out-dir DIR` | Batch output directory |
+| `-r`, `--recursive` | Recursively search input directories |
+| `-j`, `--jobs N` | Parallel worker processes (default: `1`) |
+| `--resolution WxH` | Image size (default: `1280x720`, maximum `4096x4096`) |
+| `--view NAME` | `iso` (default), `front`, `back`, `top`, `bottom`, `left` or `right` |
+| `--camera-direction X,Y,Z` | Custom camera direction; overrides `--view` |
+| `--up X,Y,Z` | Custom screen-up vector |
+| `--projection MODE` | `perspective` (default) or `ortho` |
+| `--background COLOR` | `dark` (default), `light`, `white` or `#rrggbb` |
+| `--no-background` | Transparent background |
 
 ### `cardis describe`
 
@@ -117,6 +144,10 @@ $ cardis diff A.CATPart B.CATPart --json
 $ cardis diff A.CATPart B.CATPart --byte-attribution --sections --json
 ```
 
+Saved-view camera values (`viewAngle`, `focus`, `zoom`) are counted apart from the
+parameters and marked `"saved_view": true` in the JSON. Parameter values that differ
+only in their last bits (relative difference up to 1e-9) count as equal.
+
 | Flag | Description |
 |---|---|
 | `--json` | Emit the full `version-diff-v1` JSON document instead of a text summary |
@@ -127,11 +158,15 @@ $ cardis diff A.CATPart B.CATPart --byte-attribution --sections --json
 
 Build the assembly graph of a `.CATProduct`: product and part nodes, instance
 edges with 4x4 transforms in millimetres, typed constraints, cycles, and
-unresolved references (`assembly-graph-v1`).
+unresolved references (`assembly-graph-v1`). Passing a `.CATPart` file (detected
+by `.catpart` suffix or `CATPrtCont` container table) exits with code `1` and
+error class `unsupported-part-file`, guiding you to run `cardis inspect` or
+`cardis export` instead.
 
 ```console
 $ cardis assembly model.CATProduct
 $ cardis assembly model.CATProduct --json
+$ cardis assembly model.CATProduct --resolution identity
 $ cardis assembly model.CATProduct --no-parts --max-depth 32
 ```
 
@@ -139,7 +174,19 @@ $ cardis assembly model.CATProduct --no-parts --max-depth 32
 |---|---|
 | `--json` | Emit the full `assembly-graph-v1` JSON document instead of a compact summary |
 | `--no-parts` | Skip decoding part meshes (structure only; no part bounding boxes) |
-| `--max-depth N` | Maximum product-tree recursion depth (default: `64`) |
+| `--max-depth N` | Maximum product-tree recursion depth, non-negative integer `>= 0` (default: `64`) |
+| `--resolution {normalised,exact,identity}` | Child file resolution mode: `normalised` (default), `exact`, or `identity` (matches internal CATIA document names and root part numbers for renamed files) |
+
+### `cardis properties`
+
+Compute mass properties (surface area, guarded volume, and centroid) from a
+`.CATPart` mesh and print JSON to `stdout`. Volume and centroid are withheld
+(`null`, with `volume_valid: false` and `volume_invalid_reason`) on open,
+non-manifold, unoriented, zero-volume, nonfinite, or ambiguous shells.
+
+```console
+$ cardis properties model.CATPart
+```
 
 ### Legacy compatibility aliases
 
@@ -148,26 +195,30 @@ scripts remain installed in `pyproject.toml` as compatibility aliases:
 
 - `cardis-inspect` / `catpart-inspect` -> `cardis inspect`
 - `cardis-export` / `catpart-export` -> `cardis export`
+- `cardis-render` / `catpart-render` -> `cardis render`
 - `cardis-describe` / `catpart-describe` -> `cardis describe`
 - `cardis-diff` / `catpart-diff` -> `cardis diff`
+- `cardis-properties` / `catpart-properties` -> `cardis properties`
 
 `cardis assembly` is available through the unified `cardis` CLI and
 `python -m catpart assembly`.
 
 ## Python API
 
-The `catpart` package exports seven curated top-level functions, plus the
+The `catpart` package exports eight curated top-level functions, plus the
 `SUPPORTED_FORMATS` tuple of mesh format names, in `catpart.__all__`:
 
-| Function | Signature | Returns |
+| Symbol | Signature / Value | Returns / Meaning |
 |---|---|---|
 | `build_inspect_report` | `build_inspect_report(path: Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
 | `build_export` | `build_export(path, out_path) -> dict` | `export-summary-v1` dict after writing a binary PLY mesh |
-| `export_mesh` | `export_mesh(path, out_path, *, fmt=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
+| `export_mesh` | `export_mesh(path, out_path, *, fmt=None, unit=None, scale=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
+| `SUPPORTED_FORMATS` | `("ply", "stl", "obj", "glb")` | Canonical tuple of supported mesh export format names |
 | `describe_file` | `describe_file(path_or_bytes, *, mesh: bool = True, exact: bool = False) -> Description` | Schema-validated `Description` object (`.to_dict()` for JSON) |
 | `to_prompt` | `to_prompt(description, max_tokens: int = 1024) -> str` | Deterministic prompt text bounded by `max_tokens` |
 | `diff_versions` | `diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff` | Schema-validated `VersionDiff` object (`.to_dict()` for JSON) |
 | `build_assembly_graph` | `build_assembly_graph(product_path: str \| Path, *, resolve_parts: bool = True, max_depth: int = 64, resolution: str = "normalised") -> AssemblyGraph` | Schema-validated `AssemblyGraph` object (`.to_json()` for JSON) |
+| `compute_mass_properties_from_flags` | `compute_mass_properties_from_flags(vertices, triangles, *, manifold: bool, closed: bool, oriented: bool) -> dict` | Mass properties dict (`surface_area`, `volume`, `centroid`, `volume_valid`, `volume_invalid_reason`) |
 
 For multi-format export (`ply`, `stl`, `obj`, `glb`) from Python, use
 `catpart.export_mesh`.

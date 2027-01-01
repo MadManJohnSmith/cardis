@@ -3,12 +3,12 @@
 **Target Commit**: `6cfd9ec` on `main`  
 **Date**: 2026-11-16  
 **Reviewer**: Independent Verifier Sub-Agent  
-**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase6-assembly-viewer-spec.md) (§2 and §8)  
+**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](../specs/phase6-assembly-viewer-spec.md) (§2 and §8)  
 **Prior Evidence & Decoders**:
-- [`scripts/triage/p2_pool_pairing.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p2_pool_pairing.py)
-- [`scripts/triage/p26_instance_binding.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p26_instance_binding.py)
-- [`docs/evidence/2026-11-14-p2-pool-pairing.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p2-pool-pairing.md)
-- [`docs/evidence/2026-11-16-p26-binding-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p26-binding-review.md)
+- [`scripts/triage/p2_pool_pairing.py`](../../scripts/triage/p2_pool_pairing.py)
+- [`scripts/triage/p26_instance_binding.py`](../../scripts/triage/p26_instance_binding.py)
+- [`docs/evidence/2026-11-14-p2-pool-pairing.md`](2026-11-14-p2-pool-pairing.md)
+- [`docs/evidence/2026-11-16-p26-binding-review.md`](2026-11-16-p26-binding-review.md)
 
 ---
 

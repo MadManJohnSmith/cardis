@@ -4,7 +4,7 @@
 use crate::bytes::u32_le;
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
 use crate::geometry::store;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const CHAIN_MARK: [u8; 6] = [0xb3, 0x00, 0x00, 0x00, 0x00, 0x00];
 /// Records that one file may walk over all its chain starts.
@@ -12,6 +12,7 @@ const MAX_RECORDS: usize = 200_000;
 const MAX_PAYLOAD: usize = 1_000_000;
 /// The widest E5 reference token has 3 bytes.
 const MAX_ID: u32 = 1 << 24;
+const VERTEX: u8 = 0xFE;
 
 /// The E5 reference token for ``value``.
 fn compact(value: u32) -> Vec<u8> {
@@ -167,9 +168,87 @@ fn frame_records(data: &[u8]) -> Option<Vec<(u32, u8, Vec<u8>)>> {
     Some(records)
 }
 
-/// The mesh of the longest early chain, or ``None``.
-pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
-    let framed = frame_records(data)?;
+/// An E5 payload of ``refs`` and ``tail``.
+fn pack(refs: &[u32], tail: &[u8]) -> Option<Vec<u8>> {
+    let mut out = compact(u32::try_from(refs.len()).ok()?);
+    for &reference in refs {
+        out.extend(compact(reference));
+    }
+    out.extend_from_slice(tail);
+    Some(out)
+}
+
+/// The usual records of a chain that stores back-references, else ``None``
+/// (``_unfold_back_references`` of the Python twin).
+fn unfold_back_references(framed: &[(u32, u8, Vec<u8>)]) -> Option<Vec<(u32, u8, Vec<u8>)>> {
+    let parsed: HashMap<u32, (u8, Vec<u32>, &[u8])> = framed
+        .iter()
+        .map(|(id, class, payload)| {
+            let (refs, tail) = match e5_planar::references(payload) {
+                Some((refs, end)) => (refs, &payload[end..]),
+                None => (Vec::new(), payload.as_slice()),
+            };
+            (*id, (*class, refs, tail))
+        })
+        .collect();
+    let is_class = |id: u32, class: u8| parsed.get(&id).is_some_and(|record| record.0 == class);
+
+    let mut out = framed.to_vec();
+    let mut bodies = 0;
+    let mut ends_of: HashMap<u32, [u32; 4]> = HashMap::new();
+    for (at, (id, class, _)) in framed.iter().enumerate() {
+        let (id, class) = (*id, *class);
+        let (_, refs, tail) = &parsed[&id];
+        if class == e5_planar::BODY && refs.last() == Some(&id) {
+            out[at].2 = pack(&refs[..refs.len() - 1], tail)?;
+            bodies += 1;
+        } else if class == e5_planar::FACE && refs.len() > 1 && is_class(refs[0], e5_planar::LOOP) {
+            let mut turned = refs.clone();
+            turned.rotate_right(1);
+            out[at].2 = pack(&turned, tail)?;
+        } else if class == e5_planar::LOOP {
+            if refs.len() < 8 || (refs.len() - 2) % 6 != 0 || refs[refs.len() - 2] != id {
+                return None;
+            }
+            let mut pairs = Vec::new();
+            for &[pcurve, edge_use, par0, vertex0, par1, vertex1] in
+                refs[..refs.len() - 2].as_chunks::<6>().0
+            {
+                let ends = [vertex0, vertex1, par0, par1];
+                let (_, curve, use_tail) = parsed.get(&edge_use)?;
+                if !(is_class(edge_use, e5_planar::EDGE_USE)
+                    && curve.len() == 1
+                    && *use_tail == [0x01, 0x00]
+                    && is_class(par0, e5_planar::PARAMETER)
+                    && is_class(par1, e5_planar::PARAMETER)
+                    && is_class(vertex0, VERTEX)
+                    && is_class(vertex1, VERTEX))
+                {
+                    return None;
+                }
+                if *ends_of.entry(edge_use).or_insert(ends) != ends {
+                    return None;
+                }
+                pairs.extend([pcurve, edge_use]);
+            }
+            out[at].2 = pack(&pairs, tail)?;
+        }
+    }
+    if bodies == 0 || ends_of.is_empty() {
+        return None;
+    }
+    for record in &mut out {
+        let Some(ends) = ends_of.get(&record.0) else {
+            continue;
+        };
+        let mut refs = vec![parsed[&record.0].1[0]];
+        refs.extend(ends);
+        record.2 = pack(&refs, &[0x01, 0x00, 0x80])?;
+    }
+    Some(out)
+}
+
+fn decode_framed(framed: &[(u32, u8, Vec<u8>)]) -> Option<PlanarBodyMesh> {
     e5_planar::decode_records(&Records {
         order: framed.iter().map(|record| record.0).collect(),
         map: framed
@@ -177,6 +256,12 @@ pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
             .map(|(id, class, payload)| (*id, (*class, payload.as_slice())))
             .collect(),
     })
+}
+
+/// The mesh of the longest early chain, or ``None``.
+pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
+    let framed = frame_records(data)?;
+    decode_framed(&framed).or_else(|| decode_framed(&unfold_back_references(&framed)?))
 }
 
 #[cfg(test)]

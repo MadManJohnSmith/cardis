@@ -4,14 +4,16 @@
 Run::
 
     python scripts/agents/ab_run.py --base <sha> --head <sha> --sample <name> \\
-        [--level l2|exact|both] [--runner vm|local] [--corpus-root DIR]
+        [--level l2|exact|both|parity|all] [--runner vm|local] [--corpus-root DIR]
     python scripts/agents/ab_run.py --check            # samples match their sources
     python scripts/agents/ab_run.py --build-samples    # (re)write the sample CSVs
 
 The run checks out ``--base`` and ``--head`` in two temporary git worktrees
 (``<workdir>/catpart-ab-base`` and ``catpart-ab-head``), runs every part of
 the sample on each side with ``scripts/agents/ab_side.py`` (R-EXPORT for
-``l2``, R-EXACT through ``exact_step_corpus_run.py`` for ``exact``) and writes
+``l2``, R-EXACT through ``exact_step_corpus_run.py`` for ``exact``, and native
+Rust ``fidelity-cli export`` + shipped WASM ``wasm_parity_worker.mjs`` against
+Python for ``parity``) and writes
 ``ab-<base7>-<head7>-<sample>.csv`` in ``--out-dir`` (default
 ``.runtime/ab/``), one row per part and level::
 
@@ -20,7 +22,8 @@ the sample on each side with ``scripts/agents/ab_side.py`` (R-EXPORT for
 ``change`` is ``same`` (status and detail equal), ``lost`` (base passed the
 level, head does not), ``gained`` (the reverse), ``changed`` (anything else
 that differs) or ``missing`` (the part's file was absent on a side).  A pass
-is ``pass`` for ``l2`` (the L2 gate) and ``exact_ok`` for ``exact``.  The exit
+is ``pass`` for ``l2`` (the L2 gate), ``exact_ok`` for ``exact``, and ``match``
+for ``parity`` (Python matches both native Rust and shipped WASM).  The exit
 code is 1 on any loss, 2 on a usage or preflight error, a missing part or a
 side that did not run (a part with no result, or every part in ``error``),
 0 otherwise; the counts are printed as JSON.
@@ -84,8 +87,14 @@ MANIFEST_COLUMNS = ["sha256", "kind", "split", "local_path", "size_bytes"]
 OUT_COLUMNS = [
     "sha256", "base_status", "head_status", "change", "level", "base_detail", "head_detail",
 ]
-LEVELS = {"l2": ("l2",), "exact": ("exact",), "both": ("l2", "exact")}
-PASS = {"l2": "pass", "exact": "exact_ok"}
+LEVELS = {
+    "l2": ("l2",),
+    "exact": ("exact",),
+    "both": ("l2", "exact"),
+    "parity": ("parity",),
+    "all": ("l2", "exact", "parity"),
+}
+PASS = {"l2": "pass", "exact": "exact_ok", "parity": "match"}
 CHANGES = ("same", "gained", "lost", "changed", "missing")
 ROW_PREFIX = "AB-ROW "
 INPUT_DIR = "ab-run-input"

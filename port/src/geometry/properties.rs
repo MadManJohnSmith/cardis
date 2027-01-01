@@ -382,7 +382,7 @@ fn triangles_intersect_3d(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> bool {
 const BVH_LEAF_SIZE: usize = 8;
 
 #[derive(Clone, Copy)]
-struct TriBvhEntry {
+struct TriEntry {
     tri_idx: usize,
     min: [f64; 3],
     max: [f64; 3],
@@ -401,7 +401,7 @@ struct BvhNode {
 
 struct Bvh {
     nodes: Vec<BvhNode>,
-    tris: Vec<TriBvhEntry>,
+    tris: Vec<TriEntry>,
 }
 
 fn tri_aabb(
@@ -436,87 +436,125 @@ fn aabb_extent_sum(min: [f64; 3], max: [f64; 3]) -> f64 {
     (max[0] - min[0]) + (max[1] - min[1]) + (max[2] - min[2])
 }
 
-fn build_bvh_node(
-    nodes: &mut Vec<BvhNode>,
-    tris: &mut [TriBvhEntry],
-    start: usize,
-    end: usize,
-) -> usize {
-    let mut min = [f64::INFINITY; 3];
-    let mut max = [f64::NEG_INFINITY; 3];
-    let mut cmin = [f64::INFINITY; 3];
-    let mut cmax = [f64::NEG_INFINITY; 3];
-
-    for t in &tris[start..end] {
-        for d in 0..3 {
-            min[d] = min[d].min(t.min[d]);
-            max[d] = max[d].max(t.max[d]);
-            let c = 0.5 * (t.min[d] + t.max[d]);
-            cmin[d] = cmin[d].min(c);
-            cmax[d] = cmax[d].max(c);
-        }
-    }
-
-    let count = end - start;
-    let node_idx = nodes.len();
-    if count <= BVH_LEAF_SIZE {
-        nodes.push(BvhNode {
-            min,
-            max,
-            first: start,
-            right: 0,
-            count,
-        });
-        return node_idx;
-    }
-
-    let c_ext = [cmax[0] - cmin[0], cmax[1] - cmin[1], cmax[2] - cmin[2]];
-    let axis = if c_ext[0] >= c_ext[1] && c_ext[0] >= c_ext[2] {
-        0
-    } else if c_ext[1] >= c_ext[0] && c_ext[1] >= c_ext[2] {
-        1
-    } else {
-        2
-    };
-    // Median split: a midpoint split recurses once per triangle on graded spacing.
-    tris[start..end]
-        .sort_by(|a, b| (a.min[axis] + a.max[axis]).total_cmp(&(b.min[axis] + b.max[axis])));
-    let mid = start + count / 2;
-
-    nodes.push(BvhNode {
-        min,
-        max,
-        first: 0,
-        right: 0,
-        count: 0,
-    });
-    let left = build_bvh_node(nodes, tris, start, mid);
-    let right = build_bvh_node(nodes, tris, mid, end);
-    nodes[node_idx].first = left;
-    nodes[node_idx].right = right;
-    node_idx
-}
-
 fn build_bvh(
     tri_indices: &[usize],
     vertices: &[(f64, f64, f64)],
     triangles: &[(u32, u32, u32)],
 ) -> Bvh {
-    let mut tris: Vec<TriBvhEntry> = Vec::with_capacity(tri_indices.len());
+    let n = tri_indices.len();
+    if n == 0 {
+        return Bvh {
+            nodes: Vec::new(),
+            tris: Vec::new(),
+        };
+    }
+
+    let mut tris: Vec<TriEntry> = Vec::with_capacity(n);
     for &tri_idx in tri_indices {
         let (min, max) = tri_aabb(tri_idx, vertices, triangles);
-        tris.push(TriBvhEntry { tri_idx, min, max });
+        tris.push(TriEntry { tri_idx, min, max });
     }
-    let mut nodes: Vec<BvhNode> = Vec::with_capacity((tris.len() / BVH_LEAF_SIZE).max(1) * 2);
-    if !tris.is_empty() {
-        let len = tris.len();
-        build_bvh_node(&mut nodes, &mut tris, 0, len);
+
+    let mut nodes: Vec<BvhNode> = Vec::with_capacity(2 * (n / BVH_LEAF_SIZE).max(1));
+    nodes.push(BvhNode {
+        min: [0.0; 3],
+        max: [0.0; 3],
+        first: 0,
+        right: 0,
+        count: 0,
+    });
+
+    let mut stack: Vec<(usize, usize, usize)> = Vec::with_capacity(64);
+    stack.push((0, 0, n));
+
+    while let Some((node_idx, start, end)) = stack.pop() {
+        let mut nmin = [f64::INFINITY; 3];
+        let mut nmax = [f64::NEG_INFINITY; 3];
+        let mut cmin = [f64::INFINITY; 3];
+        let mut cmax = [f64::NEG_INFINITY; 3];
+
+        for entry in &tris[start..end] {
+            for d in 0..3 {
+                if entry.min[d] < nmin[d] {
+                    nmin[d] = entry.min[d];
+                }
+                if entry.max[d] > nmax[d] {
+                    nmax[d] = entry.max[d];
+                }
+                let c = entry.min[d] + 0.5 * (entry.max[d] - entry.min[d]);
+                if c < cmin[d] {
+                    cmin[d] = c;
+                }
+                if c > cmax[d] {
+                    cmax[d] = c;
+                }
+            }
+        }
+
+        let len = end - start;
+        if len <= BVH_LEAF_SIZE {
+            nodes[node_idx] = BvhNode {
+                min: nmin,
+                max: nmax,
+                first: start,
+                right: 0,
+                count: len,
+            };
+            continue;
+        }
+
+        let cext = [cmax[0] - cmin[0], cmax[1] - cmin[1], cmax[2] - cmin[2]];
+        let axis = if cext[0] >= cext[1] && cext[0] >= cext[2] {
+            0
+        } else if cext[1] >= cext[0] && cext[1] >= cext[2] {
+            1
+        } else {
+            2
+        };
+
+        // Median split: a midpoint split recurses once per triangle on graded spacing.
+        let mid_rel = len / 2;
+        tris[start..end].select_nth_unstable_by(mid_rel, |a, b| {
+            let ca = a.min[axis] + 0.5 * (a.max[axis] - a.min[axis]);
+            let cb = b.min[axis] + 0.5 * (b.max[axis] - b.min[axis]);
+            ca.total_cmp(&cb).then_with(|| a.tri_idx.cmp(&b.tri_idx))
+        });
+        let mid = start + mid_rel;
+
+        let left_idx = nodes.len();
+        nodes.push(BvhNode {
+            min: [0.0; 3],
+            max: [0.0; 3],
+            first: 0,
+            right: 0,
+            count: 0,
+        });
+        let right_idx = nodes.len();
+        nodes.push(BvhNode {
+            min: [0.0; 3],
+            max: [0.0; 3],
+            first: 0,
+            right: 0,
+            count: 0,
+        });
+
+        nodes[node_idx] = BvhNode {
+            min: nmin,
+            max: nmax,
+            first: left_idx,
+            right: right_idx,
+            count: 0,
+        };
+
+        stack.push((right_idx, mid, end));
+        stack.push((left_idx, start, mid));
     }
+
     Bvh { nodes, tris }
 }
 
 /// Tests whether any triangle in ``bvh_a`` intersects or touches any triangle
-/// in ``bvh_b`` using dual-tree 3D AABB BVH traversal.
+/// in ``bvh_b`` using iterative dual-tree 3D AABB BVH traversal.
 fn components_intersect(
     bvh_a: &Bvh,
     bvh_b: &Bvh,
@@ -526,42 +564,70 @@ fn components_intersect(
     if bvh_a.nodes.is_empty() || bvh_b.nodes.is_empty() {
         return false;
     }
+    if !aabbs_overlap(
+        bvh_a.nodes[0].min,
+        bvh_a.nodes[0].max,
+        bvh_b.nodes[0].min,
+        bvh_b.nodes[0].max,
+    ) {
+        return false;
+    }
 
     let mut stack: Vec<(usize, usize)> = Vec::with_capacity(64);
     stack.push((0, 0));
 
-    while let Some((na_idx, nb_idx)) = stack.pop() {
-        let na = &bvh_a.nodes[na_idx];
-        let nb = &bvh_b.nodes[nb_idx];
-        if !aabbs_overlap(na.min, na.max, nb.min, nb.max) {
-            continue;
-        }
+    while let Some((ia, ib)) = stack.pop() {
+        let na = &bvh_a.nodes[ia];
+        let nb = &bvh_b.nodes[ib];
+
         if na.count > 0 && nb.count > 0 {
-            for ta in &bvh_a.tris[na.first..na.first + na.count] {
+            let tris_a = &bvh_a.tris[na.first..na.first + na.count];
+            let tris_b = &bvh_b.tris[nb.first..nb.first + nb.count];
+            for ta in tris_a {
                 if !aabbs_overlap(ta.min, ta.max, nb.min, nb.max) {
                     continue;
                 }
-                let mut va_opt: Option<[[f64; 3]; 3]> = None;
-                for tb in &bvh_b.tris[nb.first..nb.first + nb.count] {
+                let mut va_cached: Option<[[f64; 3]; 3]> = None;
+                for tb in tris_b {
                     if aabbs_overlap(ta.min, ta.max, tb.min, tb.max) {
-                        let va = *va_opt
+                        let va = *va_cached
                             .get_or_insert_with(|| tri_verts(ta.tri_idx, vertices, triangles));
-                        if triangles_intersect_3d(va, tri_verts(tb.tri_idx, vertices, triangles)) {
+                        let vb = tri_verts(tb.tri_idx, vertices, triangles);
+                        if triangles_intersect_3d(va, vb) {
                             return true;
                         }
                     }
                 }
             }
-        } else if na.count > 0 {
-            stack.push((na_idx, nb.right));
-            stack.push((na_idx, nb.first));
-        } else if nb.count > 0 || aabb_extent_sum(na.min, na.max) >= aabb_extent_sum(nb.min, nb.max)
-        {
-            stack.push((na.right, nb_idx));
-            stack.push((na.first, nb_idx));
+            continue;
+        }
+
+        let descend_a = if na.count > 0 {
+            false
+        } else if nb.count > 0 {
+            true
         } else {
-            stack.push((na_idx, nb.right));
-            stack.push((na_idx, nb.first));
+            aabb_extent_sum(na.min, na.max) >= aabb_extent_sum(nb.min, nb.max)
+        };
+
+        if descend_a {
+            let right_a = &bvh_a.nodes[na.right];
+            if aabbs_overlap(right_a.min, right_a.max, nb.min, nb.max) {
+                stack.push((na.right, ib));
+            }
+            let left_a = &bvh_a.nodes[na.first];
+            if aabbs_overlap(left_a.min, left_a.max, nb.min, nb.max) {
+                stack.push((na.first, ib));
+            }
+        } else {
+            let right_b = &bvh_b.nodes[nb.right];
+            if aabbs_overlap(na.min, na.max, right_b.min, right_b.max) {
+                stack.push((ia, nb.right));
+            }
+            let left_b = &bvh_b.nodes[nb.first];
+            if aabbs_overlap(na.min, na.max, left_b.min, left_b.max) {
+                stack.push((ia, nb.first));
+            }
         }
     }
 
@@ -848,9 +914,9 @@ pub fn compute_mass_properties_from_flags(
     let k = comp_data.len();
     // First prove every pair of components with overlapping AABBs has disjoint
     // surfaces; any triangle intersection or touch makes the multi-shell
-    // volume ambiguous. Build a 3D AABB BVH once per overlapping component.
-    let mut overlaps_any = vec![false; k];
-    let mut overlapping_pairs: Vec<(usize, usize)> = Vec::new();
+    // volume ambiguous. Lazily cache each component's 3D AABB BVH so
+    // components participating in multiple overlapping pairs build once.
+    let mut bvhs: Vec<Option<Bvh>> = (0..k).map(|_| None).collect();
     for i in 0..k {
         for j in (i + 1)..k {
             if aabbs_overlap(
@@ -859,28 +925,18 @@ pub fn compute_mass_properties_from_flags(
                 comp_data[j].min,
                 comp_data[j].max,
             ) {
-                overlaps_any[i] = true;
-                overlaps_any[j] = true;
-                overlapping_pairs.push((i, j));
+                if bvhs[i].is_none() {
+                    bvhs[i] = Some(build_bvh(&comp_data[i].tri_indices, vertices, triangles));
+                }
+                if bvhs[j].is_none() {
+                    bvhs[j] = Some(build_bvh(&comp_data[j].tri_indices, vertices, triangles));
+                }
+                if let (Some(bvh_a), Some(bvh_b)) = (bvhs[i].as_ref(), bvhs[j].as_ref())
+                    && components_intersect(bvh_a, bvh_b, vertices, triangles)
+                {
+                    return invalid_mass_properties(surface_area, "ambiguous-shells");
+                }
             }
-        }
-    }
-
-    let bvhs: Vec<Option<Bvh>> = (0..k)
-        .map(|idx| {
-            if overlaps_any[idx] {
-                Some(build_bvh(&comp_data[idx].tri_indices, vertices, triangles))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    for &(i, j) in &overlapping_pairs {
-        if let (Some(bvh_a), Some(bvh_b)) = (&bvhs[i], &bvhs[j])
-            && components_intersect(bvh_a, bvh_b, vertices, triangles)
-        {
-            return invalid_mass_properties(surface_area, "ambiguous-shells");
         }
     }
 
@@ -1597,6 +1653,32 @@ mod tests {
         assert!(props_sep.volume_valid);
         let expected_vol = 1000.0 - 4.0 * 4.0 * (5.0 - 1e-4);
         assert!((props_sep.volume.unwrap() - expected_vol).abs() < 1e-9);
+    }
+
+    #[test]
+    fn multi_shell_valid_nested_and_crossing_assembly() {
+        // Valid 3-shell assembly: outer box with two disjoint cavities (exercises BVH reuse).
+        let outer = box_mesh(0.0, 0.0, 0.0, 20.0, 10.0, 10.0); // vol 2000
+        let cav1 = box_mesh(2.0, 2.0, 2.0, 6.0, 6.0, 6.0); // vol 64
+        let cav2 = box_mesh(12.0, 2.0, 2.0, 16.0, 6.0, 6.0); // vol 64
+        let (v_ok, t_ok) = combine_meshes(&[outer.clone(), cav1.clone(), cav2]);
+        let stats_ok = mesh_stats(&t_ok);
+        let props_ok = compute_mass_properties(&v_ok, &t_ok, &stats_ok);
+        assert!(props_ok.volume_valid);
+        assert!((props_ok.volume.unwrap() - 1872.0).abs() < 1e-9);
+
+        // Crossing 3-shell assembly: outer encloses cav1 cleanly, but cav3 crosses cav1.
+        let cav3 = box_mesh(4.0, 4.0, 4.0, 8.0, 8.0, 8.0);
+        let (v_bad, t_bad) = combine_meshes(&[outer, cav1, cav3]);
+        let stats_bad = mesh_stats(&t_bad);
+        let props_bad = compute_mass_properties(&v_bad, &t_bad, &stats_bad);
+        assert!(!props_bad.volume_valid);
+        assert_eq!(props_bad.volume, None);
+        assert_eq!(props_bad.centroid, None);
+        assert_eq!(
+            props_bad.volume_invalid_reason.as_deref(),
+            Some("ambiguous-shells")
+        );
     }
 
     #[test]

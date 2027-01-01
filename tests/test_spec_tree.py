@@ -147,6 +147,50 @@ def test_widened_parameter_name_with_space_decodes_its_value():
     assert item.value == 2.5
 
 
+def test_widened_31_byte_and_39_byte_names_frame_and_decode():
+    # #1301.4: length bytes 0x20 (32 -> 31-byte name) and 0x28 (40 -> 39-byte
+    # name) belong to NAME_CHARS_EXTENDED and must not be lost inside a run.
+    name31_bytes = b"Surface contact assembly item 1"
+    assert len(name31_bytes) == 31
+    name39_bytes = b"Contact surfacique assembly item (0001)"
+    assert len(name39_bytes) == 39
+    utf8_31 = "Pièce principale assemblage 01".encode("utf-8")
+    assert len(utf8_31) == 31
+    utf8_39 = "Parallélisme assemblage pièce (00001)".encode("utf-8")
+    assert len(utf8_39) == 39
+
+    # Standalone in a name table (length byte at buffer start).
+    for raw_name in (name31_bytes, name39_bytes, utf8_31, utf8_39):
+        buf = bytes((len(raw_name) + 1,)) + raw_name + b"\x06_Name"
+        tree = scan_spec_tree(buf)
+        assert [item.name for item in tree] == [raw_name.decode("utf-8"), "_Name"]
+        assert tree.items[0].offset == 1
+
+    # Preceded by another extended name in the same run (tests in-run anchors).
+    chained = (
+        b"\x08Shape 1"
+        + bytes((len(utf8_31) + 1,))
+        + utf8_31
+        + bytes((len(utf8_39) + 1,))
+        + utf8_39
+        + b"\x06_Name"
+    )
+    tree = scan_spec_tree(chained)
+    assert [item.name for item in tree] == [
+        "Shape 1",
+        utf8_31.decode("utf-8"),
+        utf8_39.decode("utf-8"),
+        "_Name",
+    ]
+
+    # fe-marked 31-byte widened parameter decodes its e6 value.
+    param_buf = b"\xfe" + bytes((len(name31_bytes) + 1,)) + name31_bytes + value_record(7.5)
+    (param_item,) = scan_spec_tree(param_buf).items
+    assert param_item.name == name31_bytes.decode("utf-8")
+    assert param_item.kind == KIND_PARAMETER
+    assert param_item.value == 7.5
+
+
 # --------------------------------------------------------------------------
 # the value record
 

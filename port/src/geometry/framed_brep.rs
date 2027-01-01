@@ -14,8 +14,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::bytes::{f64_le, u32_le};
+use crate::bytes::{f64_le, i16_le, i32_le, u32_le};
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
+use crate::geometry::e5_tokens::{self, TagMode};
 use crate::geometry::grid;
 
 const BODY: u16 = 0x1F4;
@@ -107,60 +108,12 @@ fn is_pcurve_class(cls_low: u8) -> bool {
     matches!(cls_low, 0x96 | 0x97 | 0x98 | 0x9B | 0xA0 | 0xAA)
 }
 
-fn i32_le(buf: &[u8], off: usize) -> i32 {
-    i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
-}
-
-fn i16_le(buf: &[u8], off: usize) -> i16 {
-    i16::from_le_bytes([buf[off], buf[off + 1]])
-}
-
 fn read_uint_le(bytes: &[u8]) -> u32 {
     let mut val = 0u32;
     for (i, &b) in bytes.iter().enumerate() {
         val |= u32::from(b) << (8 * i);
     }
     val
-}
-
-fn compact(payload: &[u8], mut offset: usize) -> Option<(u32, usize)> {
-    if offset >= payload.len() {
-        return None;
-    }
-    let tag = payload[offset];
-    offset += 1;
-    if tag >= 0x80 {
-        return Some((u32::from(tag - 0x80), offset));
-    }
-    if tag & 0x07 != 0 || tag == 0 {
-        return None;
-    }
-    let mut value = 0u32;
-    for index in 0..4 {
-        if (tag >> (3 + index)) & 1 != 0 {
-            if offset >= payload.len() {
-                return None;
-            }
-            value |= u32::from(payload[offset]) << (8 * index);
-            offset += 1;
-        }
-    }
-    Some((value, offset))
-}
-
-fn e5_references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
-    let (count_u32, mut offset) = compact(payload, 0)?;
-    let count = count_u32 as usize;
-    if count > payload.len() - offset {
-        return None;
-    }
-    let mut ids = Vec::with_capacity(count);
-    for _ in 0..count {
-        let (value, next) = compact(payload, offset)?;
-        offset = next;
-        ids.push(value);
-    }
-    Some((ids, offset))
 }
 
 fn signed(data: &[u8], mut at: usize) -> Option<(i64, usize)> {
@@ -236,9 +189,9 @@ fn frame_at(data: &[u8], at: usize, limit: usize) -> Option<Frame> {
     Some((token, data[at + 2], start, end))
 }
 
-fn runs(data: &[u8]) -> Vec<Vec<Frame>> {
+fn runs_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> Vec<Vec<Frame>> {
     let mut out = Vec::new();
-    for (low, high) in grid::regions(data) {
+    for (low, high) in grid::regions_with_blocks(data, blocks) {
         let mut at = low;
         while at < high {
             let mut run = Vec::new();
@@ -311,7 +264,7 @@ fn pos_references(record_class: u8, payload: &[u8], place: i64) -> Option<(Vec<i
     let count = match fixed_ref_count(record_class) {
         Some(c) => c,
         None => {
-            let (head, next) = compact(payload, 0)?;
+            let (head, next) = e5_tokens::compact(payload, 0, TagMode::All)?;
             let c = head as usize;
             if c > payload.len() {
                 return None;
@@ -348,7 +301,7 @@ fn bits_senses(rest: &[u8], count: usize, first: usize) -> Option<Vec<i16>> {
 
 fn tail_shell(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     let (number, senses): (i16, Vec<i16>) = if by_id {
-        let (head, next) = compact(tail, 0)?;
+        let (head, next) = e5_tokens::compact(tail, 0, TagMode::All)?;
         if head as usize != count {
             return None;
         }
@@ -399,7 +352,7 @@ fn loop_uses(edges: usize, uses: &[i16]) -> Vec<u8> {
 }
 
 fn tail_loop(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
-    let (head, next) = compact(tail, 0)?;
+    let (head, next) = e5_tokens::compact(tail, 0, TagMode::All)?;
     let edges = head as usize;
     if 2 * edges != count && 2 * edges + 1 != count {
         return None;
@@ -471,7 +424,7 @@ fn tail_lump(count: usize, tail: &[u8]) -> Vec<u8> {
 fn tail_parameter(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     let mut at = 0usize;
     if by_id {
-        let (head, next) = compact(tail, 0)?;
+        let (head, next) = e5_tokens::compact(tail, 0, TagMode::All)?;
         if head as usize != count {
             return None;
         }
@@ -1136,10 +1089,16 @@ impl OrderedRecords {
         self.map.insert(id, (cls, payload));
     }
 
-    fn remove(&mut self, id: u32) {
-        if self.map.remove(&id).is_some() {
-            self.order.retain(|&k| k != id);
-        }
+    /// Remove a record from `map` without scanning `order`.
+    /// Callers must call `compact_order` once after batch removals so `order`
+    /// and `map` stay synchronized.
+    fn remove_from_map(&mut self, id: u32) -> bool {
+        self.map.remove(&id).is_some()
+    }
+
+    /// Prune `order` in a single O(N) pass to drop any keys removed from `map`.
+    fn compact_order(&mut self) {
+        self.order.retain(|id| self.map.contains_key(id));
     }
 
     fn get(&self, id: u32) -> Option<(u16, &[u8])> {
@@ -1153,7 +1112,7 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
         if !matches!(rec.0, 0xD4 | 0xD6 | 0xF2 | 0xF4) {
             break;
         }
-        let (refs, _) = e5_references(rec.1)?;
+        let (refs, _) = e5_tokens::references(rec.1, TagMode::All)?;
         place = *refs.first()?;
         rec = records.get(place)?;
     }
@@ -1334,7 +1293,7 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
         for _ in 0..=MAX_CURVE_LIMIT_HOPS {
             let (cls, payload) = records.get(current)?;
             if cls == CURVE {
-                let (forms, end) = e5_references(payload)?;
+                let (forms, end) = e5_tokens::references(payload, TagMode::All)?;
                 if forms.len() == 1 {
                     if !seen.insert(current) {
                         return None;
@@ -1355,7 +1314,7 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
     if !matches!(cls, 0xA0 | 0x96 | 0x97 | 0x98) {
         return None;
     }
-    let (_, named_end) = e5_references(payload)?;
+    let (_, named_end) = e5_tokens::references(payload, TagMode::All)?;
     let begin = match cls {
         0xA0 | 0x96 => payload.len().checked_sub(16)?,
         0x97 => named_end.checked_add(32)?,
@@ -1471,7 +1430,7 @@ fn place_on_curve(records: &OrderedRecords, record_id: u32) -> Option<(u32, (i32
     if cls != PARAMETER {
         return None;
     }
-    let (refs, end) = e5_references(payload)?;
+    let (refs, end) = e5_tokens::references(payload, TagMode::All)?;
     if refs.is_empty() || end + 16 > payload.len() {
         return None;
     }
@@ -1482,6 +1441,7 @@ fn place_on_curve(records: &OrderedRecords, record_id: u32) -> Option<(u32, (i32
 
 fn fix_edges(records: &mut OrderedRecords) {
     let snapshot: Vec<u32> = records.order.clone();
+    let mut removed_any = false;
     for place in snapshot {
         let Some((cls, payload)) = records.get(place) else {
             continue;
@@ -1489,7 +1449,7 @@ fn fix_edges(records: &mut OrderedRecords) {
         if cls != EDGE {
             continue;
         }
-        let Some((refs, _)) = e5_references(payload) else {
+        let Some((refs, _)) = e5_tokens::references(payload, TagMode::All) else {
             continue;
         };
         if refs.len() != 4 && refs.len() != 5 {
@@ -1504,13 +1464,13 @@ fn fix_edges(records: &mut OrderedRecords) {
         let end1 = place_on_curve(records, high);
         let (Some((c0, pos0)), Some((c1, pos1))) = (end0, end1) else {
             if curve_opt.is_none() {
-                records.remove(place);
+                removed_any |= records.remove_from_map(place);
             }
             continue;
         };
         if c0 != c1 {
             if curve_opt.is_none() {
-                records.remove(place);
+                removed_any |= records.remove_from_map(place);
             }
             continue;
         }
@@ -1521,6 +1481,9 @@ fn fix_edges(records: &mut OrderedRecords) {
         }
         records.insert(place, EDGE, named(&[curve, start, stop, low, high]));
     }
+    if removed_any {
+        records.compact_order();
+    }
 }
 
 fn close_parameter(records: &mut OrderedRecords, place: u32, ids: &[u32]) {
@@ -1530,7 +1493,7 @@ fn close_parameter(records: &mut OrderedRecords, place: u32, ids: &[u32]) {
     if cls != PARAMETER || ids.is_empty() {
         return;
     }
-    let Some((_, named_end)) = e5_references(payload) else {
+    let Some((_, named_end)) = e5_tokens::references(payload, TagMode::All) else {
         return;
     };
     let at = named_end + 4;
@@ -1548,14 +1511,20 @@ fn close_parameter(records: &mut OrderedRecords, place: u32, ids: &[u32]) {
     }
 }
 
+#[cfg(test)]
 fn read_framed_records(data: &[u8]) -> OrderedRecords {
+    let blocks = super::store::valid_blocks(data);
+    read_framed_records_with_blocks(data, &blocks)
+}
+
+fn read_framed_records_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> OrderedRecords {
     let mut records = OrderedRecords::new();
     let mut short: HashMap<u32, (Vec<u32>, Vec<u8>)> = HashMap::new();
     let mut short_order: Vec<u32> = Vec::new();
     let mut lines: Vec<u32> = Vec::new();
     let mut base: i64 = 1;
 
-    for run in runs(data) {
+    for run in runs_with_blocks(data, blocks) {
         let tokens: Vec<u32> = run.iter().map(|f| f.0).collect();
         let unique_tokens: HashSet<u32> = tokens.iter().copied().collect();
         let by_id = unique_tokens.len() == tokens.len();
@@ -1579,7 +1548,7 @@ fn read_framed_records(data: &[u8]) -> OrderedRecords {
             };
             let payload = &data[start..end];
             let (raw_ids, tail_at): (Vec<i64>, usize) = if by_id {
-                let Some((ids, at)) = e5_references(payload) else {
+                let Some((ids, at)) = e5_tokens::references(payload, TagMode::All) else {
                     continue;
                 };
                 (ids.into_iter().map(i64::from).collect(), at)
@@ -1665,7 +1634,7 @@ fn resolve_surface(records: &OrderedRecords, surface_id: u32) -> Option<u32> {
         if !seen.insert(current) {
             return None;
         }
-        let (refs, _) = e5_references(payload)?;
+        let (refs, _) = e5_tokens::references(payload, TagMode::All)?;
         current = *refs.first()?;
     }
     if let Some((cls_u16, _)) = records.get(current)
@@ -1685,7 +1654,8 @@ fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
         let cls = (cls_u16 & 0xFF) as u8;
         let mut payload = payload_slice.to_vec();
         if cls == e5_planar::FACE || is_pcurve_class(cls) {
-            let Some((mut ids, tail_at)) = e5_references(payload_slice) else {
+            let Some((mut ids, tail_at)) = e5_tokens::references(payload_slice, TagMode::All)
+            else {
                 continue;
             };
             if ids.is_empty() {
@@ -1701,7 +1671,8 @@ fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
                 payload = rebuilt;
             }
         } else if cls == e5_planar::LOOP {
-            let Some((mut ids, tail_at)) = e5_references(payload_slice) else {
+            let Some((mut ids, tail_at)) = e5_tokens::references(payload_slice, TagMode::All)
+            else {
                 continue;
             };
             let mut tail = payload_slice[tail_at..].to_vec();
@@ -1726,7 +1697,7 @@ fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
             rebuilt.extend_from_slice(&tail);
             payload = rebuilt;
         } else if cls == e5_planar::EDGE_USE {
-            let Some((_, tail_at)) = e5_references(payload_slice) else {
+            let Some((_, tail_at)) = e5_tokens::references(payload_slice, TagMode::All) else {
                 continue;
             };
             if tail_at == payload_slice.len() {
@@ -1739,8 +1710,19 @@ fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
 }
 
 /// Return a mesh for one fully resolved length-framed ``CATPrtCont`` solid.
+#[cfg(test)]
 pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
-    let records = read_framed_records(data);
+    let blocks = super::store::valid_blocks(data);
+    decode_with_blocks(data, &blocks)
+}
+
+/// Return a mesh for one fully resolved length-framed ``CATPrtCont`` solid
+/// using a precomputed [`super::store::valid_blocks`] slice.
+pub(crate) fn decode_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Option<PlanarBodyMesh> {
+    let records = read_framed_records_with_blocks(data, blocks);
     if records.order.is_empty() {
         return None;
     }
@@ -2209,5 +2191,141 @@ mod tests {
         data.extend_from_slice(&[0xB2, 0x03, 0x5F, 1, 4, 0x80]);
 
         assert!(decode(&data).is_none());
+    }
+
+    fn param_payload(curve: u32, segment: i32, offset: f64) -> Vec<u8> {
+        let mut payload = named(&[curve]);
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&offset.to_le_bytes());
+        payload.extend_from_slice(&segment.to_le_bytes());
+        payload
+    }
+
+    #[test]
+    fn fix_edges_handles_invalid_4ref_5ref_and_endpoint_reversal() {
+        let mut records = OrderedRecords::new();
+
+        // Curve 100 parameters
+        records.insert(1, PARAMETER, param_payload(100, 0, 1.0));
+        records.insert(2, PARAMETER, param_payload(100, 0, 5.0));
+        records.insert(3, PARAMETER, param_payload(100, 2, 0.5));
+        // Curve 200 parameter (for mismatched-curve tests)
+        records.insert(4, PARAMETER, param_payload(200, 0, 2.0));
+        // Non-edge record to verify non-edges stay untouched in order
+        records.insert(5, CURVE, named(&[99]));
+
+        // 10: 4-ref edge with missing `low` parameter -> removed
+        records.insert(10, EDGE, named(&[500, 501, 999, 2]));
+        // 11: 4-ref edge with missing `high` parameter -> removed
+        records.insert(11, EDGE, named(&[500, 501, 1, 999]));
+        // 12: 4-ref edge with mismatched curves (100 vs 200) -> removed
+        records.insert(12, EDGE, named(&[500, 501, 1, 4]));
+        // 13: 4-ref edge with ascending endpoints -> upgraded to 5-ref [100, 500, 501, 1, 2]
+        records.insert(13, EDGE, named(&[500, 501, 1, 2]));
+        // 14: 4-ref edge reversed by offset (same segment 0: 5.0 > 1.0) -> swapped
+        records.insert(14, EDGE, named(&[500, 501, 2, 1]));
+        // 15: 4-ref edge reversed by segment (2 > 0) -> swapped
+        records.insert(15, EDGE, named(&[500, 501, 3, 2]));
+        // 16: 5-ref edge with missing parameter -> kept unchanged
+        records.insert(16, EDGE, named(&[777, 500, 501, 999, 2]));
+        // 17: 5-ref edge with mismatched curves -> kept unchanged
+        records.insert(17, EDGE, named(&[777, 500, 501, 1, 4]));
+        // 18: 5-ref edge with valid same-curve reversed endpoints -> keeps curve 777 & swaps
+        records.insert(18, EDGE, named(&[777, 500, 501, 3, 1]));
+        // 19: 3-ref edge -> ignored and kept unchanged
+        records.insert(19, EDGE, named(&[500, 501, 1]));
+
+        fix_edges(&mut records);
+
+        assert_eq!(
+            records.order,
+            vec![1, 2, 3, 4, 5, 13, 14, 15, 16, 17, 18, 19]
+        );
+        assert_eq!(records.map.len(), records.order.len());
+        assert!(records.get(10).is_none());
+        assert!(records.get(11).is_none());
+        assert!(records.get(12).is_none());
+
+        let refs_of = |id: u32| -> Vec<u32> {
+            let (cls, payload) = records.get(id).expect("expected surviving edge");
+            assert_eq!(cls, EDGE);
+            e5_tokens::references(payload, TagMode::All)
+                .expect("valid refs")
+                .0
+        };
+        assert_eq!(refs_of(13), vec![100, 500, 501, 1, 2]);
+        assert_eq!(refs_of(14), vec![100, 501, 500, 1, 2]);
+        assert_eq!(refs_of(15), vec![100, 501, 500, 2, 3]);
+        assert_eq!(refs_of(16), vec![777, 500, 501, 999, 2]);
+        assert_eq!(refs_of(17), vec![777, 500, 501, 1, 4]);
+        assert_eq!(refs_of(18), vec![777, 501, 500, 1, 3]);
+        assert_eq!(refs_of(19), vec![500, 501, 1]);
+    }
+
+    #[test]
+    fn fix_edges_zero_removals_preserves_order_and_payloads() {
+        let mut records = OrderedRecords::new();
+        records.insert(1, PARAMETER, param_payload(100, 0, 0.0));
+        records.insert(2, PARAMETER, param_payload(100, 0, 1.0));
+        records.insert(10, EDGE, named(&[500, 501, 1, 2]));
+        records.insert(11, EDGE, named(&[100, 500, 501, 2, 1]));
+
+        fix_edges(&mut records);
+
+        assert_eq!(records.order, vec![1, 2, 10, 11]);
+        assert_eq!(records.map.len(), 4);
+        assert_eq!(
+            e5_tokens::references(records.get(10).unwrap().1, TagMode::All)
+                .unwrap()
+                .0,
+            vec![100, 500, 501, 1, 2]
+        );
+        assert_eq!(
+            e5_tokens::references(records.get(11).unwrap().1, TagMode::All)
+                .unwrap()
+                .0,
+            vec![100, 501, 500, 1, 2]
+        );
+    }
+
+    #[test]
+    fn fix_edges_all_records_removed_empties_order_and_map() {
+        let mut records = OrderedRecords::new();
+        records.insert(10, EDGE, named(&[500, 501, 998, 999]));
+        records.insert(11, EDGE, named(&[500, 501, 997, 996]));
+
+        fix_edges(&mut records);
+
+        assert!(records.order.is_empty());
+        assert!(records.map.is_empty());
+    }
+
+    #[test]
+    fn fix_edges_batch_compaction_preserves_order_on_large_table() {
+        let mut records = OrderedRecords::new();
+        records.insert(1, PARAMETER, param_payload(100, 0, 0.0));
+        records.insert(2, PARAMETER, param_payload(100, 0, 1.0));
+        records.insert(3, PARAMETER, param_payload(200, 0, 0.5));
+
+        let mut expected_order = vec![1u32, 2, 3];
+        for i in 0..2_000u32 {
+            let id = 10 + i;
+            if i.is_multiple_of(4) {
+                // Missing parameter -> removed
+                records.insert(id, EDGE, named(&[500, 501, 999_999, 2]));
+            } else if i.is_multiple_of(2) {
+                // Mismatched curves -> removed
+                records.insert(id, EDGE, named(&[500, 501, 1, 3]));
+            } else {
+                // Valid 4-ref edge -> survives in insertion order
+                records.insert(id, EDGE, named(&[500, 501, 1, 2]));
+                expected_order.push(id);
+            }
+        }
+
+        fix_edges(&mut records);
+
+        assert_eq!(records.order, expected_order);
+        assert_eq!(records.map.len(), expected_order.len());
     }
 }

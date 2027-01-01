@@ -17,7 +17,10 @@ with the confidence of the dictionary entry it relies on
   same type token on the other (``inference``).
 - **parameters** -- ``fe``-marked names with an ``e6`` little-endian
   float64 (``parameter_value``, confirmed; the parameter item itself is
-  ``candidate``).  Values are compared exactly; the unit family is
+  ``candidate``).  Values are compared to a relative :data:`VALUE_REL_TOL`,
+  because a save also moves the last bits; the camera of the saved view
+  (``viewAngle``, ``focus``, ``zoom`` back to back) is reported like any
+  other parameter but marked ``saved_view``; the unit family is
   derived from the measured name suffixes of
   ``docs/evidence/data/spec-tree-parameter-vocabulary.csv``: angle names
   read in degrees (``candidate`` -- dyn-21 decided degrees, the
@@ -72,6 +75,7 @@ from catpart.containers import (
     detect_kind,
     parse_container_table,
 )
+from catpart.export.properties import compute_mass_properties_from_flags
 from catpart.fixtures_assembly import (
     is_constraint_name,
     read_product_structure,
@@ -80,7 +84,6 @@ from catpart.fixtures_assembly import (
 from catpart.geometry import store as store_lib
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import export_mesh_with_faces
-from catpart.geometry.mesh import signed_volume
 from catpart.parametric.spec_tree import (
     KIND_FEATURE,
     KIND_PARAMETER,
@@ -116,6 +119,14 @@ MERGE_GAP = 32
 MAX_MATCHER_CELLS = 4_000_000
 #: Cap on the listed unexplained regions (totals stay exact).
 MAX_REGIONS = 64
+#: Two parameter values closer than this (relative) are one value: CATIA
+#: recomputes some of them on save and their last bits move.
+VALUE_REL_TOL = 1e-9
+#: The camera attributes, in the order the camera pool lists them
+#: (``fe_value_record.camera_ids``): where the user looked, not the design.
+VIEW_NAMES = ("viewAngle", "focus", "zoom")
+#: A bounding-box corner that moves less than this (mm) did not move.
+BBOX_MOVE_TOL = 1e-6
 #: Cap on the per-face-group changed sample (the count stays exact).
 FACE_GROUP_SAMPLE = 16
 
@@ -267,7 +278,15 @@ def _mesh_measure(data: bytes) -> _MeshMeasure:
     box = summary.get("bounding_box") or {}
     bbox_min = tuple(box.get("min")) if box.get("min") is not None else None
     bbox_max = tuple(box.get("max")) if box.get("max") is not None else None
-    volume = _signed_volume(vertices, triangles)
+    mesh_flags = summary.get("mesh") or {}
+    mass_props = compute_mass_properties_from_flags(
+        vertices,
+        triangles,
+        manifold=bool(mesh_flags.get("manifold")),
+        closed=bool(mesh_flags.get("closed")),
+        oriented=bool(mesh_flags.get("oriented")),
+    )
+    volume = mass_props["volume"] if mass_props["volume_valid"] else None
     group_measures = []
     for group in groups:
         area = 0.0
@@ -303,20 +322,6 @@ def _mesh_measure(data: bytes) -> _MeshMeasure:
         volume=volume,
         groups=tuple(group_measures),
     )
-
-
-def _signed_volume(vertices, triangles) -> float | None:
-    """Signed tetrahedron volume of the triangle soup (open shells included).
-
-    ``None`` when a triangle references outside the vertex pool -- a
-    malformed mesh never yields a made-up volume.
-    """
-    if not triangles:
-        return None
-    n = len(vertices)
-    if any(i >= n or j >= n or k >= n for i, j, k in triangles):
-        return None
-    return signed_volume(vertices, triangles)
 
 
 def _scan_side(data: bytes, *, mesh: bool) -> _Side:
@@ -510,7 +515,7 @@ def _unit_family(name: str) -> tuple[str | None, str | None]:
     return None, None
 
 
-def _parameter_entry(name: str, value: float) -> dict:
+def _parameter_entry(name: str, value: float, saved_view: bool) -> dict:
     unit, unit_confidence = _unit_family(name)
     return {
         "name": name,
@@ -518,10 +523,11 @@ def _parameter_entry(name: str, value: float) -> dict:
         "unit": unit,
         "unit_confidence": unit_confidence,
         "confidence": CONFIDENCE_CANDIDATE,
+        "saved_view": saved_view,
     }
 
 
-def _parameter_change(name: str, old: float, new: float) -> dict:
+def _parameter_change(name: str, old: float, new: float, saved_view: bool) -> dict:
     unit, unit_confidence = _unit_family(name)
     return {
         "name": name,
@@ -530,6 +536,7 @@ def _parameter_change(name: str, old: float, new: float) -> dict:
         "unit": unit,
         "unit_confidence": unit_confidence,
         "confidence": CONFIDENCE_CANDIDATE,
+        "saved_view": saved_view,
     }
 
 
@@ -541,6 +548,33 @@ def _group_parameters(items) -> dict[str, list]:
     return groups
 
 
+def _view_offsets(items) -> set[int]:
+    """Offsets of the camera attributes: the three names back to back.
+
+    The position is part of the rule, so a design parameter that a user named
+    ``focus`` or ``zoom`` is not taken for the camera.
+    """
+    size = len(VIEW_NAMES)
+    return {
+        item.offset
+        for start in range(len(items) - size + 1)
+        if tuple(item.name for item in items[start : start + size]) == VIEW_NAMES
+        for item in items[start : start + size]
+    }
+
+
+def _value_classes(items) -> dict[float, int]:
+    """A class number per value; neighbours within :data:`VALUE_REL_TOL` share it."""
+    classes: dict[float, int] = {}
+    first: float | None = None
+    for value in sorted({item.value for item in items}):
+        if first is None or not math.isclose(value, first, rel_tol=VALUE_REL_TOL):
+            first = value
+            number = len(classes)
+        classes[value] = number
+    return classes
+
+
 def _align_parameters(values_a, values_b):
     """Pair the occurrences of one parameter name, equal values first.
 
@@ -548,10 +582,11 @@ def _align_parameters(values_a, values_b):
     value out of a change when an earlier occurrence was added/removed
     (an index pairing would report a spurious change).
     """
+    classes = _value_classes([*values_a, *values_b])
     matcher = difflib.SequenceMatcher(
         None,
-        [item.value for item in values_a],
-        [item.value for item in values_b],
+        [classes[item.value] for item in values_a],
+        [classes[item.value] for item in values_b],
         autojunk=False,
     )
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
@@ -570,6 +605,8 @@ def _align_parameters(values_a, values_b):
 def _diff_parameters(side_a: _Side, side_b: _Side, spans: _SpanCollector) -> dict:
     groups_a = _group_parameters(side_a.spec_items)
     groups_b = _group_parameters(side_b.spec_items)
+    view_a = _view_offsets(side_a.spec_items)
+    view_b = _view_offsets(side_b.spec_items)
     added: list[dict] = []
     removed: list[dict] = []
     changed: list[dict] = []
@@ -579,15 +616,24 @@ def _diff_parameters(side_a: _Side, side_b: _Side, spans: _SpanCollector) -> dic
         for old_item, new_item in _align_parameters(values_a, values_b):
             if old_item is not None and new_item is not None:
                 changed.append(
-                    _parameter_change(name, old_item.value, new_item.value)
+                    _parameter_change(
+                        name,
+                        old_item.value,
+                        new_item.value,
+                        old_item.offset in view_a and new_item.offset in view_b,
+                    )
                 )
                 spans.add_a(*_value_span(side_a.data, old_item))
                 spans.add_b(*_value_span(side_b.data, new_item))
             elif old_item is not None:
-                removed.append(_parameter_entry(name, old_item.value))
+                removed.append(
+                    _parameter_entry(name, old_item.value, old_item.offset in view_a)
+                )
                 spans.add_a(*_value_span(side_a.data, old_item))
             else:
-                added.append(_parameter_entry(name, new_item.value))
+                added.append(
+                    _parameter_entry(name, new_item.value, new_item.offset in view_b)
+                )
                 spans.add_b(*_value_span(side_b.data, new_item))
     return {
         "status": "ok",
@@ -1029,9 +1075,10 @@ def _input_document(side: _Side) -> dict:
 def _limits(side_a: _Side, side_b: _Side, *, mesh: bool) -> list[str]:
     limits = [
         "parameters: the value slot is confirmed, the parameter record layout is candidate",
+        f"parameters: values closer than {VALUE_REL_TOL:g} (relative) count as equal; a save moves the last bits",
         "units: no unit is stored; degree/millimetre are name-suffix readings, not decoded fields",
         "constraints on parts: dictionary entry 'constraints' is a documented negative",
-        "geometry: the mesh is the stored tessellation, not the B-Rep; volume is the signed tetra sum (open shells included)",
+        "geometry: the mesh is the stored tessellation, not the B-Rep; volume is guarded and withheld (null) on open, non-manifold, unoriented, zero-volume, or ambiguous shells",
         "unexplained bytes: chunk-granular alignment; only spans carried by a semantic entry count as explained",
     ]
     if not mesh:
@@ -1141,7 +1188,10 @@ def summarize(diff) -> str:
                 else "."
             )
         )
-    parameters = document["parameters"]
+    parameters = {
+        key: [entry for entry in document["parameters"][key] if not entry.get("saved_view")]
+        for key in ("added", "removed", "changed")
+    }
     if parameters["added"] or parameters["removed"] or parameters["changed"]:
         pieces = []
         if parameters["changed"]:
@@ -1160,6 +1210,16 @@ def summarize(diff) -> str:
         if parameters["removed"]:
             pieces.append(f"{len(parameters['removed'])} removed")
         sentences.append("Parameters: " + ", ".join(pieces) + ".")
+    view = {
+        key: sum(1 for entry in document["parameters"][key] if entry.get("saved_view"))
+        for key in ("changed", "added", "removed")
+    }
+    if any(view.values()):
+        sentences.append(
+            "Saved view (camera, not the design): "
+            + ", ".join(f"{count} {key}" for key, count in view.items() if count)
+            + "."
+        )
     constraints = document["constraints"]
     if constraints["added"] or constraints["removed"]:
         sentences.append(
@@ -1186,6 +1246,12 @@ def summarize(diff) -> str:
                 "bbox extent delta "
                 + ", ".join(_fmt(v) for v in geometry["bbox_delta"]["extent"])
             )
+            corners = {key: geometry["bbox_delta"][key] for key in ("min", "max")}
+            if any(abs(v) > BBOX_MOVE_TOL for delta in corners.values() for v in delta):
+                pieces.extend(
+                    f"bbox {key} delta " + ", ".join(_fmt(v) for v in delta)
+                    for key, delta in corners.items()
+                )
         if geometry["volume_delta"] is not None:
             pieces.append(f"volume delta {_fmt(geometry['volume_delta'])}")
         if geometry["triangle_count_delta"] is not None:

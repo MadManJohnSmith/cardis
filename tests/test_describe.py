@@ -389,3 +389,48 @@ def test_checker_rejects_a_placed_row_without_counts(tmp_path):
     )
     problems = CHECKER.check(coverage, summary)
     assert any("carries an error" in problem for problem in problems)
+
+
+def test_describe_open_shell_withholds_volume_and_keeps_area(build_fixture):
+    data = build_fixture("part", seed=3, variant="geometry-open-shell")
+    description = describe(data)
+    document = description.to_dict()
+    validate(document, load_schema("describe-v1"))
+
+    assert document["volume"] is None
+    assert "open-shell" in document["absent"]["volume"]
+    assert document["area"] is not None
+    assert document["area"]["value"] == 12400.0
+    assert document["geometry"]["closed_shell"] is False
+
+    prompt = to_prompt(description)
+    assert "area=12400 mm2" in prompt
+    assert "volume=null" in prompt
+    assert "open-shell" in prompt
+
+
+def test_describe_closed_solid_matches_compute_mass_properties_from_flags(build_fixture):
+    from catpart.export.properties import compute_mass_properties_from_flags
+    from catpart.geometry.export import export_mesh_with_faces
+
+    data = build_fixture("part", seed=3, variant="geometry")
+    description = describe(data)
+    document = description.to_dict()
+    validate(document, load_schema("describe-v1"))
+
+    summary, vertices, triangles, _ = export_mesh_with_faces(data)
+    mesh_flags = summary["mesh"]
+    expected = compute_mass_properties_from_flags(
+        vertices,
+        triangles,
+        manifold=bool(mesh_flags["manifold"]),
+        closed=bool(mesh_flags["closed"]),
+        oriented=bool(mesh_flags["oriented"]),
+    )
+    assert expected["volume_valid"] is True
+    assert document["volume"] is not None
+    assert document["volume"]["value"] == pytest.approx(expected["volume"])
+    assert "catpart.export.properties.compute_mass_properties_from_flags" in document["volume"]["source"]
+    assert document["area"]["value"] == pytest.approx(expected["surface_area"])
+    assert "volume" not in document["absent"]
+

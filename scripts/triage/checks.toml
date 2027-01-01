@@ -878,6 +878,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn929_fit_speedups.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn933_stored_solids.py"
 args = ["--check"]
 corpus_free = true
@@ -896,6 +903,41 @@ script = "scripts/triage/build_dyn935_framed_solids.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn941_no_closed_shell_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn945_l2_dev_left.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn952_metric_gaps.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn953_rule3_shell_followup.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn954_issue60_display_close.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
 status = "green"
 
 [[check]]
@@ -1557,6 +1599,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn942_no_mesh_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/dyn_867_cavity_census.py"
 args = ["--check"]
 corpus_free = false
@@ -1614,6 +1663,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/n1204_capped_holes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/n220_remaining_7.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -1732,10 +1788,24 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/n461_residual_reuse.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/n501_tr1700_product_failure.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n504_diff_recall.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
 status = "green"
 
 [[check]]
@@ -4114,4 +4184,11 @@ script = "scripts/triage/recount_dyn802_dyn790_via_collect_all_dict_and_tokenize
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/typed_parameter_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"

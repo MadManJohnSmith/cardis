@@ -1,0 +1,4 @@
+part,before_cpu_s,runner_result,runner_emit_s,source
+30cad0a34553,357,exact_ok,233,issue-1175-comment-2027-01-01T02:27Z
+19be2c11ec1b,487,rule3_fail,236,issue-1175-comment-2027-01-01T02:27Z
+6489ed166ecf,over 300,rule3_fail,279,issue-1175-comment-2027-01-01T02:27Z

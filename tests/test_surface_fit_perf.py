@@ -18,16 +18,18 @@ pins the four regressions of the dynamic ticket:
 from __future__ import annotations
 
 import math
-import time
 
 import pytest
 
+from catpart.brep import surface_fit as sf
 from catpart.brep.surface_fit import (
     FaceGroup,
     fit_all_faces,
     fit_cylinder_group,
     fit_plane_group,
+    fit_torus_group,
 )
+from timing_guard import best_seconds
 
 TOL = 1e-3
 SHIFT = (-4682.0, 1234.0, -980.25)
@@ -188,11 +190,11 @@ def test_neighbor_cross_seed_explosion_is_bounded():
                 0.2 * math.cos(0.5 * index),
             )
         )
-    start = time.perf_counter()
-    surface = fit_cylinder_group(
-        vertices, _group(triangles), neighbor_axes=tuple(neighbors)
+    (elapsed,), (surface,) = best_seconds(
+        lambda: fit_cylinder_group(
+            vertices, _group(triangles), neighbor_axes=tuple(neighbors)
+        )
     )
-    elapsed = time.perf_counter() - start
     assert surface is not None
     assert surface.entity == "CYLINDRICAL_SURFACE"
     assert elapsed < 0.5
@@ -208,9 +210,9 @@ def _large_cylinder(segments=1000):
 def test_two_thousand_vertex_cylinder_fits_fast_and_exactly():
     vertices, triangles = _large_cylinder()
     assert len({point for triangle in triangles for point in triangle}) == 2000
-    start = time.perf_counter()
-    surface = fit_cylinder_group(vertices, _group(triangles))
-    elapsed = time.perf_counter() - start
+    (elapsed,), (surface,) = best_seconds(
+        lambda: fit_cylinder_group(vertices, _group(triangles)), repeats=3
+    )
     assert surface is not None
     assert surface.max_mm <= 1e-12
     assert surface.params["radius"] == pytest.approx(8.0, abs=1e-12)
@@ -232,3 +234,103 @@ def test_single_outlier_beyond_tolerance_is_rejected():
     # exact residual over ALL vertices must still reject the group even
     # though the LM itself only saw the representative subset.
     assert fit_cylinder_group(vertices, _group(triangles)) is None
+
+
+# ---------------------- (f) ill-conditioned freeform & torus seed pruning
+
+
+def _freeform_saddle_mesh(rows=18, cols=18):
+    """Large wavy freeform patch that fits no analytic quadric."""
+
+    vertices = []
+    for i in range(rows):
+        u = -10.0 + 20.0 * i / (rows - 1)
+        for j in range(cols):
+            v = -10.0 + 20.0 * j / (cols - 1)
+            z = (
+                4.0 * math.sin(0.55 * u) * math.cos(0.55 * v)
+                + 2.5 * math.cos(0.35 * u + 0.45 * v)
+            )
+            vertices.append((SHIFT[0] + u, SHIFT[1] + v, SHIFT[2] + z))
+    triangles = []
+    for i in range(rows - 1):
+        for j in range(cols - 1):
+            a = i * cols + j
+            b = a + 1
+            c = a + cols + 1
+            d = a + cols
+            triangles.append((a, b, c))
+            triangles.append((a, c, d))
+    return vertices, triangles
+
+
+def test_torus_fallback_uses_lm_subset_and_prunes_ring_sweep(monkeypatch):
+    vertices, triangles = _freeform_saddle_mesh()
+    assert len(vertices) > sf.LARGE_GROUP_POINTS
+    group = _group(triangles)
+
+    # Bypass _excludes_implicit to simulate a freeform face that slips through
+    # the algebraic pre-filter into fit_torus_group's fallback sweeps.
+    monkeypatch.setattr(sf, "_excludes_implicit", lambda *_a, **_kw: False)
+
+    varproj_sizes: list[int] = []
+    orig_varproj = sf._torus_variable_projection
+
+    def spy_varproj(points, seed_axis, seed_origin):
+        varproj_sizes.append(len(points))
+        return orig_varproj(points, seed_axis, seed_origin)
+
+    ring_calls = 0
+    orig_rings = sf._torus_ring_seeds
+
+    def spy_rings(centered, axis):
+        nonlocal ring_calls
+        ring_calls += 1
+        return orig_rings(centered, axis)
+
+    monkeypatch.setattr(sf, "_torus_variable_projection", spy_varproj)
+    monkeypatch.setattr(sf, "_torus_ring_seeds", spy_rings)
+
+    (elapsed,), (surface,) = best_seconds(
+        lambda: fit_torus_group(vertices, group), repeats=3
+    )
+
+    assert surface is None
+    # Variable projection must run on lm_points, not full centered.
+    assert varproj_sizes
+    assert all(size <= sf.LM_SUBSET_POINTS for size in varproj_sizes)
+    # Best prior residual is far above tol_mm, so ring-seed sweep is skipped.
+    assert ring_calls == 0
+    assert elapsed < 2.0
+
+
+def test_ill_conditioned_freeform_patch_has_bounded_lm_work(monkeypatch):
+    # Gently warped near-cylinder freeform patch: exercises analytic LM
+    # convergence and oscillation guards without chasing sub-ulp updates.
+    rows, cols = 12, 12
+    vertices = []
+    for i in range(rows):
+        angle = 0.05 * i
+        for j in range(cols):
+            axial = 2.0 * j
+            r = 80.0 + 0.05 * math.sin(0.4 * axial) + 0.02 * (i - 5.5) ** 2
+            vertices.append(
+                (SHIFT[0] + axial, SHIFT[1] + r * math.cos(angle), SHIFT[2] + r * math.sin(angle))
+            )
+    triangles = []
+    for i in range(rows - 1):
+        for j in range(cols - 1):
+            a = i * cols + j
+            b = a + 1
+            c = a + cols + 1
+            d = a + cols
+            triangles.append((a, b, c))
+            triangles.append((a, c, d))
+
+    monkeypatch.setattr(sf, "_excludes_implicit", lambda *_a, **_kw: False)
+    (elapsed,), (surface,) = best_seconds(
+        lambda: fit_torus_group(vertices, _group(triangles)), repeats=3
+    )
+    assert surface is None
+    assert elapsed < 2.0
+

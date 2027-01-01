@@ -32,9 +32,7 @@ byte-identity check through the export seam — lives in
 
 from __future__ import annotations
 
-import statistics
 import struct
-import time
 
 import pytest
 
@@ -48,6 +46,7 @@ from fixtures_gen import (
     NESTED_POOL_SUBKIND,
     NESTED_VREC,
 )
+from timing_guard import best_seconds
 
 
 def u32le(value: int) -> bytes:
@@ -555,20 +554,144 @@ def test_scan_facets_scales_linearly_with_header_count() -> None:
     small = unit * 1000
     large = unit * 4000
 
-    def median_seconds(buf: bytes, expected: int) -> float:
-        samples = []
-        for _ in range(3):
-            t0 = time.perf_counter()
-            scan = scan_facets(buf, 0, len(buf), clean_store=False)
-            samples.append(time.perf_counter() - t0)
-            assert len(scan.records) == expected
-        return statistics.median(samples)
-
-    t_small = median_seconds(small, 1000)
-    t_large = median_seconds(large, 4000)
+    (t_small, t_large), (small_scan, large_scan) = best_seconds(
+        lambda: scan_facets(small, 0, len(small), clean_store=False),
+        lambda: scan_facets(large, 0, len(large), clean_store=False),
+    )
+    assert len(small_scan.records) == 1000
+    assert len(large_scan.records) == 4000
     ratio = t_large / max(t_small, 1e-9)
     assert ratio < 9.0, (
         f"expected near-linear scaling for 4x header count (1000 -> 4000), "
         f"got {ratio:.2f}x ({t_small:.4f}s -> {t_large:.4f}s)"
+    )
+
+
+def _zero_ref_record(mk: int = 0x42) -> bytes:
+    """One 4-byte-form record with ``n == 0`` (satisfied only by ``k == 0``)."""
+    return bytes((0x01, mk, 0x00, 0xFF)) + u32le(0)
+
+
+def test_clean_store_edge_cases_n_zero_ty_gt4_escaped_and_ties() -> None:
+    """Verify exact/gap selection across n==0, ty>4, escaped counts, exact ties,
+    and smallest-k tie-breaking under both clean_store=False and True."""
+    # 1. n == 0 exact tile votes width 1; n == 0 gap edge inherits prefer=2
+    #    on a unanimous w2 clean store and stays width 1 otherwise.
+    w2_then_zero_gap = exported_exact_w2() + _zero_ref_record() + GAP
+    scan_clean = scan_facets(w2_then_zero_gap, 0, len(w2_then_zero_gap), clean_store=True)
+    scan_default = scan_facets(w2_then_zero_gap, 0, len(w2_then_zero_gap), clean_store=False)
+    assert [r.width for r in scan_clean.records] == [2, 2]
+    assert scan_clean.records[1].n == 0
+    assert scan_clean.records[1].counts == ()
+    assert scan_clean.records[1].refs == ()
+    assert [r.width for r in scan_default.records] == [2, 1]
+
+    zero_exact_then_w2_gap = _zero_ref_record() + exported_cluster_final_w2() + GAP
+    scan_zero_exact = scan_facets(
+        zero_exact_then_w2_gap, 0, len(zero_exact_then_w2_gap), clean_store=True
+    )
+    assert [r.width for r in scan_zero_exact.records] == [1, 1]
+
+    # 2. ty > 4 (6 loops) in a unanimous w2 clean store with a trailing gap.
+    ty6_refs = tuple(range(0x0100, 0x0112))
+    ty6_rec = facet_record(0x42, 6, 18, (3,) * 6, u16be_refs(ty6_refs))
+    body_ty6 = ty6_rec + exported_cluster_final_w2() + GAP
+    scan_ty6_clean = scan_facets(body_ty6, 0, len(body_ty6), clean_store=True)
+    scan_ty6_default = scan_facets(body_ty6, 0, len(body_ty6), clean_store=False)
+    assert [r.width for r in scan_ty6_clean.records] == [2, 2]
+    assert scan_ty6_clean.records[0].counts == (3,) * 6
+    assert scan_ty6_clean.records[0].refs == ty6_refs
+    assert [r.width for r in scan_ty6_default.records] == [2, 1]
+
+    # 3. Escaped-count store (0xff + u32le) voting width 2 for a gap record.
+    esc_refs = tuple(range(0x0100, 0x0100 + 300))
+    esc_rec = escaped_count_record(300, u16be_refs(esc_refs))
+    body_esc = esc_rec + exported_cluster_final_w2() + GAP
+    scan_esc_clean = scan_facets(body_esc, 0, len(body_esc), clean_store=True)
+    scan_esc_default = scan_facets(body_esc, 0, len(body_esc), clean_store=False)
+    assert [r.width for r in scan_esc_clean.records] == [2, 2]
+    assert scan_esc_clean.records[0].counts == (300,)
+    assert scan_esc_clean.records[0].refs == esc_refs
+    assert [r.width for r in scan_esc_default.records] == [2, 1]
+
+    # 4. Exact tie between width 1 (k=3) and width 2 (k=1): narrower width wins
+    #    even when prefer_width == 2.
+    tie_rec = bytes((0x01, 0x42, 0x01, 0xFF)) + u32le(2) + bytes((2, 0, 0, 7, 9))
+    rec_tie = facets.parse_facet_record(tie_rec, 0, len(tie_rec), len(tie_rec), prefer_width=2)
+    assert rec_tie is not None
+    assert rec_tie.width == 1
+    assert rec_tie.counts == (2, 0, 0)
+    assert rec_tie.refs == (7, 9)
+
+    # 5. Smallest-k tie-breaking within a width on a gap edge: k=1 ([3]) beats
+    #    k=2 ([3, 0]) even though both sum to n=3 and end before nxt.
+    gap_tie = (
+        bytes((0x01, 0x42, 0x01, 0xFF))
+        + u32le(3)
+        + bytes((3, 0, 7, 9, 11, 13))
+        + GAP
+    )
+    rec_gap_tie = facets.parse_facet_record(gap_tie, 0, len(gap_tie), len(gap_tie), prefer_width=1)
+    assert rec_gap_tie is not None
+    assert rec_gap_tie.width == 1
+    assert rec_gap_tie.counts == (3,)
+    assert rec_gap_tie.refs == (0, 7, 9)
+
+
+def test_clean_store_scan_single_pass_and_single_read_counts_per_k(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression guard: clean-store scan_facets must select each candidate
+    header at most once and call read_counts at most once per (base, k)."""
+    ty6_refs = tuple(range(0x0100, 0x0112))
+    ty6_rec = facet_record(0x42, 6, 18, (3,) * 6, u16be_refs(ty6_refs))
+    esc_rec = escaped_count_record(300, u16be_refs(tuple(range(0x0100, 0x0100 + 300))))
+    bad_candidate = bytes((0x01, 0x44, 0x01, 0xFF)) + u32le(facets.MAX_REFS + 1)
+    body = (
+        exported_exact_w2()
+        + ty6_rec
+        + esc_rec
+        + bad_candidate
+        + exported_cluster_final_w2()
+        + GAP
+        + _zero_ref_record()
+        + GAP
+    )
+
+    orig_select = facets._select_facet_record
+    orig_parse = facets.parse_facet_record
+    orig_read_counts = facets.read_counts
+
+    selected_offsets: list[int] = []
+    parse_calls = 0
+    read_counts_keys: list[tuple[int, int]] = []
+
+    def spy_select(data, o: int, body_hi: int, nxt: int):
+        selected_offsets.append(o)
+        return orig_select(data, o, body_hi, nxt)
+
+    def spy_parse(*args, **kwargs):
+        nonlocal parse_calls
+        parse_calls += 1
+        return orig_parse(*args, **kwargs)
+
+    def spy_read_counts(data, base: int, k: int, limit: int):
+        read_counts_keys.append((base, k))
+        return orig_read_counts(data, base, k, limit)
+
+    monkeypatch.setattr(facets, "_select_facet_record", spy_select)
+    monkeypatch.setattr(facets, "parse_facet_record", spy_parse)
+    monkeypatch.setattr(facets, "read_counts", spy_read_counts)
+
+    scan = scan_facets(body, 0, len(body), clean_store=True)
+    assert scan.candidates == 6
+    assert scan.unresolved_candidates == 1
+    assert len(scan.records) == 5
+    assert [r.width for r in scan.records] == [2, 2, 2, 2, 2]
+    assert parse_calls == 0
+    assert len(selected_offsets) == scan.candidates
+    assert len(set(selected_offsets)) == scan.candidates
+    assert len(read_counts_keys) == len(set(read_counts_keys)), (
+        "read_counts was invoked more than once for the same (base, k)"
     )
 

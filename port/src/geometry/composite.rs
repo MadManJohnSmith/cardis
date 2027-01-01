@@ -317,6 +317,9 @@ pub struct DupPin {
     /// emissions; the corpus invariant degenerate == 0 on passing
     /// parts is preserved by construction).
     pub split_skips: u32,
+    /// Colliding triangles dropped when a curve-entry loop was partially
+    /// admitted via ``EdgeGuard::admit_partial``.
+    pub triangles_declined: u32,
     /// The welded loop count.
     pub loops: u32,
     /// The loops refused by the pinnability/battery/mesh-guard tests.
@@ -459,6 +462,11 @@ pub struct CompositeInfo {
     /// uses; absent when none were declined).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extended_header_declined: Option<usize>,
+    /// Extended-header family: colliding triangles dropped from
+    /// partially-admitted records via ``EdgeGuard::admit_partial``
+    /// (absent when 0).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extended_header_triangles_declined: Option<usize>,
     /// The degenerate member triangles filtered from accepted extended
     /// records (the member-filter law; None when 0 — the twin only
     /// sets the key when > 0).
@@ -532,6 +540,10 @@ pub struct CompositeInfo {
     /// absent when none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub curve_entry_split_skips: Option<usize>,
+    /// Colliding triangles dropped from partially-admitted curve-entry
+    /// loops via ``EdgeGuard::admit_partial`` (absent when 0).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub curve_entry_triangles_declined: Option<usize>,
     /// N-231 (#814): pool vertices admitted by the bounded forced-surplus
     /// waiver (the pigeonhole surplus ``distinct - element_decl`` when
     /// every element slot is written); they stay unexported and absent
@@ -2395,6 +2407,8 @@ struct Triangulation {
     extended_triangles: u32,
     /// The extended records the manifold-assembly gate declined.
     extended_declined: u32,
+    /// Colliding triangles dropped from partially-admitted extended records.
+    extended_triangles_declined: u32,
     /// The degenerate member triangles the member-filter law dropped
     /// from ACCEPTED extended records (named, never counted as
     /// degenerate: the L2 degenerate rate stays 0).
@@ -2586,6 +2600,7 @@ fn triangulate(
     // dropped (never weld candidates of a declined record).
     let mut extended_triangles = 0u32;
     let mut extended_declined = 0u32;
+    let mut extended_triangles_declined = 0u32;
     let mut extended_members_filtered = 0u32;
     // The extended/relaxed lineage folds into a CLONE of the primary
     // guard (the twin's shared dict reaches both passes through the
@@ -2641,7 +2656,7 @@ fn triangulate(
             !rec_st.triangles.is_empty() && lineage.admit(&rec_st.triangles)
         };
         let accepted = accepted
-            || rec.normal.is_none()
+            || !rec_st.triangles.is_empty()
                 && match without_shared_folds(
                     &mut lineage,
                     &mut [&mut st.triangles],
@@ -2653,6 +2668,17 @@ fn triangulate(
                     }
                     None => false,
                 };
+        let accepted = accepted
+            || !rec_st.triangles.is_empty() && {
+                let (admitted, partial_refused) = lineage.admit_partial(&rec_st.triangles, false);
+                if admitted.is_empty() {
+                    false
+                } else {
+                    rec_st.triangles = admitted;
+                    extended_triangles_declined += partial_refused as u32;
+                    true
+                }
+            };
         if accepted {
             extended_triangles += rec_st.triangles.len() as u32;
             st.triangles.extend(rec_st.triangles);
@@ -2743,6 +2769,7 @@ fn triangulate(
         loops_curve_entry: st.loops_curve_entry,
         extended_triangles,
         extended_declined,
+        extended_triangles_declined,
         extended_members_filtered,
         repeated_vertex_filtered: st.repeated_vertex_filtered,
         relaxed_loops_accepted: relaxed_accepted,
@@ -3126,6 +3153,7 @@ fn decode_per_rep(
     let mut ext_records = 0usize;
     let mut ext_triangles = 0usize;
     let mut ext_declined = 0usize;
+    let mut ext_triangles_declined = 0usize;
     let mut ext_filtered = 0usize;
     let mut repeated_vertex_filtered = 0u32;
     // The primary-emit seam counters (per rep; summed at store level).
@@ -3275,6 +3303,7 @@ fn decode_per_rep(
         ext_triangles += tri_res.extended_triangles as usize;
         ext_filtered += tri_res.extended_members_filtered as usize;
         ext_declined += tri_res.extended_declined as usize;
+        ext_triangles_declined += tri_res.extended_triangles_declined as usize;
         write_count += d.write_count as usize;
         table_bytes += d.table_bytes;
         element_decl += d.elem as usize;
@@ -3311,11 +3340,13 @@ fn decode_per_rep(
     // ``loops_curve_entry``.
     let mut curve_entry_law = 0u32;
     let mut dup_pin_split = 0u32;
+    let mut dup_pin_tris_declined = 0u32;
     for (b, dp) in &reps_dup_pin {
         if dp.loops == 0 {
             continue;
         }
         dup_pin_split += dp.split_skips;
+        dup_pin_tris_declined += dp.triangles_declined;
         triangles.extend(
             dp.triangles
                 .iter()
@@ -3354,6 +3385,7 @@ fn decode_per_rep(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
         curve_entry_law: None,
@@ -3370,6 +3402,7 @@ fn decode_per_rep(
         multiregion_container_reps: None,
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        curve_entry_triangles_declined: None,
         pool_vertices_unabsorbed_surplus: None,
     };
     if ext_records > 0 {
@@ -3377,6 +3410,9 @@ fn decode_per_rep(
         info.extended_header_triangles = Some(ext_triangles);
         if ext_declined > 0 {
             info.extended_header_declined = Some(ext_declined);
+        }
+        if ext_triangles_declined > 0 {
+            info.extended_header_triangles_declined = Some(ext_triangles_declined);
         }
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
@@ -3402,6 +3438,9 @@ fn decode_per_rep(
     }
     if dup_pin_split > 0 {
         info.curve_entry_split_skips = Some(dup_pin_split as usize);
+    }
+    if dup_pin_tris_declined > 0 {
+        info.curve_entry_triangles_declined = Some(dup_pin_tris_declined as usize);
     }
     // The disjoint per-rep index spaces, in emission order: the
     // stage-15 dedup's keeper rule (the earliest unit wins) needs them
@@ -3552,6 +3591,7 @@ fn e0b_dup_pin(
     let mut welds: Vec<(u32, u32, u32)> = Vec::new();
     let mut degenerate = 0u32;
     let mut split_skips = 0u32;
+    let mut triangles_declined = 0u32;
     let mut welded = 0u32;
     let mut refused = 0u32;
     let mut guard = EdgeGuard::from_triangles(base_triangles);
@@ -3611,11 +3651,17 @@ fn e0b_dup_pin(
             split_skips += deg2;
         }
         if !guard.admit(&tris) {
-            let rest = if normal.is_none() {
+            let rest =
                 without_shared_folds(&mut guard, &mut [&mut *base_triangles, &mut welds], &tris)
-            } else {
-                None
-            };
+                    .or_else(|| {
+                        let (admitted, partial_refused) = guard.admit_partial(&tris, true);
+                        if admitted.is_empty() {
+                            None
+                        } else {
+                            triangles_declined += partial_refused as u32;
+                            Some(admitted)
+                        }
+                    });
             let Some(rest) = rest else {
                 refused += 1;
                 continue;
@@ -3630,6 +3676,7 @@ fn e0b_dup_pin(
         triangles: welds,
         degenerate,
         split_skips,
+        triangles_declined,
         loops: welded,
         refused,
     }
@@ -4072,6 +4119,7 @@ fn mr_emit_reps(
     let mut ext_records = 0usize;
     let mut ext_triangles = 0usize;
     let mut ext_declined = 0usize;
+    let mut ext_triangles_declined = 0usize;
     let mut ext_filtered = 0usize;
     let mut reps = 0usize;
     let mut container_reps = 0usize;
@@ -4154,6 +4202,7 @@ fn mr_emit_reps(
         ext_triangles += tri_res.extended_triangles as usize;
         ext_filtered += tri_res.extended_members_filtered as usize;
         ext_declined += tri_res.extended_declined as usize;
+        ext_triangles_declined += tri_res.extended_triangles_declined as usize;
         write_count += rinfo.write_count as usize;
         table_bytes += rinfo.table_bytes;
         element_decl += *c1 as usize;
@@ -4171,11 +4220,13 @@ fn mr_emit_reps(
     // runs; a rep's welded loops carry that rep's point offset).
     let mut curve_entry_law = 0u32;
     let mut dup_pin_split = 0u32;
+    let mut dup_pin_tris_declined = 0u32;
     for (b, dp) in &reps_dup_pin {
         if dp.loops == 0 {
             continue;
         }
         dup_pin_split += dp.split_skips;
+        dup_pin_tris_declined += dp.triangles_declined;
         triangles.extend(
             dp.triangles
                 .iter()
@@ -4210,6 +4261,7 @@ fn mr_emit_reps(
         },
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        curve_entry_triangles_declined: None,
         pool_vertices_unabsorbed_surplus: None,
         reps_decoded: None,
         reps_exported: None,
@@ -4226,6 +4278,7 @@ fn mr_emit_reps(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
         curve_entry_law: None,
@@ -4245,6 +4298,9 @@ fn mr_emit_reps(
         info.extended_header_triangles = Some(ext_triangles);
         if ext_declined > 0 {
             info.extended_header_declined = Some(ext_declined);
+        }
+        if ext_triangles_declined > 0 {
+            info.extended_header_triangles_declined = Some(ext_triangles_declined);
         }
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
@@ -4269,6 +4325,9 @@ fn mr_emit_reps(
     }
     if dup_pin_split > 0 {
         info.curve_entry_split_skips = Some(dup_pin_split as usize);
+    }
+    if dup_pin_tris_declined > 0 {
+        info.curve_entry_triangles_declined = Some(dup_pin_tris_declined as usize);
     }
     Ok(Box::new(CompositeDecode {
         kept_loop_tris: Vec::new(),
@@ -4748,12 +4807,14 @@ fn decode_store_once(
     // loops stay counted as dropped.
     let mut curve_entry_law = 0u32;
     let mut dup_pin_split = 0u32;
+    let mut dup_pin_tris_declined = 0u32;
     if let Some(dp) = &tri_res.dup_pin
         && dp.loops > 0
     {
         triangles.extend(dp.triangles.iter().copied());
         degenerate += dp.degenerate;
         dup_pin_split += dp.split_skips;
+        dup_pin_tris_declined += dp.triangles_declined;
         loops_exported += dp.loops;
         loops_curve_entry -= dp.loops;
         curve_entry_law = dp.loops;
@@ -4797,6 +4858,7 @@ fn decode_store_once(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
         curve_entry_law: None,
@@ -4813,6 +4875,7 @@ fn decode_store_once(
         multiregion_container_reps: None,
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        curve_entry_triangles_declined: None,
         pool_vertices_unabsorbed_surplus: None,
     };
     if !extended.is_empty() {
@@ -4820,6 +4883,10 @@ fn decode_store_once(
         info.extended_header_triangles = Some(tri_res.extended_triangles as usize);
         if tri_res.extended_declined > 0 {
             info.extended_header_declined = Some(tri_res.extended_declined as usize);
+        }
+        if tri_res.extended_triangles_declined > 0 {
+            info.extended_header_triangles_declined =
+                Some(tri_res.extended_triangles_declined as usize);
         }
         if tri_res.extended_members_filtered > 0 {
             info.extended_members_filtered = Some(tri_res.extended_members_filtered as usize);
@@ -4848,6 +4915,9 @@ fn decode_store_once(
     }
     if dup_pin_split > 0 {
         info.curve_entry_split_skips = Some(dup_pin_split as usize);
+    }
+    if dup_pin_tris_declined > 0 {
+        info.curve_entry_triangles_declined = Some(dup_pin_tris_declined as usize);
     }
     // One index space on this path: the entry point's stage-15 dedup
     // ranks every copy equal and falls back to emission order.
@@ -5161,6 +5231,7 @@ fn decode_raw_array_path(
     let loops_curve_entry = tri_res.loops_curve_entry;
     let ext_triangles = tri_res.extended_triangles;
     let ext_declined = tri_res.extended_declined;
+    let ext_triangles_declined = tri_res.extended_triangles_declined;
     let ext_filtered = tri_res.extended_members_filtered;
     let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
     for rec in &records {
@@ -5198,6 +5269,7 @@ fn decode_raw_array_path(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
         curve_entry_law: None,
@@ -5214,6 +5286,7 @@ fn decode_raw_array_path(
         multiregion_container_reps: None,
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        curve_entry_triangles_declined: None,
         pool_vertices_unabsorbed_surplus: None,
     };
     let mut info = info;
@@ -5222,6 +5295,9 @@ fn decode_raw_array_path(
         info.extended_header_triangles = Some(ext_triangles as usize);
         if ext_declined > 0 {
             info.extended_header_declined = Some(ext_declined as usize);
+        }
+        if ext_triangles_declined > 0 {
+            info.extended_header_triangles_declined = Some(ext_triangles_declined as usize);
         }
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered as usize);
@@ -5971,6 +6047,7 @@ fn decode_mixedwrite(
     let mut ext_records = 0usize;
     let mut ext_triangles = 0usize;
     let mut ext_declined = 0usize;
+    let mut ext_triangles_declined = 0usize;
     let mut ext_filtered = 0usize;
     let mut repeated_vertex_filtered = 0u32;
     // The primary-emit seam counters (per rep; summed at store level).
@@ -6086,6 +6163,7 @@ fn decode_mixedwrite(
         ext_triangles += tri_res.extended_triangles as usize;
         ext_filtered += tri_res.extended_members_filtered as usize;
         ext_declined += tri_res.extended_declined as usize;
+        ext_triangles_declined += tri_res.extended_triangles_declined as usize;
         write_count += d.write_count as usize;
         // the twin's ``table_bytes += (d["elem"] + 3) // 4`` — the
         // table-law reps' declared table length only
@@ -6121,11 +6199,13 @@ fn decode_mixedwrite(
     // The dup-pin weld at the store level (see decode_per_rep).
     let mut curve_entry_law = 0u32;
     let mut dup_pin_split = 0u32;
+    let mut dup_pin_tris_declined = 0u32;
     for (b, dp) in &reps_dup_pin {
         if dp.loops == 0 {
             continue;
         }
         dup_pin_split += dp.split_skips;
+        dup_pin_tris_declined += dp.triangles_declined;
         triangles.extend(
             dp.triangles
                 .iter()
@@ -6164,6 +6244,7 @@ fn decode_mixedwrite(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
         curve_entry_law: None,
@@ -6180,6 +6261,7 @@ fn decode_mixedwrite(
         multiregion_container_reps: None,
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        curve_entry_triangles_declined: None,
         pool_vertices_unabsorbed_surplus: None,
     };
     if ext_records > 0 {
@@ -6187,6 +6269,9 @@ fn decode_mixedwrite(
         info.extended_header_triangles = Some(ext_triangles);
         if ext_declined > 0 {
             info.extended_header_declined = Some(ext_declined);
+        }
+        if ext_triangles_declined > 0 {
+            info.extended_header_triangles_declined = Some(ext_triangles_declined);
         }
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
@@ -6212,6 +6297,9 @@ fn decode_mixedwrite(
     }
     if dup_pin_split > 0 {
         info.curve_entry_split_skips = Some(dup_pin_split as usize);
+    }
+    if dup_pin_tris_declined > 0 {
+        info.curve_entry_triangles_declined = Some(dup_pin_tris_declined as usize);
     }
     if unabsorbed_surplus > 0 {
         info.pool_vertices_unabsorbed_surplus = Some(unabsorbed_surplus);
@@ -6585,6 +6673,147 @@ mod tests {
         assert_eq!((mesh, guard.uses), (before.0, before.1.uses));
     }
 
+    #[test]
+    fn planar_extended_header_fold_and_partial_seam_salvage() {
+        // Planar 0x4f shared-fold stripping matches curved 0x47.
+        let elements: Vec<Element> = (0..9)
+            .map(|i| {
+                (
+                    0,
+                    Some(((i % 3) as f64, (i / 3) as f64, 0.3 * (i % 2) as f64)),
+                )
+            })
+            .collect();
+        let first_refs = vec![0u32, 1, 2, 0, 2, 3, 2, 1, 4, 1, 0, 5];
+        let second_refs = vec![2u32, 1, 0, 0, 6, 2, 1, 7, 0, 2, 8, 1];
+        for (marker, normal) in [(0x47u8, None), (0x4Fu8, Some((0.0, 0.0, 1.0)))] {
+            let recs = vec![
+                ExtendedFacetRecord {
+                    offset: 0,
+                    marker,
+                    triangles: 4,
+                    strips: 0,
+                    polygons: 0,
+                    counts: vec![],
+                    refs: first_refs.clone(),
+                    end: 0,
+                    normal,
+                    width: 2,
+                },
+                ExtendedFacetRecord {
+                    offset: 1,
+                    marker,
+                    triangles: 4,
+                    strips: 0,
+                    polygons: 0,
+                    counts: vec![],
+                    refs: second_refs.clone(),
+                    end: 1,
+                    normal,
+                    width: 2,
+                },
+            ];
+            let tri = triangulate(&elements, &[], &recs, None, false);
+            assert_eq!(tri.triangles.len(), 6);
+            assert_eq!(tri.degenerate, 0);
+            assert_eq!(tri.extended_declined, 0);
+            assert_eq!(tri.extended_triangles_declined, 0);
+            assert!(mesh::edge_uses(&tri.triangles).values().all(|&n| n <= 2));
+        }
+
+        // Contact-seam partial salvage on 0x4f: 1 conflicting triangle refused,
+        // 2 non-conflicting triangles admitted in order.
+        let seam_elements: Vec<Element> = vec![
+            (0, Some((0.0, 0.0, 0.0))),
+            (0, Some((1.0, 0.0, 0.0))),
+            (0, Some((0.5, 1.0, 0.0))),
+            (0, Some((0.5, -1.0, 0.0))),
+            (0, Some((2.0, 1.0, 0.0))),
+            (0, Some((3.0, 0.0, 0.0))),
+            (0, Some((3.0, 1.0, 0.0))),
+        ];
+        let base_rec = ExtendedFacetRecord {
+            offset: 0,
+            marker: 0x4F,
+            triangles: 2,
+            strips: 0,
+            polygons: 0,
+            counts: vec![],
+            refs: vec![0, 1, 2, 1, 0, 3],
+            end: 0,
+            normal: Some((0.0, 0.0, 1.0)),
+            width: 2,
+        };
+        let seam_rec = ExtendedFacetRecord {
+            offset: 1,
+            marker: 0x4F,
+            triangles: 3,
+            strips: 0,
+            polygons: 0,
+            counts: vec![],
+            refs: vec![0, 1, 4, 1, 4, 5, 4, 5, 6],
+            end: 1,
+            normal: Some((0.0, 0.0, 1.0)),
+            width: 2,
+        };
+        let tri = triangulate(&seam_elements, &[], &[base_rec, seam_rec], None, false);
+        assert_eq!(tri.degenerate, 0);
+        assert_eq!(tri.extended_declined, 0);
+        assert_eq!(tri.extended_triangles_declined, 1);
+        assert_eq!(tri.extended_triangles, 4);
+        assert_eq!(
+            tri.triangles,
+            vec![(0, 1, 2), (1, 0, 3), (1, 4, 5), (4, 5, 6)]
+        );
+        assert!(mesh::edge_uses(&tri.triangles).values().all(|&n| n <= 2));
+    }
+
+    #[test]
+    fn e0b_dup_pin_planar_fold_and_partial_salvage() {
+        let coords = [
+            (0.0, 0.0, 0.0),
+            (2.0, 0.0, 0.0),
+            (1.0, 1.0, 0.0),
+            (0.0, 2.0, 0.0),
+            (3.0, 1.0, 0.0),
+            (1.0, -1.0, 0.0),
+            (2.0, 2.0, 0.0),
+            (3.0, 2.0, 0.0),
+            (4.0, 1.0, 0.0),
+        ];
+        let mut elements: Vec<Element> = coords.iter().map(|&p| (0, Some(p))).collect();
+        elements.push((1, None));
+        let points: Vec<_> = elements.iter().filter_map(|e| e.1).collect();
+        let rank: HashMap<usize, usize> = (0..9).map(|i| (i, i)).collect();
+
+        // Planar shared-fold removal.
+        let mut placed = vec![(0u32, 1u32, 2u32), (0, 2, 3), (2, 1, 4), (1, 0, 5)];
+        let dropped_fold = vec![(0x42u8, Some((0.0, 0.0, 1.0)), vec![2u32, 1, 0, 6, 9])];
+        let pin = e0b_dup_pin(&elements, &points, &rank, &dropped_fold, &mut placed);
+        assert_eq!(pin.loops, 1);
+        assert_eq!(pin.refused, 0);
+        assert_eq!(pin.degenerate, 0);
+        assert_eq!(pin.triangles_declined, 0);
+        assert_eq!(placed, vec![(0, 2, 3), (2, 1, 4), (1, 0, 5)]);
+        assert_eq!(pin.triangles.len(), 2);
+        let mut all = placed.clone();
+        all.extend_from_slice(&pin.triangles);
+        assert!(mesh::edge_uses(&all).values().all(|&n| n <= 2));
+
+        // Planar per-triangle conflict isolation around a seam edge touching boundary (0, 2).
+        let mut base = vec![(0u32, 1u32, 2u32), (1, 0, 5)];
+        let dropped_seam = vec![(0x4Cu8, Some((0.0, 0.0, 1.0)), vec![0u32, 1, 2, 7, 9])];
+        let pin2 = e0b_dup_pin(&elements, &points, &rank, &dropped_seam, &mut base);
+        assert_eq!(pin2.loops, 1);
+        assert_eq!(pin2.refused, 0);
+        assert_eq!(pin2.degenerate, 0);
+        assert_eq!(pin2.triangles_declined, 1);
+        assert_eq!(pin2.triangles, vec![(0, 2, 7), (0, 7, 8)]);
+        let mut all2 = base.clone();
+        all2.extend_from_slice(&pin2.triangles);
+        assert!(mesh::edge_uses(&all2).values().all(|&n| n <= 2));
+    }
+
     /// The W16 A4 emission law (2026-11-22, the twin of
     /// ``_e0b_dup_pin``'s split): the dup-pinned strip (P, X, P, Y)
     /// collapses its first triangle and its second is real surface —
@@ -6672,6 +6901,7 @@ mod tests {
             extended_header_records: None,
             extended_header_triangles: None,
             extended_header_declined: None,
+            extended_header_triangles_declined: None,
             extended_members_filtered: None,
             repeated_vertex_filtered: None,
             primary_loop_skips: None,
@@ -6688,6 +6918,7 @@ mod tests {
             multiregion_container_reps: None,
             multiregion_declined: None,
             curve_entry_split_skips: None,
+            curve_entry_triangles_declined: None,
             pool_vertices_unabsorbed_surplus: None,
         };
         let pts: Vec<(f64, f64, f64)> = vec![
@@ -6766,6 +6997,7 @@ mod tests {
             extended_header_records: None,
             extended_header_triangles: None,
             extended_header_declined: None,
+            extended_header_triangles_declined: None,
             extended_members_filtered: None,
             repeated_vertex_filtered: None,
             primary_loop_skips: None,
@@ -6782,6 +7014,7 @@ mod tests {
             multiregion_container_reps: None,
             multiregion_declined: None,
             curve_entry_split_skips: None,
+            curve_entry_triangles_declined: None,
             pool_vertices_unabsorbed_surplus: None,
         };
         // Space 0 = points 0..3, space 1 = points 3..8 (joint at 3).

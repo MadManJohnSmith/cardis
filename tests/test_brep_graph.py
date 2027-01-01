@@ -24,6 +24,7 @@ from catpart.brep import graph as G
 from catpart.brep import step_export as S
 from catpart.geometry import facets, store
 from catpart.geometry.errors import ExportError
+from timing_guard import best_seconds
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLAIMS_CSV = REPO_ROOT / "docs" / "evidence" / "data" / "br6-graph-claims.csv"
@@ -1411,7 +1412,6 @@ def test_topology_indexed_matches_direct_and_handles_missing_shell(cube):
 
 
 def test_topology_scales_linearly_on_large_synthetic_graph(cube):
-    import time
 
     class _CountingArcs:
         def __init__(self, items):
@@ -1464,11 +1464,10 @@ def test_topology_scales_linearly_on_large_synthetic_graph(cube):
     assert len(counting_arcs) == 2 + face_count * 6
     large_graph = dataclasses.replace(cube, nodes=tuple(nodes), arcs=counting_arcs)
 
-    start = time.perf_counter()
     topology = S._topology(large_graph, shell_id)
-    elapsed = time.perf_counter() - start
-
     assert counting_arcs.iter_count == 1
+    (elapsed,), _ = best_seconds(lambda: S._topology(large_graph, shell_id))
+
     assert len(topology.faces) == face_count
     assert len(topology.loops) == face_count
     assert len(topology.loop_edges) == face_count

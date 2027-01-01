@@ -14,7 +14,7 @@ The PyPI package name is `cardis`, and Python code imports it as `catpart`.
 
 ## Invoking the CLI
 
-All five subcommands can be run through the unified `cardis` command or as a Python module:
+All seven subcommands can be run through the unified `cardis` command or as a Python module:
 
 ```console
 $ cardis <subcommand> [options] ...
@@ -29,9 +29,11 @@ Use `--help` on any command to see its full options, or `--version` to print the
 |---|---|
 | `cardis inspect` | Read container metadata (magic, version, document name, container table, trailer) as schema-v1 JSON |
 | `cardis export` | Export decoded 3D meshes (`.ply`, `.stl`, `.obj`, `.glb`) and emit a JSON summary report |
+| `cardis render` | Render decoded geometry to a PNG image and emit a JSON summary report |
 | `cardis describe` | Produce a structured summary (units, bounding box, area, volume, features, parameters, assembly parts) |
 | `cardis diff` | Compare two versions of a `.CATPart` or `.CATProduct` |
 | `cardis assembly` | Build the assembly graph of a `.CATProduct` (nodes, 4×4 transforms, constraints, unresolved parts) |
+| `cardis properties` | Compute mesh surface area, guarded volume, and centroid as JSON |
 
 ### `cardis inspect`
 
@@ -60,9 +62,33 @@ Key options:
 - `--output-dir DIR`, `--out-dir DIR` — Destination directory for batch exports (preserves relative paths for directory inputs).
 - `-r`, `--recursive` — Recursively scan directories for `.CATPart` files; `.CATProduct` assembly files are skipped with a note.
 - `-j JOBS`, `--jobs JOBS` — Number of parallel worker processes for batch export (default: `1`). `-j 1` on a single file stays in single-file mode.
+- `--unit {mm,cm,m,in}` — Unit of the exported coordinates, converted from the assumed millimetres (default: `mm`).
+- `--scale SCALE` — Positive factor applied to the exported vertices instead (cannot be combined with `--unit`).
 - `--summary` — Print a one-line text summary instead of JSON.
 - `--progress` — Print per-file progress to stderr in batch runs even when stderr is not a terminal.
 - `-q`, `--quiet` — Suppress progress lines (error JSON lines are still printed).
+
+### `cardis render`
+
+Render the decoded geometry of `.CATPart` files, or of every `.CATPart` in a directory (`.CATProduct` assemblies found there are skipped), to PNG images with the built-in software rasterizer (no display or GPU needed) and print a `render-summary-v1` JSON report to stdout. Classified failures exit `1` and print a JSON error line to stderr.
+
+```console
+$ cardis render model.CATPart -o preview.png
+$ cardis render model.CATPart --view front --resolution 800x600 --no-background
+$ cardis render ./parts_dir --recursive --output-dir ./previews --jobs 4
+```
+
+Key options:
+
+- `-o OUTPUT`, `--output OUTPUT` — Output PNG path for a single input file (default: the input path with a `.png` suffix).
+- `--output-dir DIR`, `--out-dir DIR` — Batch output directory.
+- `-r`, `--recursive` — Also scan subdirectories.
+- `-j N`, `--jobs N` — Parallel worker processes (default: `1`).
+- `--resolution WxH` — Image size (default: `1280x720`, maximum `4096x4096`).
+- `--view {iso,front,back,top,bottom,left,right}` — Camera preset (default: `iso`).
+- `--camera-direction X,Y,Z`, `--up X,Y,Z` — Custom camera vectors that override the preset.
+- `--projection {perspective,ortho}` — Projection mode (default: `perspective`).
+- `--background COLOR` — `dark` (default), `light`, `white` or `#rrggbb`; `--no-background` gives a transparent image.
 
 ### `cardis describe`
 
@@ -92,6 +118,8 @@ $ cardis diff A.CATPart B.CATPart --json
 $ cardis diff A.CATPart B.CATPart --sections --byte-attribution
 ```
 
+The camera of the saved view (`viewAngle`, `focus`, `zoom`) also changes between most saves. The summary counts it apart from the parameters, and the JSON marks those entries with `"saved_view": true`. Parameter values that differ only in their last bits (relative difference up to 1e-9) count as equal.
+
 Key options:
 
 - `--json` — Emit the full `version-diff-v1` JSON document instead of the text summary.
@@ -114,12 +142,20 @@ Key options:
 - `--no-parts` — Structure only; skip decoding part meshes and bounding boxes.
 - `--max-depth N` — Maximum product-tree traversal depth (default: `64`).
 
+### `cardis properties`
+
+Compute mass properties (surface area, guarded volume, and centroid) from a `.CATPart` mesh and print JSON to stdout. Volume and centroid are withheld (`null`, with `volume_valid: false` and `volume_invalid_reason`) on open, non-manifold, unoriented, zero-volume, nonfinite, or ambiguous shells:
+
+```console
+$ cardis properties model.CATPart
+```
+
 ## Legacy aliases
 
 The older hyphenated commands remain installed as compatibility aliases:
 
-- `cardis-inspect`, `cardis-export`, `cardis-describe`, `cardis-diff`
-- `catpart-inspect`, `catpart-export`, `catpart-describe`, `catpart-diff`
+- `cardis-inspect`, `cardis-export`, `cardis-render`, `cardis-describe`, `cardis-diff`, `cardis-properties`
+- `catpart-inspect`, `catpart-export`, `catpart-render`, `catpart-describe`, `catpart-diff`, `catpart-properties`
 
 ## Exit codes
 

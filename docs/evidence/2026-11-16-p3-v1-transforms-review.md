@@ -3,16 +3,16 @@
 **Target Commit**: `d0a58eb` on `main`  
 **Date**: 2026-11-16  
 **Reviewer**: Independent Verifier Sub-Agent  
-**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase6-assembly-viewer-spec.md) (§2 and §8)  
-**Declared Bar**: [`docs/evidence/2026-11-14-p4-assembly-bar.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-14-p4-assembly-bar.md) (P4 Assembly Bar, Clause 3 Anti-Masking Invariant)  
+**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](../specs/phase6-assembly-viewer-spec.md) (§2 and §8)  
+**Declared Bar**: [`docs/evidence/2026-11-14-p4-assembly-bar.md`](2026-11-14-p4-assembly-bar.md) (P4 Assembly Bar, Clause 3 Anti-Masking Invariant)  
 **Prior Evidence & Decoders**:
-- [`scripts/triage/p26_instance_binding.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p26_instance_binding.py)
-- [`scripts/triage/p6_r15_position_probe.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/p6_r15_position_probe.py)
-- [`docs/evidence/2026-11-16-p26-binding-probe.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p26-binding-probe.md)
-- [`docs/evidence/2026-11-16-r15-position-probe.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-r15-position-probe.md)
+- [`scripts/triage/p26_instance_binding.py`](../../scripts/triage/p26_instance_binding.py)
+- [`scripts/triage/p6_r15_position_probe.py`](../../scripts/triage/p6_r15_position_probe.py)
+- [`docs/evidence/2026-11-16-p26-binding-probe.md`](2026-11-16-p26-binding-probe.md)
+- [`docs/evidence/2026-11-16-r15-position-probe.md`](2026-11-16-r15-position-probe.md)
 **Independent Verification Artifacts**:
-- [`port/tests/independent_verify_p3_v1.rs`](file:///home/alan/Documents/Repos/catpart-parser/port/tests/independent_verify_p3_v1.rs) (Native Rust test suite)
-- [`scripts/triage/verify_p3_v1_transforms.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/verify_p3_v1_transforms.py) (Python independent verification script)
+- [`port/tests/independent_verify_p3_v1.rs`](../../port/tests/independent_verify_p3_v1.rs) (Native Rust test suite)
+- [`scripts/triage/verify_p3_v1_transforms.py`](../../scripts/triage/verify_p3_v1_transforms.py) (Python independent verification script)
 
 ---
 
@@ -126,7 +126,7 @@ The first 9 decoded floats form a row-major $3 \times 3$ rotation matrix $R$, an
 
 ## 4. Empirical Corpus Audit & Independent Verification
 
-The independent test suite [`port/tests/independent_verify_p3_v1.rs`](file:///home/alan/Documents/Repos/catpart-parser/port/tests/independent_verify_p3_v1.rs) and verification script [`scripts/triage/verify_p3_v1_transforms.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/verify_p3_v1_transforms.py) evaluated all real-world corpus files:
+The independent test suite [`port/tests/independent_verify_p3_v1.rs`](../../port/tests/independent_verify_p3_v1.rs) and verification script [`scripts/triage/verify_p3_v1_transforms.py`](../../scripts/triage/verify_p3_v1_transforms.py) evaluated all real-world corpus files:
 
 ### 4.1 Sample-Level Verification
 

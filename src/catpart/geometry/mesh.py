@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections import Counter
 from collections.abc import Sequence
 
 
@@ -33,18 +32,52 @@ class MeshStats:
 
 def mesh_stats(triangles: list[tuple[int, int, int]]) -> MeshStats:
     """Edge histogram and closure/orientation invariants (G3 soup_stats)."""
-    edge: Counter[tuple[int, int]] = Counter()
-    directed: Counter[tuple[int, int]] = Counter()
-    for tri in triangles:
-        for e in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
-            edge[tuple(sorted(e))] += 1
-            directed[e] += 1
+    edges: dict[tuple[int, int], int] = {}
+    edges_get = edges.get
+    for a, b, c in triangles:
+        if a <= b:
+            k = (a, b)
+            edges[k] = edges_get(k, 0) + 1
+        else:
+            k = (b, a)
+            edges[k] = edges_get(k, 0) + 0x100000000
+        if b <= c:
+            k = (b, c)
+            edges[k] = edges_get(k, 0) + 1
+        else:
+            k = (c, b)
+            edges[k] = edges_get(k, 0) + 0x100000000
+        if c <= a:
+            k = (c, a)
+            edges[k] = edges_get(k, 0) + 1
+        else:
+            k = (a, c)
+            edges[k] = edges_get(k, 0) + 0x100000000
+
+    manifold = True
+    closed = True
+    oriented = True
+    boundary_edges = 0
+    for (u, v), packed in edges.items():
+        fwd = packed & 0xFFFFFFFF
+        rev = packed >> 32
+        total = fwd + rev
+        if total == 1:
+            boundary_edges += 1
+            closed = False
+        elif total != 2:
+            closed = False
+            if total > 2:
+                manifold = False
+        if oriented and u != v and fwd != rev:
+            oriented = False
+
     return MeshStats(
-        edge_count=len(edge),
-        manifold=all(v <= 2 for v in edge.values()),
-        closed=all(v == 2 for v in edge.values()),
-        oriented=all(directed[(a, b)] == directed[(b, a)] for (a, b) in directed),
-        boundary_edges=sum(1 for v in edge.values() if v == 1),
+        edge_count=len(edges),
+        manifold=manifold,
+        closed=closed,
+        oriented=oriented,
+        boundary_edges=boundary_edges,
     )
 
 
@@ -88,24 +121,150 @@ class EdgeGuard:
         guard.fold(triangles)
         return guard
 
-    def admit(self, tris) -> bool:
-        candidate = edge_uses(tris)
-        if any(self.uses.get(edge, 0) + n > 2 for edge, n in candidate.items()):
-            return False
-        for edge, n in candidate.items():
-            self.uses[edge] = self.uses.get(edge, 0) + n
+    def _rollback_sequence(
+        self,
+        tris: Sequence[tuple[int, int, int]],
+        tri_idx: int,
+        partial_edges: tuple[tuple[int, int], ...],
+    ) -> None:
+        uses = self.uses
+        for edge in partial_edges:
+            remaining = uses[edge] - 1
+            if remaining:
+                uses[edge] = remaining
+            else:
+                del uses[edge]
+        for i in range(tri_idx):
+            a, b, c = tris[i]
+            for edge in (
+                (a, b) if a <= b else (b, a),
+                (b, c) if b <= c else (c, b),
+                (c, a) if c <= a else (a, c),
+            ):
+                remaining = uses[edge] - 1
+                if remaining:
+                    uses[edge] = remaining
+                else:
+                    del uses[edge]
+
+    def _admit_iterable(self, tris) -> bool:
+        uses = self.uses
+        applied: list[tuple[int, int]] = []
+        for a, b, c in tris:
+            for edge in (
+                (a, b) if a <= b else (b, a),
+                (b, c) if b <= c else (c, b),
+                (c, a) if c <= a else (a, c),
+            ):
+                count = uses.get(edge, 0)
+                if count >= 2:
+                    for prev in applied:
+                        remaining = uses[prev] - 1
+                        if remaining:
+                            uses[prev] = remaining
+                        else:
+                            del uses[prev]
+                    return False
+                uses[edge] = count + 1
+                applied.append(edge)
         return True
+
+    def admit(self, tris) -> bool:
+        if not isinstance(tris, (list, tuple)):
+            return self._admit_iterable(tris)
+        uses = self.uses
+        for tri_idx, (a, b, c) in enumerate(tris):
+            e0 = (a, b) if a <= b else (b, a)
+            c0 = uses.get(e0, 0)
+            if c0 >= 2:
+                self._rollback_sequence(tris, tri_idx, ())
+                return False
+            uses[e0] = c0 + 1
+
+            e1 = (b, c) if b <= c else (c, b)
+            c1 = uses.get(e1, 0)
+            if c1 >= 2:
+                self._rollback_sequence(tris, tri_idx, (e0,))
+                return False
+            uses[e1] = c1 + 1
+
+            e2 = (c, a) if c <= a else (a, c)
+            c2 = uses.get(e2, 0)
+            if c2 >= 2:
+                self._rollback_sequence(tris, tri_idx, (e0, e1))
+                return False
+            uses[e2] = c2 + 1
+        return True
+
+    def admit_partial(self, tris, *, require_boundary: bool = False) -> tuple[list, int]:
+        """Admit each non-conflicting triangle in order, refusing only those
+        that would push an undirected edge past two uses.
+
+        Returns ``(admitted, refused_count)``.  Each admitted triangle is
+        folded into ``self.uses`` immediately so later triangles in the
+        same batch see the updated histogram (deterministic in input order,
+        fail-closed per triangle).  When ``require_boundary`` is true, the
+        salvaged subset is kept only if at least one admitted triangle
+        touches an undirected edge that had 1 use (an open boundary edge)
+        before this call; otherwise the admitted edges are unfolded and
+        ``([], len(tris))`` is returned.
+        """
+        boundary_edges = None
+        if require_boundary:
+            boundary_edges = {
+                key
+                for a, b, c in tris
+                for key in (edge_key(a, b), edge_key(b, c), edge_key(c, a))
+                if self.uses.get(key, 0) == 1
+            }
+            if not boundary_edges:
+                return [], len(tris)
+        admitted = []
+        refused = 0
+        for tri in tris:
+            if self.admit((tri,)):
+                admitted.append(tri)
+            else:
+                refused += 1
+        if (
+            boundary_edges is not None
+            and admitted
+            and not any(
+                key in boundary_edges
+                for a, b, c in admitted
+                for key in (edge_key(a, b), edge_key(b, c), edge_key(c, a))
+            )
+        ):
+            self.unfold(admitted)
+            return [], len(tris)
+        return admitted, refused
 
     def fold(self, tris) -> None:
         """Fold one unit's edge uses into the histogram (the accept arm
         of :meth:`admit`; the seam's keep arm)."""
-        for edge, n in edge_uses(tris).items():
-            self.uses[edge] = self.uses.get(edge, 0) + n
+        uses = self.uses
+        for a, b, c in tris:
+            e0 = (a, b) if a <= b else (b, a)
+            uses[e0] = uses.get(e0, 0) + 1
+            e1 = (b, c) if b <= c else (c, b)
+            uses[e1] = uses.get(e1, 0) + 1
+            e2 = (c, a) if c <= a else (a, c)
+            uses[e2] = uses.get(e2, 0) + 1
 
     def unfold(self, tris) -> None:
         """Take one unit's edge uses out again."""
-        for edge, n in edge_uses(tris).items():
-            self.uses[edge] -= n
+        uses = self.uses
+        for a, b, c in tris:
+            for edge in (
+                (a, b) if a <= b else (b, a),
+                (b, c) if b <= c else (c, b),
+                (c, a) if c <= a else (a, c),
+            ):
+                remaining = uses[edge] - 1
+                if remaining:
+                    uses[edge] = remaining
+                else:
+                    del uses[edge]
 
 
 def edge_key(a: int, b: int) -> tuple[int, int]:
