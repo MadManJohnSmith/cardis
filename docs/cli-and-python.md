@@ -127,11 +127,15 @@ $ cardis diff A.CATPart B.CATPart --byte-attribution --sections --json
 
 Build the assembly graph of a `.CATProduct`: product and part nodes, instance
 edges with 4x4 transforms in millimetres, typed constraints, cycles, and
-unresolved references (`assembly-graph-v1`).
+unresolved references (`assembly-graph-v1`). Passing a `.CATPart` file (detected
+by `.catpart` suffix or `CATPrtCont` container table) exits with code `1` and
+error class `unsupported-part-file`, guiding you to run `cardis inspect` or
+`cardis export` instead.
 
 ```console
 $ cardis assembly model.CATProduct
 $ cardis assembly model.CATProduct --json
+$ cardis assembly model.CATProduct --resolution identity
 $ cardis assembly model.CATProduct --no-parts --max-depth 32
 ```
 
@@ -139,7 +143,8 @@ $ cardis assembly model.CATProduct --no-parts --max-depth 32
 |---|---|
 | `--json` | Emit the full `assembly-graph-v1` JSON document instead of a compact summary |
 | `--no-parts` | Skip decoding part meshes (structure only; no part bounding boxes) |
-| `--max-depth N` | Maximum product-tree recursion depth (default: `64`) |
+| `--max-depth N` | Maximum product-tree recursion depth, non-negative integer `>= 0` (default: `64`) |
+| `--resolution {normalised,exact,identity}` | Child file resolution mode: `normalised` (default), `exact`, or `identity` (matches internal CATIA document names and root part numbers for renamed files) |
 
 ### Legacy compatibility aliases
 
