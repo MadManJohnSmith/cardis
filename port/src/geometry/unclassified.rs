@@ -127,7 +127,7 @@ pub fn body_signature(
         .collect();
     let scan = facets::scan_facets(data, body_lo, body_hi, true);
     BodySignature {
-        body_bytes: body_hi - body_lo,
+        body_bytes: body_hi.saturating_sub(body_lo),
         kinds,
         facet_candidates: scan.candidates,
         pool_groups,
@@ -150,7 +150,7 @@ pub fn no_pool_error(data: &[u8], span: &store::StoreSpan, kinds: &[Vec<u8>]) ->
     // clean path makes (twin: ``unclassified.no_pool_error``).
     let scan = facets::scan_facets(data, span.body_lo, span.body_hi, true);
     let signature = BodySignature {
-        body_bytes: span.body_hi - span.body_lo,
+        body_bytes: span.body_hi.saturating_sub(span.body_lo),
         kinds: kinds.to_vec(),
         facet_candidates: scan.candidates,
         pool_groups: 0,
@@ -208,5 +208,27 @@ mod tests {
             pool_groups: 0,
         };
         assert_eq!(sig.signature(), "body=2575 pools=0 kinds=- facet-cands=0");
+    }
+
+    /// Inverted bounds saturate to 0 instead of underflowing.
+    #[test]
+    fn inverted_bounds_saturate_body_bytes() {
+        let data = vec![0u8; 64];
+        let sig = body_signature(&data, 32, 8, 0);
+        assert_eq!(sig.body_bytes, 0);
+
+        let span = store::StoreSpan {
+            block_start: 0,
+            origin: 0,
+            origin_kind: store::ORIGIN_KIND_HEADER,
+            body_lo: 32,
+            body_hi: 8,
+            catalog_len: 52,
+            container: store::CONTAINER_STDCONT,
+            tail_law: store::TAIL_LAW_SHIPPED,
+        };
+        let err = no_pool_error(&data, &span, &[]);
+        assert_eq!(err.error_class, EMPTY_GEOMETRY_STORE);
+        assert!(err.detail.contains("body=0 "));
     }
 }

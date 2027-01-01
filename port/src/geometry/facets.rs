@@ -276,28 +276,33 @@ pub fn facet_headers(data: &[u8], lo: usize, hi: usize) -> Vec<usize> {
     out
 }
 
-/// Parse one facet record at header offset ``o`` under the tiling law —
-/// the twin's :func:`catpart.geometry.facets.parse_facet_record`.
-///
-/// ``nxt`` is the next record header offset (or the body end). The
-/// (width, k) combo must end at or before ``nxt``; the exact-tiling
-/// parse wins, then the narrower width — except on a gap edge
-/// (``end < nxt``), where ``prefer_width`` (the store-width context
-/// derived by :func:`scan_facets`, default 1 = the historical narrower
-/// width) wins the tie-break (F1/F1w). Returns ``None`` when no
-/// variant of the grammar validates — gap variant content.
-///
-/// The twin's lazy ref computation is mirrored: within one width the
-/// FIRST k whose parse ranks best wins (later equal ranks do not
-/// recompute), which pins the smallest qualifying k exactly as the
-/// Python comparison chain does.
-pub fn parse_facet_record(
+struct CandidateMatch {
+    width: u8,
+    counts: Vec<u32>,
+    counts_end: usize,
+    end: usize,
+}
+
+struct RecordSelection {
+    offset: usize,
+    marker: u8,
+    ty: u8,
+    header_len: usize,
+    n: u32,
+    has_normal: bool,
+    exact: Option<CandidateMatch>,
+    gap_w1: Option<CandidateMatch>,
+    gap_w2: Option<CandidateMatch>,
+}
+
+/// Select the winning exact tile and first valid gap-edge parse per width
+/// without allocating or decoding vertex references or normals.
+fn select_facet_record(
     data: &[u8],
     o: usize,
     body_hi: usize,
     nxt: usize,
-    prefer_width: u8,
-) -> Option<FacetRecord> {
+) -> Option<RecordSelection> {
     let mk = data[o + 1];
     let ty = data[o + 2];
     let header_len = match header_len(data, o) {
@@ -326,58 +331,131 @@ pub fn parse_facet_record(
     if base > body_hi {
         return None;
     }
-    // best = (rank, width, counts, refs, end); rank = (tiling, width
-    // preference) ordered lexicographically, the twin's tuple rank.
-    type Rank = (u8, u32);
-    type BestParse = (Rank, u8, Vec<u32>, Vec<u32>, usize);
-    let mut best: Option<BestParse> = None;
+    let limit = nxt.min(body_hi);
+    let n_usize = n as usize;
+    let mut exact: Option<CandidateMatch> = None;
+    let mut gap_w1: Option<CandidateMatch> = None;
+    let mut gap_w2: Option<CandidateMatch> = None;
     // The type byte declares the loop count, so a record with more than
     // four loops is read at exactly that ``k`` (N-265 #1147).
-    for width in [1u8, 2u8] {
-        for k in (0u8..5).chain((ty > 4).then_some(ty)) {
-            // The P1g counts (a u8, ff escaping to u32le; the escaped
-            // entry's five bytes are why the ref start is
-            // ``counts_end``, not ``base + k``).
-            let Some((counts, counts_bytes)) =
-                read_counts(data, base, k as usize, nxt.min(body_hi))
-            else {
-                break;
-            };
-            let sum: u32 = counts.iter().copied().sum();
-            if !((n > 0 && sum == n) || (n == 0 && k == 0)) {
-                continue;
+    for k in (0u8..5).chain((ty > 4).then_some(ty)) {
+        // The P1g counts (a u8, ff escaping to u32le; the escaped
+        // entry's five bytes are why the ref start is
+        // ``counts_end``, not ``base + k``).
+        let Some((counts, counts_bytes)) = read_counts(data, base, k as usize, limit) else {
+            break;
+        };
+        let sum: u32 = counts.iter().copied().sum();
+        if !((n > 0 && sum == n) || (n == 0 && k == 0)) {
+            continue;
+        }
+        let counts_end = base + counts_bytes;
+        let end1 = counts_end + n_usize;
+        let end2 = counts_end + 2 * n_usize;
+        if end1 == nxt {
+            // Exact tiling with width 1 has rank (0, 1), the global minimum.
+            exact = Some(CandidateMatch {
+                width: 1,
+                counts,
+                counts_end,
+                end: end1,
+            });
+            break;
+        }
+        if end2 == nxt {
+            // Exact tiling with width 2 has rank (0, 2); keep the smallest k
+            // and continue checking later k values in case width 1 tiles
+            // exactly (rank (0, 1) < (0, 2)).
+            if exact.is_none() {
+                exact = Some(CandidateMatch {
+                    width: 2,
+                    counts,
+                    counts_end,
+                    end: end2,
+                });
             }
-            let counts_end = base + counts_bytes;
-            let end = counts_end + width as usize * n as usize;
-            if end > nxt {
-                continue;
-            }
-            let rank: Rank = if end == nxt {
-                (0, u32::from(width)) // exact tiling wins; narrower on exact ties
-            } else {
-                // Gap edge: the store-width context wins the tie-break
-                // (P3-B, #35 2026-11-10); the default context of 1 keeps
-                // the historical narrower-width preference.
-                (1, if width == prefer_width { 0 } else { 1 })
-            };
-            if best.as_ref().is_none_or(|(b, ..)| rank < *b) {
-                let refs: Vec<u32> = (0..n)
-                    .map(|j| {
-                        let at = counts_end + width as usize * j as usize;
-                        match width {
-                            1 => u32::from(data[at]),
-                            _ => u32::from(u16::from_be_bytes([data[at], data[at + 1]])),
-                        }
-                    })
-                    .collect();
-                best = Some((rank, width, counts, refs, end));
+            continue;
+        }
+        if exact.is_none() {
+            let need_w1 = end1 < nxt && gap_w1.is_none();
+            let need_w2 = end2 < nxt && gap_w2.is_none();
+            if need_w1 && need_w2 {
+                gap_w1 = Some(CandidateMatch {
+                    width: 1,
+                    counts: counts.clone(),
+                    counts_end,
+                    end: end1,
+                });
+                gap_w2 = Some(CandidateMatch {
+                    width: 2,
+                    counts,
+                    counts_end,
+                    end: end2,
+                });
+            } else if need_w1 {
+                gap_w1 = Some(CandidateMatch {
+                    width: 1,
+                    counts,
+                    counts_end,
+                    end: end1,
+                });
+            } else if need_w2 {
+                gap_w2 = Some(CandidateMatch {
+                    width: 2,
+                    counts,
+                    counts_end,
+                    end: end2,
+                });
             }
         }
     }
-    let (_, width, counts, refs, end) = best?;
-    let normal = if has_normal {
+    if exact.is_none() && gap_w1.is_none() && gap_w2.is_none() {
+        return None;
+    }
+    Some(RecordSelection {
+        offset: o,
+        marker: mk,
+        ty,
+        header_len,
+        n,
+        has_normal,
+        exact,
+        gap_w1,
+        gap_w2,
+    })
+}
+
+/// Resolve the winning candidate under ``prefer_width`` and materialize a
+/// :struct:`FacetRecord`, decoding references and normal once.
+fn materialize_facet_record(data: &[u8], sel: RecordSelection, prefer_width: u8) -> FacetRecord {
+    let chosen = if let Some(exact) = sel.exact {
+        exact
+    } else if prefer_width == 2 {
+        sel.gap_w2
+            .or(sel.gap_w1)
+            .expect("selection carries at least one candidate")
+    } else {
+        sel.gap_w1
+            .or(sel.gap_w2)
+            .expect("selection carries at least one candidate")
+    };
+    let width = chosen.width;
+    let counts_end = chosen.counts_end;
+    let refs: Vec<u32> = match width {
+        1 => data[counts_end..counts_end + sel.n as usize]
+            .iter()
+            .map(|&b| u32::from(b))
+            .collect(),
+        _ => data[counts_end..counts_end + 2 * sel.n as usize]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u32::from(u16::from_be_bytes(pair)))
+            .collect(),
+    };
+    let normal = if sel.has_normal {
         // The 12-byte f32le normal, widened to f64 at load (spec §2.2).
-        let at = o + header_len + 4;
+        let at = sel.offset + sel.header_len + 4;
         let f = |i: usize| {
             f32::from_le_bytes([
                 data[at + i],
@@ -390,18 +468,42 @@ pub fn parse_facet_record(
     } else {
         None
     };
-    Some(FacetRecord {
-        offset: o,
-        marker: mk,
-        ty,
-        header_len,
-        n,
+    FacetRecord {
+        offset: sel.offset,
+        marker: sel.marker,
+        ty: sel.ty,
+        header_len: sel.header_len,
+        n: sel.n,
         width,
-        counts,
+        counts: chosen.counts,
         refs,
-        end,
+        end: chosen.end,
         normal,
-    })
+    }
+}
+
+/// Parse one facet record at header offset ``o`` under the tiling law —
+/// the twin's :func:`catpart.geometry.facets.parse_facet_record`.
+///
+/// ``nxt`` is the next record header offset (or the body end). The
+/// (width, k) combo must end at or before ``nxt``; the exact-tiling
+/// parse wins, then the narrower width — except on a gap edge
+/// (``end < nxt``), where ``prefer_width`` (the store-width context
+/// derived by :func:`scan_facets`, default 1 = the historical narrower
+/// width) wins the tie-break (F1/F1w). Returns ``None`` when no
+/// variant of the grammar validates — gap variant content.
+///
+/// Within each width the FIRST qualifying k wins (smallest k), and
+/// reference decoding is deferred until the winning candidate is chosen.
+pub fn parse_facet_record(
+    data: &[u8],
+    o: usize,
+    body_hi: usize,
+    nxt: usize,
+    prefer_width: u8,
+) -> Option<FacetRecord> {
+    let sel = select_facet_record(data, o, body_hi, nxt)?;
+    Some(materialize_facet_record(data, sel, prefer_width))
 }
 
 /// Walk the store body's facet region header-to-header (G3
@@ -416,15 +518,15 @@ pub fn parse_facet_record(
 /// class (no ``01 02`` edge group and no trailer opener — the class
 /// where the cluster-final truncation was verified; #35's third
 /// re-scope, 2026-11-10). The store decode knows the class and passes
-/// it down. On a clean store the walk is preceded by the store-width
-/// pre-pass (F1w as corrected 2026-11-10 #35): every candidate header
-/// is parsed under the default tie-break and the exact-tile records —
-/// those whose end equals the next header position — vote their width;
-/// a unanimous vote becomes the gap-edge tie-break width, mixed votes
-/// (or no exact tiles) keep the default narrower-width preference.
-/// Composite stores — the default, and any caller that does not pass
-/// the flag (fail-safe) — keep the historical unconditional width-1
-/// gap behavior.
+/// it down. On a clean store every candidate header is selected once
+/// (F1w as corrected 2026-11-10 #35), exact-tile selections — those
+/// whose end equals the next header position — vote their width, and a
+/// unanimous vote becomes the gap-edge tie-break width while mixed
+/// votes (or no exact tiles) keep the default narrower-width
+/// preference; accepted selections are then materialized once during
+/// the header-to-header walk. Composite stores — the default, and any
+/// caller that does not pass the flag (fail-safe) — keep the historical
+/// unconditional width-1 gap behavior.
 pub fn scan_facets(data: &[u8], body_lo: usize, body_hi: usize, clean_store: bool) -> FacetScan {
     let hdrs = strip_headers(data, body_lo, body_hi);
     let next_of = |i: usize| -> usize {
@@ -434,40 +536,52 @@ pub fn scan_facets(data: &[u8], body_lo: usize, body_hi: usize, clean_store: boo
             body_hi
         }
     };
-    let mut prefer: u8 = 1;
+    let mut records: Vec<FacetRecord> = Vec::new();
+    let mut consumed: usize = 0;
     if clean_store {
-        let mut exact_widths: Vec<u8> = Vec::new();
+        let mut exact_mask: u8 = 0;
+        let mut selections: Vec<Option<RecordSelection>> = Vec::with_capacity(hdrs.len());
         for (i, &o) in hdrs.iter().enumerate() {
             let nxt = next_of(i);
-            if let Some(rec) = parse_facet_record(data, o, body_hi, nxt, 1)
-                && rec.end == nxt
-                && !exact_widths.contains(&rec.width)
-            {
-                exact_widths.push(rec.width);
+            let sel = select_facet_record(data, o, body_hi, nxt);
+            if let Some(exact) = sel.as_ref().and_then(|s| s.exact.as_ref()) {
+                exact_mask |= 1u8 << (exact.width - 1);
             }
+            selections.push(sel);
         }
-        if exact_widths.len() == 1 {
-            prefer = exact_widths[0];
-        }
-    }
-    let mut records: Vec<FacetRecord> = Vec::new();
-    let mut consumed: Vec<usize> = Vec::new();
-    let mut i = 0;
-    while i < hdrs.len() {
-        let o = hdrs[i];
-        let nxt = next_of(i);
-        let rec = parse_facet_record(data, o, body_hi, nxt, prefer);
-        match rec {
-            None => {
+        let prefer: u8 = if exact_mask == 0b10 { 2 } else { 1 };
+        let mut i = 0;
+        while i < hdrs.len() {
+            let Some(sel) = selections[i].take() else {
+                i += 1;
+                continue;
+            };
+            let rec = materialize_facet_record(data, sel, prefer);
+            consumed += 1;
+            i += 1;
+            while i < hdrs.len() && hdrs[i] < rec.end {
                 i += 1;
             }
-            Some(rec) => {
-                consumed.push(o);
-                i += 1;
-                while i < hdrs.len() && hdrs[i] < rec.end {
+            records.push(rec);
+        }
+    } else {
+        let mut i = 0;
+        while i < hdrs.len() {
+            let o = hdrs[i];
+            let nxt = next_of(i);
+            let rec = parse_facet_record(data, o, body_hi, nxt, 1);
+            match rec {
+                None => {
                     i += 1;
                 }
-                records.push(rec);
+                Some(rec) => {
+                    consumed += 1;
+                    i += 1;
+                    while i < hdrs.len() && hdrs[i] < rec.end {
+                        i += 1;
+                    }
+                    records.push(rec);
+                }
             }
         }
     }
@@ -480,7 +594,7 @@ pub fn scan_facets(data: &[u8], body_lo: usize, body_hi: usize, clean_store: boo
     FacetScan {
         candidates: hdrs.len(),
         records,
-        unresolved_candidates: hdrs.len() - consumed.len(),
+        unresolved_candidates: hdrs.len() - consumed,
         skipped_markers: skipped,
         extended: Vec::new(),
     }
@@ -1303,6 +1417,187 @@ mod tests {
         assert!(
             ratio < 9.0,
             "expected near-linear scaling for 4x header count (1000 -> 4000), got {ratio:.2}x ({t_small:.6}s -> {t_large:.6}s)"
+        );
+    }
+
+    #[test]
+    fn scan_facets_clean_store_voting_modes_and_smallest_k() {
+        let exact_w1 = facet_record(0x41, None, &[7, 12, 17], 1);
+        let exact_w2 = facet_record(0x41, None, &[0x0100, 0x0102, 0x0104], 2);
+        let gap_w2 = facet_record(0x41, None, &[0x0101, 0x0103, 0x0105, 0x0107], 2);
+        let gap = [0xAAu8; 6];
+
+        // Pure width-1 store keeps width 1 on gap edge.
+        let mut pure_w1 = Vec::new();
+        pure_w1.extend_from_slice(&exact_w1);
+        pure_w1.extend_from_slice(&exact_w1);
+        pure_w1.extend_from_slice(&gap_w2);
+        pure_w1.extend_from_slice(&gap);
+        for clean in [false, true] {
+            let scan = scan_facets(&pure_w1, 0, pure_w1.len(), clean);
+            let widths: Vec<u8> = scan.records.iter().map(|r| r.width).collect();
+            assert_eq!(widths, vec![1, 1, 1]);
+        }
+
+        // Pure width-2 store flips gap edge to width 2 only when clean_store=true.
+        let mut pure_w2 = Vec::new();
+        pure_w2.extend_from_slice(&exact_w2);
+        pure_w2.extend_from_slice(&gap_w2);
+        pure_w2.extend_from_slice(&gap);
+        pure_w2.extend_from_slice(&exact_w2);
+        let scan_clean = scan_facets(&pure_w2, 0, pure_w2.len(), true);
+        let scan_default = scan_facets(&pure_w2, 0, pure_w2.len(), false);
+        assert_eq!(
+            scan_clean
+                .records
+                .iter()
+                .map(|r| r.width)
+                .collect::<Vec<_>>(),
+            vec![2, 2, 2]
+        );
+        assert_eq!(
+            scan_clean.records[1].refs,
+            vec![0x0101, 0x0103, 0x0105, 0x0107]
+        );
+        assert_eq!(
+            scan_default
+                .records
+                .iter()
+                .map(|r| r.width)
+                .collect::<Vec<_>>(),
+            vec![2, 1, 2]
+        );
+
+        // Mixed-width exact tiles fall back to width 1.
+        let mut mixed = Vec::new();
+        mixed.extend_from_slice(&exact_w1);
+        mixed.extend_from_slice(&exact_w2);
+        mixed.extend_from_slice(&gap_w2);
+        mixed.extend_from_slice(&gap);
+        for clean in [false, true] {
+            let scan = scan_facets(&mixed, 0, mixed.len(), clean);
+            let widths: Vec<u8> = scan.records.iter().map(|r| r.width).collect();
+            assert_eq!(widths, vec![1, 2, 1]);
+        }
+
+        // No exact tiles fall back to width 1.
+        let mut no_exact = Vec::new();
+        no_exact.extend_from_slice(&gap_w2);
+        no_exact.extend_from_slice(&gap);
+        no_exact.extend_from_slice(&gap_w2);
+        no_exact.extend_from_slice(&gap);
+        for clean in [false, true] {
+            let scan = scan_facets(&no_exact, 0, no_exact.len(), clean);
+            let widths: Vec<u8> = scan.records.iter().map(|r| r.width).collect();
+            assert_eq!(widths, vec![1, 1]);
+        }
+
+        // Smallest-k tie-breaking within a width on a gap edge: k=1 ([3]) beats k=2 ([3, 0]).
+        let mut gap_tie = vec![0x01u8, 0x42, 0x01, 0xFF];
+        gap_tie.extend_from_slice(&3u32.to_le_bytes());
+        gap_tie.extend_from_slice(&[3, 0, 7, 9, 11, 13]);
+        gap_tie.extend_from_slice(&gap);
+        let rec = parse_facet_record(&gap_tie, 0, gap_tie.len(), gap_tie.len(), 1).unwrap();
+        assert_eq!(rec.width, 1);
+        assert_eq!(rec.counts, vec![3]);
+        assert_eq!(rec.refs, vec![0, 7, 9]);
+    }
+
+    #[test]
+    fn scan_facets_clean_store_handles_zero_refs_high_ty_and_escaped_counts() {
+        let exact_w2 = facet_record(0x42, None, &[0x0100, 0x0102, 0x0104], 2);
+        let gap_w2 = facet_record(0x42, None, &[0x0101, 0x0103, 0x0105, 0x0107], 2);
+        let gap = [0xAAu8; 6];
+        let zero_ref = [0x01u8, 0x42, 0x00, 0xFF, 0, 0, 0, 0];
+
+        // n == 0 gap record inherits prefer=2 on a unanimous w2 clean store.
+        let mut body_zero = Vec::new();
+        body_zero.extend_from_slice(&exact_w2);
+        body_zero.extend_from_slice(&zero_ref);
+        body_zero.extend_from_slice(&gap);
+        let scan_clean = scan_facets(&body_zero, 0, body_zero.len(), true);
+        let scan_default = scan_facets(&body_zero, 0, body_zero.len(), false);
+        assert_eq!(
+            scan_clean
+                .records
+                .iter()
+                .map(|r| r.width)
+                .collect::<Vec<_>>(),
+            vec![2, 2]
+        );
+        assert_eq!(scan_clean.records[1].n, 0);
+        assert!(scan_clean.records[1].counts.is_empty());
+        assert!(scan_clean.records[1].refs.is_empty());
+        assert_eq!(
+            scan_default
+                .records
+                .iter()
+                .map(|r| r.width)
+                .collect::<Vec<_>>(),
+            vec![2, 1]
+        );
+
+        // ty > 4 (6 loops) voting width 2 for a following gap record.
+        let ty6_refs: Vec<u32> = (0x0100..0x0112).collect();
+        let mut body_ty6 = vec![0x01u8, 0x42, 6, 0xFF];
+        body_ty6.extend_from_slice(&18u32.to_le_bytes());
+        body_ty6.extend_from_slice(&[3; 6]);
+        for &r in &ty6_refs {
+            body_ty6.extend_from_slice(&(r as u16).to_be_bytes());
+        }
+        body_ty6.extend_from_slice(&gap_w2);
+        body_ty6.extend_from_slice(&gap);
+        let scan_ty6_clean = scan_facets(&body_ty6, 0, body_ty6.len(), true);
+        let scan_ty6_default = scan_facets(&body_ty6, 0, body_ty6.len(), false);
+        assert_eq!(
+            scan_ty6_clean
+                .records
+                .iter()
+                .map(|r| r.width)
+                .collect::<Vec<_>>(),
+            vec![2, 2]
+        );
+        assert_eq!(scan_ty6_clean.records[0].counts, vec![3; 6]);
+        assert_eq!(scan_ty6_clean.records[0].refs, ty6_refs);
+        assert_eq!(
+            scan_ty6_default
+                .records
+                .iter()
+                .map(|r| r.width)
+                .collect::<Vec<_>>(),
+            vec![2, 1]
+        );
+
+        // Escaped-count record (0xff + u32le) voting width 2 for a gap record.
+        let esc_refs: Vec<u32> = (0x0100..0x0100 + 300).collect();
+        let mut body_esc = vec![0x01u8, 0x42, 0x01, 0xFF];
+        body_esc.extend_from_slice(&300u32.to_le_bytes());
+        body_esc.push(0xFF);
+        body_esc.extend_from_slice(&300u32.to_le_bytes());
+        for &r in &esc_refs {
+            body_esc.extend_from_slice(&(r as u16).to_be_bytes());
+        }
+        body_esc.extend_from_slice(&gap_w2);
+        body_esc.extend_from_slice(&gap);
+        let scan_esc_clean = scan_facets(&body_esc, 0, body_esc.len(), true);
+        let scan_esc_default = scan_facets(&body_esc, 0, body_esc.len(), false);
+        assert_eq!(
+            scan_esc_clean
+                .records
+                .iter()
+                .map(|r| r.width)
+                .collect::<Vec<_>>(),
+            vec![2, 2]
+        );
+        assert_eq!(scan_esc_clean.records[0].counts, vec![300]);
+        assert_eq!(scan_esc_clean.records[0].refs, esc_refs);
+        assert_eq!(
+            scan_esc_default
+                .records
+                .iter()
+                .map(|r| r.width)
+                .collect::<Vec<_>>(),
+            vec![2, 1]
         );
     }
 }
