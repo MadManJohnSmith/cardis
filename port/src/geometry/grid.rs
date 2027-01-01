@@ -48,7 +48,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::bytes::{f64_le, outer_dword8, u16_le, u32_le};
+use crate::bytes::{f64_le, outer_dword8, u16_le, u32_be, u32_le};
 
 use super::mesh;
 use super::store;
@@ -142,10 +142,6 @@ impl GridScan {
     pub fn has_candidates(&self) -> bool {
         self.shaped > 0
     }
-}
-
-fn u32be(data: &[u8], off: usize) -> u32 {
-    u32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
 }
 
 pub(crate) fn distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
@@ -282,8 +278,8 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
         if pos > hi {
             break;
         }
-        let total = u32be(data, start) as usize;
-        let count = u32be(data, start + 8);
+        let total = u32_be(data, start) as usize;
+        let count = u32_be(data, start + 8);
         if !(32..=(1 << 20)).contains(&total) || !(1..=128).contains(&count) {
             continue;
         }
@@ -304,9 +300,9 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
                 ok = false;
                 break;
             }
-            let size = u32be(data, pos) as usize;
+            let size = u32_be(data, pos) as usize;
             let value_type = u16::from_be_bytes([data[pos + 8], data[pos + 9]]);
-            let value_bytes = u32be(data, pos + 10) as usize;
+            let value_bytes = u32_be(data, pos + 10) as usize;
             let Some(expected_size) = 14usize.checked_add(value_bytes) else {
                 ok = false;
                 break;
@@ -341,18 +337,31 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
 
 /// Every ``CATPrtCont`` region's ``(start, end)`` in block order.
 pub fn regions(data: &[u8]) -> Vec<(usize, usize)> {
-    regions_in(data, "CATPrtCont")
+    let blocks = store::valid_blocks(data);
+    regions_with_blocks(data, &blocks)
+}
+
+pub(crate) fn regions_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> Vec<(usize, usize)> {
+    regions_in_with_blocks(data, "CATPrtCont", blocks)
 }
 
 /// [`regions`] of another container: early files keep the B-rep stream in
 /// `CATTTRSCont`, which only the E5 planar index reads.
 pub fn regions_in(data: &[u8], container: &str) -> Vec<(usize, usize)> {
     let blocks = store::valid_blocks(data);
+    regions_in_with_blocks(data, container, &blocks)
+}
+
+pub(crate) fn regions_in_with_blocks(
+    data: &[u8],
+    container: &str,
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let outer = outer_dword8(data);
     blocks
         .iter()
         .filter(|(_, name)| name == container)
-        .map(|(blk, _)| (*blk, store::probe_region(*blk, &blocks, outer, data.len())))
+        .map(|(blk, _)| (*blk, store::probe_region(*blk, blocks, outer, data.len())))
         .collect()
 }
 
@@ -363,13 +372,30 @@ pub fn regions_in(data: &[u8], container: &str) -> Vec<(usize, usize)> {
 /// the E5-surface route in :mod:`catpart.geometry.surface` consumes the
 /// ``0x00e7`` class records from it.
 pub fn e5_records(data: &[u8]) -> Vec<(usize, usize, u16)> {
-    e5_records_in(data, "CATPrtCont")
+    let blocks = store::valid_blocks(data);
+    e5_records_with_blocks(data, &blocks)
+}
+
+pub(crate) fn e5_records_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize, u16)> {
+    e5_records_in_with_blocks(data, "CATPrtCont", blocks)
 }
 
 /// [`e5_records`] of another container.
 pub fn e5_records_in(data: &[u8], container: &str) -> Vec<(usize, usize, u16)> {
+    let blocks = store::valid_blocks(data);
+    e5_records_in_with_blocks(data, container, &blocks)
+}
+
+pub(crate) fn e5_records_in_with_blocks(
+    data: &[u8],
+    container: &str,
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize, u16)> {
     let mut out = Vec::new();
-    for (block, hi) in regions_in(data, container) {
+    for (block, hi) in regions_in_with_blocks(data, container, blocks) {
         for (_start, payload, end, cls) in records(data, block, hi) {
             out.push((payload, end, cls));
         }
@@ -607,8 +633,13 @@ fn points_at(data: &[u8], start: usize, count: usize) -> Vec<(f64, f64, f64)> {
 
 /// Every 3-divisible point run of the part, in the committed scan order.
 pub fn iter_runs(data: &[u8]) -> Vec<PointRun> {
+    let blocks = store::valid_blocks(data);
+    iter_runs_with_blocks(data, &blocks)
+}
+
+pub(crate) fn iter_runs_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> Vec<PointRun> {
     let mut out: Vec<PointRun> = Vec::new();
-    for (block, hi) in regions(data) {
+    for (block, hi) in regions_with_blocks(data, blocks) {
         for (_start, payload, end, cls) in records(data, block, hi) {
             let (count, start) = numeric_run(data, payload, end);
             if count % 3 != 0 || count < 3 {
@@ -752,7 +783,12 @@ fn relaxed_triangles(points: &[(f64, f64, f64)], shape: GridShape) -> Option<Rel
 /// `geometry-point-grid-stalled` (relaxed arm alone), in Python, Rust and
 /// the fidelity matrix.
 pub fn scan_part(data: &[u8]) -> GridScan {
-    let region_list = regions(data);
+    let blocks = store::valid_blocks(data);
+    scan_part_with_blocks(data, &blocks)
+}
+
+pub(crate) fn scan_part_with_blocks(data: &[u8], blocks: &[(usize, String)]) -> GridScan {
+    let region_list = regions_with_blocks(data, blocks);
     let block = region_list.first().map(|(blk, _)| *blk);
     let mut carriers = 0usize;
     let mut shaped = 0usize;
@@ -768,7 +804,7 @@ pub fn scan_part(data: &[u8]) -> GridScan {
     let mut vertices: Vec<(f64, f64, f64)> = Vec::new();
     let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
     let mut seen: Vec<Vec<(f64, f64, f64)>> = Vec::new();
-    for run in iter_runs(data) {
+    for run in iter_runs_with_blocks(data, blocks) {
         carriers += 1;
         let Some(shape) = run.shape else {
             continue;
