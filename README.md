@@ -104,12 +104,12 @@ For the command-line tools (Python 3.11 or newer, no CATIA needed):
 
 ```console
 $ pip install cardis
-$ cardis inspect model.CATPart              # file details
+$ cardis inspect model.CATPart                                 # file details
 $ cardis export model.CATPart -o mesh.ply                      # 3D mesh (PLY, STL, OBJ, GLB) + report
 $ cardis export ./parts --format glb --output-dir out/ -r -j 4 # batch directory export
-$ cardis describe model.CATPart             # readable summary
-$ cardis diff A.CATPart B.CATPart --json    # what changed
-$ cardis assembly model.CATProduct          # assembly graph
+$ cardis describe model.CATPart                                # readable summary
+$ cardis diff A.CATPart B.CATPart --json                       # what changed
+$ cardis assembly model.CATProduct                             # assembly graph
 ```
 
 To work on the code: [Contributing](CONTRIBUTING.md).

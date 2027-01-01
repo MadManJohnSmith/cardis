@@ -159,11 +159,12 @@ scripts remain installed in `pyproject.toml` as compatibility aliases:
 The `catpart` package exports seven curated top-level functions, plus the
 `SUPPORTED_FORMATS` tuple of mesh format names, in `catpart.__all__`:
 
-| Function | Signature | Returns |
+| Symbol | Signature / Value | Returns / Meaning |
 |---|---|---|
 | `build_inspect_report` | `build_inspect_report(path: Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
 | `build_export` | `build_export(path, out_path) -> dict` | `export-summary-v1` dict after writing a binary PLY mesh |
 | `export_mesh` | `export_mesh(path, out_path, *, fmt=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
+| `SUPPORTED_FORMATS` | `("ply", "stl", "obj", "glb")` | Canonical tuple of supported mesh export format names |
 | `describe_file` | `describe_file(path_or_bytes, *, mesh: bool = True, exact: bool = False) -> Description` | Schema-validated `Description` object (`.to_dict()` for JSON) |
 | `to_prompt` | `to_prompt(description, max_tokens: int = 1024) -> str` | Deterministic prompt text bounded by `max_tokens` |
 | `diff_versions` | `diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff` | Schema-validated `VersionDiff` object (`.to_dict()` for JSON) |

@@ -174,11 +174,11 @@ def test_top_level_catpart_public_api_exports() -> None:
     expected_callables = {
         "build_inspect_report",
         "build_export",
+        "export_mesh",
         "describe_file",
         "to_prompt",
         "diff_versions",
         "build_assembly_graph",
-        "export_mesh",
     }
     expected_constants = {"SUPPORTED_FORMATS"}
     assert set(catpart.__all__) == expected_callables | expected_constants

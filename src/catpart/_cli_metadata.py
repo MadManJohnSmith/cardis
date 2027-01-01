@@ -4,7 +4,7 @@ Single source of truth consumed by:
 - :mod:`catpart.cli` for ``cardis --help`` and ``python -m catpart --help``;
 - the corpus-free documentation drift gate (``tests/test_cli_docs_drift.py``),
   which checks ``src/catpart/__init__.py``, ``pyproject.toml``, ``README.md``,
-  ``README.es.md``, the ``site/`` homepages, and ``docs/architecture.md`` against these
+  ``README.es.md``, ``site/`` pages, and ``docs/architecture.md`` against these
   definitions.
 """
 
