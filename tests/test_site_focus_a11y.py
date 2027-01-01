@@ -129,6 +129,21 @@ def test_home_pages_toggle_inert_on_float_cta() -> None:
     assert '<script src="../home.js"></script>' in INDEX_ES.read_text(encoding="utf-8")
 
 
+def test_viewer_dialog_triggers_expose_dialog_aria_semantics() -> None:
+    for rel in ("site/viewer/viewer.html", "site/es/viewer.html"):
+        html_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        for btn_id, modal_id in (
+            ("export-open", "export-modal"),
+            ("open-url-button", "url-modal"),
+            ("share-view", "share-modal"),
+        ):
+            m = re.search(rf'<button\b[^>]*\bid="{btn_id}"[^>]*>', html_text)
+            assert m is not None, f"#{btn_id} missing in {rel}"
+            tag = m.group(0)
+            assert 'aria-haspopup="dialog"' in tag, f"#{btn_id} missing aria-haspopup='dialog' in {rel}"
+            assert f'aria-controls="{modal_id}"' in tag, f"#{btn_id} missing aria-controls='{modal_id}' in {rel}"
+
+
 def test_skip_link_stacking_tokens_and_layer_order() -> None:
     style_css = STYLE_CSS.read_text(encoding="utf-8")
     viewer_css = VIEWER_CSS.read_text(encoding="utf-8")

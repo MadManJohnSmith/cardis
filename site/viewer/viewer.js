@@ -6077,18 +6077,66 @@ const shareCopyEmbed = document.getElementById("share-copy-embed");
 const shareModalStatus = document.getElementById("share-modal-status");
 
 let modalReturnFocus = null;
+let activeModalOverlay = null;
+
+function getOverlayManager() {
+  if (typeof window === "undefined") return null;
+  const cardis = window.CARDIS;
+  return cardis && typeof cardis.activateOverlay === "function" ? cardis : null;
+}
 
 function isAnyModalOpen() {
   return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
 }
 
-function closeModals({ restoreFocus = true } = {}) {
+function closeModals({ restoreFocus = true, focusTarget = null } = {}) {
+  const overlay = activeModalOverlay;
+  activeModalOverlay = null;
+  const savedFocus = modalReturnFocus;
+  modalReturnFocus = null;
   if (urlModal) urlModal.hidden = true;
   if (shareModal) shareModal.hidden = true;
-  if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
-    modalReturnFocus.focus();
+  if (overlay) {
+    overlay.deactivate({ restoreFocus: focusTarget ? false : restoreFocus });
+  } else if (restoreFocus && !focusTarget && savedFocus && typeof savedFocus.focus === "function") {
+    savedFocus.focus();
   }
-  modalReturnFocus = null;
+  if (focusTarget && typeof focusTarget.focus === "function") {
+    focusTarget.focus();
+  }
+}
+
+function activateViewerModal(modalEl, { returnFocus = null, initialFocus = null } = {}) {
+  const prevOverlay = activeModalOverlay;
+  const mgr = getOverlayManager();
+  let nextOverlay = null;
+  try {
+    modalEl.hidden = false;
+    if (mgr) {
+      nextOverlay = mgr.activateOverlay(modalEl, {
+        focusContainer: modalEl.querySelector(".modal-card") || modalEl,
+        returnFocus,
+        initialFocus: null,
+        onRequestClose: () => closeModals(),
+      });
+    }
+    activeModalOverlay = nextOverlay;
+    if (urlModal && urlModal !== modalEl) urlModal.hidden = true;
+    if (shareModal && shareModal !== modalEl) shareModal.hidden = true;
+    if (prevOverlay) {
+      prevOverlay.deactivate({ restoreFocus: false });
+    }
+    modalReturnFocus = returnFocus;
+    const target = initialFocus || modalEl;
+    if (target && typeof target.focus === "function") {
+      target.focus();
+    }
+  } catch (err) {
+    if (nextOverlay) nextOverlay.deactivate({ restoreFocus: false });
+    if (activeModalOverlay === nextOverlay) activeModalOverlay = prevOverlay;
+    if (!prevOverlay) modalEl.hidden = true;
+    throw err;
+  }
 }
 const SHARE_MSG_TIMEOUT_MS = 5000;
 function clearShareMsg() {
@@ -6168,8 +6216,6 @@ function refreshShareModalFields() {
 
 function openUrlModal(triggerEl = openUrlBtn) {
   if (!urlModal) return;
-  closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
   if (urlModalError) {
     urlModalError.textContent = "";
     urlModalError.hidden = true;
@@ -6177,16 +6223,14 @@ function openUrlModal(triggerEl = openUrlBtn) {
   if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
     urlModalInput.value = shareSource.models.join("\n");
   }
-  urlModal.hidden = false;
-  if (urlModalInput && typeof urlModalInput.focus === "function") {
-    urlModalInput.focus();
-  }
+  activateViewerModal(urlModal, {
+    returnFocus: triggerEl || null,
+    initialFocus: urlModalInput,
+  });
 }
 
 function openShareModal(triggerEl = shareBtn) {
   if (!shareModal) return;
-  closeModals({ restoreFocus: false });
-  modalReturnFocus = triggerEl || null;
   if (shareModalStatus) {
     shareModalStatus.textContent = "";
     shareModalStatus.hidden = true;
@@ -6202,11 +6246,11 @@ function openShareModal(triggerEl = shareBtn) {
     if (shareModalHosted) shareModalHosted.hidden = true;
     if (shareModalLocal) shareModalLocal.hidden = false;
   }
-  shareModal.hidden = false;
   const focusTarget = shareSource ? shareDirectLink : shareOpenUrlBtn;
-  if (focusTarget && typeof focusTarget.focus === "function") {
-    focusTarget.focus();
-  }
+  activateViewerModal(shareModal, {
+    returnFocus: triggerEl || null,
+    initialFocus: focusTarget,
+  });
 }
 
 async function copyFieldText(inputEl, statusText) {
@@ -6287,8 +6331,29 @@ if (urlModalLoad) {
       }
       return;
     }
-    closeModals({ restoreFocus: false });
-    await loadFromUrls(rawLines, { updateHash: true });
+    const postSubmitFocus =
+      els.canvas && !els.canvas.hidden && typeof els.canvas.focus === "function"
+        ? els.canvas
+        : openUrlBtn;
+    closeModals({ restoreFocus: false, focusTarget: postSubmitFocus });
+    const loaded = await loadFromUrls(rawLines, { updateHash: true });
+    if (
+      loaded &&
+      els.canvas &&
+      !els.canvas.hidden &&
+      typeof els.canvas.focus === "function" &&
+      (!document.activeElement || document.activeElement === document.body || document.activeElement === openUrlBtn)
+    ) {
+      els.canvas.focus();
+    } else if (
+      !loaded &&
+      (!els.canvas || els.canvas.hidden) &&
+      (!document.activeElement || document.activeElement === document.body || document.activeElement === els.canvas) &&
+      openUrlBtn &&
+      typeof openUrlBtn.focus === "function"
+    ) {
+      openUrlBtn.focus();
+    }
   });
 }
 

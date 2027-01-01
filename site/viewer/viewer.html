@@ -63,7 +63,7 @@
         <a class="s42-demo-button" href="?flatAssembly=assets/s42/assembly.json">Open S42 submarine mesh preview</a>
         <input type="file" id="s42-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <button id="s42-folder-button" type="button" disabled>Open a local S42 folder</button>
-        <button id="open-url-button" class="open-url-button" type="button">
+        <button id="open-url-button" class="open-url-button" type="button" aria-haspopup="dialog" aria-controls="url-modal">
           <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" stroke-linecap="round" stroke-linejoin="round"/>
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" stroke-linecap="round" stroke-linejoin="round"/>
@@ -203,7 +203,7 @@
             <span class="measure-sep" aria-hidden="true"></span>
             <button id="measure-clear" type="button" class="measure-clear">Clear</button>
           </span>
-          <button id="share-view" type="button" disabled>Share view</button>
+          <button id="share-view" type="button" disabled aria-haspopup="dialog" aria-controls="share-modal">Share view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
