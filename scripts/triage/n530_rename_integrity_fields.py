@@ -72,7 +72,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from catpart import header, identity, rewrite, trailer  # noqa: E402
+from catpart import header, identity, rewrite, tail_catalog, trailer  # noqa: E402
 from catpart.cli import build_inspect_report  # noqa: E402
 from catpart.fitness import runner  # noqa: E402
 
@@ -104,39 +104,35 @@ def release(row: dict) -> str:
 
 
 def walk_entries(tail: bytes) -> tuple[int, list[tuple[int, rewrite.CatalogEntry]]] | None:
-    """The primary catalog walk of :func:`catpart.rewrite.walk_catalog`, with
-    each entry's base offset in the tail and the entry-0 record offset.
+    """The primary catalog walk of :func:`catpart.tail_catalog.parse_tail_catalog`,
+    with each entry's base offset in the tail and the entry-0 record offset.
 
     Returns ``None`` unless the walk completes (selection requires it).
     """
-    limit = len(tail) - 36
-    at, position, entry0 = 72, None, None
-    while at < limit:
-        name = rewrite._name_field(tail, at, relaxed=False)  # noqa: SLF001
-        if name is not None:
-            record = tail[at - 72 : at - 55]
-            if len(record) == 17 and record[0] == 0x01 and rewrite._u32be(record, 5) == 0:  # noqa: SLF001
-                position, entry0 = name[1], at - 72
-                break
-        at += 1
-    if position is None:
+    catalog = tail_catalog.parse_tail_catalog(tail, resync=False)
+    if catalog is None or catalog.entry0 is None or not catalog.walk_complete:
         return None
-    entries = []
-    xrec = rewrite._XREC_AT  # noqa: SLF001
-    fixed = rewrite._ENTRY_FIXED  # noqa: SLF001
-    while True:
-        if position + fixed > len(tail) or position + xrec > limit:
-            break
-        if tail[position + xrec] != 0x01:
-            return None
-        if position + fixed >= limit:
-            break
-        read = rewrite._entry_at(tail, position, relaxed=False)  # noqa: SLF001
-        if read is None:
-            return None
-        entries.append((position, read[0]))
-        position = read[1]
-    return entry0, entries
+    entry0_offset = (
+        tail_catalog.PREAMBLE_SIZE
+        + catalog.entry0.head.layout.size
+        + len(catalog.entry0.body)
+    )
+    pos = tail_catalog.PREAMBLE_SIZE + len(catalog.entry0.to_bytes())
+    entries: list[tuple[int, rewrite.CatalogEntry]] = []
+    for entry in catalog.entries:
+        entries.append(
+            (
+                pos,
+                rewrite.CatalogEntry(
+                    name=entry.name.text,
+                    x=entry.x,
+                    y=entry.y,
+                    resync=entry.resync,
+                ),
+            )
+        )
+        pos += len(entry.to_bytes())
+    return entry0_offset, entries
 
 
 def identity_name2(data: bytes) -> tuple[int, int] | None:
@@ -288,7 +284,8 @@ def catalog_state(data: bytes) -> tuple[list[tuple[int, int]] | None, bool]:
         return None, False
     entry0, entries = walked
     tail = data[d8:]
-    u32 = rewrite._u32be  # noqa: SLF001
+    def u32(buf: bytes, at: int) -> int:
+        return int.from_bytes(buf[at : at + 4], "big")
     regions = [(e.x, e.y) for _, e in entries] + [(tr.registration_offset, tr.c)]
     ys = [y for _, y in regions]
     ok = tr.c == tr.d and u32(tail, len(tail) - 117 + 13) == tr.c
