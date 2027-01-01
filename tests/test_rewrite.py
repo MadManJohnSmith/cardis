@@ -19,6 +19,7 @@ from fixtures_gen import (
     KIND_RECORDS,
     build_catpart,
     container_record,
+    extent_catalog,
     registration_block,
     storage_property_block,
 )
@@ -223,6 +224,51 @@ def test_bare_embedded_catalog_and_zero_run_are_claimed(tmp_path: Path) -> None:
     assert spans["embedded_catalog_padding"].confidence == rewrite.CONFIDENCE_CANDIDATE
     assert spans["embedded_catalog_region"].claim == "TL-emb-before"
     assert spans["embedded_catalog_region"].confidence == rewrite.CONFIDENCE_CANDIDATE
+
+
+def _extent_document(catalog: bytes, body: int, *, previous: tuple[int, int] | None = None) -> bytes:
+    """Header + ``body`` filler bytes + ``catalog``; ``previous`` fills dword16/20."""
+    head = b"V5_CFV2\x00" + (64 + body).to_bytes(4, "big") + len(catalog).to_bytes(4, "big")
+    head += b"\xff" * 8 if previous is None else b"".join(v.to_bytes(4, "big") for v in previous)
+    return head.ljust(64, b"\x00") + FILL * body + catalog
+
+
+def test_split_stream_and_free_extents_cover_the_body(tmp_path: Path) -> None:
+    streams = [("Data", [(200, 60), (64, 100)]), ("Format", [(260, 40)])]
+    source = tmp_path / "doc.CATPart"
+    source.write_bytes(_extent_document(extent_catalog([(164, 36)], streams, padding=9), 236))
+    out = tmp_path / "out.CATPart"
+    assert rewrite.rewrite_file(source, out)["identical"] is True
+    plan = rewrite.plan_rewrite(source.read_bytes())
+    found = [(s.start, s.end, s.kind, s.label) for s in plan.spans if 64 <= s.start < 300]
+    assert found == [
+        (64, 164, "catalog_region", "Data"),
+        (164, 200, "free_extent", None),
+        (200, 260, "catalog_region", "Data"),
+        (260, 300, "catalog_region", "Format"),
+    ]
+
+
+def test_bytes_that_no_extent_lists_stay_a_gap() -> None:
+    catalog = extent_catalog([(164, 35)], [("Data", [(200, 100), (64, 100)])])
+    plan = rewrite.plan_rewrite(_extent_document(catalog, 236))
+    assert [(g.start, g.end) for g in plan.gaps] == [(199, 200)]
+
+
+def test_previous_catalog_and_its_streams_are_claimed_on_the_dual_generation() -> None:
+    previous = extent_catalog([], [("Format", [(64, 30)])], padding=20)
+    at = 94
+    body = 30 + len(previous)
+    catalog = extent_catalog([], [("Data", [(70, 24)])])
+    data = bytearray(_extent_document(catalog, body, previous=(at, len(previous))))
+    data[at : at + len(previous)] = previous
+    plan = rewrite.plan_rewrite(bytes(data))
+    assert plan.covered
+    kinds = {s.kind: (s.start, s.end) for s in plan.spans}
+    assert kinds["previous_catalog_region"] == (64, 70)
+    assert kinds["catalog_region"] == (70, 94)
+    # The catalog's own bytes are also a self-delimiting embedded catalog.
+    assert kinds["embedded_catalog"][0] == at and kinds["previous_catalog"][1] == at + len(previous)
 
 
 def test_embedded_magic_without_a_matching_trailer_is_not_claimed() -> None:

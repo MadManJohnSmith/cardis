@@ -151,7 +151,8 @@ A stream starts with `OSMX <version>` and is a chain of chunks
 | `03` or `0c` | stream header; `0c` is the newer one, whose objects end with an identifier |
 | `04` | object table: `05` chunks back to back, then `de` |
 | `05` | one object: form byte (`02` = literal), a `06` header chunk, a `07` attribute chunk, then the literal |
-| `08`, `0b` | object links and a directory, not decoded; `fe` follows `0b` |
+| `08` | link records: one `09` chunk per object, in the same order |
+| `0b` | a directory, not decoded; `fe` follows it |
 | `02` | string pool: count, then `<u8 n+1> <n bytes>` or `00 <u32 n> <n bytes>` |
 
 Tokens:
@@ -184,5 +185,41 @@ Bit `20` of the type word marks a list: a count, `81`, then the items. Bit
 `10000` adds the limits block. An object with the string attributes `body` and
 `param` is a relation: its expression and its signature.
 
-Open: the owner of a literal, the flags, the links between objects, and the
-older inline layout, which uses the same type codes.
+### Owners
+
+Evidence:
+[`docs/evidence/2027-01-01-typed-value-owners.md`](../evidence/2027-01-01-typed-value-owners.md).
+
+Record *n* of chunk `08` belongs to object *n* of chunk `04`. It names its owner by
+the id in the owner's header chunk `06`. Headers by stream version:
+
+```
+31 and up  = <flags u8 u8> <type string> <name string> ea <id u32> <seal> [number int] ...
+before 31  = <name string> <int> <int> <int> <seal> <flags u8 u8> [number int] ea <id u32> ...
+seal       = <int> <u8>  |  fe f6 <16 bytes>
+```
+
+The instance number is there when bit `08` of the second flag byte is set (from
+version 31), or bit `01` of the first (before). -1 is no number.
+
+```
+record = 7c 09 <u32 length> <bits u8> <fields> 7c 0a <u32 length> <other links> fe
+link   = <id int>  |  fe  |  e5 <u32 n> <n bytes> <int>  |  f6 <16 bytes> <int>
+```
+
+The `e5` and `f6` forms name no object of the stream (candidate: another
+document or catalogue). Fields, in this order:
+
+| field | versions 30 to 32 | version 35 and up | versions 27 and 28 |
+| :--- | :--- | :--- | :--- |
+| class, by name | bit `01`: string | bit `01`: string | high half 0: `fe <link> <string>` |
+| class, by number | bit `02`: int | bit `04`, then `01 <int>` | high half, or `fd <int>` if it is 0 |
+| a link, open | bit `04` | bit `04`, then `00 <link>`; no `00` after a name | bit `01` |
+| a number, open | bit `08`: int | bit `08`: int | bit `02`: int |
+| **owner** | bit `10`: link | bit `10`: link | always: link |
+| a second id, open | bit `40`: link | bit `40`: link | bit `04`: link |
+
+Versions 29, 33 and 34 do not occur in the corpus.
+
+Open: the flags, the second id, and the older inline layout, which uses the same
+type codes.

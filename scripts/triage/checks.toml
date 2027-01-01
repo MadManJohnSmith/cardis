@@ -1886,6 +1886,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/n84_catalog_extents.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/n886_unfitted_census.py"
 args = ["--check"]
 corpus_free = true
@@ -4236,7 +4243,21 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/typed_diff_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/typed_parameter_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/typed_value_owner_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
