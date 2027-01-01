@@ -991,8 +991,12 @@ export class AssemblyScene {
     this._edgeTimerId = null;
     /** @type {string[]} Queue of canonical part numbers awaiting lazy edge generation */
     this._edgeQueue = [];
+    /** @type {number} Read cursor into _edgeQueue for O(1) dequeue */
+    this._edgeQueueHead = 0;
     /** @type {Set<string>} Set of canonical part numbers currently queued */
     this._edgeQueuedSet = new Set();
+    /** @type {Map<THREE.BufferGeometry, Set<THREE.Group>>} Incremental geometry-to-instance index for O(1) edge attachment */
+    this._instancesByGeometry = new Map();
     /** @type {number} Time-slice budget in ms for background edge generation */
     this._edgeSliceBudgetMs =
       typeof options.edgeSliceBudgetMs === "number" && options.edgeSliceBudgetMs >= 0
@@ -1199,9 +1203,32 @@ export class AssemblyScene {
     };
 
     // 5. Add to AssemblyRoot and registry
+    const previousInstance = this.instances.get(instanceName);
+    if (previousInstance) {
+      const prevMesh = previousInstance.children.find((child) => child.isMesh);
+      if (prevMesh && prevMesh.geometry) {
+        const prevBucket = this._instancesByGeometry.get(prevMesh.geometry);
+        if (prevBucket) {
+          prevBucket.delete(previousInstance);
+          if (prevBucket.size === 0) {
+            this._instancesByGeometry.delete(prevMesh.geometry);
+          }
+        }
+      }
+    }
+
     this.root.add(instanceGroup);
     this.instances.set(instanceName, instanceGroup);
     this._pickableMeshesDirty = true;
+
+    if (geomEntry && geomEntry.geometry) {
+      let bucket = this._instancesByGeometry.get(geomEntry.geometry);
+      if (!bucket) {
+        bucket = new Set();
+        this._instancesByGeometry.set(geomEntry.geometry, bucket);
+      }
+      bucket.add(instanceGroup);
+    }
 
     // Refresh bounds and centroid (skipped during bulk loadAssembly, which recomputes once)
     if (!options._skipBoundsRecompute) {
@@ -2521,6 +2548,7 @@ export class AssemblyScene {
       this._edgeTimerId = null;
     }
     this._edgeQueue.length = 0;
+    this._edgeQueueHead = 0;
     this._edgeQueuedSet.clear();
   }
 
@@ -2537,7 +2565,7 @@ export class AssemblyScene {
         this._edgeQueuedSet.add(canonicalName);
       }
     }
-    if (this._edgeQueue.length === 0 || this._edgeTimerId !== null) return;
+    if (this._edgeQueueHead >= this._edgeQueue.length || this._edgeTimerId !== null) return;
     const generation = this._edgeGeneration;
     this._edgeTimerId = setTimeout(() => {
       this._edgeTimerId = null;
@@ -2554,30 +2582,23 @@ export class AssemblyScene {
    */
   _processEdgeSlice(generation) {
     if (generation !== this._edgeGeneration || !this.edgesEnabled) return;
-    if (this._edgeQueue.length === 0) return;
-
-    const instancesByGeometry = new Map();
-    for (const inst of this.instances.values()) {
-      const mesh = inst.children.find((child) => child.isMesh);
-      if (!mesh || !mesh.geometry) continue;
-      let list = instancesByGeometry.get(mesh.geometry);
-      if (!list) {
-        list = [];
-        instancesByGeometry.set(mesh.geometry, list);
-      }
-      list.push(inst);
+    if (this._edgeQueueHead >= this._edgeQueue.length) {
+      this._edgeQueue.length = 0;
+      this._edgeQueueHead = 0;
+      return;
     }
 
     const sliceStart = nowMs();
-    while (this._edgeQueue.length > 0) {
+    while (this._edgeQueueHead < this._edgeQueue.length) {
       if (generation !== this._edgeGeneration || !this.edgesEnabled) return;
-      const canonicalName = this._edgeQueue.shift();
+      const canonicalName = this._edgeQueue[this._edgeQueueHead];
+      this._edgeQueueHead += 1;
       this._edgeQueuedSet.delete(canonicalName);
       const entry = this.geometryPool.entries.get(canonicalName);
       if (!entry || entry.edges || !entry.geometry || !entry.geometry.index) continue;
 
       entry.edges = new THREE.EdgesGeometry(entry.geometry, this.edgeThresholdAngle);
-      const matchingInstances = instancesByGeometry.get(entry.geometry);
+      const matchingInstances = this._instancesByGeometry.get(entry.geometry);
       if (matchingInstances) {
         for (const inst of matchingInstances) {
           const edgesName = `${inst.name}__edges`;
@@ -2605,11 +2626,21 @@ export class AssemblyScene {
       }
     }
 
+    if (this._edgeQueueHead >= this._edgeQueue.length) {
+      this._edgeQueue.length = 0;
+      this._edgeQueueHead = 0;
+    }
+
     if (this._onEdgesUpdated) {
       this._onEdgesUpdated();
     }
 
-    if (this._edgeQueue.length > 0 && generation === this._edgeGeneration && this.edgesEnabled) {
+    if (
+      this._edgeQueueHead < this._edgeQueue.length &&
+      generation === this._edgeGeneration &&
+      this.edgesEnabled &&
+      this._edgeTimerId === null
+    ) {
       this._edgeTimerId = setTimeout(() => {
         this._edgeTimerId = null;
         this._processEdgeSlice(generation);
@@ -2713,6 +2744,7 @@ export class AssemblyScene {
       this.root.remove(inst);
     }
     this.instances.clear();
+    this._instancesByGeometry.clear();
     this._pickableMeshes = [];
     this._pickableMeshesDirty = true;
     this.explodedScale = 0.0;

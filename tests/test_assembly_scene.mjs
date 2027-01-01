@@ -1548,4 +1548,341 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ computeInstanceBoundingBox (CATIA, world, exploded, missing) verified");
 }
 
-console.log("\nAll 16/16 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 17: Cached Geometry Index & O(1) Edge Queue Cursor -----------------
+
+{
+  console.log("  Testing Cached Geometry Index & O(1) Edge Queue Cursor...");
+
+  const waitForMacrotasks = async (cycles = 4) => {
+    for (let i = 0; i < cycles; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+
+  const makeBoxGeom = (size = 2) => new THREE.BoxGeometry(size, size, size);
+
+  // 1. Multi-slice edge build advances cursor and resets queue/cursor on drain
+  {
+    let updateCallbacks = 0;
+    const assembly = new AssemblyScene(null, {
+      edgeSliceBudgetMs: 0,
+      onEdgesUpdated: () => {
+        updateCallbacks += 1;
+      },
+    });
+
+    const geoms = [makeBoxGeom(1), makeBoxGeom(2), makeBoxGeom(3), makeBoxGeom(4)];
+    const catalog = {
+      resolvePart: (partNumber) => {
+        const idx = Number(partNumber.replace("SlicePart", "")) - 1;
+        return geoms[idx] ? { getGeometry: async () => ({ geometry: geoms[idx] }) } : null;
+      },
+    };
+    const doc = {
+      instances: [
+        { instance_name: "SlicePart1.1", part_number: "SlicePart1", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "SlicePart1.2", part_number: "SlicePart1", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "SlicePart2.1", part_number: "SlicePart2", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "SlicePart2.2", part_number: "SlicePart2", placement_status: STATUS_PLACED, transform: [15, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "SlicePart3.1", part_number: "SlicePart3", placement_status: STATUS_PLACED, transform: [20, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "SlicePart3.2", part_number: "SlicePart3", placement_status: STATUS_PLACED, transform: [25, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "SlicePart4.1", part_number: "SlicePart4", placement_status: STATUS_PLACED, transform: [30, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "SlicePart4.2", part_number: "SlicePart4", placement_status: STATUS_PLACED, transform: [35, 0, 0, 1, 0, 0, 0] },
+      ],
+    };
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+    assert.equal(assembly._instancesByGeometry.size, 4, "Geometry index tracks all 4 unique geometries");
+    for (const g of geoms) {
+      assert.equal(assembly._instancesByGeometry.get(g).size, 2, "Each geometry bucket holds both instances");
+    }
+    assert.equal(assembly._edgeQueueHead, 0, "Cursor starts at 0 before first slice");
+    assert.equal(assembly._edgeQueue.length, 4, "All 4 unique parts queued");
+
+    // Advance one slice
+    await waitForMacrotasks(1);
+    assert.equal(updateCallbacks, 1, "onEdgesUpdated fired once after first slice");
+    assert.equal(assembly._edgeQueueHead, 1, "Cursor advanced to 1 without shifting array");
+    assert.equal(assembly._edgeQueue.length, 4, "Queue length remains 4 while slicing");
+    assert(assembly.geometryPool.get("SlicePart1").edges instanceof THREE.EdgesGeometry, "First part built in slice 1");
+    assert.equal(assembly.geometryPool.get("SlicePart2").edges, null, "Second part deferred to later slice");
+
+    // Drain remaining slices
+    await waitForMacrotasks(6);
+    assert.equal(updateCallbacks, 4, "onEdgesUpdated fired once per slice (4 slices total)");
+    assert.equal(assembly._edgeQueue.length, 0, "Queue length resets to 0 after drain");
+    assert.equal(assembly._edgeQueueHead, 0, "Cursor resets to 0 after drain");
+    assert.equal(assembly._edgeQueuedSet.size, 0, "Queued set empty after drain");
+    assert.equal(assembly._edgeTimerId, null, "Timer cleared after drain");
+
+    for (let i = 1; i <= 4; i += 1) {
+      const entry = assembly.geometryPool.get(`SlicePart${i}`);
+      assert(entry.edges instanceof THREE.EdgesGeometry, `SlicePart${i} built EdgesGeometry`);
+      for (let j = 1; j <= 2; j += 1) {
+        const inst = assembly.getInstance(`SlicePart${i}.${j}`);
+        const edgesLine = inst.children.find((c) => c.name === `SlicePart${i}.${j}__edges`);
+        assert(edgesLine instanceof THREE.LineSegments, `SlicePart${i}.${j} has __edges LineSegments`);
+        assert.equal(edgesLine.geometry, entry.edges, `SlicePart${i}.${j} shares pool EdgesGeometry`);
+        assert.equal(edgesLine.visible, true, `SlicePart${i}.${j}__edges is visible`);
+      }
+    }
+
+    assembly.dispose();
+  }
+
+  // 2. resolveIncrementalParts replaces unresolved instances and adds parts mid-generation
+  {
+    const assembly = new AssemblyScene(null, { edgeSliceBudgetMs: 0 });
+    const geom1 = makeBoxGeom(1);
+    const geom2 = makeBoxGeom(2);
+    const geom3 = makeBoxGeom(3);
+    let resolvePart3 = false;
+
+    const catalog = {
+      resolvePart: (partNumber) => {
+        if (partNumber === "IncPart1") return { getGeometry: async () => ({ geometry: geom1 }) };
+        if (partNumber === "IncPart2") return { getGeometry: async () => ({ geometry: geom2 }) };
+        if (partNumber === "IncPart3" && resolvePart3) return { getGeometry: async () => ({ geometry: geom3 }) };
+        return null;
+      },
+    };
+    const doc = {
+      instances: [
+        { instance_name: "IncPart1.1", part_number: "IncPart1", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "IncPart2.1", part_number: "IncPart2", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "IncPart3.1", part_number: "IncPart3", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "IncPart3.2", part_number: "IncPart3", placement_status: STATUS_PLACED, transform: [15, 0, 0, 1, 0, 0, 0] },
+      ],
+    };
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+    assert.equal(assembly._instancesByGeometry.size, 2, "Only resolved parts indexed initially");
+    assert.equal(assembly.getInstance("IncPart3.1").userData.placementStatus, STATUS_UNRESOLVED);
+
+    // Let slice 1 complete (IncPart1 built, IncPart2 still queued)
+    await waitForMacrotasks(1);
+    assert(assembly.geometryPool.get("IncPart1").edges instanceof THREE.EdgesGeometry, "IncPart1 built in slice 1");
+    assert.equal(assembly.geometryPool.get("IncPart2").edges, null, "IncPart2 still pending");
+    assert.equal(assembly._edgeQueueHead, 1, "Cursor is mid-generation at 1");
+
+    // Resolve IncPart3 mid-generation without cancelling active edge build
+    resolvePart3 = true;
+    const res = await assembly.resolveIncrementalParts(doc, catalog, ["IncPart3"]);
+    assert.deepEqual(res.updatedInstanceNames, ["IncPart3.1", "IncPart3.2"]);
+    assert.equal(assembly._instancesByGeometry.get(geom3).size, 2, "Newly resolved instances immediately indexed");
+    assert(assembly._instancesByGeometry.get(geom3).has(assembly.getInstance("IncPart3.1")));
+    assert(assembly._instancesByGeometry.get(geom3).has(assembly.getInstance("IncPart3.2")));
+
+    // Let remaining slices drain
+    await waitForMacrotasks(6);
+    assert.equal(assembly._edgeQueue.length, 0, "Queue drained after incremental addition");
+    assert.equal(assembly._edgeQueueHead, 0, "Cursor reset to 0 after incremental drain");
+
+    for (const [instName, partName] of [["IncPart1.1", "IncPart1"], ["IncPart2.1", "IncPart2"], ["IncPart3.1", "IncPart3"], ["IncPart3.2", "IncPart3"]]) {
+      const entry = assembly.geometryPool.get(partName);
+      const inst = assembly.getInstance(instName);
+      const edgesLine = inst.children.find((c) => c.name === `${instName}__edges`);
+      assert(entry.edges instanceof THREE.EdgesGeometry, `${partName} has EdgesGeometry`);
+      assert(edgesLine instanceof THREE.LineSegments, `${instName} received __edges overlay`);
+      assert.equal(edgesLine.geometry, entry.edges, `${instName} shares ${partName} EdgesGeometry`);
+    }
+
+    assembly.dispose();
+  }
+
+  // 3. Replacing an instance via addInstance removes old instance and deletes empty geometry buckets
+  {
+    const assembly = new AssemblyScene(null);
+    assembly.setEdges(false);
+    const geomOld = makeBoxGeom(1);
+    const geomNew = makeBoxGeom(2);
+    const geomShared = makeBoxGeom(3);
+
+    const oldSolo = assembly.addInstance(
+      { instance_name: "Solo.1", part_number: "SoloOld", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { geometry: geomOld },
+    );
+    assert.equal(assembly._instancesByGeometry.get(geomOld).size, 1);
+    assert(assembly._instancesByGeometry.get(geomOld).has(oldSolo));
+
+    // Replace Solo.1 with geomNew -> geomOld bucket must be deleted (no stale BufferGeometry retention)
+    const newSolo = assembly.addInstance(
+      { instance_name: "Solo.1", part_number: "SoloNew", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { geometry: geomNew },
+    );
+    assert.equal(assembly._instancesByGeometry.has(geomOld), false, "Empty geometry bucket deleted on replacement");
+    assert.equal(assembly._instancesByGeometry.get(geomNew).size, 1);
+    assert(assembly._instancesByGeometry.get(geomNew).has(newSolo));
+
+    // Replace one of two instances sharing geomShared -> bucket keeps only surviving instance
+    const shared1 = assembly.addInstance(
+      { instance_name: "Pair.1", part_number: "PairPart", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { geometry: geomShared },
+    );
+    const shared2 = assembly.addInstance(
+      { instance_name: "Pair.2", part_number: "PairPart", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] },
+      { geometry: geomShared },
+    );
+    assert.equal(assembly._instancesByGeometry.get(geomShared).size, 2);
+
+    assembly.addInstance(
+      { instance_name: "Pair.1", part_number: "PairReplaced", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { geometry: geomNew },
+    );
+    assert.equal(assembly._instancesByGeometry.get(geomShared).size, 1, "Shared bucket retains remaining instance");
+    assert.equal(assembly._instancesByGeometry.get(geomShared).has(shared1), false, "Replaced instance removed from old bucket");
+    assert.equal(assembly._instancesByGeometry.get(geomShared).has(shared2), true, "Surviving instance stays in old bucket");
+    assert.equal(assembly._instancesByGeometry.get(geomNew).size, 2, "New geometry bucket includes replacement");
+
+    assembly.dispose();
+  }
+
+  // 4. setEdgeAngle rebuilds mid-build and post-build
+  {
+    const assembly = new AssemblyScene(null, { edgeSliceBudgetMs: 0 });
+    const geoms = [makeBoxGeom(1), makeBoxGeom(2), makeBoxGeom(3)];
+    const catalog = {
+      resolvePart: (partNumber) => {
+        const idx = Number(partNumber.replace("AnglePart", "")) - 1;
+        return geoms[idx] ? { getGeometry: async () => ({ geometry: geoms[idx] }) } : null;
+      },
+    };
+    const doc = {
+      instances: [
+        { instance_name: "AnglePart1.1", part_number: "AnglePart1", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "AnglePart2.1", part_number: "AnglePart2", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "AnglePart3.1", part_number: "AnglePart3", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      ],
+    };
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+    await waitForMacrotasks(1);
+    const firstBuiltEdges = assembly.geometryPool.get("AnglePart1").edges;
+    assert(firstBuiltEdges instanceof THREE.EdgesGeometry, "AnglePart1 built before setEdgeAngle");
+
+    // Mid-build angle change cancels active build and resets cursor
+    assembly.setEdgeAngle(45);
+    assert.equal(assembly._edgeQueueHead, 0, "setEdgeAngle resets cursor to 0");
+    assert.equal(assembly.geometryPool.get("AnglePart1").edges, null, "setEdgeAngle clears old EdgesGeometry");
+    assert.equal(
+      assembly.getInstance("AnglePart1.1").children.some((c) => c.name.endsWith("__edges")),
+      false,
+      "setEdgeAngle removes old __edges overlays",
+    );
+
+    await waitForMacrotasks(6);
+    assert.equal(assembly._edgeQueue.length, 0);
+    assert.equal(assembly._edgeQueueHead, 0);
+    const rebuiltAt45 = assembly.geometryPool.get("AnglePart1").edges;
+    assert(rebuiltAt45 instanceof THREE.EdgesGeometry, "AnglePart1 rebuilt at 45 deg");
+    assert.notEqual(rebuiltAt45, firstBuiltEdges, "Rebuilt EdgesGeometry is a new object");
+
+    // Post-build angle change rebuilds all parts cleanly
+    assembly.setEdgeAngle(15);
+    await waitForMacrotasks(6);
+    assert.equal(assembly._edgeQueue.length, 0);
+    assert.equal(assembly._edgeQueueHead, 0);
+    for (let i = 1; i <= 3; i += 1) {
+      const entry = assembly.geometryPool.get(`AnglePart${i}`);
+      const inst = assembly.getInstance(`AnglePart${i}.1`);
+      const edgesLine = inst.children.find((c) => c.name === `AnglePart${i}.1__edges`);
+      assert(entry.edges instanceof THREE.EdgesGeometry, `AnglePart${i} rebuilt at 15 deg`);
+      assert(edgesLine instanceof THREE.LineSegments, `AnglePart${i}.1 has rebuilt __edges`);
+      assert.equal(edgesLine.geometry, entry.edges);
+    }
+    assert.notEqual(assembly.geometryPool.get("AnglePart1").edges, rebuiltAt45, "Post-build setEdgeAngle creates new EdgesGeometry");
+
+    assembly.dispose();
+  }
+
+  // 5. setEdges(false) / setEdges(true) mid-build cancels and resumes cleanly
+  {
+    const assembly = new AssemblyScene(null, { edgeSliceBudgetMs: 0 });
+    const geoms = [makeBoxGeom(1), makeBoxGeom(2), makeBoxGeom(3)];
+    const catalog = {
+      resolvePart: (partNumber) => {
+        const idx = Number(partNumber.replace("TogglePart", "")) - 1;
+        return geoms[idx] ? { getGeometry: async () => ({ geometry: geoms[idx] }) } : null;
+      },
+    };
+    const doc = {
+      instances: [
+        { instance_name: "TogglePart1.1", part_number: "TogglePart1", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "TogglePart2.1", part_number: "TogglePart2", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "TogglePart3.1", part_number: "TogglePart3", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      ],
+    };
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+    await waitForMacrotasks(1);
+    assert(assembly.geometryPool.get("TogglePart1").edges instanceof THREE.EdgesGeometry);
+    assert.equal(assembly.geometryPool.get("TogglePart2").edges, null);
+
+    // Disable edges mid-build
+    assembly.setEdges(false);
+    assert.equal(assembly._edgeQueue.length, 0, "setEdges(false) clears queue");
+    assert.equal(assembly._edgeQueueHead, 0, "setEdges(false) resets cursor");
+    assert.equal(assembly._edgeTimerId, null, "setEdges(false) cancels timer");
+    const edges1 = assembly.getInstance("TogglePart1.1").children.find((c) => c.name === "TogglePart1.1__edges");
+    assert.equal(edges1.visible, false, "Existing __edges overlay hidden on setEdges(false)");
+
+    await waitForMacrotasks(4);
+    assert.equal(assembly.geometryPool.get("TogglePart2").edges, null, "Deferred parts stay unbuilt while edges disabled");
+    assert.equal(assembly.geometryPool.get("TogglePart3").edges, null, "Deferred parts stay unbuilt while edges disabled");
+
+    // Re-enable edges -> resumes building remaining parts
+    assembly.setEdges(true);
+    assert.equal(edges1.visible, true, "Existing __edges overlay restored on setEdges(true)");
+    await waitForMacrotasks(6);
+    assert.equal(assembly._edgeQueue.length, 0);
+    assert.equal(assembly._edgeQueueHead, 0);
+    for (let i = 1; i <= 3; i += 1) {
+      const entry = assembly.geometryPool.get(`TogglePart${i}`);
+      const inst = assembly.getInstance(`TogglePart${i}.1`);
+      const edgesLine = inst.children.find((c) => c.name === `TogglePart${i}.1__edges`);
+      assert(entry.edges instanceof THREE.EdgesGeometry, `TogglePart${i} built after setEdges(true)`);
+      assert(edgesLine instanceof THREE.LineSegments);
+      assert.equal(edgesLine.visible, true);
+      assert.equal(edgesLine.geometry, entry.edges);
+    }
+
+    assembly.dispose();
+  }
+
+  // 6. clear() and dispose() clear _instancesByGeometry, queue, and cursor
+  {
+    const assembly = new AssemblyScene(null, { edgeSliceBudgetMs: 0 });
+    const geom1 = makeBoxGeom(1);
+    const geom2 = makeBoxGeom(2);
+    assembly.registerGeometry("ClearPart1", geom1);
+    assembly.registerGeometry("ClearPart2", geom2);
+    assembly.addInstance({ instance_name: "ClearPart1.1", part_number: "ClearPart1", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] });
+    assembly.addInstance({ instance_name: "ClearPart2.1", part_number: "ClearPart2", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] });
+    assembly._schedulePendingEdges();
+    await waitForMacrotasks(1);
+    assert.equal(assembly._instancesByGeometry.size, 2);
+    assert.equal(assembly._edgeQueueHead, 1);
+
+    assembly.clear();
+    assert.equal(assembly._instancesByGeometry.size, 0, "clear() empties _instancesByGeometry");
+    assert.equal(assembly._edgeQueue.length, 0, "clear() empties _edgeQueue");
+    assert.equal(assembly._edgeQueueHead, 0, "clear() resets _edgeQueueHead");
+    assert.equal(assembly._edgeQueuedSet.size, 0, "clear() empties _edgeQueuedSet");
+    assert.equal(assembly._edgeTimerId, null, "clear() cancels pending timer");
+
+    // Re-add and verify dispose() cleans up everything too
+    assembly.addInstance({ instance_name: "ClearPart2.1", part_number: "ClearPart2", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] });
+    assembly._schedulePendingEdges();
+    assert.equal(assembly._instancesByGeometry.size, 1);
+
+    assembly.dispose();
+    assert.equal(assembly._instancesByGeometry.size, 0, "dispose() empties _instancesByGeometry");
+    assert.equal(assembly._edgeQueue.length, 0, "dispose() empties _edgeQueue");
+    assert.equal(assembly._edgeQueueHead, 0, "dispose() resets _edgeQueueHead");
+    assert.equal(assembly._edgeTimerId, null, "dispose() cancels pending timer");
+  }
+
+  console.log("  ✓ Cached Geometry Index & O(1) Edge Queue Cursor verified");
+}
+
+console.log("\nAll 17/17 Assembly Scene Graph & Placement tests passed successfully!");
