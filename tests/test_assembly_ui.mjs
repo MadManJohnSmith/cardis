@@ -25,12 +25,12 @@ import {
   createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
-  createMinimalDocument,
   escapeCsvField,
   buildBomData,
   serializeBomCsv,
   serializeBomJson,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./dom_mock.mjs";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
 import { AssemblyScene, GeometryPool, buildBufferGeometry } from "../site/viewer/assembly_scene.js";

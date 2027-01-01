@@ -25,6 +25,7 @@ import {
   createInspectorElement,
   createMinimalDocument,
 } from "../site/viewer/assembly_ui.js";
+import { createMinimalDocument } from "./dom_mock.mjs";
 
 test("unit conversions and material mass formatting", () => {
   const bbox = { min: [0, 0, 0], max: [20, 100, 60] };
@@ -179,6 +180,7 @@ function collectText(node) {
 }
 
 test("createInspectorElement renders per-instance properties and anti-masking notice", () => {
+  const doc = createMinimalDocument();
   const solidEl = createInspectorElement(
     {
       instance_name: "Block.1",
@@ -200,6 +202,7 @@ test("createInspectorElement renders per-instance properties and anti-masking no
       unit: "mm",
       densityGcm3: 2.7,
     },
+    doc,
   );
   const solidText = collectText(solidEl);
   assert.match(solidText, /Geometric & mass properties/);
@@ -231,6 +234,7 @@ test("createInspectorElement renders per-instance properties and anti-masking no
       unit: "mm",
       densityGcm3: 2.7,
     },
+    doc,
   );
   const openText = collectText(openEl);
   assert.match(openText, /100\.0 mm²/);
@@ -262,7 +266,8 @@ test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusio
     pool,
     2.7,
   );
-  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
+  const doc = createMinimalDocument();
+  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 }, doc);
   const text = collectText(el);
   assert.match(text, /Assembly mass rollup/);
   assert.match(text, /18,400\.0 mm²/);
@@ -271,7 +276,7 @@ test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusio
   assert.match(text, /1 unresolved/);
 
   // Integration through AssemblyUI
-  const ui = new AssemblyUI({ scene: { geometryPool: pool } });
+  const ui = new AssemblyUI({ scene: { geometryPool: pool }, document: doc });
   ui.setAssembly({
     product_name: "DemoAsm",
     instances: [
@@ -305,7 +310,8 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   assert.equal(rollup.excludedUnavailable, 1);
   assert.equal(rollup.excludedTotal, 1);
 
-  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
+  const doc = createMinimalDocument();
+  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 }, doc);
   const text = collectText(el);
   assert.doesNotMatch(text, /unresolved/);
   assert.match(text, /1 without mass data/);
@@ -321,6 +327,7 @@ test("computeAssemblyMassRollup does not count loaded predecoded meshes without 
   const ui = new AssemblyUI({
     scene: { geometryPool: pool },
     massRollupContainer: rollupHost,
+    document: doc,
   });
   ui.setAssembly({
     product_name: "S42 Submarine",
