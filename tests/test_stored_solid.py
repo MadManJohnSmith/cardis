@@ -822,6 +822,27 @@ def test_fallback_corner_keeps_exact_circle_and_counts_metadata() -> None:
         assert export.metadata["corner_refit_fallback_max_gap_mm"] > ss.RULE_3_MM
 
 
+def test_corner_farther_than_vertex_tolerance_from_a_surface_is_refused(monkeypatch) -> None:
+    """The ADR-0007 fallback keeps a corner only within VERTEX_TOL_MM of every surface."""
+    far = ss.FaceSurface(
+        "PLANE",
+        {"origin": (0.0, 0.0, -2 * ss.VERTEX_TOL_MM), "normal": (0.0, 0.0, 1.0)},
+        True,
+        "decoded",
+        0.0,
+        0.0,
+    )
+    collect = ss._Writer._group_surfaces
+    monkeypatch.setattr(
+        ss._Writer, "_group_surfaces", lambda self, *args: (*collect(self, *args), far)
+    )
+
+    export = write(HalfBar())
+
+    assert export.refusal is not None
+    assert export.refusal.startswith("corner-refit-")
+
+
 def test_near_tangent_rank_lt_3_requires_strict_residual_or_marks_unresolved() -> None:
     """Near-tangent rank < 3 corners reject 0.005..0.06 mm tangential drift instead of accepting under RULE_3_MM."""
     cyl = ss.FaceSurface(
