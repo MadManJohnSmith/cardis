@@ -299,3 +299,46 @@ def test_framed_cube_baseline_unchanged() -> None:
     records, points, groups = solid_cube()
     export = fs.framed_solid_step(records.part(False), points, groups)
     assert export.refusal is None
+
+
+def _stored_cone(radius: float, w_z: float) -> ss.Surface:
+    # origin, U, V, W, wall, radius, u limits, v limits, scale, fixed tail
+    values = (1.0, 2.0, 3.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, w_z,
+              0.4, radius, 0.0, 6.283, 0.0, 10.0, 1.0, 1.0, 0.0, 0.0, 0.0)
+    surface = ss._cone(b"\x80" + struct.pack("<23d", *values))
+    assert surface is not None
+    return surface
+
+
+@pytest.mark.parametrize("radius", [5.0, 0.0], ids=["ring", "tip"])
+@pytest.mark.parametrize("w_z", [1.0, -1.0], ids=["right-handed", "left-handed"])
+def test_offset_cone_keeps_the_parameters_of_its_base(radius: float, w_z: float) -> None:
+    base = _stored_cone(radius, w_z)
+    offset = ss._offset_surface(base, 0.5)
+    assert offset is not None
+    for u, v in ((0.1, 1.0), (2.0, 5.0), (4.5, 9.0)):
+        normal = ss._surface_unit_normal(base, u, v, (0.0, 6.0), (0.5, 10.0))
+        assert normal is not None
+        # The parametric normal du x dv, whatever side the written face takes.
+        side = -1.0 if base.flipped else 1.0
+        expected = tuple(p + 0.5 * side * n for p, n in zip(base.point(u, v), normal))
+        assert offset.point(u, v) == pytest.approx(expected, abs=1e-6)
+
+
+def _stored_torus(major: float, minor: float) -> ss.Surface:
+    values = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0,
+              major, minor, 0.0, 3.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 2.0, 3.0, 0.0)
+    surface = ss._torus(b"\x80" + struct.pack("<25d", *values))
+    assert surface is not None
+    return surface
+
+
+def test_offset_of_a_self_crossing_torus_is_the_torus_of_the_new_radius() -> None:
+    base = _stored_torus(2.0, 3.0)
+    offset = ss._offset_surface(base, 0.2)
+    wanted = _stored_torus(2.0, 3.2)
+    assert offset is not None and base.patch is not None
+    assert offset.flipped == base.flipped
+    assert offset.patch == wanted.patch
+    for u, v in ((0.5, 0.5), (5.0, 0.5), (2.0, -2.4)):
+        assert offset.point(u, v) == pytest.approx(wanted.point(u, v))

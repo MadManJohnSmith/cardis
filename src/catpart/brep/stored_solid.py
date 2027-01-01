@@ -317,11 +317,26 @@ def _torus(payload: bytes) -> Surface | None:
         or min(major, minor, *scales) <= 0.0
     ):
         return None
+    turn, tube = values[14:16], values[18:20]
+    return _torus_surface(origin, u_axis, v_axis, w_axis, major, minor, scales, turn, tube)
+
+
+def _torus_surface(
+    origin: Point3,
+    u_axis: Point3,
+    v_axis: Point3,
+    w_axis: Point3,
+    major: float,
+    minor: float,
+    scales: tuple[float, float],
+    turn: tuple[float, float],
+    tube: tuple[float, float],
+) -> Surface | None:
+    """The torus of these radii; ``turn`` and ``tube`` are its limits in radians."""
     patch = None
     if minor >= major:
         # The tube crosses its axis, and STEP has no entity for one side of
         # it.  The limits of the record keep to that side.
-        turn, tube = values[14:16], values[18:20]
         if not (0.0 < turn[1] - turn[0] <= 2.0 * math.pi * (1.0 + 1e-7)) or not (
             0.0 < tube[1] - tube[0] < 2.0 * math.pi
         ):
@@ -779,9 +794,15 @@ def _offset_surface(base: Surface, distance: float) -> Surface | None:
         scale = base.scales[0]
 
         def cone_point(u: float, v: float) -> Point3:
-            ring = new_radius + v * out
-            x, y = ring * math.cos(u / scale), ring * math.sin(u / scale)
-            return _along(new_origin, (x, u_axis), (y, v_axis), (v * up, w_axis))
+            # From ``base.point``, not from ``base.frame``: the frame of a cone
+            # stored from its tip is moved along the axis, and v is not.
+            x, y = up * math.cos(u / scale), up * math.sin(u / scale)
+            return _along(
+                base.point(u, v),
+                (signed_distance * x, u_axis),
+                (signed_distance * y, v_axis),
+                (-signed_distance * out, w_axis),
+            )
 
         return Surface(
             CONE,
@@ -790,7 +811,24 @@ def _offset_surface(base: Surface, distance: float) -> Surface | None:
             base.scales,
             base.flipped,
         )
-    if base.kind == TORUS and base.patch is None:
+    if base.kind == TORUS and base.patch is not None:
+        # A torus that crosses its axis stays a torus when it is offset.  Its
+        # patch has the tube along u and the turn along v, not the order of
+        # ``base.point``, and ``base.flipped`` is the side of the patch, so the
+        # side of the record comes from the frame.
+        origin, u_axis, v_axis, w_axis, major, minor = base.frame
+        left_handed = _dot(_cross(u_axis, v_axis), w_axis) < 0.0
+        new_minor = minor + (-distance if left_handed else distance)
+        if new_minor <= 1e-9:
+            return None
+        tube, turn = (
+            (knots[0], knots[-1])
+            for knots in (base.patch["u_knots"], base.patch["v_knots"])
+        )
+        return _torus_surface(
+            origin, u_axis, v_axis, w_axis, major, new_minor, base.scales, turn, tube
+        )
+    if base.kind == TORUS:
         origin, u_axis, v_axis, w_axis, major, minor = base.frame
         new_minor = minor + signed_distance
         if new_minor <= 1e-9 or new_minor >= major:
