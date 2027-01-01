@@ -4,9 +4,7 @@
    guard, active exporting state, and keyboard accessibility (Escape, focus trap). */
 
 import { baseExportName, exportSceneToBytes } from "./export.js";
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { createOverlayController } from "./overlay_controller.js";
 
 /**
  * Yields to the browser so the active "Exporting…" state paints before
@@ -48,12 +46,18 @@ export function formatScopeSummary(scene) {
  * @param {HTMLElement|null} opts.triggerBtn
  * @param {(scope: "entire"|"visible") => ReturnType<import("./export.js").collectExportScene>|null} opts.collectScene
  * @param {(blob: Blob, filename: string) => void} [opts.triggerDownload]
+ * @param {ReturnType<import("./overlay_controller.js").createOverlayController>|null} [opts.overlayController]
+ * @param {string} [opts.dialogId="export"]
+ * @param {(message: string, options?: Object) => void} [opts.announceStatus]
  */
 export function createExportDialog({
   modal,
   triggerBtn,
   collectScene,
   triggerDownload = defaultTriggerDownload,
+  overlayController = null,
+  dialogId = "export",
+  announceStatus = defaultAnnounceStatus,
 }) {
   if (!modal) {
     return {
@@ -64,7 +68,7 @@ export function createExportDialog({
     };
   }
 
-  const card = modal.querySelector(".export-dialog-card");
+  const controller = overlayController || createOverlayController();
   const closeBtn = modal.querySelector("#export-close");
   const cancelBtn = modal.querySelector("#export-cancel");
   const confirmBtn = modal.querySelector("#export-confirm");
@@ -75,7 +79,6 @@ export function createExportDialog({
   const scopeInputs = Array.from(modal.querySelectorAll('input[name="export-scope"]'));
 
   let busy = false;
-  let lastTrigger = triggerBtn || null;
 
   function selectedFormat() {
     const checked = formatInputs.find((i) => i.checked);
@@ -88,7 +91,7 @@ export function createExportDialog({
   }
 
   function isOpen() {
-    return !modal.hidden;
+    return controller.isDialogOpen(dialogId);
   }
 
   function setError(msg) {
@@ -98,9 +101,14 @@ export function createExportDialog({
   }
 
   function setStatusText(msg) {
-    if (!statusEl) return;
-    statusEl.textContent = msg || "";
-    statusEl.hidden = !msg;
+    const text = msg == null ? "" : String(msg).trim();
+    if (statusEl) {
+      statusEl.textContent = msg || "";
+      statusEl.hidden = !msg;
+    }
+    if (text && typeof announceStatus === "function") {
+      announceStatus(text);
+    }
   }
 
   function setBusy(nextBusy) {
@@ -141,30 +149,33 @@ export function createExportDialog({
     if (confirmBtn) confirmBtn.disabled = busy;
   }
 
-  function open(invoker = null) {
-    if (invoker) lastTrigger = invoker;
-    modal.hidden = false;
-    setStatusText("");
-    setError("");
-    refresh();
-    // Move focus to the checked format radio or close button for keyboard navigation
-    const focusTarget =
+  controller.registerDialog(dialogId, {
+    element: modal,
+    defaultTrigger: triggerBtn || null,
+    isBusy: () => busy,
+    getInitialFocus: () =>
       formatInputs.find((i) => i.checked) ||
       closeBtn ||
-      confirmBtn;
-    if (focusTarget && typeof focusTarget.focus === "function") {
-      focusTarget.focus();
-    }
+      confirmBtn,
+    onBeforeOpen: () => {
+      setStatusText("");
+      setError("");
+    },
+    onOpen: () => {
+      refresh();
+    },
+    onClose: () => {
+      setStatusText("");
+      setError("");
+    },
+  });
+
+  function open(invoker = null) {
+    controller.openDialog(dialogId, invoker || triggerBtn || null);
   }
 
   function close() {
-    if (busy || !isOpen()) return;
-    modal.hidden = true;
-    setStatusText("");
-    setError("");
-    if (lastTrigger && typeof lastTrigger.focus === "function") {
-      lastTrigger.focus();
-    }
+    controller.closeDialog(dialogId);
   }
 
   async function onConfirm() {
@@ -212,41 +223,17 @@ export function createExportDialog({
   if (cancelBtn) cancelBtn.addEventListener("click", close);
   if (confirmBtn) confirmBtn.addEventListener("click", onConfirm);
 
-  // Backdrop click closes the modal
-  modal.addEventListener("click", (ev) => {
-    if (ev.target === modal) close();
-  });
-
-  // Keyboard handling: Escape to close, Tab/Shift+Tab focus trap
-  modal.addEventListener("keydown", (ev) => {
-    if (!isOpen()) return;
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      close();
-      return;
-    }
-    if (ev.key === "Tab") {
-      const container = card || modal;
-      const focusable = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
-        (el) => !el.hidden && el.offsetParent !== null,
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (ev.shiftKey) {
-        if (document.activeElement === first || !container.contains(document.activeElement)) {
-          ev.preventDefault();
-          last.focus();
-        }
-      } else if (document.activeElement === last || !container.contains(document.activeElement)) {
-        ev.preventDefault();
-        first.focus();
-      }
-    }
-  });
-
   return { isOpen, open, close, refresh };
+}
+
+function defaultAnnounceStatus(message, options) {
+  if (
+    typeof window !== "undefined" &&
+    window.CARDIS &&
+    typeof window.CARDIS.announceStatus === "function"
+  ) {
+    window.CARDIS.announceStatus(message, options);
+  }
 }
 
 function defaultTriggerDownload(blob, filename) {

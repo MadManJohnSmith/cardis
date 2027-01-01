@@ -954,3 +954,55 @@ def test_stored_solid_recovers_spindle_torus_catia_vertex_tol_and_nurbs_search_s
     tri_points = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
     assigned = list(ss._on_faces([nurbs_box], tri_points, [(0, 1, 2)]))
     assert assigned == [(None, [(0, 1, 2)])]
+
+
+def flat_edge(record_id: int, centre, radius: float, from_angle: float, to_angle: float) -> ss.Edge:
+    """An arc of the plane z=0 that starts at vertex 1 and ends at its own vertex."""
+    surface = ss.Surface(
+        ss.PLANE,
+        lambda u, v: (u, v, 0.0),
+        ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    )
+    form = ss.Form(
+        ss.ARC_FORM,
+        0,
+        lambda t: (centre[0] + radius * math.cos(t), centre[1] + radius * math.sin(t)),
+        (),
+        (*centre, radius),
+    )
+    return ss.Edge(record_id, 1, 1 + record_id, form, surface, from_angle, to_angle)
+
+
+def placed(*edges: ss.Edge):
+    class Store:
+        def edge(self, edge_id: int) -> ss.Edge:
+            return edges[edge_id - 1]
+
+        # No stored surfaces: the corner is not projected further.
+        def ends(self, edge_id: int):
+            return (edge_id,)
+
+        def forms(self, curve_id: int):
+            return ()
+
+    writer = ss._Writer(Store(), "corner")
+    writer.place_vertices({edge.record_id for edge in edges}, [])
+    return writer.points[1, 0]
+
+
+def test_the_vertex_of_two_arcs_that_cross_at_a_slant_is_on_both() -> None:
+    # Both arcs start at the origin, 30 degrees apart; the stored start
+    # parameters are rounded, so each start is a little along its own arc.
+    slant = math.radians(30.0)
+    other = (9.0 * math.cos(math.pi + slant), 9.0 * math.sin(math.pi + slant))
+    first = flat_edge(1, (-40.0, 0.0), 40.0, 4e-7 / 40.0, 0.5)
+    second = flat_edge(2, other, 9.0, slant + 3e-6 / 9.0, slant + 0.5)
+    vertex = placed(first, second)
+    assert math.dist(vertex, (0.0, 0.0, 0.0)) < 1e-9
+
+
+def test_the_vertex_of_two_arcs_that_touch_stays_in_the_middle_of_their_ends() -> None:
+    first = flat_edge(1, (-40.0, 0.0), 40.0, 4e-7 / 40.0, 0.5)
+    second = flat_edge(2, (-9.0, 0.0), 9.0, 3e-6 / 9.0, 0.5)
+    middle = tuple((a + b) / 2.0 for a, b in zip(first.ends[0], second.ends[0]))
+    assert placed(first, second) == pytest.approx(middle, abs=1e-12)

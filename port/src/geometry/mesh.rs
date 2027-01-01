@@ -29,7 +29,7 @@
 //! the crate docs in ``../lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 /// Invariants of one decoded triangle mesh — the twin's
 /// :class:`catpart.geometry.mesh.MeshStats` dataclass (frozen). Field
@@ -129,9 +129,22 @@ impl EdgeGuard {
     /// The histogram of an already-emitted triangle list (the weld's
     /// starting state) — twin: ``EdgeGuard.from_triangles``.
     pub fn from_triangles(triangles: &[(u32, u32, u32)]) -> Self {
-        let mut guard = Self::default();
+        let mut guard = Self {
+            uses: HashMap::with_capacity(triangles.len().saturating_mul(2)),
+        };
         guard.fold(triangles);
         guard
+    }
+
+    #[inline]
+    fn decrement_edge(&mut self, edge: (u32, u32)) {
+        if let Entry::Occupied(mut entry) = self.uses.entry(edge) {
+            if *entry.get() <= 1 {
+                entry.remove();
+            } else {
+                *entry.get_mut() -= 1;
+            }
+        }
     }
 
     /// True when adding ``tris`` keeps every undirected edge at two
@@ -139,15 +152,23 @@ impl EdgeGuard {
     /// accept arm); a refused unit leaves the histogram untouched —
     /// twin: ``_mesh_safe`` / ``admit``.
     pub fn admit(&mut self, tris: &[(u32, u32, u32)]) -> bool {
-        let candidate = edge_uses(tris);
-        if candidate
-            .iter()
-            .any(|(edge, count)| self.uses.get(edge).copied().unwrap_or(0) + count > 2)
-        {
-            return false;
-        }
-        for (edge, count) in candidate {
-            *self.uses.entry(edge).or_insert(0) += count;
+        for (tri_idx, &(a, b, c)) in tris.iter().enumerate() {
+            let edges = [edge_key(a, b), edge_key(b, c), edge_key(c, a)];
+            for (edge_idx, edge) in edges.into_iter().enumerate() {
+                let count = self.uses.entry(edge).or_insert(0);
+                if *count >= 2 {
+                    for &prev in &edges[..edge_idx] {
+                        self.decrement_edge(prev);
+                    }
+                    for &(pa, pb, pc) in &tris[..tri_idx] {
+                        self.decrement_edge(edge_key(pa, pb));
+                        self.decrement_edge(edge_key(pb, pc));
+                        self.decrement_edge(edge_key(pc, pa));
+                    }
+                    return false;
+                }
+                *count += 1;
+            }
         }
         true
     }
@@ -155,15 +176,19 @@ impl EdgeGuard {
     /// Fold one unit's edge uses into the histogram (the accept arm of
     /// `admit`; the seam's keep arm) — twin: ``fold``.
     pub fn fold(&mut self, tris: &[(u32, u32, u32)]) {
-        for (edge, count) in edge_uses(tris) {
-            *self.uses.entry(edge).or_insert(0) += count;
+        for &(a, b, c) in tris {
+            for edge in [edge_key(a, b), edge_key(b, c), edge_key(c, a)] {
+                *self.uses.entry(edge).or_insert(0) += 1;
+            }
         }
     }
 
     /// Take one unit's edge uses out again — twin: ``unfold``.
     pub fn unfold(&mut self, tris: &[(u32, u32, u32)]) {
-        for (edge, count) in edge_uses(tris) {
-            *self.uses.entry(edge).or_insert(count) -= count;
+        for &(a, b, c) in tris {
+            for edge in [edge_key(a, b), edge_key(b, c), edge_key(c, a)] {
+                self.decrement_edge(edge);
+            }
         }
     }
 }
@@ -303,5 +328,59 @@ mod tests {
         assert_eq!(max, [20.0, 100.0, 60.0]);
         // The twin's zip(*[]) ValueError arm.
         assert!(bounding_box(&[]).is_none());
+    }
+
+    #[test]
+    fn edge_guard_admits_manifold_and_rolls_back_conflicts_without_zero_keys() {
+        let base = [(0, 1, 2), (0, 2, 3)];
+        let mut guard = EdgeGuard::from_triangles(&base);
+        assert_eq!(guard.uses, edge_uses(&base));
+
+        // Valid neighbor sharing boundary edge (0, 1) and (2, 3) is admitted.
+        assert!(guard.admit(&[(0, 4, 1), (2, 5, 3)]));
+        let expected_after_accept = edge_uses(&[(0, 1, 2), (0, 2, 3), (0, 4, 1), (2, 5, 3)]);
+        assert_eq!(guard.uses, expected_after_accept);
+
+        // Candidate with new edges followed by a conflict on (0, 2) (already at 2)
+        // must be refused and leave `guard.uses` strictly identical (no 0-count keys).
+        let before = guard.uses.clone();
+        assert!(!guard.admit(&[(10, 11, 12), (11, 12, 13), (0, 6, 2)]));
+        assert_eq!(guard.uses, before);
+        assert!(guard.uses.values().all(|&c| c > 0));
+    }
+
+    #[test]
+    fn edge_guard_rolls_back_internal_duplicates_and_degenerate_triangles() {
+        // Internal duplicate edge used 3 times within one candidate.
+        let mut guard = EdgeGuard::default();
+        assert!(!guard.admit(&[(0, 1, 2), (0, 1, 3), (0, 1, 4)]));
+        assert!(guard.uses.is_empty());
+
+        // Degenerate triangle (0, 0, 0) uses edge (0, 0) 3 times in a single triangle.
+        assert!(!guard.admit(&[(5, 6, 7), (0, 0, 0)]));
+        assert!(guard.uses.is_empty());
+
+        // Degenerate triangle (0, 0, 1) adds (0, 1) twice; collides when (0, 1) already has 1 use.
+        let seed = [(0, 1, 2)];
+        let mut guard = EdgeGuard::from_triangles(&seed);
+        let before = guard.uses.clone();
+        assert!(!guard.admit(&[(10, 11, 12), (0, 0, 1)]));
+        assert_eq!(guard.uses, before);
+    }
+
+    #[test]
+    fn edge_guard_fold_and_unfold_round_trip() {
+        let first = [(0, 1, 2), (0, 2, 3)];
+        let extra = [(0, 1, 4), (4, 5, 6)];
+        let mut guard = EdgeGuard::from_triangles(&first);
+        let before = guard.uses.clone();
+
+        guard.fold(&extra);
+        assert_eq!(guard.uses.get(&(0, 1)), Some(&2));
+        assert_eq!(guard.uses.get(&(4, 5)), Some(&1));
+
+        guard.unfold(&extra);
+        assert_eq!(guard.uses, before);
+        assert!(guard.uses.values().all(|&c| c > 0));
     }
 }
