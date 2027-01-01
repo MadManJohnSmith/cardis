@@ -50,11 +50,14 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # with the closed shells of the mesh only; loose open sheets are counted in the
 # row (open_sheets_omitted) and every vertex is still measured. Rules, tolerances
 # and the emitter are unchanged.
+# Re-pinned for #846 (2026-12-31): the emitter gets a last try, after the
+# stored-solid roads, that joins the faces of one stored cylinder. Rules and
+# tolerances are unchanged.
 # Re-pinned for D1 (2026-12-26): the vertex distance skips vertices already within
 # the running maximum (docs/evidence/2027-01-01-vertex-upper-bound.md).
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
-    "scripts/triage/exact_step_emitter.py": "c8f446eb0f65550db0f1d4ee4ca3763b835dde57e1612f83b7faebed8d6e6aaf",
+    "scripts/triage/exact_step_emitter.py": "5b6bb77dcd6ce76d0fc6a97004b1c3c9bdde4753a9ae03bf534a3eb94548c700",
     "scripts/triage/exact_step_validate.py": "e28af9855d955585ee68ede3a2cf783e6e35c3ec6c459a9c58c19d5eebe1b724",
     "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }
