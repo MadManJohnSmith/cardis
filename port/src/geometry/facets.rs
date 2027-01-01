@@ -1398,25 +1398,30 @@ mod tests {
             }
             buf
         };
-        let small = build(1000);
+        let small = build(500);
         let large = build(4000);
-        let measure = |buf: &[u8]| -> f64 {
-            let mut times = [0.0f64; 3];
-            for slot in &mut times {
-                let t0 = Instant::now();
+        // One sample is `scans` scans of `buf`. The sizes are chosen so that
+        // both samples read the same number of headers and so take about as
+        // long when the scan is linear: a busy machine then preempts one as
+        // often as the other. Load only ever adds time, so the fastest of
+        // many samples is the scan's own cost.
+        let time = |buf: &[u8], scans: usize| -> f64 {
+            let t0 = Instant::now();
+            for _ in 0..scans {
                 let scan = scan_facets(buf, 0, buf.len(), false);
                 assert_eq!(scan.records.len(), buf.len() / unit.len());
-                *slot = t0.elapsed().as_secs_f64();
             }
-            times.sort_by(|a, b| a.total_cmp(b));
-            times[1]
+            t0.elapsed().as_secs_f64()
         };
-        let t_small = measure(&small);
-        let t_large = measure(&large);
+        let (mut t_small, mut t_large) = (f64::INFINITY, f64::INFINITY);
+        for _ in 0..40 {
+            t_small = t_small.min(time(&small, 8));
+            t_large = t_large.min(time(&large, 1));
+        }
         let ratio = t_large / t_small.max(1e-9);
         assert!(
-            ratio < 9.0,
-            "expected near-linear scaling for 4x header count (1000 -> 4000), got {ratio:.2}x ({t_small:.6}s -> {t_large:.6}s)"
+            ratio < 2.0,
+            "expected linear scaling: one scan of 4000 headers against 8 scans of 500, got {ratio:.2}x ({t_small:.6}s -> {t_large:.6}s)"
         );
     }
 
