@@ -142,3 +142,42 @@ def test_a_strip_that_turns_one_rim_of_a_cone_is_found() -> None:
     loop, coordinates = face(24, 24)
     strip = e5_planar._triangulate_cylinder_face(loop, coordinates)
     assert not e5_planar._strip_is_twisted(surface, strip, loop, coordinates)
+
+
+def test_a_strip_that_turns_one_rim_of_a_cylinder_is_not_kept() -> None:
+    radius = 3.0
+    frame = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    payload = b"\x80" + struct.pack(
+        "<16d", *frame, radius, 0.0, math.tau * radius, -10.0, 10.0, 1.0, 1.0
+    )
+
+    def point(angle: float, z: float) -> tuple[float, float, float]:
+        return (radius * math.cos(angle), radius * math.sin(angle), z)
+
+    # Half a turn between rims of 40 and 24 steps, as on the neck of ``fou``.
+    rims = [
+        [point(math.pi * i / 40, 0.0) for i in range(41)],
+        [point(math.pi * (1 - i / 24), 5.0) for i in range(25)],
+    ]
+    coordinates = {0: rims[0][0], 1: rims[0][-1], 2: rims[1][0], 3: rims[1][-1]}
+    loop = e5_planar._Face(
+        1,
+        tuple(
+            e5_planar._Edge(a, (a + 1) % 4, coordinates[a], coordinates[(a + 1) % 4], mids, a)
+            for a, mids in enumerate(
+                (tuple(rims[0][1:-1]), (), tuple(rims[1][1:-1]), ())
+            )
+        ),
+    )
+    mid_points = {
+        key: where
+        for edge in loop.edges
+        for key, where, _uv in e5_planar._edge_entries(edge, coordinates)
+        if key[0] == "m"
+    }
+
+    strip = e5_planar._triangulate_cylinder_face(loop, coordinates)
+    assert e5_planar._crosses_bore(payload, strip, coordinates, mid_points)
+
+    wall = e5_planar._triangulate_cylinder_polygon(payload, loop, coordinates, 1e-6)
+    assert not e5_planar._crosses_bore(payload, wall, coordinates, mid_points)
