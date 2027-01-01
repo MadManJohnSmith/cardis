@@ -374,3 +374,39 @@ def test_offset_of_a_revolution_takes_the_arc_length_of_its_base() -> None:
         ring, height = 4.0 + u / 10.0 - 0.5 / slant, u + 0.05 / slant
         wanted = (ring * math.cos(turn), ring * math.sin(turn), height)
         assert offset.point(u, turn * scale) == pytest.approx(wanted, abs=1e-4)
+
+
+def _bent_patch() -> ss.Surface:
+    """A cubic patch, nearly flat but for a tight bend at one end."""
+    profile = ((0.0, 0.0), (8.0, 0.0), (10.0, 0.0), (10.0, 1.0))
+    return ss._spline_surface(
+        {
+            "u_degree": 3,
+            "v_degree": 3,
+            "control_points": tuple(
+                tuple((x, y, z) for y in (0.0, 1.0, 2.0, 3.0)) for x, z in profile
+            ),
+            "u_knots": (0.0, 1.0),
+            "u_multiplicities": (4, 4),
+            "v_knots": (0.0, 1.0),
+            "v_multiplicities": (4, 4),
+        }
+    )
+
+
+def test_an_offset_that_even_cuts_miss_is_fitted_by_cutting_its_worst_spans(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = _bent_patch()
+    found = ss._offset_surface(base, 0.5)
+    assert found is not None
+    worst = 0.0
+    for i in range(201):
+        u = i / 200.0
+        normal = ss._surface_unit_normal(base, u, 0.5, (0.0, 1.0), (0.0, 1.0))
+        expected = ss._along(base.point(u, 0.5), (0.5, normal))
+        worst = max(worst, math.dist(found.point(u, 0.5), expected))
+    assert worst <= 2.0 * ss._OFFSET_NURBS_TOL_MM
+    # The surface is one that the even cuts alone do not reach.
+    monkeypatch.setattr(ss, "_offset_by_spans", lambda *_: None)
+    assert ss._offset_surface(base, 0.5) is None
