@@ -640,6 +640,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn856_srf05_torus_0xcc_dev.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn857_e5_catttrscont_index.py"
 args = ["--check"]
 corpus_free = true
@@ -871,6 +878,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn929_fit_speedups.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn933_stored_solids.py"
 args = ["--check"]
 corpus_free = true
@@ -889,6 +903,13 @@ script = "scripts/triage/build_dyn935_framed_solids.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn941_no_closed_shell_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
@@ -1537,6 +1558,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/dyn939_nested_solids.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn942_no_mesh_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
