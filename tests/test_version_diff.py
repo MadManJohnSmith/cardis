@@ -16,6 +16,8 @@ import json
 import struct
 from pathlib import Path
 
+import pytest
+
 from catpart.diff import SCHEMA_NAME, VersionDiff, diff_versions, summarize
 from catpart.diff.__main__ import main as diff_main
 from catpart.schema import load_schema
@@ -174,11 +176,35 @@ def test_mesh_delta_on_geometry_fixtures():
     geometry = diff["geometry"]
     assert geometry["status"] == "ok"
     assert geometry["mesh_a"] is not None and geometry["mesh_b"] is not None
+    assert geometry["mesh_a"]["volume"] is not None and geometry["mesh_a"]["volume"] > 0
+    assert geometry["mesh_b"]["volume"] is None
+    assert geometry["volume_delta"] is None
     assert geometry["bbox_delta"] is not None
     assert geometry["confidence"] == "inference"
     assert isinstance(geometry["face_groups_changed_sample"], list)
     assert len(geometry["face_groups_changed_sample"]) <= 16
     assert diff["inputs"]["a"]["kind"] == "part"
+    assert all("open shells included" not in item for item in diff["limits"])
+
+
+def test_open_shell_diff_withholds_volume_and_closed_diff_preserves_delta():
+    open_a = build_fixture("part", seed=1, variant="geometry-open-shell")
+    open_b = build_fixture("part", seed=2, variant="geometry-open-shell")
+    open_diff = diff_versions(open_a, open_b, mesh=True)
+    _validate(open_diff)
+    assert open_diff["geometry"]["status"] == "ok"
+    assert open_diff["geometry"]["mesh_a"]["volume"] is None
+    assert open_diff["geometry"]["mesh_b"]["volume"] is None
+    assert open_diff["geometry"]["volume_delta"] is None
+
+    closed_a = build_fixture("part", seed=1, variant="geometry")
+    closed_b = build_fixture("part", seed=2, variant="geometry")
+    closed_diff = diff_versions(closed_a, closed_b, mesh=True)
+    _validate(closed_diff)
+    assert closed_diff["geometry"]["status"] == "ok"
+    assert closed_diff["geometry"]["mesh_a"]["volume"] > 0
+    assert closed_diff["geometry"]["mesh_b"]["volume"] > 0
+    assert closed_diff["geometry"]["volume_delta"] == pytest.approx(0.0)
 
 
 def test_mesh_false_skips_geometry():
