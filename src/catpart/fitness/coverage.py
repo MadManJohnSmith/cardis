@@ -57,6 +57,7 @@ DIGITS = 6
 #: writes, field by field; any other PLY is not read.
 _VERTEX_PROPS = ("property float x", "property float y", "property float z")
 _FACE_PROP = "property list uchar int vertex_indices"
+_VERTEX_RECORD = struct.Struct("<fff")
 _FACE_RECORD = struct.Struct("<Biii")
 
 
@@ -144,6 +145,34 @@ def measure_mesh(pool, triangles) -> dict:
         "used_vertices": len(used),
         "used_vertex_fraction": round(len(used) / n_pool, DIGITS) if n_pool else None,
     }
+
+
+def _quantize_f32_vertices(vertices) -> list[tuple[float, float, float]]:
+    """Quantize vertex triples through little-endian float32 (``<fff``)."""
+    pack = _VERTEX_RECORD.pack
+    unpack = _VERTEX_RECORD.unpack
+    return [unpack(pack(x, y, z)) for x, y, z in vertices]
+
+
+def measure_quantized_mesh(vertices, triangles) -> dict | None:
+    """In-memory equivalent of :func:`measure_ply` over decoded ``(vertices, triangles)``.
+
+    Quantizes vertices through little-endian float32 (``<fff``) so the
+    result matches :func:`measure_ply` bit-for-bit without writing or
+    reading a scratch PLY file. Returns ``None`` on non-finite results
+    or quantization errors (matching :func:`measure_ply`'s contract).
+    """
+    try:
+        pool = _quantize_f32_vertices(vertices)
+        record = measure_mesh(pool, triangles)
+    except (ValueError, OverflowError, struct.error):
+        return None
+    if not all(
+        value is None or math.isfinite(value)
+        for value in (record["area_mm2"], record["bbox_diag_mm"], record["area_density"])
+    ):
+        return None
+    return record
 
 
 def measure_ply(path: Path) -> dict | None:
