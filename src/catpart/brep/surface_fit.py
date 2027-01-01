@@ -706,7 +706,7 @@ def _levenberg_marquardt_generic(
     if block is None:
         return None
     normal, gradient, residuals = block
-    cost = sum(value * value for value in residuals)
+    cost = math.fsum(value * value for value in residuals)
     best_max = _max_abs(residuals)
     params = list(initial)
     damping = LM_INITIAL_DAMPING
@@ -738,7 +738,7 @@ def _levenberg_marquardt_generic(
             if trial_residuals is None or len(trial_residuals) != len(residuals):
                 damping = min(LM_MAX_DAMPING, damping * 10.0)
                 continue
-            trial_cost = sum(value * value for value in trial_residuals)
+            trial_cost = math.fsum(value * value for value in trial_residuals)
             if trial_cost < cost:
                 improvement = (cost - trial_cost) / max(cost, 1e-300)
                 params = trial
@@ -3690,7 +3690,7 @@ def _polyfit_1d(
 
     if len(xs) < degree + 1:
         return None
-    shift = sum(xs) / len(xs)
+    shift = math.fsum(xs) / len(xs)
     span = max((abs(x - shift) for x in xs), default=0.0)
     if span <= 0.0:
         return None
@@ -3704,11 +3704,11 @@ def _polyfit_1d(
     for column in range(size):
         values = columns[column]
         for row in range(size):
-            normal[row][column] = sum(
+            normal[row][column] = math.fsum(
                 values[index] * columns[row][index]
                 for index in range(len(xs))
             )
-        rhs[column] = sum(
+        rhs[column] = math.fsum(
             values[index] * ys[index] for index in range(len(xs))
         )
     scale = max(
