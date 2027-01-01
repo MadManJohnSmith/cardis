@@ -34,12 +34,14 @@
 //! the ``vector_norm`` emulation, where CPython itself uses ``fma``.
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::f64::consts::PI;
 
 use crate::bytes::{f64_le, u16_le, u32_le};
 
 use super::{
+    e5_tokens::{self, TagMode},
     grid, mesh,
     torus::{TorusBasis, torus_basis, torus_point},
 };
@@ -405,26 +407,48 @@ impl<'a> Records<'a> {
 /// :func:`decode`.
 #[must_use]
 pub fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
-    let records = record_index(data)?;
+    let blocks = super::store::valid_blocks(data);
+    decode_with_blocks(data, &blocks)
+}
+
+#[must_use]
+pub(crate) fn decode_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Option<PlanarBodyMesh> {
+    let records = record_index_with_blocks(data, blocks)?;
     decode_records(&records)
 }
 
 /// The E5 record index: `CATPrtCont`, or `CATTTRSCont` when the first has
 /// no record at all (early files keep the B-rep stream there).
+#[cfg(test)]
 fn record_index(data: &[u8]) -> Option<Records<'_>> {
-    let mut records = records_in(data, "CATPrtCont")?;
+    let blocks = super::store::valid_blocks(data);
+    record_index_with_blocks(data, &blocks)
+}
+
+pub(crate) fn record_index_with_blocks<'a>(
+    data: &'a [u8],
+    blocks: &[(usize, String)],
+) -> Option<Records<'a>> {
+    let mut records = records_in_with_blocks(data, "CATPrtCont", blocks)?;
     if records.order.is_empty() {
-        records = records_in(data, "CATTTRSCont")?;
+        records = records_in_with_blocks(data, "CATTTRSCont", blocks)?;
     }
     (!records.order.is_empty()).then_some(records)
 }
 
-fn records_in<'a>(data: &'a [u8], container: &str) -> Option<Records<'a>> {
+pub(crate) fn records_in_with_blocks<'a>(
+    data: &'a [u8],
+    container: &str,
+    blocks: &[(usize, String)],
+) -> Option<Records<'a>> {
     let mut records = Records {
         order: Vec::new(),
         map: HashMap::new(),
     };
-    for (payload, end, record_class) in grid::e5_records_in(data, container) {
+    for (payload, end, record_class) in grid::e5_records_in_with_blocks(data, container, blocks) {
         let start = payload - grid::E5_HEADER_BYTES;
         let record_id = u32_le(data, start + 9);
         if records.map.contains_key(&record_id) {
@@ -793,58 +817,11 @@ fn linked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
 }
 
 fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
-    if offset >= payload.len() {
-        return None;
-    }
-    let tag = payload[offset];
-    let len = payload.len();
-    let byte = |at: usize| u32::from(payload[at]);
-    if tag >= 0x80 {
-        return Some((u32::from(tag - 0x80), offset + 1));
-    }
-    if tag == 0x08 && offset + 2 <= len {
-        return Some((byte(offset + 1), offset + 2));
-    }
-    if tag == 0x10 && offset + 2 <= len {
-        return Some((byte(offset + 1) << 8, offset + 2));
-    }
-    if tag == 0x18 && offset + 3 <= len {
-        return Some((byte(offset + 1) | byte(offset + 2) << 8, offset + 3));
-    }
-    if tag == 0x30 && offset + 3 <= len {
-        return Some(((byte(offset + 1) | byte(offset + 2) << 8) << 8, offset + 3));
-    }
-    if tag == 0x38 && offset + 4 <= len {
-        return Some((
-            byte(offset + 1) | byte(offset + 2) << 8 | byte(offset + 3) << 16,
-            offset + 4,
-        ));
-    }
-    if tag == 0x78 && offset + 5 <= len {
-        return Some((
-            byte(offset + 1)
-                | byte(offset + 2) << 8
-                | byte(offset + 3) << 16
-                | byte(offset + 4) << 24,
-            offset + 5,
-        ));
-    }
-    None
+    e5_tokens::compact(payload, offset, TagMode::E5Planar)
 }
 
 fn references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
-    let (count_u32, mut offset) = reference_token(payload, 0)?;
-    let count = count_u32 as usize;
-    if count > payload.len() - offset {
-        return None;
-    }
-    let mut result = Vec::with_capacity(count);
-    for _ in 0..count {
-        let (value, next) = reference_token(payload, offset)?;
-        offset = next;
-        result.push(value);
-    }
-    Some((result, offset))
+    e5_tokens::references(payload, TagMode::E5Planar)
 }
 
 type Layout = (Vec<f64>, Vec<u32>);
@@ -3698,46 +3675,208 @@ fn crosses_bore(
     })
 }
 
+/// Dense O(1) index set for tracking reflex/collinear polygon vertices.
+struct ReflexSet {
+    list: Vec<usize>,
+    pos: Vec<usize>,
+}
+
+impl ReflexSet {
+    fn new(n: usize) -> Self {
+        Self {
+            list: Vec::new(),
+            pos: vec![usize::MAX; n],
+        }
+    }
+
+    fn insert(&mut self, vertex: usize) {
+        if self.pos[vertex] == usize::MAX {
+            self.pos[vertex] = self.list.len();
+            self.list.push(vertex);
+        }
+    }
+
+    fn remove(&mut self, vertex: usize) {
+        let idx = self.pos[vertex];
+        if idx != usize::MAX {
+            let last = self.list.pop().unwrap();
+            if idx < self.list.len() {
+                self.list[idx] = last;
+                self.pos[last] = idx;
+            }
+            self.pos[vertex] = usize::MAX;
+        }
+    }
+
+    fn as_slice(&self) -> &[usize] {
+        &self.list
+    }
+}
+
+/// Min-heap entry for [`ear_clip_narrow`], ordered by `(rounded_width, rank, version, vertex)`.
+#[derive(Clone, Copy)]
+struct NarrowEar {
+    rounded_width: f64,
+    rank: usize,
+    version: u64,
+    vertex: usize,
+}
+
+impl PartialEq for NarrowEar {
+    fn eq(&self, other: &Self) -> bool {
+        self.rounded_width.total_cmp(&other.rounded_width) == std::cmp::Ordering::Equal
+            && self.rank == other.rank
+            && self.version == other.version
+            && self.vertex == other.vertex
+    }
+}
+
+impl Eq for NarrowEar {}
+
+impl Ord for NarrowEar {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .rounded_width
+            .total_cmp(&self.rounded_width)
+            .then_with(|| other.rank.cmp(&self.rank))
+            .then_with(|| other.version.cmp(&self.version))
+            .then_with(|| other.vertex.cmp(&self.vertex))
+    }
+}
+
+impl PartialOrd for NarrowEar {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 /// Ear clip a simple polygon, the ear that is narrowest along u first.
 fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
-    let mut remaining: Vec<usize> = (0..points.len()).collect();
+    let n = points.len();
+    if n < 3 {
+        return Some(Vec::new());
+    }
+    let mut order: Vec<usize> = (0..n).collect();
     if signed_area(points) < 0.0 {
-        remaining.reverse();
+        order.reverse();
     }
     let scale = max_with_one(points.iter().flatten().map(|value| value.abs()));
     let epsilon = 1e-9 * scale * scale;
-    let mut triangles = Vec::new();
-    while remaining.len() > 2 {
-        let count = remaining.len();
-        let mut ears: Vec<(f64, usize, [usize; 3])> = Vec::new();
-        for position in 0..count {
-            let corner = [
-                remaining[(position + count - 1) % count],
-                remaining[position],
-                remaining[(position + 1) % count],
-            ];
-            let [a, b, c] = corner.map(|vertex| points[vertex]);
-            if orientation(&a, &b, &c) > epsilon {
-                let width = a[0].max(b[0]).max(c[0]) - a[0].min(b[0]).min(c[0]);
-                // Equal arc steps differ in the last bits: compare them rounded.
-                ears.push(((width / (1e-6 * scale) + 0.5).floor(), position, corner));
+    let width_unit = 1e-6 * scale;
+
+    let mut prev_idx = vec![0_usize; n];
+    let mut next_idx = vec![0_usize; n];
+    let mut rank = vec![0_usize; n];
+    let mut alive = vec![true; n];
+    let mut version = vec![0_u64; n];
+    for (pos, &v) in order.iter().enumerate() {
+        prev_idx[v] = order[(pos + n - 1) % n];
+        next_idx[v] = order[(pos + 1) % n];
+        rank[v] = pos;
+    }
+
+    // The remaining vertices by u, to look up those an ear can reach.
+    let by_u_order = |&i: &usize, &j: &usize| points[i][0].total_cmp(&points[j][0]).then(i.cmp(&j));
+    let mut by_u = order.clone();
+    by_u.sort_by(by_u_order);
+    let mut heap: BinaryHeap<NarrowEar> = BinaryHeap::with_capacity(n);
+    for &v in &order {
+        let a = points[prev_idx[v]];
+        let b = points[v];
+        let c = points[next_idx[v]];
+        if orientation(&a, &b, &c) > epsilon {
+            let width = a[0].max(b[0]).max(c[0]) - a[0].min(b[0]).min(c[0]);
+            // Equal arc steps differ in the last bits: compare them rounded.
+            heap.push(NarrowEar {
+                rounded_width: (width / width_unit + 0.5).floor(),
+                rank: rank[v],
+                version: 0,
+                vertex: v,
+            });
+        }
+    }
+
+    let mut triangles = Vec::with_capacity(n - 2);
+    let mut remaining_count = n;
+    let mut deferred: Vec<NarrowEar> = Vec::new();
+    while remaining_count > 2 {
+        deferred.clear();
+        let chosen = loop {
+            let entry = heap.pop()?;
+            let v = entry.vertex;
+            if !alive[v] || version[v] != entry.version {
+                continue;
+            }
+            let prev = prev_idx[v];
+            let foll = next_idx[v];
+            let a = points[prev];
+            let b = points[v];
+            let c = points[foll];
+            let area = orientation(&a, &b, &c);
+            let min_x = a[0].min(b[0]).min(c[0]);
+            let max_x = a[0].max(b[0]).max(c[0]);
+            let min_y = a[1].min(b[1]).min(c[1]);
+            let max_y = a[1].max(b[1]).max(c[1]);
+            let span = (max_x - min_x).max(max_y - min_y);
+            let pad = 2.0 * (epsilon / area) * span;
+            let lo_x = min_x - pad;
+            let hi_x = max_x + pad;
+            let lo_y = min_y - pad;
+            let hi_y = max_y + pad;
+            // A point on the new diagonal would leave a flat remainder.
+            // Every remaining vertex, not only the reflex ones: a convex one
+            // within ``epsilon`` of the ear's edge blocks it too.
+            let first = by_u.partition_point(|&vertex| points[vertex][0] < lo_x);
+            let blocked = by_u[first..]
+                .iter()
+                .take_while(|&&vertex| points[vertex][0] <= hi_x)
+                .any(|&vertex| {
+                    if vertex == prev || vertex == v || vertex == foll {
+                        return false;
+                    }
+                    let point = &points[vertex];
+                    if point[1] < lo_y || point[1] > hi_y {
+                        return false;
+                    }
+                    orientation(&a, &b, point) >= -epsilon
+                        && orientation(&b, &c, point) >= -epsilon
+                        && orientation(&c, &a, point) >= -epsilon
+                });
+            if blocked {
+                deferred.push(entry);
+            } else {
+                break (prev, v, foll);
+            }
+        };
+        for entry in deferred.drain(..) {
+            heap.push(entry);
+        }
+        let (prev, v, foll) = chosen;
+        triangles.push([prev, v, foll]);
+        next_idx[prev] = foll;
+        prev_idx[foll] = prev;
+        alive[v] = false;
+        if let Ok(at) = by_u.binary_search_by(|i| by_u_order(i, &v)) {
+            by_u.remove(at);
+        }
+        remaining_count -= 1;
+        if remaining_count > 2 {
+            for u in [prev, foll] {
+                version[u] += 1;
+                let a = points[prev_idx[u]];
+                let b = points[u];
+                let c = points[next_idx[u]];
+                if orientation(&a, &b, &c) > epsilon {
+                    let width = a[0].max(b[0]).max(c[0]) - a[0].min(b[0]).min(c[0]);
+                    heap.push(NarrowEar {
+                        rounded_width: (width / width_unit + 0.5).floor(),
+                        rank: rank[u],
+                        version: version[u],
+                        vertex: u,
+                    });
+                }
             }
         }
-        // Stable: equal widths keep the order of the positions.
-        ears.sort_by(|first, second| first.0.total_cmp(&second.0));
-        let (_, position, corner) = ears.into_iter().find(|(_, _, corner)| {
-            let [a, b, c] = corner.map(|vertex| points[vertex]);
-            // A point on the new diagonal would leave a flat remainder.
-            !remaining.iter().any(|vertex| {
-                let point = &points[*vertex];
-                !corner.contains(vertex)
-                    && orientation(&a, &b, point) >= -epsilon
-                    && orientation(&b, &c, point) >= -epsilon
-                    && orientation(&c, &a, point) >= -epsilon
-            })
-        })?;
-        triangles.push(corner);
-        remaining.remove(position);
     }
     Some(triangles)
 }
@@ -3788,39 +3927,62 @@ fn triangulate_cylinder_polygon(
     let scale = max_with_one(points.iter().flatten().map(|value| value.abs()));
     let epsilon = 1e-9 * scale * scale;
     let along = |a: usize, b: usize| (points[a][0] - points[b][0]).abs();
-    for _ in 0..points.len() * points.len() {
-        let mut turned = false;
-        for index in 0..triangles.len() {
-            for k in 0..3 {
-                let [a, b, c] = std::array::from_fn(|step| triangles[index][(k + step) % 3]);
-                let Some(&other) = owner.get(&(b, a)) else {
-                    continue;
-                };
-                let d = triangles[other]
-                    .into_iter()
-                    .find(|vertex| *vertex != a && *vertex != b)?;
-                if along(c, d) >= along(a, b) - 1e-9 * scale
-                    || orientation(&points[c], &points[a], &points[d]) <= epsilon
-                    || orientation(&points[d], &points[b], &points[c]) <= epsilon
-                {
-                    continue;
-                }
-                triangles[index] = [c, a, d];
-                triangles[other] = [d, b, c];
-                owner.remove(&(a, b));
-                owner.remove(&(b, a));
-                for owned in [index, other] {
-                    let triangle = triangles[owned];
-                    for step in 0..3 {
-                        owner.insert((triangle[step], triangle[(step + 1) % 3]), owned);
-                    }
-                }
-                turned = true;
-                break;
-            }
-        }
-        if !turned {
+    // Sweep the triangles in order until a sweep turns nothing, as if all were
+    // looked at each time.  A turn changes only its two triangles and the
+    // answer for those across their sides, so only they are looked at again:
+    // later in this sweep when ahead of it, in the next one otherwise.
+    let mut sweep: BinaryHeap<Reverse<usize>> = (0..triangles.len()).map(Reverse).collect();
+    let mut following: BinaryHeap<Reverse<usize>> = BinaryHeap::new();
+    let mut queued = vec![true; triangles.len()];
+    let mut sweeps = 0_usize;
+    while sweeps < points.len() * points.len() {
+        let Some(Reverse(index)) = sweep.pop() else {
             break;
+        };
+        queued[index] = false;
+        for k in 0..3 {
+            let [a, b, c] = std::array::from_fn(|step| triangles[index][(k + step) % 3]);
+            let Some(&other) = owner.get(&(b, a)) else {
+                continue;
+            };
+            let d = triangles[other]
+                .into_iter()
+                .find(|vertex| *vertex != a && *vertex != b)?;
+            if along(c, d) >= along(a, b) - 1e-9 * scale
+                || orientation(&points[c], &points[a], &points[d]) <= epsilon
+                || orientation(&points[d], &points[b], &points[c]) <= epsilon
+            {
+                continue;
+            }
+            triangles[index] = [c, a, d];
+            triangles[other] = [d, b, c];
+            owner.remove(&(a, b));
+            owner.remove(&(b, a));
+            for owned in [index, other] {
+                let triangle = triangles[owned];
+                for step in 0..3 {
+                    owner.insert((triangle[step], triangle[(step + 1) % 3]), owned);
+                }
+            }
+            let across = [(c, a), (a, d), (d, b), (b, c)]
+                .into_iter()
+                .filter_map(|(p, q)| owner.get(&(q, p)).copied());
+            for touched in [index, other].into_iter().chain(across) {
+                if !queued[touched] {
+                    queued[touched] = true;
+                    let heap = if touched > index {
+                        &mut sweep
+                    } else {
+                        &mut following
+                    };
+                    heap.push(Reverse(touched));
+                }
+            }
+            break;
+        }
+        if sweep.is_empty() {
+            std::mem::swap(&mut sweep, &mut following);
+            sweeps += 1;
         }
     }
     let widest = 2.0 * ARC_STEP_RAD * radius * (1.0 + 1e-9);
@@ -4398,7 +4560,7 @@ fn triangulate_loops(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
     }
     let mut merged_ids = outer_ids.clone();
     let mut merged_points = outer_points.clone();
-    let hole_polygons: Vec<Vec<V2>> = holes.iter().map(|hole| hole.1.clone()).collect();
+    let hole_polygons: Vec<&[V2]> = holes.iter().map(|hole| hole.1.as_slice()).collect();
     for hole in holes {
         let (mut hole_ids, mut hole_points) = (hole.0.clone(), hole.1.clone());
         if signed_area(&hole_points) > 0.0 {
@@ -4492,22 +4654,23 @@ fn triangulate_loops_visible(polygons: &[Polygon]) -> Option<Vec<[Key; 3]>> {
             .fold(f64::NEG_INFINITY, f64::max)
             + 0.0
     };
-    let mut remaining = polygons[1..].to_vec();
+    let mut remaining: Vec<&Polygon> = polygons[1..].iter().collect();
     remaining.sort_by(|a, b| rightmost(b).total_cmp(&rightmost(a)));
+    let hole_points_list: Vec<&[V2]> = remaining.iter().map(|hole| hole.1.as_slice()).collect();
     let mut merged_ids = outer_ids;
     let mut merged_points = outer_points.clone();
-    while !remaining.is_empty() {
-        let (mut hole_ids, mut hole_points, _) = remaining.remove(0);
+    for (index, hole) in remaining.iter().enumerate() {
+        let mut hole_ids = hole.0.clone();
+        let mut hole_points = hole.1.clone();
         if signed_area(&hole_points) > 0.0 {
             hole_ids.reverse();
             hole_points.reverse();
         }
-        let other_holes: Vec<Vec<V2>> = remaining.iter().map(|hole| hole.1.clone()).collect();
         let (ids, points) = bridge_hole(
             &merged_ids,
             &merged_points,
             &outer_points,
-            &other_holes,
+            &hole_points_list[index + 1..],
             &hole_ids,
             &hole_points,
             BridgeObstacleMode::Visible,
@@ -4545,7 +4708,7 @@ fn bridge_hole(
     merged_ids: &[Key],
     merged_points: &[V2],
     outer_points: &[V2],
-    obstacle_holes: &[Vec<V2>],
+    obstacle_holes: &[&[V2]],
     hole_ids: &[Key],
     hole_points: &[V2],
     obstacle_mode: BridgeObstacleMode,
@@ -4668,12 +4831,38 @@ fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
     if clean(&result) {
         return Some(result);
     }
-    for rotation in 1..points.len() {
-        let mut rotated_points = points.to_vec();
-        rotated_points.rotate_left(rotation);
-        let mut rotated_ids = vertex_ids.to_vec();
-        rotated_ids.rotate_left(rotation);
-        if let Some(rotated) = ear_clip_once(&rotated_points, &rotated_ids)
+    let n = points.len();
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for p in points {
+        if p[0] < min_x {
+            min_x = p[0];
+        }
+        if p[0] > max_x {
+            max_x = p[0];
+        }
+        if p[1] < min_y {
+            min_y = p[1];
+        }
+        if p[1] > max_y {
+            max_y = p[1];
+        }
+    }
+    for i in 0..n {
+        let a = points[i];
+        let b = points[(i + 1) % n];
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let best_x = if dy >= 0.0 { min_x } else { max_x };
+        let best_y = if dx >= 0.0 { max_y } else { min_y };
+        if dx * (best_y - a[1]) - dy * (best_x - a[0]) <= epsilon {
+            return Some(result);
+        }
+    }
+    for rotation in 1..n {
+        if let Some(rotated) = ear_clip_once_from(points, vertex_ids, rotation)
             && clean(&rotated)
         {
             return Some(rotated);
@@ -4683,8 +4872,18 @@ fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
 }
 
 fn ear_clip_once(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
-    let mut remaining: Vec<usize> = (0..points.len()).collect();
-    let mut triangles: Vec<[Key; 3]> = Vec::new();
+    ear_clip_once_from(points, vertex_ids, 0)
+}
+
+fn ear_clip_once_from(
+    points: &[V2],
+    vertex_ids: &[Key],
+    start_offset: usize,
+) -> Option<Vec<[Key; 3]>> {
+    let n = points.len();
+    if n < 3 {
+        return None;
+    }
     // Ears must clear the same collinearity threshold as the convex test.
     let scale = max_with_one(
         points
@@ -4692,29 +4891,56 @@ fn ear_clip_once(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
             .flat_map(|point| [point[0].abs(), point[1].abs()]),
     );
     let epsilon = 1e-9 * scale * scale;
+
+    let mut prev_idx: Vec<usize> = (0..n).map(|i| (i + n - 1) % n).collect();
+    let mut next_idx: Vec<usize> = (0..n).map(|i| (i + 1) % n).collect();
+    let mut alive = vec![true; n];
+    let mut reflex = ReflexSet::new(n);
+    for i in 0..n {
+        if orientation(&points[prev_idx[i]], &points[i], &points[next_idx[i]]) <= epsilon {
+            reflex.insert(i);
+        }
+    }
+
+    let mut head = start_offset % n;
+    let mut remaining_count = n;
+    let mut triangles: Vec<[Key; 3]> = Vec::with_capacity(n - 2);
     let mut guard = 0_usize;
-    while remaining.len() > 3 {
+    while remaining_count > 3 {
         guard += 1;
-        if guard > points.len() * points.len() + 16 {
+        if guard > n * n + 16 {
             return None;
         }
         let mut clipped = false;
-        let m = remaining.len();
-        for position in 0..m {
-            let previous = remaining[(position + m - 1) % m];
-            let current = remaining[position];
-            let following = remaining[(position + 1) % m];
-            if orientation(&points[previous], &points[current], &points[following]) <= epsilon {
+        let mut current = head;
+        let steps = remaining_count;
+        for _ in 0..steps {
+            let previous = prev_idx[current];
+            let following = next_idx[current];
+            let a = &points[previous];
+            let b = &points[current];
+            let c = &points[following];
+            if orientation(a, b, c) <= epsilon {
+                current = following;
                 continue;
             }
-            if remaining.iter().any(|&index| {
-                index != previous
-                    && index != current
-                    && index != following
-                    && orientation(&points[previous], &points[current], &points[index]) > 0.0
-                    && orientation(&points[current], &points[following], &points[index]) > 0.0
-                    && orientation(&points[following], &points[previous], &points[index]) > 0.0
+            let min_x = a[0].min(b[0]).min(c[0]);
+            let max_x = a[0].max(b[0]).max(c[0]);
+            let min_y = a[1].min(b[1]).min(c[1]);
+            let max_y = a[1].max(b[1]).max(c[1]);
+            if reflex.as_slice().iter().any(|&index| {
+                if index == previous || index == current || index == following {
+                    return false;
+                }
+                let p = &points[index];
+                if p[0] < min_x || p[0] > max_x || p[1] < min_y || p[1] > max_y {
+                    return false;
+                }
+                orientation(a, b, p) > 0.0
+                    && orientation(b, c, p) > 0.0
+                    && orientation(c, a, p) > 0.0
             }) {
+                current = following;
                 continue;
             }
             triangles.push([
@@ -4722,7 +4948,26 @@ fn ear_clip_once(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
                 vertex_ids[current],
                 vertex_ids[following],
             ]);
-            remaining.remove(position);
+            next_idx[previous] = following;
+            prev_idx[following] = previous;
+            alive[current] = false;
+            reflex.remove(current);
+            if current == head {
+                head = following;
+            }
+            remaining_count -= 1;
+            for neighbor in [previous, following] {
+                if orientation(
+                    &points[prev_idx[neighbor]],
+                    &points[neighbor],
+                    &points[next_idx[neighbor]],
+                ) <= epsilon
+                {
+                    reflex.insert(neighbor);
+                } else {
+                    reflex.remove(neighbor);
+                }
+            }
             clipped = true;
             break;
         }
@@ -4730,20 +4975,14 @@ fn ear_clip_once(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
             return None;
         }
     }
-    if remaining.len() < 3 {
+    if remaining_count < 3 || !alive[head] {
         return None;
     }
-    triangles.push([
-        vertex_ids[remaining[0]],
-        vertex_ids[remaining[1]],
-        vertex_ids[remaining[2]],
-    ]);
-    if orientation(
-        &points[remaining[0]],
-        &points[remaining[1]],
-        &points[remaining[2]],
-    ) <= 0.0
-    {
+    let i0 = head;
+    let i1 = next_idx[i0];
+    let i2 = next_idx[i1];
+    triangles.push([vertex_ids[i0], vertex_ids[i1], vertex_ids[i2]]);
+    if orientation(&points[i0], &points[i1], &points[i2]) <= 0.0 {
         return None;
     }
     Some(triangles)
@@ -5380,5 +5619,295 @@ mod tests {
         ];
         let triangles = triangulate_loops(polygons).expect("bridged polygons triangulate");
         assert_eq!(triangles.len(), 16);
+    }
+
+    fn c_ring_polygon(n: usize) -> (Vec<V2>, Vec<Key>) {
+        let half = n / 2;
+        let mut points = Vec::with_capacity(n);
+        for i in 0..half {
+            let ang = 0.1 + (2.0 * PI - 0.2) * i as f64 / (half - 1) as f64;
+            points.push([10.0 * ang.cos(), 10.0 * ang.sin()]);
+        }
+        for i in (0..half).rev() {
+            let ang = 0.1 + (2.0 * PI - 0.2) * i as f64 / (half - 1) as f64;
+            points.push([9.5 * ang.cos(), 9.5 * ang.sin()]);
+        }
+        let ids = (0..points.len() as u32)
+            .map(|i| (KEY_VERTEX, i, 0))
+            .collect();
+        (points, ids)
+    }
+
+    #[test]
+    fn indexed_ear_clip_once_handles_thin_c_rings_up_to_512() {
+        for n in [64_usize, 128, 256, 512] {
+            let (points, ids) = c_ring_polygon(n);
+            let triangles = ear_clip_once(&points, &ids).expect("c-ring triangulates");
+            assert_eq!(triangles.len(), n - 2);
+            let expected_area = signed_area(&points);
+            let area: f64 = triangles
+                .iter()
+                .map(|t| {
+                    0.5 * orientation(
+                        &points[t[0].1 as usize],
+                        &points[t[1].1 as usize],
+                        &points[t[2].1 as usize],
+                    )
+                })
+                .sum();
+            assert!((area - expected_area).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn ear_clip_handles_unavoidable_and_recoverable_slivers() {
+        let n = 65_usize;
+        let mut unavoidable: Vec<V2> = (0..n - 1)
+            .map(|i| {
+                let ang = 2.0 * PI * i as f64 / (n - 1) as f64;
+                [ang.cos(), ang.sin()]
+            })
+            .collect();
+        let p0 = unavoidable[0];
+        let p1 = unavoidable[1];
+        unavoidable.insert(
+            1,
+            [
+                p0[0] + 1e-11 * (p1[0] - p0[0]),
+                p0[1] + 1e-11 * (p1[1] - p0[1]),
+            ],
+        );
+        let ids: Vec<Key> = (0..n as u32).map(|i| (KEY_VERTEX, i, 0)).collect();
+        let tris = ear_clip(&unavoidable, &ids).expect("unavoidable sliver triangulates");
+        assert_eq!(tris.len(), n - 2);
+
+        let recoverable = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [0.0, 1.0]];
+        let rec_ids: Vec<Key> = (0..5_u32).map(|i| (KEY_VERTEX, i, 0)).collect();
+        let rec_tris = ear_clip(&recoverable, &rec_ids).expect("recoverable triangulates");
+        assert_eq!(rec_tris.len(), 3);
+        let scale = max_with_one(recoverable.iter().flatten().map(|v| v.abs()));
+        let eps = 1e-9 * scale * scale;
+        assert!(rec_tris.iter().all(|t| {
+            orientation(
+                &recoverable[t[0].1 as usize],
+                &recoverable[t[1].1 as usize],
+                &recoverable[t[2].1 as usize],
+            ) > eps
+        }));
+    }
+
+    #[test]
+    fn ear_clip_takes_the_first_clean_rotation() {
+        let points: Vec<V2> = vec![
+            [4.000000000000027, 2.999999999999955],
+            [1.9999999999999556, 3.000000000000062],
+            [-7.703461567158281e-14, 3.0000000000000004],
+            [6.967210897947953e-14, 6.93603439455837e-14],
+            [5.000000000000074, -3.5882961235152706e-14],
+            [9.999999999999906, -4.354966642186724e-14],
+            [9.999999999999929, 3.0000000000000524],
+            [7.999999999999924, 3.000000000000075],
+            [5.999999999999945, 2.9999999999999516],
+        ];
+        let ids: Vec<Key> = (0..9_u32).map(|i| (KEY_VERTEX, i, 0)).collect();
+        let want: Vec<[Key; 3]> = [
+            [1, 2, 3],
+            [0, 1, 3],
+            [0, 3, 4],
+            [0, 4, 5],
+            [5, 6, 7],
+            [5, 7, 8],
+            [5, 8, 0],
+        ]
+        .iter()
+        .map(|t: &[usize; 3]| t.map(|i| ids[i]))
+        .collect();
+        assert_eq!(ear_clip(&points, &ids), Some(want));
+    }
+
+    #[test]
+    fn ear_clip_narrow_is_blocked_by_a_convex_vertex_on_the_diagonal() {
+        let points: Vec<V2> = vec![
+            [-8.617957086889113e-08, 2.999999982732403],
+            [-3.62790533286151e-08, -5.584720782131589e-08],
+            [4.999999982850626, 2.1675712385159992e-08],
+            [10.000000065302524, -6.651186568642857e-08],
+            [9.999999922958462, 2.9999999103530595],
+            [8.333333428158777, 2.9999999844308127],
+            [6.666666740752721, 3.000000048061508],
+            [4.999999911824293, 3.000000018965045],
+            [3.333333390345013, 3.000000044486353],
+            [1.6666666579570237, 2.999999986055221],
+        ];
+        assert_eq!(
+            ear_clip_narrow(&points),
+            Some(vec![
+                [9, 0, 1],
+                [3, 4, 5],
+                [3, 5, 6],
+                [8, 9, 1],
+                [8, 1, 2],
+                [7, 8, 2],
+                [6, 7, 2],
+                [6, 2, 3]
+            ])
+        );
+    }
+
+    #[test]
+    fn ear_clip_narrow_handles_c_ring_and_collinear_strip() {
+        let (points, _) = c_ring_polygon(256);
+        let triangles = ear_clip_narrow(&points).expect("narrow c-ring triangulates");
+        assert_eq!(triangles.len(), 254);
+
+        let strip = vec![
+            [0.0, 0.0],
+            [1.0, 0.0],
+            [2.0, 0.0],
+            [3.0, 0.0],
+            [3.0, 2.0],
+            [2.0, 2.0],
+            [1.0, 2.0],
+            [0.0, 2.0],
+        ];
+        let strip_tris = ear_clip_narrow(&strip).expect("collinear strip triangulates");
+        assert_eq!(strip_tris.len(), strip.len() - 2);
+    }
+
+    #[test]
+    fn cylinder_polygon_flips_sweep_the_triangles_in_order() {
+        let radius = 10.0;
+        let mut payload = vec![0x80];
+        payload.extend(doubles(&[
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            radius,
+            0.0,
+            2.0 * PI * radius,
+            -10.0,
+            20.0,
+            1.0,
+            1.0,
+        ]));
+        let ring: Vec<V3> = [
+            [0.0, 0.0],
+            [2.4, 0.0],
+            [3.7, -2.0],
+            [4.0, 0.0],
+            [4.3, 0.0],
+            [6.0, 1.0],
+            [6.0, 6.0],
+            [4.4, 8.0],
+            [3.5, 5.0],
+            [3.2, 9.0],
+            [2.5, 5.0],
+            [0.0, 4.0],
+        ]
+        .iter()
+        .map(|&[u, v]: &V2| [radius * (u / radius).cos(), radius * (u / radius).sin(), v])
+        .collect();
+        let coords: Coordinates = ring
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| ((i + 1) as u32, p))
+            .collect();
+        let edges: Vec<Edge> = (0..ring.len())
+            .map(|i| Edge {
+                v0: (i + 1) as u32,
+                v1: ((i + 1) % ring.len() + 1) as u32,
+                p0: ring[i],
+                p1: ring[(i + 1) % ring.len()],
+                mid_points: Vec::new(),
+                edge_id: (100 + i) as u32,
+                uv_points: Vec::new(),
+            })
+            .collect();
+        let lp = Loop { edges };
+        let triangles = triangulate_cylinder_polygon(&payload, &lp, &coords, 1e-4).unwrap();
+        let ids: Vec<[u32; 3]> = triangles.iter().map(|t| t.map(|key| key.1)).collect();
+        assert_eq!(
+            ids,
+            [
+                [10, 11, 2],
+                [3, 4, 9],
+                [6, 7, 8],
+                [5, 6, 8],
+                [4, 5, 8],
+                [4, 8, 9],
+                [10, 2, 3],
+                [3, 9, 10],
+                [12, 1, 2],
+                [12, 2, 11]
+            ]
+        );
+    }
+
+    #[test]
+    fn triangulate_cylinder_polygon_fifo_flips_stay_within_arc_limit() {
+        let radius = 10.0;
+        let mut cylinder_payload = vec![0x80];
+        cylinder_payload.extend(doubles(&[
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            radius,
+            0.0,
+            2.0 * PI * radius,
+            -10.0,
+            20.0,
+            1.0,
+            1.0,
+        ]));
+        let steps = 12_usize;
+        let angles: Vec<f64> = (0..=steps)
+            .map(|i| 0.5 * PI * i as f64 / steps as f64)
+            .collect();
+        let mut ring_pts: Vec<V3> = angles
+            .iter()
+            .map(|&a| [radius * a.cos(), radius * a.sin(), 0.0])
+            .collect();
+        for (i, &a) in angles.iter().enumerate().rev() {
+            let z = 6.0 + if (3..=9).contains(&i) { 4.0 } else { 0.0 };
+            ring_pts.push([radius * a.cos(), radius * a.sin(), z]);
+        }
+        let coords: Coordinates = ring_pts
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| ((i + 1) as u32, p))
+            .collect();
+        let edges: Vec<Edge> = (0..ring_pts.len())
+            .map(|i| Edge {
+                v0: (i + 1) as u32,
+                v1: ((i + 1) % ring_pts.len() + 1) as u32,
+                p0: ring_pts[i],
+                p1: ring_pts[(i + 1) % ring_pts.len()],
+                mid_points: Vec::new(),
+                edge_id: (100 + i) as u32,
+                uv_points: Vec::new(),
+            })
+            .collect();
+        let lp = Loop { edges };
+        let tris = triangulate_cylinder_polygon(&cylinder_payload, &lp, &coords, 1e-4)
+            .expect("stepped cylinder polygon triangulates");
+        assert_eq!(tris.len(), ring_pts.len() - 2);
+        assert!(!crosses_bore(
+            &cylinder_payload,
+            &tris,
+            &coords,
+            &BTreeMap::new()
+        ));
     }
 }
