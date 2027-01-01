@@ -68,6 +68,7 @@ from catpart.containers import (
     detect_kind,
     parse_container_table,
 )
+from catpart.export.properties import compute_mass_properties_from_flags
 from catpart.fixtures_assembly import (
     DOT_SHAPE,
     is_constraint_name,
@@ -75,7 +76,7 @@ from catpart.fixtures_assembly import (
 )
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import export_mesh_with_faces
-from catpart.geometry.mesh import bounding_box, mesh_area, signed_volume
+from catpart.geometry.mesh import bounding_box
 from catpart.header import HEADER_SIZE, parse_header
 from catpart.identity import parse_document_name
 from catpart.parametric.spec_tree import (
@@ -127,8 +128,8 @@ SOURCE_CONSTRAINTS = "catpart.parametric.spec_tree + catpart.fixtures_assembly.i
 SOURCE_PRODUCT = "catpart.fixtures_assembly.read_product_structure"
 SOURCE_MESH = "catpart.geometry.export.export_mesh_with_faces"
 SOURCE_BBOX = SOURCE_MESH + " + catpart.geometry.mesh.bounding_box"
-SOURCE_AREA = SOURCE_MESH + " + catpart.geometry.mesh.mesh_area"
-SOURCE_VOLUME = SOURCE_MESH + " (signed tetrahedron sum over the exported triangles)"
+SOURCE_AREA = SOURCE_MESH + " + catpart.export.properties.compute_mass_properties_from_flags"
+SOURCE_VOLUME = SOURCE_MESH + " + catpart.export.properties.compute_mass_properties_from_flags"
 SOURCE_SURFACES = "catpart.brep.surface_fit.fit_all_faces"
 SOURCE_MESH_STATS = SOURCE_MESH + " (mesh invariant block)"
 SOURCE_DICTIONARY = "docs/format/dictionary.json"
@@ -1008,18 +1009,30 @@ def _describe(data, *, path, mesh: bool, exact: bool) -> Description:
                 else:
                     absent["bbox"] = "no tessellation vertices were exported"
                 if triangles:
+                    mesh_flags = summary.get("mesh") or {}
+                    mass_props = compute_mass_properties_from_flags(
+                        vertices,
+                        triangles,
+                        manifold=bool(mesh_flags.get("manifold")),
+                        closed=bool(mesh_flags.get("closed")),
+                        oriented=bool(mesh_flags.get("oriented")),
+                    )
                     area = {
-                        "value": _round_float(mesh_area(triangles, vertices)),
+                        "value": _round_float(mass_props["surface_area"]),
                         "unit": "mm2",
                         "source": SOURCE_AREA,
                         "confidence": CONFIDENCE_CANDIDATE,
                     }
-                    volume = {
-                        "value": _round_float(abs(signed_volume(vertices, triangles))),
-                        "unit": "mm3",
-                        "source": SOURCE_VOLUME,
-                        "confidence": CONFIDENCE_CANDIDATE,
-                    }
+                    if mass_props["volume_valid"]:
+                        volume = {
+                            "value": _round_float(mass_props["volume"]),
+                            "unit": "mm3",
+                            "source": SOURCE_VOLUME,
+                            "confidence": CONFIDENCE_CANDIDATE,
+                        }
+                    else:
+                        reason = mass_props["volume_invalid_reason"] or "invalid-mesh"
+                        absent["volume"] = f"volume withheld: {reason}"
                 else:
                     absent["area"] = "no triangles were exported"
                     absent["volume"] = "no triangles were exported"
@@ -1157,11 +1170,18 @@ def _render_prompt(document: dict, level) -> str:
             f"[{', '.join(f'{v:g}' for v in bbox['min'])}].."
             f"[{', '.join(f'{v:g}' for v in bbox['max'])}] mm"
         )
-    if document["area"] is not None and document["volume"] is not None:
-        lines.append(
-            f"area={document['area']['value']:.6g} mm2 "
-            f"volume={document['volume']['value']:.6g} mm3{_marker(CONFIDENCE_CANDIDATE)}"
-        )
+    if document["area"] is not None:
+        if document["volume"] is not None:
+            lines.append(
+                f"area={document['area']['value']:.6g} mm2 "
+                f"volume={document['volume']['value']:.6g} mm3{_marker(CONFIDENCE_CANDIDATE)}"
+            )
+        else:
+            vol_reason = _short(document["absent"].get("volume", "not available"))
+            lines.append(
+                f"area={document['area']['value']:.6g} mm2 "
+                f"volume=null ({vol_reason})"
+            )
     if document["bbox"] is None:
         lines.append(f"bbox: null ({_short(document['absent'].get('bbox', 'not available'))})")
 
