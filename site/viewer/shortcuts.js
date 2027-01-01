@@ -94,6 +94,8 @@ const KEY_TO_ACTION = {
   S: "section-toggle",
   m: "measure-toggle",
   M: "measure-toggle",
+  "[": "part-prev",
+  "]": "part-next",
   "?": "keys-help",
 };
 
@@ -105,6 +107,8 @@ const SHIFTED_KEY_TO_ACTION = {
   "%": "view-bottom",
   "^": "view-left",
   "&": "view-right",
+  "{": "part-prev",
+  "}": "part-next",
   "/": "keys-help",
 };
 
@@ -125,6 +129,8 @@ const CODE_TO_ACTION = {
   KeyG: "grid-toggle",
   KeyS: "section-toggle",
   KeyM: "measure-toggle",
+  BracketLeft: "part-prev",
+  BracketRight: "part-next",
   Slash: "keys-help",
 };
 

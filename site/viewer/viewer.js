@@ -140,6 +140,11 @@ import {
   parseUrlList,
   parseViewerHash,
 } from "./url_loader.js";
+import {
+  clampPartIndex,
+  createPartBatchState,
+  formatPartCounter,
+} from "./part_switcher.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -149,6 +154,11 @@ const els = {
   s42FolderInput: document.getElementById("s42-folder-input"),
   s42FolderButton: document.getElementById("s42-folder-button"),
   assemblyViewNote: document.getElementById("assembly-view-note"),
+  partSwitcher: document.getElementById("part-switcher"),
+  partSwitcherSelect: document.getElementById("part-switcher-select"),
+  partSwitcherCount: document.getElementById("part-switcher-count"),
+  partSwitcherPrev: document.getElementById("part-switcher-prev"),
+  partSwitcherNext: document.getElementById("part-switcher-next"),
   status: document.getElementById("status"),
   ingestWarning: document.getElementById("ingest-warning"),
   ingestWarningText: document.getElementById("ingest-warning-text"),
@@ -564,6 +574,115 @@ const assemblyScene = new AssemblyScene(scene, {
 assemblyScene.setEdgeColor(displaySettings.edgeColor);
 
 let activeCatalog = null;
+let activePartBatch = null;
+let renderedPartBatch = null;
+
+function syncPartSwitcherUI() {
+  if (!els.partSwitcher) return;
+  if (!activePartBatch || activePartBatch.entries.length < 2) {
+    els.partSwitcher.hidden = true;
+    if (els.partSwitcherSelect && renderedPartBatch !== null) {
+      if (typeof els.partSwitcherSelect.replaceChildren === "function") {
+        els.partSwitcherSelect.replaceChildren();
+      } else {
+        els.partSwitcherSelect.innerHTML = "";
+      }
+      renderedPartBatch = null;
+    }
+    if (els.partSwitcherCount) els.partSwitcherCount.textContent = "1 / 1";
+    if (els.partSwitcherPrev) els.partSwitcherPrev.disabled = true;
+    if (els.partSwitcherNext) els.partSwitcherNext.disabled = true;
+    return;
+  }
+
+  const total = activePartBatch.entries.length;
+  const idx = clampPartIndex(activePartBatch.index, total);
+  activePartBatch.index = idx;
+
+  if (els.partSwitcherSelect && renderedPartBatch !== activePartBatch) {
+    const options = activePartBatch.entries.map((entry, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = activePartBatch.labels[i] || entry.name || `part-${i + 1}.CATPart`;
+      if (entry && entry.path) opt.title = entry.path;
+      return opt;
+    });
+    if (typeof els.partSwitcherSelect.replaceChildren === "function") {
+      els.partSwitcherSelect.replaceChildren(...options);
+    } else {
+      els.partSwitcherSelect.innerHTML = "";
+      for (const opt of options) els.partSwitcherSelect.appendChild(opt);
+    }
+    renderedPartBatch = activePartBatch;
+  }
+
+  if (els.partSwitcherSelect) els.partSwitcherSelect.value = String(idx);
+  if (els.partSwitcherCount) els.partSwitcherCount.textContent = formatPartCounter(idx, total);
+  if (els.partSwitcherPrev) els.partSwitcherPrev.disabled = idx <= 0;
+  if (els.partSwitcherNext) els.partSwitcherNext.disabled = idx >= total - 1;
+  els.partSwitcher.hidden = false;
+}
+
+function clearPartBatch() {
+  activePartBatch = null;
+  syncPartSwitcherUI();
+}
+
+function setPartBatch(catalog, entries, initialIndex = 0) {
+  activePartBatch = createPartBatchState(catalog, entries, initialIndex);
+  if (activePartBatch) {
+    activeCatalog = catalog;
+  }
+  syncPartSwitcherUI();
+}
+
+async function loadPartBatchEntry(index, epoch = nextLoadEpoch()) {
+  if (!activePartBatch || activePartBatch.entries.length < 2) return;
+  const batch = activePartBatch;
+  const targetIndex = clampPartIndex(index, batch.entries.length);
+  batch.index = targetIndex;
+  syncPartSwitcherUI();
+
+  const entry = batch.entries[targetIndex];
+  let bytes;
+  try {
+    bytes = await entry.getBytes();
+  } catch (err) {
+    if (isStaleLoad(epoch)) return;
+    resetBeforeDecode("part", entry.name, { resetPartControls: true, preservePartBatch: true });
+    els.canvas.hidden = true;
+    const errorClass = (err && err.error_class) || "ingest-error";
+    const detail = (err && err.detail) || (err && err.message) || String(err);
+    viewerState.status = "failed";
+    viewerState.error = { error_class: errorClass, detail };
+    showError(errorClass, detail);
+    setStatus(`${entry.name}: decode failed`);
+    publishState();
+    return;
+  }
+  if (isStaleLoad(epoch)) return;
+  const partFile = new File([bytes], entry.name);
+  await loadFile(partFile, epoch, { preservePartBatch: true });
+}
+
+if (els.partSwitcherSelect) {
+  els.partSwitcherSelect.addEventListener("change", () => {
+    if (!activePartBatch) return;
+    loadPartBatchEntry(Number(els.partSwitcherSelect.value));
+  });
+}
+if (els.partSwitcherPrev) {
+  els.partSwitcherPrev.addEventListener("click", () => {
+    if (!activePartBatch || activePartBatch.index <= 0) return;
+    loadPartBatchEntry(activePartBatch.index - 1);
+  });
+}
+if (els.partSwitcherNext) {
+  els.partSwitcherNext.addEventListener("click", () => {
+    if (!activePartBatch || activePartBatch.index >= activePartBatch.entries.length - 1) return;
+    loadPartBatchEntry(activePartBatch.index + 1);
+  });
+}
 
 const assemblyUI = new AssemblyUI({
   document: window.document,
@@ -2401,6 +2520,15 @@ function publishState() {
       ),
     };
   }
+  viewerState.partBatch = activePartBatch
+    ? {
+        count: activePartBatch.entries.length,
+        index: activePartBatch.index,
+        activeName: activePartBatch.entries[activePartBatch.index]?.name || null,
+        activePath: activePartBatch.entries[activePartBatch.index]?.path || null,
+        labels: activePartBatch.labels.slice(),
+      }
+    : null;
   window.viewer = viewerState;
 }
 
@@ -2430,7 +2558,10 @@ function updateDropCompactPrompt(missingPartCount = 0) {
   }
 }
 
-function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
+function resetBeforeDecode(mode, fileName = null, { resetPartControls = false, preservePartBatch = false } = {}) {
+  if (!preservePartBatch) {
+    clearPartBatch();
+  }
   setUIMode(mode);
   els.drop.classList.add("compact");
   updateDropCompactPrompt(0);
@@ -2773,10 +2904,13 @@ function applyEvenShading(on) {
 
 /* ---- loading (Part Mode) ---- */
 
-async function loadFile(file, epoch = nextLoadEpoch()) {
+async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = false } = {}) {
   pendingAssemblyCatalog = null;
-  activeCatalog = null;
-  resetBeforeDecode("part", file.name, { resetPartControls: true });
+  if (!preservePartBatch) {
+    activeCatalog = null;
+    clearPartBatch();
+  }
+  resetBeforeDecode("part", file.name, { resetPartControls: true, preservePartBatch });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
   try {
@@ -3444,26 +3578,18 @@ async function handleUploadedInputs(
     } else if (result.partsCount > 0 && result.productsCount === 0) {
       pendingAssemblyCatalog = null;
       const parts = result.catalog.getParts();
-      const firstPart = parts[0];
       if (parts.length > 1) {
-        const extra = parts.slice(1).map((p) => p.name);
-        const extraShown = extra.length <= 5
-          ? extra.join(", ")
-          : `${extra.slice(0, 5).join(", ")} (+${extra.length - 5} more)`;
-        noticeParts.push(
-          `Opened ${firstPart.name}; skipped ${extra.length} extra .CATPart ${extra.length === 1 ? "file" : "files"} without a .CATProduct: ${extraShown}. Drop a .CATProduct with its parts or choose a single .CATPart.`,
-        );
-      }
-      const bytes = await firstPart.getBytes();
-      if (isStaleLoad(epoch)) return;
-      const fakeFile = new File([bytes], firstPart.name);
-      await loadFile(fakeFile, epoch);
-      if (isStaleLoad(epoch)) return;
-      const extraCount = parts.length - 1;
-      if (extraCount > 0) {
-        const currentStatus = els.status ? els.status.textContent : "";
-        const notice = `${extraCount} extra .CATPart file${extraCount === 1 ? "" : "s"} ignored — a .CATProduct file is required to load an assembly.`;
-        setStatus(currentStatus ? `${currentStatus} (${notice})` : notice);
+        setPartBatch(result.catalog, parts, 0);
+        await loadPartBatchEntry(0, epoch);
+        if (isStaleLoad(epoch)) return;
+      } else {
+        clearPartBatch();
+        const firstPart = parts[0];
+        const bytes = await firstPart.getBytes();
+        if (isStaleLoad(epoch)) return;
+        const fakeFile = new File([bytes], firstPart.name);
+        await loadFile(fakeFile, epoch);
+        if (isStaleLoad(epoch)) return;
       }
     } else {
       pendingAssemblyCatalog = result.catalog;
@@ -3481,6 +3607,7 @@ async function handleUploadedInputs(
     if (isStaleLoad(epoch)) return;
     clearScene();
     activeCatalog = null;
+    clearPartBatch();
     updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
@@ -3563,6 +3690,7 @@ async function loadFromUrls(urls, { updateHash = true, preserveActiveScene = fal
     }
     clearScene();
     activeCatalog = null;
+    clearPartBatch();
     updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
@@ -4013,6 +4141,7 @@ async function loadSample(file) {
     if (!response.ok) {
       const detail = `Could not fetch sample "${file}" (HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}).`;
       clearScene();
+      clearPartBatch();
       viewerState.status = "failed";
       viewerState.fileName = file;
       viewerState.error = { error_class: "sample-fetch-error", detail };
@@ -4031,6 +4160,7 @@ async function loadSample(file) {
     if (isStaleLoad(epoch)) return;
     const detail = `Could not fetch sample "${file}": ${err && err.message ? err.message : String(err)}`;
     clearScene();
+    clearPartBatch();
     viewerState.status = "failed";
     viewerState.fileName = file;
     viewerState.error = { error_class: "sample-fetch-error", detail };
@@ -6200,6 +6330,14 @@ document.addEventListener("keydown", (ev) => {
     case "grid-toggle": click("grid-toggle"); break;
     case "section-toggle": click("section-toggle"); break;
     case "measure-toggle": click("measure-toggle"); break;
+    case "part-prev":
+      if (!activePartBatch || activePartBatch.entries.length < 2) return;
+      if (activePartBatch.index > 0) loadPartBatchEntry(activePartBatch.index - 1);
+      break;
+    case "part-next":
+      if (!activePartBatch || activePartBatch.entries.length < 2) return;
+      if (activePartBatch.index < activePartBatch.entries.length - 1) loadPartBatchEntry(activePartBatch.index + 1);
+      break;
     case "keys-help": if (keysHelp) toggleKeys(); break;
     default: return;
   }

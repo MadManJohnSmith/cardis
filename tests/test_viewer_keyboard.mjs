@@ -67,6 +67,8 @@ import {
     ["G", "grid-toggle"],
     ["s", "section-toggle"],
     ["m", "measure-toggle"],
+    ["[", "part-prev"],
+    ["]", "part-next"],
     ["?", "keys-help"],
   ];
 
@@ -114,6 +116,10 @@ import {
     [{ key: "©", code: "KeyG", altKey: true, shiftKey: true }, "grid-toggle"],
     [{ key: "S", altKey: true, shiftKey: true }, "section-toggle"],
     [{ key: "M", altKey: true, shiftKey: true }, "measure-toggle"],
+    [{ key: "{", code: "BracketLeft", altKey: true, shiftKey: true }, "part-prev"],
+    [{ key: "}", code: "BracketRight", altKey: true, shiftKey: true }, "part-next"],
+    [{ key: "”", code: "BracketLeft", altKey: true, shiftKey: true }, "part-prev"],
+    [{ key: "’", code: "BracketRight", altKey: true, shiftKey: true }, "part-next"],
     [{ key: "?", altKey: true, shiftKey: true }, "keys-help"],
     [{ key: "/", code: "Slash", altKey: true, shiftKey: true }, "keys-help"],
   ];

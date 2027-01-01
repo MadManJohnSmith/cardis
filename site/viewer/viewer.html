@@ -82,6 +82,17 @@
           <button id="remote-fetch-error-dismiss" type="button" class="remote-fetch-error-btn remote-fetch-error-dismiss">Dismiss</button>
         </div>
       </div>
+      <div id="part-switcher" class="part-switcher" role="region" aria-label="Part switcher" hidden>
+        <div class="part-switcher-left">
+          <label class="part-switcher-label" for="part-switcher-select">Part</label>
+          <select id="part-switcher-select" class="part-switcher-select" aria-label="Select .CATPart file"></select>
+        </div>
+        <div class="part-switcher-right">
+          <span id="part-switcher-count" class="part-switcher-count" aria-live="polite">1 / 1</span>
+          <button id="part-switcher-prev" class="part-switcher-btn" type="button" title="Previous part ([)" disabled>Previous</button>
+          <button id="part-switcher-next" class="part-switcher-btn" type="button" title="Next part (])" disabled>Next</button>
+        </div>
+      </div>
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view">
@@ -298,6 +309,7 @@
           <div><dt>G</dt><dd>Reference grid</dd></div>
           <div><dt>S</dt><dd>Section cut</dd></div>
           <div><dt>M</dt><dd>Measure (distance, face angle, parallel faces)</dd></div>
+          <div><dt>[ / ]</dt><dd>Previous or next part (when multiple .CATPart files are loaded)</dd></div>
           <div><dt>↑ ↓ ← →</dt><dd>Move across rows and buttons in the assembly list (Home / End for row ends)</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
