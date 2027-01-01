@@ -52,7 +52,7 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
     "results.html": ("en", "results", "Results — CARDIS",
                      "What CARDIS can do today, in plain words: how many CATIA files it reads, how many parts it shows in 3D, and what each figure means."),
     "docs.html": ("en", "docs", "Docs — CARDIS",
-                  "How CARDIS is built, the CATIA V5 file format as worked out so far, the roadmap and the release notes."),
+                  "User guide for the 3D viewer and CLI, supported formats, troubleshooting, how CARDIS is built, the CATIA V5 file format, roadmap and release notes."),
     "gallery.html": ("en", "gallery", "Export gallery — CARDIS",
                      "Real 3D meshes written by CARDIS's export tool, from generated test files and a real public CATIA part."),
     "evidence.html": ("en", "evidence", "Evidence — CARDIS",
@@ -63,6 +63,8 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
                         "The research track toward exact CAD solids from CATIA V5 files, with its latest measurements."),
     "viewer/viewer.html": ("en", "viewer", "3D viewer — CARDIS",
                            "Open CATIA V5 .CATPart and .CATProduct files in 3D in your browser. Nothing is uploaded."),
+    "licensing.html": ("en", "licensing", "Licensing — CARDIS",
+                       "Commercial licensing for CARDIS without AGPL obligations: AGPL-3.0 vs. Commercial comparison, optional support and SLAs, FAQ, and inquiry form."),
     "404.html": ("en", "", "Page not found — CARDIS",
                  "This page does not exist. CARDIS used to be called catpart-parser."),
     "es/index.html": ("es", "index", "CARDIS: abre archivos CATIA V5 sin CATIA",
@@ -71,11 +73,13 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
                        "Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada."),
     "es/results.html": ("es", "results", "Resultados — CARDIS",
                         "Lo que CARDIS puede hacer hoy, en palabras claras: cuántos archivos CATIA lee, cuántas piezas muestra en 3D y qué significa cada cifra."),
+    "es/licensing.html": ("es", "licensing", "Licencia — CARDIS",
+                          "Licencia comercial de CARDIS sin obligaciones AGPL: comparación AGPL-3.0 vs. Comercial, soporte y SLA opcionales, preguntas frecuentes y formulario de solicitud."),
 }
 VIEWERS = ("viewer/viewer.html", "es/viewer.html")
 # Pages that exist in both languages: English path -> Spanish path.
 TRANSLATED = {"index.html": "es/index.html", "results.html": "es/results.html",
-              "viewer/viewer.html": "es/viewer.html"}
+              "viewer/viewer.html": "es/viewer.html", "licensing.html": "es/licensing.html"}
 
 NAV = {
     "en": [("viewer", "Viewer", "viewer/viewer.html"),
@@ -98,11 +102,13 @@ TEXT = {
                            ("Install the tools", REPO + "#try-it"), ("Export gallery", "gallery.html")]),
                ("Results", [("All results", "results.html"), ("Exact STEP progress", "exact-step.html"),
                             ("Progress log", "grind.html"), ("Evidence", "evidence.html")]),
-               ("Docs", [("How it's built", "docs.html#architecture"), ("File format", "docs.html#format/README"),
-                         ("Roadmap", "docs.html#roadmap"), ("Release notes", "docs.html#release-1.0")]),
+               ("Docs", [("User guide", "docs.html#viewer-manual"), ("Supported formats", "docs.html#supported-formats"),
+                         ("Troubleshooting", "docs.html#troubleshooting"), ("How it's built", "docs.html#architecture"),
+                         ("File format", "docs.html#format/README"), ("Roadmap", "docs.html#roadmap"),
+                         ("Release notes", "docs.html#release-1.0")]),
                ("Project", [("Source on GitHub", REPO), ("Report a problem", REPO + "/issues/new"),
                             ("License (AGPL-3.0)", REPO + "/blob/main/LICENSE"),
-                            ("Commercial license", REPO + "/blob/main/COMMERCIAL.md")]),
+                            ("Commercial license", "licensing.html")]),
            ],
            "legal": "This project reads the format for interoperability. It uses no Dassault code and no leaked "
                     "specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or "
@@ -115,11 +121,13 @@ TEXT = {
                           ("Instalar las herramientas", REPO + "#try-it"), ("Galería", "gallery.html")]),
                ("Resultados", [("Todos los resultados", "es/results.html"), ("Avance de STEP exacto", "exact-step.html"),
                                ("Registro de progreso", "grind.html"), ("Evidencia", "evidence.html")]),
-               ("Docs", [("Cómo está hecho", "docs.html#architecture"), ("Formato de archivo", "docs.html#format/README"),
-                         ("Hoja de ruta", "docs.html#roadmap"), ("Notas de versión", "docs.html#release-1.0")]),
+               ("Docs", [("Guía de uso", "docs.html#viewer-manual"), ("Formatos compatibles", "docs.html#supported-formats"),
+                         ("Solución de problemas", "docs.html#troubleshooting"), ("Cómo está hecho", "docs.html#architecture"),
+                         ("Formato de archivo", "docs.html#format/README"), ("Hoja de ruta", "docs.html#roadmap"),
+                         ("Notas de versión", "docs.html#release-1.0")]),
                ("Proyecto", [("Código en GitHub", REPO), ("Reportar un problema", REPO + "/issues/new"),
                              ("Licencia (AGPL-3.0)", REPO + "/blob/main/LICENSE"),
-                             ("Licencia comercial", REPO + "/blob/main/COMMERCIAL.md")]),
+                             ("Licencia comercial", "es/licensing.html")]),
            ],
            "legal": "Este proyecto lee el formato para lograr interoperabilidad. No usa código de Dassault ni especificaciones "
                     "filtradas. CATIA es una marca de Dassault Systèmes SE; este proyecto no está afiliado a Dassault Systèmes "

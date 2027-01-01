@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Docs — CARDIS</title>
-<meta name="description" content="How CARDIS is built, the CATIA V5 file format as worked out so far, the roadmap and the release notes.">
+<meta name="description" content="User guide for the 3D viewer and CLI, supported formats, troubleshooting, how CARDIS is built, the CATIA V5 file format, roadmap and release notes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
 <script>try{var t=localStorage.getItem("cardis-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CARDIS">
 <meta property="og:title" content="Docs — CARDIS">
-<meta property="og:description" content="How CARDIS is built, the CATIA V5 file format as worked out so far, the roadmap and the release notes.">
+<meta property="og:description" content="User guide for the 3D viewer and CLI, supported formats, troubleshooting, how CARDIS is built, the CATIA V5 file format, roadmap and release notes.">
 <meta property="og:url" content="https://madmanjohnsmith.github.io/cardis/docs.html">
 <meta property="og:image" content="https://madmanjohnsmith.github.io/cardis/img/cardis-share.png">
 <meta property="og:image:width" content="1200">
@@ -35,7 +35,7 @@
 
   <header class="page-head">
     <h1>Docs</h1>
-    <p class="lead">How the project is built, the CATIA V5 file format as worked out so far, and where the work is going.
+    <p class="lead">User guide for the 3D viewer and CLI, plus how the project is built, the CATIA V5 file format as worked out so far, and where the work is going.
     Each page is rendered from the repository, so it always matches what is committed.</p>
   </header>
 
@@ -50,7 +50,7 @@
         <summary class="toc-summary">
           <span class="toc-summary-text">
             <span class="toc-summary-label">Documents</span>
-            <span class="toc-summary-current" id="toc-current">How it's built</span>
+            <span class="toc-summary-current" id="toc-current">Viewer manual</span>
           </span>
           <svg class="toc-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <polyline points="6 9 12 15 18 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -68,7 +68,7 @@
 </main>
 
   <!-- chrome:footer -->
-<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#viewer-manual">User guide</a></li><li><a href="docs.html#supported-formats">Supported formats</a></li><li><a href="docs.html#troubleshooting">Troubleshooting</a></li><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
 </div>
@@ -78,8 +78,15 @@
 {
   const REPO = "https://github.com/MadManJohnSmith/cardis/blob/main/";
   const GROUPS = [
+    ["User guide", [
+      ["viewer-manual", "Viewer manual", "docs/viewer-manual.md"],
+      ["supported-formats", "Supported formats", "docs/supported-formats.md"],
+      ["cli-reference", "CLI reference", "docs/cli-reference.md"],
+      ["troubleshooting", "Troubleshooting", "docs/troubleshooting.md"],
+    ]],
     ["The project", [
       ["architecture", "How it's built", "docs/architecture.md"],
+      ["cli-and-python", "CLI and Python API", "docs/cli-and-python.md"],
       ["roadmap", "Roadmap", "docs/ROADMAP.md"],
       ["exact-step-progress", "Exact STEP research", "docs/exact-step-progress.md"],
     ]],
