@@ -1,0 +1,13 @@
+sha12,commit,ok,rule1_ok,rule2_ok,rule3_ok,n_faces,volume_mm3,max_vertex_dist_mm
+09e21caddca9,d281856e,False,True,True,False,16,41.4867966,2.76e-05
+09e21caddca9,964e1e6c,False,True,True,False,16,41.4867966,2.76e-05
+2934e5a9d2b1,d281856e,True,True,True,True,43,2128.35193,0.000996
+2934e5a9d2b1,964e1e6c,True,True,True,True,43,2128.35192,0.000996
+49d43a336870,d281856e,False,True,True,False,46,849.31166,1.16e-06
+49d43a336870,964e1e6c,False,True,True,False,46,849.31166,1.16e-06
+96d00c3749b3,d281856e,True,True,True,True,8,559.125052,1.03e-06
+96d00c3749b3,964e1e6c,True,True,True,True,8,559.125052,1.03e-06
+ade902ae8ffb,d281856e,False,True,True,False,50,21522.295,1.98e-06
+ade902ae8ffb,964e1e6c,False,True,True,False,50,21522.295,1.98e-06
+cf45374a7bf4,d281856e,True,True,True,True,29,2082.47409,1.19e-06
+cf45374a7bf4,964e1e6c,True,True,True,True,29,2082.47409,1.19e-06
