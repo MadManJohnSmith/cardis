@@ -86,10 +86,11 @@ Every figure, how it is measured and its evidence: [Full results](docs/results.m
 | `cardis diff` | What changed between two versions of a file |
 | `cardis assembly` | The assembly graph of a `.CATProduct`: nodes, transforms, constraints, unresolved parts |
 
-All five subcommands also run via `python -m catpart <subcommand>`. The
-previous `cardis-*` and `catpart-*` commands (`cardis-inspect`,
-`catpart-inspect`, and so on) remain installed as compatibility aliases.
-The Python package is `cardis`, and code imports it as `catpart`.
+All five subcommands also run via `python -m catpart <subcommand>`. Legacy
+`cardis-*` and `catpart-*` compatibility aliases remain installed for the four
+pre-unification commands (`inspect`, `export`, `describe`, `diff`); `cardis assembly`
+is available via the unified `cardis` CLI and `python -m catpart`. The Python
+package is `cardis`, and code imports it as `catpart`.
 
 How the pieces fit together: [How it's built](docs/architecture.md). Full CLI flags and Python API: [CLI and Python API reference](docs/cli-and-python.md).
 
