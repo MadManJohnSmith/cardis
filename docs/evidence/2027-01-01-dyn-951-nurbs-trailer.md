@@ -1,9 +1,9 @@
 ---
 sources:
-  - docs/evidence/data/dyn-947-nurbs-trailers.csv
-  - docs/evidence/data/dyn-947-nurbs-trailer-faces.csv
+  - docs/evidence/data/dyn-951-nurbs-trailers.csv
+  - docs/evidence/data/dyn-951-nurbs-trailer-faces.csv
 ---
-# dyn-947: the 143-byte trailer of a packed B-spline surface (2027-01-01)
+# dyn-951: the 143-byte trailer of a packed B-spline surface (2027-01-01)
 
 Issue #1175. `ab1c7b09f52a` and `ae85fae7b1e6` were refused with `surface-0xff`:
 the framed reader took a packed class-`0x34` surface only with 141 bytes after
@@ -97,8 +97,8 @@ The two parts are not in the partial corpus, and their upstream files have
 changed since the manifest. Use a copy with the manifest's sha256.
 
 ```sh
-python scripts/triage/build_dyn947_nurbs_trailer.py --build <parts>
-python scripts/triage/build_dyn947_nurbs_trailer.py --check
+python scripts/triage/build_dyn951_nurbs_trailer.py --build <parts>
+python scripts/triage/build_dyn951_nurbs_trailer.py --check
 ```
 
 ## What this does not show

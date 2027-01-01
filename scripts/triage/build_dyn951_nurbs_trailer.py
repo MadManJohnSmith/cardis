@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dyn-947: what follows the poles of a packed B-spline surface (#1175).
+"""dyn-951: what follows the poles of a packed B-spline surface (#1175).
 
 ``--build PART...`` writes two CSVs from the named Dev parts: how many framed
 class-0x34 records of each part end in each trailer, and, for every face on a
@@ -26,9 +26,9 @@ from catpart.geometry.export import export_mesh_with_faces
 from catpart.stream_pieces import in_one_piece
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2027-01-01-dyn-947-nurbs-trailer.md"
-TRAILERS = ROOT / "docs/evidence/data/dyn-947-nurbs-trailers.csv"
-FACES = ROOT / "docs/evidence/data/dyn-947-nurbs-trailer-faces.csv"
+NOTE = ROOT / "docs/evidence/2027-01-01-dyn-951-nurbs-trailer.md"
+TRAILERS = ROOT / "docs/evidence/data/dyn-951-nurbs-trailers.csv"
+FACES = ROOT / "docs/evidence/data/dyn-951-nurbs-trailer-faces.csv"
 TRAILER_FIELDS = ["sha12", "bytes", "form", "records"]
 FACE_FIELDS = [
     "sha12",
@@ -258,9 +258,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     note = NOTE.read_text(encoding="utf-8")
     if any(part not in note for part in table().split("\n\n")):
-        print("dyn-947: the note does not have the totals of the CSVs", file=sys.stderr)
+        print("dyn-951: the note does not have the totals of the CSVs", file=sys.stderr)
         return 1
-    print("dyn-947: ok")
+    print("dyn-951: ok")
     return 0
 
 
