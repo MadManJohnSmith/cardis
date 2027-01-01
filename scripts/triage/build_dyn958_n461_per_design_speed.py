@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
-"""Build the dyn-955 CSV and the Result table of its note (issue #872).
+"""Build the dyn-958 CSV and the Result table of its note (issue #872).
 
 One row of the raw file is one process: one part, with the source of one
 tree.  The build compares each change with its own parent:
 
-* docs/evidence/data/dyn-955-n461-per-design-speed.csv
+* docs/evidence/data/dyn-958-n461-per-design-speed.csv
 * the table between the markers under Result in
-  docs/evidence/2027-01-01-dyn-955-n461-per-design-speed.md
+  docs/evidence/2027-01-01-dyn-958-n461-per-design-speed.md
 
 Measure (a worktree per commit under TREES, detached)::
 
-    python scripts/triage/build_dyn955_n461_per_design_speed.py --jobs 2 > jobs.txt
-    xargs -P 2 -L 1 python scripts/triage/build_dyn955_n461_per_design_speed.py \
+    python scripts/triage/build_dyn958_n461_per_design_speed.py --jobs 2 > jobs.txt
+    xargs -P 2 -L 1 python scripts/triage/build_dyn958_n461_per_design_speed.py \
         --trees TREES --corpus-root DIR --measure < jobs.txt > raw.csv
 
-Then commit raw.csv as docs/evidence/data/dyn-955-n461-per-design-speed-rows.csv.
+Then commit raw.csv as docs/evidence/data/dyn-958-n461-per-design-speed-rows.csv.
 
 Run::
 
-    python scripts/triage/build_dyn955_n461_per_design_speed.py          # write both
-    python scripts/triage/build_dyn955_n461_per_design_speed.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn958_n461_per_design_speed.py          # write both
+    python scripts/triage/build_dyn958_n461_per_design_speed.py --check  # recompute, compare, write nothing
 
 After changing build(), re-probe the registry entry::
 
-    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn955_n461_per_design_speed.py
+    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn958_n461_per_design_speed.py
 """
 
 from __future__ import annotations
@@ -39,12 +39,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2027-01-01-dyn-955-n461-per-design-speed.md"
-CSV = ROOT / "docs/evidence/data/dyn-955-n461-per-design-speed.csv"
-BEGIN = "<!-- dyn-955:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-955:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2027-01-01-dyn-958-n461-per-design-speed.md"
+CSV = ROOT / "docs/evidence/data/dyn-958-n461-per-design-speed.csv"
+BEGIN = "<!-- dyn-958:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-958:result-table:end -->"
 
-RAW = ROOT / "docs/evidence/data/dyn-955-n461-per-design-speed-rows.csv"
+RAW = ROOT / "docs/evidence/data/dyn-958-n461-per-design-speed-rows.csv"
 CAP_S = 300
 TIMING, SLOW = "speed-timing-50", "dyn-143"
 DYN143 = (
@@ -260,16 +260,16 @@ def main(argv: list[str] | None = None) -> int:
         ]
         if stale:
             print(
-                f"dyn-955: FAIL, out of date (rerun without --check): {', '.join(stale)}",
+                f"dyn-958: FAIL, out of date (rerun without --check): {', '.join(stale)}",
                 file=sys.stderr,
             )
             return 1
-        print(f"dyn-955: ok, {len(rows)} row(s)")
+        print(f"dyn-958: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
     print(
-        f"dyn-955: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)"
+        f"dyn-958: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)"
     )
     return 0
 

@@ -1,10 +1,10 @@
 ---
 sources:
-  - docs/evidence/data/dyn-955-n461-per-design-speed.csv
-  - docs/evidence/data/dyn-955-n461-per-design-speed-rows.csv
-  - docs/evidence/data/dyn-955-n461-per-design-speed-validation.csv
+  - docs/evidence/data/dyn-958-n461-per-design-speed.csv
+  - docs/evidence/data/dyn-958-n461-per-design-speed-rows.csv
+  - docs/evidence/data/dyn-958-n461-per-design-speed-validation.csv
 ---
-# dyn-955: time before and after each speed change of #872 (2027-01-01)
+# dyn-958: time before and after each speed change of #872 (2027-01-01)
 
 Issue #872 (N-461). dyn-893 timed the projection changes together. This note
 times each change that landed against its own parent commit.
@@ -25,11 +25,11 @@ time can show less processor time than the limit. The parts of dyn-143 run one
 time, and only for the last
 three changes: dyn-893 timed them out before the first change of the list and
 after the fifth. The commands are in the docstring of
-`scripts/triage/build_dyn955_n461_per_design_speed.py`.
+`scripts/triage/build_dyn958_n461_per_design_speed.py`.
 
 ```sh
-python scripts/triage/build_dyn955_n461_per_design_speed.py
-python scripts/triage/build_dyn955_n461_per_design_speed.py --check
+python scripts/triage/build_dyn958_n461_per_design_speed.py
+python scripts/triage/build_dyn958_n461_per_design_speed.py --check
 ```
 
 The commit `81772258` of #872 is not in the list. It is a correction that changes
@@ -38,7 +38,7 @@ dyn-946 has its negative result.
 
 ## Result
 
-<!-- dyn-955:result-table:begin (written by the builder from the CSV; do not edit) -->
+<!-- dyn-958:result-table:begin (written by the builder from the CSV; do not edit) -->
 | design | commit | sample | parts | timeouts_before | timeouts_after | cpu_s_before | cpu_s_after | same_result | other_result |
 |---|---|---|---|---|---|---|---|---|---|
 | scan each surface once | 15ebaee4 | speed-timing-50 | 13 | 0 | 0 | 46.2 | 46.1 | 13 | 0 |
@@ -52,7 +52,7 @@ dyn-946 has its negative result.
 | exact derivatives | 964e1e6c | dyn-143 | 4 | 4 | 4 | 1135.0 | 1179.8 | 4 | 0 |
 | B-spline jets | 7f5dd99f | speed-timing-50 | 13 | 0 | 0 | 83.4 | 61.7 | 13 | 0 |
 | B-spline jets | 7f5dd99f | dyn-143 | 4 | 4 | 4 | 1199.5 | 1190.0 | 4 | 0 |
-<!-- dyn-955:result-table:end -->
+<!-- dyn-958:result-table:end -->
 
 - **Two changes save time on the common parts:** the proof that no quadric fits
   and the exact derivatives. The others leave the time of `speed-timing-50` as it
@@ -61,7 +61,7 @@ dyn-946 has its negative result.
   column `other_result` counts. In each of them the OCCT verdict of Rules 1-3,
   the face count and the volume to the digits that differ only in rounding are
   the same before and after
-  (`docs/evidence/data/dyn-955-n461-per-design-speed-validation.csv`)
+  (`docs/evidence/data/dyn-958-n461-per-design-speed-validation.csv`)
 - **The parts of dyn-143 that ran still pass the limit** in each of the last
   three changes, before and after
 - So the clause "byte-identical on the sample" of the issue does not hold for the
@@ -82,9 +82,9 @@ times for a change.
 
 ## Sources
 
-- `docs/evidence/data/dyn-955-n461-per-design-speed.csv` (generated)
-- `docs/evidence/data/dyn-955-n461-per-design-speed-rows.csv`
-- `docs/evidence/data/dyn-955-n461-per-design-speed-validation.csv`
-- `scripts/triage/build_dyn955_n461_per_design_speed.py`
+- `docs/evidence/data/dyn-958-n461-per-design-speed.csv` (generated)
+- `docs/evidence/data/dyn-958-n461-per-design-speed-rows.csv`
+- `docs/evidence/data/dyn-958-n461-per-design-speed-validation.csv`
+- `scripts/triage/build_dyn958_n461_per_design_speed.py`
 - `docs/adr/0008-honest-negative-evidence-policy.md`
 - Issue #872
