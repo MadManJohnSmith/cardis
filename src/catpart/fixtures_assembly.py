@@ -35,7 +35,7 @@ import os
 import re
 import struct
 import zipfile
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -1521,6 +1521,7 @@ def resolve_owned_assembly(
     *,
     cache: ProductDocCache | None = None,
     direct_only: bool = False,
+    resolve_product: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Walk the V5R26 name-table tree under `root` with own(D) attribution.
 
@@ -1531,18 +1532,25 @@ def resolve_owned_assembly(
     Rows are emitted in table order at each level, so the result follows the
     documents, never a guessed ordinal.
 
+    `resolve_product` maps a name-table name to a key of `documents` (or None).
+    `build_assembly_graph` passes one backed by the full part+product file
+    index, so a child product that differs from its file stem in case or suffix
+    is still reduced and a part name never matches an unrelated product.
+    Without it the lookup is by exact key, as in the Rust port.
+
     When `cache` is provided, parsed structure pools, name tables, `_Position`
     records, and the W5 law C `shared_bodies` census are reused across calls.
 
     A document that does not carry the name-table signature contributes no
     names and its subtree is not descended: the law never invents instances.
     """
-    docs: dict[str, bytes] = {}
-    for key, data in documents.items():
+    def stem_of(key: str) -> str:
         stem = os.path.basename(key)
         if stem.lower().endswith(".catproduct"):
             stem = stem[: -len(".catproduct")]
-        docs[stem] = data
+        return stem
+
+    docs: dict[str, bytes] = {stem_of(key): data for key, data in documents.items()}
 
     active_cache = cache if cache is not None else ProductDocCache()
 
@@ -1571,6 +1579,16 @@ def resolve_owned_assembly(
 
     shared_bodies = active_cache.shared_bodies
 
+    def resolve_doc(name: str) -> str | None:
+        if resolve_product is None:
+            return name if name in docs else None
+        candidate = resolve_product(name)
+        if candidate is None:
+            return None
+        # A key of `documents` may be a filename; `docs` is keyed by stem.
+        key = stem_of(candidate)
+        return key if key in docs else None
+
     def table_for(name: str) -> dict[str, Any] | None:
         return active_cache.table_for(name, docs.get(name))
 
@@ -1582,11 +1600,16 @@ def resolve_owned_assembly(
         data = docs.get(name)
         if table is None or data is None or name in visiting:
             return
-        child_tables = {
-            child: child_table["names"]
-            for child in table["names"]
-            if (child_table := table_for(child)) is not None
-        }
+        child_tables: dict[str, Sequence[str]] = {}
+        for child in table["names"]:
+            child_key = resolve_doc(child)
+            if child_key is None or (
+                resolve_product is not None and child_key == name
+            ):
+                continue
+            child_table = table_for(child_key)
+            if child_table is not None:
+                child_tables[child] = child_table["names"]
         own = own_instance_names(table["names"], child_tables)
         placement = _name_table_placement(
             records_for(name), n_own=len(own), shared_bodies=shared_bodies
@@ -1595,19 +1618,22 @@ def resolve_owned_assembly(
         visiting.add(name)
         try:
             for child in own:
+                child_key = resolve_doc(child)
+                if resolve_product is not None and child_key == name:
+                    child_key = None
                 row = {
                     "instance_name": child,
                     "part_number": child,
                     "pairing_rule": "name_table",
                     "depth": depth,
                     "parent_index": parent_index,
-                    "child_product": child if child in docs else None,
+                    "child_product": child_key,
                 }
                 row.update(placement)
                 rows.append(row)
                 index = len(rows) - 1
-                if not direct_only and child in docs:
-                    visit(child, depth + 1, index)
+                if not direct_only and child_key is not None:
+                    visit(child_key, depth + 1, index)
         finally:
             visiting.remove(name)
 

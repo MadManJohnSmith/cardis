@@ -70,6 +70,7 @@ from catpart._cli_contract import (
     emit_error,
     is_same_path,
 )
+from catpart._cli_metadata import PUBLIC_SUBCOMMANDS
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.export import (
     SUPPORTED_FORMATS,
@@ -857,16 +858,7 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     return 0
 
 
-_PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
-    ("inspect", "Inspect a .CATPart/.CATProduct file and emit schema-v1 JSON"),
-    (
-        "export",
-        "Export decoded geometry as binary PLY, STL, OBJ, or GLB (single file or batch directory) and emit a JSON summary",
-    ),
-    ("describe", "Describe a .CATPart/.CATProduct as prompt text or describe-v1 JSON"),
-    ("diff", "Compare two .CATPart/.CATProduct documents"),
-    ("assembly", "Build the assembly graph of a .CATProduct"),
-)
+_PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = PUBLIC_SUBCOMMANDS
 
 
 def _run_describe(argv: list[str], *, prog: str) -> int:

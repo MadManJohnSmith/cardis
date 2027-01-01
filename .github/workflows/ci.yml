@@ -77,24 +77,37 @@ jobs:
           cache: pip
       - name: Install package
         run: python -m pip install -e '.[test]'
-      - name: Cache cargo (registry, git deps, target dir)
-        # Job-scoped key avoids write contention with the port job while
-        # still seeding from cargo-<os>- when cold.
+      - name: Cache cargo dependencies (registry, git)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            port/target
-          key: cargo-tests-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
+          key: cargo-deps-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
           restore-keys: |
-            cargo-tests-${{ runner.os }}-
-            cargo-${{ runner.os }}-
+            cargo-deps-${{ runner.os }}-
+      - name: Cache cargo target (tests)
+        # Isolated from the port job's target cache so debug binaries built by
+        # `port` never shadow the release `fidelity-cli` built here.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: port/target
+          key: cargo-tests-target-${{ runner.os }}-${{ hashFiles('port/Cargo.lock', 'port/Cargo.toml', 'port/rust-toolchain.toml', 'port/build.rs', 'port/src/**') }}
+          restore-keys: |
+            cargo-tests-target-${{ runner.os }}-
       - name: Install pinned toolchain
         # rust-toolchain.toml is the single source of truth; bare
         # `rustup toolchain install` inside port/ installs what it pins.
         working-directory: port
         run: rustup toolchain install
+      - name: Build fidelity-cli (release)
+        # Remove any stale debug binary so parity tests that check debug before
+        # release always execute the freshly built release binary, and compile
+        # once up front to avoid parallel xdist workers racing on Cargo builds.
+        working-directory: port
+        run: |
+          rm -f target/debug/fidelity-cli
+          cargo build --release --locked --bin fidelity-cli
       - name: Pytest
         run: python -m pytest -n auto -q
 
@@ -145,19 +158,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Cache cargo (registry, git deps, target dir)
-        # Spec §7: "cargo cached". The lockfile hash keys the cache; a
-        # dependency bump re-builds, everything else stays warm.
+      - name: Cache cargo dependencies and wasm-pack
+        # Spec §7: "cargo cached". Lockfile-keyed dependency cache stays warm
+        # across source edits while target artifacts rotate on source hashes.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            port/target
             ~/.cache/wasm-pack
-          key: cargo-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
+          key: cargo-port-deps-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
           restore-keys: |
-            cargo-${{ runner.os }}-
+            cargo-port-deps-${{ runner.os }}-
+            cargo-deps-${{ runner.os }}-
+      - name: Cache cargo target (port)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: port/target
+          key: cargo-port-target-${{ runner.os }}-${{ hashFiles('port/Cargo.lock', 'port/Cargo.toml', 'port/rust-toolchain.toml', 'port/build.rs', 'port/src/**', 'port/tests/**') }}
+          restore-keys: |
+            cargo-port-target-${{ runner.os }}-
       - name: Install pinned toolchain
         # rust-toolchain.toml (channel, components, wasm32 target) is
         # the single source of truth; bare `rustup toolchain install`
@@ -193,8 +213,16 @@ jobs:
         run: |
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install Python test dependencies for parity and freshness gates
+        run: python -m pip install -e '.[test]'
       - name: Test (fixture-free micro tests)
         working-directory: port
+        env:
+          SPEC_TREE_PARITY_REQUIRE: "1"
         run: cargo test --locked
       - name: wasm-pack build --target web (spec §7 step 6; the committed
           pkg/ is port/pkg/ + site/viewer/pkg/ — owner decision 2026-11-13)
@@ -227,11 +255,6 @@ jobs:
           }
       - name: Viewer tests under Node (tests/*.mjs)
         run: node --test tests/*.mjs
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      - name: Install Python test dependencies for parity and freshness gates
-        run: python -m pip install -e '.[test]'
       - name: WASM freshness check (source digest, pkg sync, JS/TS bindings)
         run: python scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
       - name: Synthetic Python / Native Rust / WASM product parity (#1302)
