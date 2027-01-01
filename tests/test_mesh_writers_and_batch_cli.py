@@ -502,7 +502,7 @@ def test_batch_export_partial_failure_continues_and_exits_1(
     assert err_lines[0]["detail"]
 
 
-def test_batch_export_mixed_assembly_directory_skips_catproduct_and_exits_0(
+def test_batch_export_mixed_assembly_directory_exports_catproduct_and_exits_0(
     tmp_path: Path, capsys
 ) -> None:
     fixture = fixture_assembly_canonical()
@@ -514,25 +514,29 @@ def test_batch_export_mixed_assembly_directory_skips_catproduct_and_exits_0(
     code = main_export([str(asm_dir), "--output-dir", str(out_dir)])
     captured = capsys.readouterr()
     assert code == 0, captured.err
-    assert "skipped 1 .CATProduct" in captured.err
-    assert "cardis assembly" in captured.err
+    assert captured.err == ""
 
     records = json.loads(captured.out)
     assert isinstance(records, list)
-    assert len(records) == 3
+    assert len(records) == 4
     assert [Path(r["path"]).name for r in records] == [
         "Arm.CATPart",
         "Base.CATPart",
         "Bolt.CATPart",
+        fixture.product_filename,
     ]
     schema = load_schema("export-summary-v1")
     for rec in records:
-        validate(rec, schema)
         assert Path(rec["output_path"]).is_file()
-    assert not (out_dir / "CanonicalAssembly.ply").exists()
+        if rec.get("kind") == "assembly":
+            assert rec["exported_instance_count"] == 3
+            assert rec["unique_part_count"] == 3
+        else:
+            validate(rec, schema)
+    assert (out_dir / "CanonicalAssembly.ply").is_file()
 
 
-def test_batch_export_same_stem_catpart_and_catproduct_avoids_collision(
+def test_batch_export_same_stem_catpart_and_catproduct_reports_collision(
     tmp_path: Path, capsys
 ) -> None:
     fixture = fixture_assembly_canonical()
@@ -543,42 +547,35 @@ def test_batch_export_same_stem_catpart_and_catproduct_avoids_collision(
     part_path = asm_dir / "CanonicalAssembly.CATPart"
     part_path.write_bytes(fixture.part_files["Base.CATPart"])
 
-    code = main_export([str(asm_dir)])
+    with pytest.raises(SystemExit) as exc_info:
+        main_export([str(asm_dir)])
+    assert exc_info.value.code == 2
     captured = capsys.readouterr()
-    assert code == 0, captured.err
-    assert "skipped 1 .CATProduct" in captured.err
-
-    records = json.loads(captured.out)
-    assert isinstance(records, list)
-    assert len(records) == 1
-    assert records[0]["path"] == str(part_path)
-    assert part_path.with_suffix(".ply").is_file()
-    validate(records[0], load_schema("export-summary-v1"))
+    assert "output path collision" in captured.err
 
 
-def test_batch_export_product_only_directory_exits_1_with_guidance(
+def test_batch_export_product_only_directory_exits_1_when_empty_assembly(
     tmp_path: Path, capsys
 ) -> None:
     fixture = fixture_assembly_canonical()
     product_dir = tmp_path / "product_only"
     product_dir.mkdir()
-    (product_dir / fixture.product_filename).write_bytes(fixture.product_bytes)
+    product_path = product_dir / fixture.product_filename
+    product_path.write_bytes(fixture.product_bytes)
 
     code = main_export([str(product_dir)])
     captured = capsys.readouterr()
     assert code == 1
-    assert captured.out == ""
+    assert json.loads(captured.out) == []
 
-    error = json.loads(captured.err)
-    assert error["error_class"] == "no-input-files"
-    detail = error["detail"]
-    assert ".CATProduct" in detail
-    assert "skipped 1" in detail.lower()
-    assert "cardis assembly" in detail
-    assert ".CATPart" in detail
+    err_lines = [json.loads(line) for line in captured.err.strip().splitlines()]
+    assert len(err_lines) == 1
+    assert err_lines[0]["path"] == str(product_path)
+    assert err_lines[0]["error_class"] == "empty-assembly"
+    assert not product_path.with_suffix(".ply").exists()
 
 
-def test_explicit_catproduct_single_file_and_batch_emit_plain_language_guidance(
+def test_explicit_catproduct_single_file_and_batch_export_assembly(
     tmp_path: Path, capsys
 ) -> None:
     fixture = fixture_assembly_canonical()
@@ -588,20 +585,17 @@ def test_explicit_catproduct_single_file_and_batch_emit_plain_language_guidance(
     product_path = asm_dir / fixture.product_filename
     part_path = asm_dir / "Base.CATPart"
 
-    jargon_tokens = ("G1 N1", "204/1,377", "stage-3a")
-
-    # Single-file explicit .CATProduct argument
+    # Single-file explicit .CATProduct argument exports assembly mesh
     code_single = main_export([str(product_path)])
     captured_single = capsys.readouterr()
-    assert code_single == 1
-    assert captured_single.out == ""
-    assert not product_path.with_suffix(".ply").exists()
-    single_err = json.loads(captured_single.err)
-    assert single_err["error_class"] == "unsupported-product-file"
-    assert "cardis assembly" in single_err["detail"]
-    assert ".CATPart" in single_err["detail"]
-    for token in jargon_tokens:
-        assert token not in single_err["detail"]
+    assert code_single == 0, captured_single.err
+    assert captured_single.err == ""
+    assert product_path.with_suffix(".ply").is_file()
+    single_summary = json.loads(captured_single.out)
+    assert single_summary["kind"] == "assembly"
+    assert single_summary["format"] == "ply"
+    assert single_summary["exported_instance_count"] == 3
+    assert single_summary["unique_part_count"] == 3
 
     # Batch mode explicit .CATProduct alongside a valid .CATPart
     out_dir = tmp_path / "batch_out"
@@ -609,20 +603,15 @@ def test_explicit_catproduct_single_file_and_batch_emit_plain_language_guidance(
         [str(part_path), str(product_path), "--output-dir", str(out_dir)]
     )
     captured_batch = capsys.readouterr()
-    assert code_batch == 1
+    assert code_batch == 0, captured_batch.err
+    assert captured_batch.err == ""
     records = json.loads(captured_batch.out)
-    assert [r["path"] for r in records] == [str(part_path)]
+    assert [r["path"] for r in records] == [str(part_path), str(product_path)]
     assert (out_dir / "Base.ply").is_file()
-    assert not (out_dir / "CanonicalAssembly.ply").exists()
-
-    batch_errs = [json.loads(line) for line in captured_batch.err.strip().splitlines()]
-    assert len(batch_errs) == 1
-    assert batch_errs[0]["path"] == str(product_path)
-    assert batch_errs[0]["error_class"] == "unsupported-product-file"
-    assert "cardis assembly" in batch_errs[0]["detail"]
-    assert ".CATPart" in batch_errs[0]["detail"]
-    for token in jargon_tokens:
-        assert token not in batch_errs[0]["detail"]
+    assert (out_dir / "CanonicalAssembly.ply").is_file()
+    validate(records[0], load_schema("export-summary-v1"))
+    assert records[1]["kind"] == "assembly"
+    assert records[1]["exported_instance_count"] == 3
 
 
 # --- multi-file batch catpart-inspect --------------------------------------

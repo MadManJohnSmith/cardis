@@ -47,14 +47,17 @@ $ python -m catpart inspect model.CATPart
 
 ### `cardis export`
 
-Export decoded geometry from one or more `.CATPart` files or directories and
-emit an `export-summary-v1` JSON summary to `stdout`. A `.CATProduct` holds
-assembly structure, not geometry: naming one fails with
-`unsupported-product-file`, and directory scans skip it with a note.
+Export decoded geometry from one or more `.CATPart` or `.CATProduct` files (or
+directories) and emit a JSON summary to `stdout` (`export-summary-v1` for parts;
+structured assembly summary for `.CATProduct` assemblies). For `.CATProduct`
+inputs, GLB exports deduplicate shared `.CATPart` meshes with per-instance glTF
+nodes and 4×4 matrices, OBJ emits per-instance `o`/`g` groups, and STL/PLY merge
+world-transformed geometry.
 
 ```console
 $ cardis export model.CATPart -o mesh.ply
 $ cardis export model.CATPart -o mesh.glb
+$ cardis export assembly.CATProduct -o assembly.glb
 $ cardis export model.CATPart --format stl
 $ cardis export ./parts --format obj --output-dir out/ -r -j 4
 ```
@@ -63,11 +66,11 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
 
 | Flag | Description |
 |---|---|
-| `file [file ...]` | One or more `.CATPart` files or directories |
+| `file [file ...]` | One or more `.CATPart`/`.CATProduct` files or directories |
 | `-o`, `--output PATH` | Output mesh path for a single input file. Default: the input path with the target format extension. Cannot be combined with multiple inputs, directories, `--output-dir`, `-r/--recursive`, or `-j/--jobs` above `1`. |
 | `--format {ply,stl,obj,glb}` | Output mesh format: binary `ply`, binary `stl`, ASCII `obj`, or binary glTF 2.0 (`glb`). Default: inferred from `-o/--output` suffix when given, otherwise `ply`. |
 | `--output-dir`, `--out-dir DIR` | Directory where exported meshes are written (created if missing; preserves relative paths for directory inputs). Cannot be combined with `-o/--output`. |
-| `-r`, `--recursive` | Recursively search input directories for `.CATPart` files (case-insensitive). |
+| `-r`, `--recursive` | Recursively search input directories for `.CATPart` and `.CATProduct` files (case-insensitive). |
 | `-j`, `--jobs N` | Number of parallel worker processes for batch export (positive integer; default `1`). |
 | `--summary` | Print a one-line text summary to `stdout` instead of JSON. |
 | `--progress` | Print per-file progress to `stderr` in batch runs even when it is not a terminal (on by default in a terminal). |
