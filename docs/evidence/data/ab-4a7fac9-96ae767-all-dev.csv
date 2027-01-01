@@ -1095,7 +1095,7 @@ c93c92f909260c94b1303f245292da725a705d30b9416a50c8a62c8e170c5444,pass,pass,same,
 c975b4083c413e498ec582b600c8dbd93408ecbe1af75d252172b80fff5fb225,pass,pass,same,l2,,
 c98bce652d28a3e94802cf3e9ea4c223da0e37c510702d77ea4e502fe36a7a33,pass,pass,same,l2,,
 c9fdd85256ae1eba5177c2151f1d4b197e72ebb251d722165ebed1b23ceda58f,pass,pass,same,l2,,
-ca047ae9ad9eaa82f26c70748afee2bddb8912abf7d441f00a9c77fac4ababda,fail,fail,same,l2,missing-geometry-store,missing-geometry-store
+ca047ae9ad9eaa82f26c70748afee2bddb8912abf7d441f00a9c77fac4ababda,pass,pass,same,l2,,
 ca090500a25b99a5e568351efd1bec1d328bd192e2f0e22d23239490e68082f3,pass,pass,same,l2,,
 ca533c0439efe309654f0317c8233f3749a3cbc4a56189550d96aa3ae0a5a17d,pass,pass,same,l2,,
 cab3b6f2e49a5545e8783f1c1f9a4768a00c79678f7d4fc79bef733b22d091bb,fail,fail,same,l2,missing-geometry-store,missing-geometry-store
