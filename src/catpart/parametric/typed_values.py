@@ -141,6 +141,8 @@ class TypedValue:
     source: str
     offset: int
     owners: tuple[ValueOwner, ...] | None = None
+    #: For a literal double stored in full, the first of its 8 bytes.
+    payload: int | None = dataclasses.field(default=None, compare=False)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -310,21 +312,24 @@ def _attribute(cursor: _Cursor) -> tuple[str, int, object]:
     return name, code, value
 
 
-def _literal(cursor: _Cursor) -> tuple[str, bool, str | None, object]:
-    """One literal: ``(kind, is_set, type name, value)``."""
+def _literal(cursor: _Cursor) -> tuple[str, bool, str | None, object, int | None]:
+    """One literal: ``(kind, is_set, type name, value, payload offset)``."""
     cursor.integer()  # flags, not decoded
     code = cursor.integer()
     is_set = cursor.integer()
     if code not in _LITERAL_KINDS or is_set not in (0, 1):
         raise _Malformed
     type_name = None if cursor.absent() else cursor.text()
+    payload = None
     if code in (_DOUBLE, _MAGNITUDE):
+        if cursor.data[cursor.pos : cursor.pos + 1] == b"\xe6":
+            payload = cursor.pos + 1
         value: object = cursor.real()
     elif code == _TEXT:
         value = cursor.text()
     else:
         value = cursor.integer()
-    return _LITERAL_KINDS[code], bool(is_set), type_name, value
+    return _LITERAL_KINDS[code], bool(is_set), type_name, value, payload
 
 
 def _length(data: bytes, pos: int, end: int, chunk: int) -> int:
@@ -575,11 +580,13 @@ def _object(stream: _Stream, data: bytes, start: int, end: int):
         raise _Malformed
     cursor = _Cursor(data, stop, end, pool)
     if data[start + 6] == _LITERAL_OBJECT:
-        kind, is_set, type_name, value = _literal(cursor)
+        kind, is_set, type_name, value, payload = _literal(cursor)
         if type_text is not None and type_name not in (None, type_text):
             raise _Malformed
         values.append(
-            TypedValue(name, kind, type_name, value, is_set, SOURCE_LITERAL, stop)
+            TypedValue(
+                name, kind, type_name, value, is_set, SOURCE_LITERAL, stop, payload=payload
+            )
         )
     if stream.sealed:
         _seal(cursor)
