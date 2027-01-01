@@ -349,6 +349,26 @@ def test_failed_seam_bridge_leaves_the_planar_cap_retry_untouched(monkeypatch) -
     assert export.metadata["shell_closure_planar_caps"] == 2
 
 
+def test_bridged_seam_attempt_receives_join_cylinders(monkeypatch) -> None:
+    vertices, groups = _cracked_box(gap_mm=2e-3)
+    triangles = [t for g in groups for t in g.triangles]
+    real_emit = ese._emit_from_groups
+    bridged_flags = []
+
+    def emit(cur_vertices, *args, **kwargs):
+        # Only the bridged mesh has its seam on x = 5.
+        if any(abs(v[0] - 5.0) < 1e-9 for v in cur_vertices):
+            bridged_flags.append(kwargs.get("join_cylinders", False))
+        return real_emit(cur_vertices, *args, **kwargs)
+
+    monkeypatch.setattr(ese, "_emit_from_groups", emit)
+
+    export, _ = ese._emit_from_groups(vertices, triangles, groups, join_cylinders=True)
+
+    assert export.refusal is None, export.metadata
+    assert bridged_flags == [True]
+
+
 def test_seam_bridge_never_trades_a_capped_component_for_a_dropped_one() -> None:
     cracked_vertices, cracked_groups = _cracked_box(gap_mm=2e-3)
     open_vertices, open_groups = _open_box_mesh(
