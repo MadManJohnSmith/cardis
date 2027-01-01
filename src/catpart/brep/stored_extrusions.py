@@ -25,6 +25,7 @@ import struct
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from catpart.brep.stored_profiles import _hermite_poles
 from catpart.geometry import e5_planar, grid
 from catpart.geometry.surface import _packed_lane
 
@@ -293,18 +294,8 @@ def _spline(body: bytes, start: int, width: int, tail: int):
 
 def _hermite(knots, values, slopes, bends):
     """The spline of degree 5 with these values and derivatives at the knots."""
-    count, points = len(knots), []
-    for index, here in enumerate(knots):
-        before = knots[max(index - 1, 0)] - here
-        after = knots[min(index + 1, count - 1)] - here
-        # The blossom at (t, t, t, a, b) from the value and derivatives at t.
-        for a, b in ((before, before), (before, after), (after, after)):
-            points.append(
-                tuple(
-                    f + d * (a + b) / 5.0 + s * a * b / 20.0
-                    for f, d, s in zip(values[index], slopes[index], bends[index])
-                )
-            )
+    count = len(knots)
+    points = list(_hermite_poles(knots, values, slopes, bends))
     return 5, tuple(knots), (6, *([3] * (count - 2)), 6), points, None
 
 

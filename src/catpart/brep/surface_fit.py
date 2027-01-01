@@ -70,13 +70,16 @@ from catpart.geometry.mesh import DisjointSet
 from catpart.geometry.surface import evaluate as _evaluate_surface
 from catpart.brep.revolution import (
     meridian_coordinates,
+    profile_curve_params,
     profile_nearest,
     surface_signed_distance_gradient,
 )
 from catpart.brep.spline_geometry import (
+    basis,
     basis_row,
     curve_derivative_2d,
     curve_evaluate_2d,
+    find_span,
     greville_abscissae,
     is_frozen,
     open_uniform_knots,
@@ -3856,18 +3859,6 @@ def _meridian_profile_values(
     return heights, radii
 
 
-def _profile_curve_params(profile: dict) -> dict:
-    return {
-        "degree": int(profile["degree"]),
-        "control_points": [
-            (float(point[0]), float(point[1]))
-            for point in profile["control_points"]
-        ],
-        "knots": [float(value) for value in profile["knots"]],
-        "multiplicities": [int(value) for value in profile["multiplicities"]],
-    }
-
-
 def _profile_residuals(
     profile: dict, heights: list[float], radii: list[float]
 ) -> list[float]:
@@ -3876,7 +3867,7 @@ def _profile_residuals(
         low = float(control[0][0])
         high = float(control[-1][0])
         span = high - low if high > low else 1.0
-        parameters = _profile_curve_params(profile)
+        parameters = profile_curve_params(profile)
         residuals: list[float] = []
         for height, radius in zip(heights, radii):
             parameter = min(1.0, max(0.0, (height - low) / span))
@@ -3902,7 +3893,7 @@ def _profile_min_radius(profile: dict) -> float:
         return -math.inf
     if kind == "circle":
         return float(profile["center"][1]) - float(profile["radius"])
-    parameters = _profile_curve_params(profile)
+    parameters = profile_curve_params(profile)
     values = [
         float(curve_evaluate_2d(parameters, index / 48.0)[1])
         for index in range(49)
@@ -4164,7 +4155,7 @@ def _axis_spline_residuals(
     profile_span = float(control[-1][0]) - profile_low
     if profile_span <= 0.0:
         return None
-    parameters = _profile_curve_params(profile)
+    parameters = profile_curve_params(profile)
     residuals: list[float] = []
     for height, radius in zip(heights, radii):
         parameter = min(1.0, max(0.0, (height - profile_low) / profile_span))
@@ -4442,7 +4433,7 @@ def _bspline_patch_params(
     # different surface, not de-fold this one.
     if folded == 0 or folded * 4 > len(triangles):
         return None
-    for alternate in _unfolded_projection_normals(points, triangles, normal):
+    for alternate in _unfolded_projection_normals(triangles, normal):
         fitted = _bspline_graph_fit(points, triangles, tol_mm, alternate, origin)
         if fitted is not None:
             return fitted
@@ -4618,7 +4609,6 @@ def _enclosing_cap_normal(
 
 
 def _unfolded_projection_normals(
-    points: list[Point3],
     triangles: list[tuple[Point3, Point3, Point3]],
     reference: Point3,
 ) -> list[Point3]:
@@ -4976,43 +4966,19 @@ def _local_basis(
     where to look, never whether a group passes.
     """
 
-    if not knots or count <= 0:
+    if (
+        not knots
+        or count <= 0
+        or degree < 0
+        or count <= degree
+        or len(knots) < count + degree + 1
+    ):
         return []
-    last = count - 1
-    if t >= knots[min(last + 1, len(knots) - 1)]:
-        span = last
-    elif t <= knots[min(degree, len(knots) - 1)]:
-        span = min(degree, last)
-    else:
-        low = degree
-        high = last + 1
-        span = (low + high) // 2
-        while span > low and span < high and (
-            t < knots[span] or t >= knots[span + 1]
-        ):
-            if t < knots[span]:
-                high = span
-            else:
-                low = span
-            span = (low + high) // 2
-    basis = [0.0] * (degree + 1)
-    basis[0] = 1.0
-    left = [0.0] * (degree + 1)
-    right = [0.0] * (degree + 1)
-    for j in range(1, degree + 1):
-        left[j] = t - knots[span + 1 - j]
-        right[j] = knots[span + j] - t
-        saved = 0.0
-        for r in range(j):
-            denominator = right[r + 1] + left[j - r]
-            temp = 0.0 if denominator == 0.0 else basis[r] / denominator
-            basis[r] = saved + right[r + 1] * temp
-            saved = left[j - r] * temp
-        basis[j] = saved
-    start = span - degree
+    span = find_span(count, degree, t, knots)
+    start, values = basis(span, t, degree, knots)
     return [
         (start + index, value)
-        for index, value in enumerate(basis)
+        for index, value in enumerate(values)
         if value != 0.0 and 0 <= start + index < count
     ]
 
