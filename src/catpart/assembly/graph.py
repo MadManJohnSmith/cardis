@@ -53,11 +53,14 @@ import dataclasses
 import json
 import math
 import mmap
+import os
 import struct
 from pathlib import Path
 from typing import Any
 
 import catpart.fixtures_assembly as fa
+from catpart.errors import CatpartError
+from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.assembly.constraints import (
     DICTIONARY_ID,
     OFFSET_DICTIONARY_ID,
@@ -124,7 +127,7 @@ UNRESOLVED_KINDS = (
 )
 
 
-class AssemblyGraphError(Exception):
+class AssemblyGraphError(CatpartError):
     """A graph could not be built or does not satisfy its schema."""
 
 
@@ -900,7 +903,7 @@ def _canonical_cycle(nodes: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def build_assembly_graph(
-    product_path: str | Path,
+    product_path: str | os.PathLike[str],
     *,
     resolve_parts: bool = True,
     max_depth: int = DEFAULT_MAX_DEPTH,
@@ -923,8 +926,10 @@ def build_assembly_graph(
     identity-block document name and the root PartNumber/document name of the
     specification tree), which also resolves only a unique candidate.
 
-    Raises :class:`AssemblyGraphError` when the built document violates the
-    committed schema, and ``OSError`` for an unreadable root path.
+    Raises :class:`OSError` for an unreadable or missing root path,
+    :class:`NotACatiaContainerError` for a truncated or non-CATIA root
+    header, and :class:`AssemblyGraphError` when the built document violates
+    the committed schema.
     """
     if resolution not in ("exact", "normalised", "identity"):
         raise ValueError(
@@ -932,9 +937,14 @@ def build_assembly_graph(
             f"got {resolution!r}"
         )
     root = Path(product_path)
-    from catpart._cli_contract import validate_catia_file
-
-    validate_catia_file(root)
+    with open(root, "rb") as fh:
+        head = fh.read(HEADER_SIZE)
+    info = parse_header(head)
+    if info.magic != "V5_CFV2":
+        raise NotACatiaContainerError(
+            f"magic {info.magic!r} != 'V5_CFV2' (the CATIA V5 outer header)",
+            error_class="not-a-catia-container",
+        )
     index = _FileIndex(
         root.parent,
         max_stage=0 if resolution == "exact" else 4,

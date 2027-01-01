@@ -59,9 +59,18 @@ TOP_LEVEL_API_CALLABLES: tuple[str, ...] = (
 )
 
 #: Curated top-level non-callable constants exposed by :mod:`catpart`.
-TOP_LEVEL_API_CONSTANTS: tuple[str, ...] = ("SUPPORTED_FORMATS",)
+TOP_LEVEL_API_CONSTANTS: tuple[str, ...] = ("SUPPORTED_FORMATS", "__version__")
+
+#: Public exception hierarchy exposed by :mod:`catpart`.
+TOP_LEVEL_API_EXCEPTIONS: tuple[str, ...] = (
+    "AssemblyGraphError",
+    "CatpartError",
+    "DescribeError",
+    "ExportError",
+    "NotACatiaContainerError",
+)
 
 #: Complete sorted ``__all__`` contract for :mod:`catpart`.
 TOP_LEVEL_API_EXPORTS: tuple[str, ...] = tuple(
-    sorted((*TOP_LEVEL_API_CALLABLES, *TOP_LEVEL_API_CONSTANTS))
+    sorted((*TOP_LEVEL_API_CALLABLES, *TOP_LEVEL_API_CONSTANTS, *TOP_LEVEL_API_EXCEPTIONS))
 )

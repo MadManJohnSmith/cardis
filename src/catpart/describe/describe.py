@@ -56,12 +56,13 @@ import dataclasses
 import importlib.util
 import json
 import math
-import mmap
 import sys
 import tempfile
 from pathlib import Path
 
+from catpart._inputs import open_input
 from catpart.brep.surface_fit import fit_all_faces
+from catpart.errors import CatpartError
 from catpart.containers import (
     KIND_PART,
     KIND_PRODUCT,
@@ -306,7 +307,7 @@ KNOWN_UNKNOWN_ENTRIES: tuple[dict, ...] = (
 )
 
 
-class DescribeError(Exception):
+class DescribeError(CatpartError):
     """Classified failure of :func:`describe` (machine-readable class).
 
     ``error_class`` is a kebab-case label (``unreadable-file``,
@@ -343,42 +344,6 @@ class Description:
 
     def __contains__(self, key: object) -> bool:
         return key in self.data
-
-
-# ---------------------------------------------------------------------------
-# input handling
-
-
-def _load_input(path_or_bytes):
-    """Return ``(buffer, path_or_none, closer_or_none)`` for the input.
-
-    Bytes-like input is used as-is; a path is memory-mapped so a 375 MB
-    part never has to be read into RAM.  Raises :class:`DescribeError`
-    (``unreadable-file``) for paths that cannot be opened or empty files
-    that cannot be mapped.
-    """
-    if isinstance(path_or_bytes, (bytes, bytearray, memoryview)):
-        return bytes(path_or_bytes), None, None
-    path = Path(path_or_bytes)
-    try:
-        size = path.stat().st_size
-        if size == 0:
-            raise DescribeError(
-                "truncated-header",
-                f"{path}: empty file (the 32-byte header is the smallest documented structure)",
-            )
-        handle = open(path, "rb")
-    except DescribeError:
-        raise
-    except OSError as exc:
-        raise DescribeError("unreadable-file", f"{path}: {exc}") from exc
-    try:
-        data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
-    except (OSError, ValueError) as exc:
-        handle.close()
-        raise DescribeError("unreadable-file", f"{path}: {exc}") from exc
-    handle.close()
-    return data, path, data.close
 
 
 # ---------------------------------------------------------------------------
@@ -1087,12 +1052,17 @@ def describe(path_or_bytes, *, mesh: bool = True, exact: bool = False) -> Descri
     input; every other decoder failure is recorded inside the returned
     document (``errors`` + a null section with its reason in ``absent``).
     """
-    data, path, closer = _load_input(path_or_bytes)
     try:
-        return _describe(data, path=path, mesh=mesh, exact=exact)
-    finally:
-        if closer is not None:
-            closer()
+        loaded = open_input(path_or_bytes)
+    except (OSError, ValueError) as exc:
+        raise DescribeError("unreadable-file", f"{path_or_bytes}: {exc}") from exc
+    with loaded:
+        if loaded.path is not None and loaded.size == 0:
+            raise DescribeError(
+                "truncated-header",
+                f"{loaded.path}: empty file (the 32-byte header is the smallest documented structure)",
+            )
+        return _describe(loaded.data, path=loaded.path, mesh=mesh, exact=exact)
 
 
 # ---------------------------------------------------------------------------

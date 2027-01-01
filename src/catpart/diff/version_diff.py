@@ -65,6 +65,8 @@ import json
 import math
 import struct
 
+from catpart._inputs import open_input
+
 from catpart.containers import (
     KIND_NOT_A_CATPART,
     KIND_PRODUCT,
@@ -131,6 +133,17 @@ def _chunk_hashes(data: bytes, chunk: int) -> list[bytes]:
     ]
 
 
+def _buffers_equal(a, b) -> bool:
+    if len(a) != len(b):
+        return False
+    if a is b:
+        return True
+    if isinstance(a, bytes) and isinstance(b, bytes):
+        return a == b
+    with memoryview(a) as mv_a, memoryview(b) as mv_b:
+        return mv_a == mv_b
+
+
 def _changed_spans(a: bytes, b: bytes) -> list[tuple[int, int, int, int]]:
     """Changed ``(a_lo, a_hi, b_lo, b_hi)`` spans under a bounded alignment.
 
@@ -139,7 +152,7 @@ def _changed_spans(a: bytes, b: bytes) -> list[tuple[int, int, int, int]]:
     chunk-granular and may overstate a change -- the conservative direction
     for the explained fraction (never over-claims an explanation).
     """
-    if a == b:
+    if _buffers_equal(a, b):
         return []
     chunk = _chunk_size(len(a), len(b))
     hashes_a = _chunk_hashes(a, chunk)
@@ -218,14 +231,6 @@ def _covered(
 
 # ---------------------------------------------------------------------------
 # per-side decoding
-
-
-def _as_bytes(data) -> bytes:
-    if isinstance(data, bytes):
-        return data
-    if isinstance(data, bytearray):
-        return bytes(data)
-    return bytes(memoryview(data))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1049,49 +1054,53 @@ def _limits(side_a: _Side, side_b: _Side, *, mesh: bool) -> list[str]:
 def diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff:
     """Diff two CATIA V5 documents and return a schema-validated document.
 
-    Pure: no file is opened, the inputs are not mutated.  Garbage input is
+    Accepts filesystem paths (``str`` or :class:`os.PathLike`) or in-memory
+    bytes-like buffers (``bytes``, ``bytearray``, ``memoryview``) for either
+    side. Disk files are memory-mapped read-only. Garbage input is
     fail-closed: no decoder claims anything it cannot decode, the byte
     regions stay ``unexplained`` and every section records why it is empty.
     """
-    a = _as_bytes(a_bytes)
-    b = _as_bytes(b_bytes)
-    side_a = _scan_side(a, mesh=mesh)
-    side_b = _scan_side(b, mesh=mesh)
-    spans = _SpanCollector()
-    features = _diff_features(side_a, side_b, spans)
-    parameters = _diff_parameters(side_a, side_b, spans)
-    constraints = _diff_constraints(side_a, side_b, spans)
-    instances = _diff_instances(side_a, side_b, spans)
-    geometry = _diff_geometry(side_a, side_b, mesh=mesh)
-    byte_diff = _diff_bytes(side_a, side_b, spans)
-    changed = byte_diff["changed"]
-    explained = byte_diff["explained"]
-    document = {
-        "schema_version": SCHEMA_VERSION,
-        "inputs": {"a": _input_document(side_a), "b": _input_document(side_b)},
-        "file": {
-            "identical": a == b,
-            "changed_bytes": changed,
-            "explained_bytes": explained,
-            "explained_fraction": (explained / changed) if changed else 1.0,
-            "unexplained_bytes": byte_diff["unexplained"],
-        },
-        "features": features,
-        "parameters": parameters,
-        "constraints": constraints,
-        "product_instances": instances,
-        "geometry": geometry,
-        "unexplained_bytes": {
-            "total": byte_diff["unexplained"],
-            "fraction": byte_diff["fraction"],
-            "regions_listed": byte_diff["regions_listed"],
-            "truncated": byte_diff["truncated"],
-            "regions": byte_diff["regions"],
-        },
-        "limits": _limits(side_a, side_b, mesh=mesh),
-    }
-    validate(document, load_schema(SCHEMA_NAME))
-    return VersionDiff(document)
+    with open_input(a_bytes) as loaded_a, open_input(b_bytes) as loaded_b:
+        a = loaded_a.data
+        b = loaded_b.data
+        side_a = _scan_side(a, mesh=mesh)
+        side_b = _scan_side(b, mesh=mesh)
+        spans = _SpanCollector()
+        features = _diff_features(side_a, side_b, spans)
+        parameters = _diff_parameters(side_a, side_b, spans)
+        constraints = _diff_constraints(side_a, side_b, spans)
+        instances = _diff_instances(side_a, side_b, spans)
+        geometry = _diff_geometry(side_a, side_b, mesh=mesh)
+        byte_diff = _diff_bytes(side_a, side_b, spans)
+        identical = _buffers_equal(a, b)
+        changed = byte_diff["changed"]
+        explained = byte_diff["explained"]
+        document = {
+            "schema_version": SCHEMA_VERSION,
+            "inputs": {"a": _input_document(side_a), "b": _input_document(side_b)},
+            "file": {
+                "identical": identical,
+                "changed_bytes": changed,
+                "explained_bytes": explained,
+                "explained_fraction": (explained / changed) if changed else 1.0,
+                "unexplained_bytes": byte_diff["unexplained"],
+            },
+            "features": features,
+            "parameters": parameters,
+            "constraints": constraints,
+            "product_instances": instances,
+            "geometry": geometry,
+            "unexplained_bytes": {
+                "total": byte_diff["unexplained"],
+                "fraction": byte_diff["fraction"],
+                "regions_listed": byte_diff["regions_listed"],
+                "truncated": byte_diff["truncated"],
+                "regions": byte_diff["regions"],
+            },
+            "limits": _limits(side_a, side_b, mesh=mesh),
+        }
+        validate(document, load_schema(SCHEMA_NAME))
+        return VersionDiff(document)
 
 
 # ---------------------------------------------------------------------------

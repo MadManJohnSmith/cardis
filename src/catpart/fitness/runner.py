@@ -1148,11 +1148,14 @@ def _decode_part_buffer(
 
     ``file_path`` is accepted alongside the mapped buffer so callers and tests
     patching this production seam can inspect or key on the source path.
-    An empty buffer raises what mapping an empty file raises in
-    :func:`build_export`, so its L2 record stays ``export-crash``.
+    An empty buffer raises the same :class:`ExportError` (``truncated-header``)
+    that :func:`build_export` raises on 0-byte files.
     """
     if len(data) == 0:
-        raise ValueError("cannot mmap an empty file")
+        raise ExportError(
+            "truncated-header",
+            f"{file_path}: empty file (the 32-byte header is the smallest documented structure)",
+        )
     if with_faces:
         return export_mesh_with_faces(data)
     summary, vertices, triangles = _export_data(data)

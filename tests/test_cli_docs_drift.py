@@ -31,6 +31,7 @@ from catpart._cli_metadata import (
     SUPPORTED_EXPORT_FORMATS,
     TOP_LEVEL_API_CALLABLES,
     TOP_LEVEL_API_CONSTANTS,
+    TOP_LEVEL_API_EXCEPTIONS,
     TOP_LEVEL_API_EXPORTS,
 )
 from catpart.cli import main as cardis_main
@@ -172,6 +173,11 @@ def test_top_level_catpart_exports_match_canonical_metadata() -> None:
         assert callable(getattr(catpart, name)), f"catpart.{name} must be callable"
     for name in TOP_LEVEL_API_CONSTANTS:
         assert not callable(getattr(catpart, name)), f"catpart.{name} must be a non-callable constant"
+    for name in TOP_LEVEL_API_EXCEPTIONS:
+        exc_cls = getattr(catpart, name)
+        assert issubclass(exc_cls, catpart.CatpartError), (
+            f"catpart.{name} must inherit from catpart.CatpartError"
+        )
 
 
 def test_pyproject_scripts_match_canonical_legacy_aliases() -> None:

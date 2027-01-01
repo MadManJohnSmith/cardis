@@ -55,8 +55,10 @@ convention of kebab-case classes plus evidence-citing detail):
 
 from __future__ import annotations
 
+from catpart.errors import CatpartError
 
-class ExportError(Exception):
+
+class ExportError(CatpartError):
     """A classified ``catpart-export`` failure.
 
     ``error_class`` is the machine-readable class (kebab-case), ``detail``

@@ -171,6 +171,8 @@ def test_describe_exact_unavailable_in_wheel_reports_actionable_error(
 
 
 def test_top_level_catpart_public_api_exports() -> None:
+    from catpart._cli_contract import package_version
+
     expected_callables = {
         "build_inspect_report",
         "build_export",
@@ -180,15 +182,137 @@ def test_top_level_catpart_public_api_exports() -> None:
         "build_assembly_graph",
         "export_mesh",
     }
-    expected_constants = {"SUPPORTED_FORMATS"}
-    assert set(catpart.__all__) == expected_callables | expected_constants
+    expected_constants = {"SUPPORTED_FORMATS", "__version__"}
+    expected_exceptions = {
+        "CatpartError",
+        "ExportError",
+        "DescribeError",
+        "AssemblyGraphError",
+        "NotACatiaContainerError",
+    }
+    assert set(catpart.__all__) == expected_callables | expected_constants | expected_exceptions
     for name in expected_callables:
         assert callable(getattr(catpart, name))
-    for name in expected_constants:
-        val = getattr(catpart, name)
-        assert not callable(val)
-        assert isinstance(val, tuple) and val
+    assert isinstance(catpart.SUPPORTED_FORMATS, tuple) and catpart.SUPPORTED_FORMATS
+    assert isinstance(catpart.__version__, str) and catpart.__version__ == package_version()
+    for name in expected_exceptions:
+        cls = getattr(catpart, name)
+        assert issubclass(cls, catpart.CatpartError)
+    assert issubclass(catpart.NotACatiaContainerError, ValueError)
     assert catpart.describe.to_prompt is to_prompt
+
+
+def test_top_level_single_file_entry_points_accept_str_path_and_bytes(
+    tmp_path: Path, build_fixture
+) -> None:
+    from catpart.geometry.export import build_export_with_faces
+
+    raw = build_fixture("part", seed=11, variant="geometry")
+    part = tmp_path / "sample.CATPart"
+    part.write_bytes(raw)
+
+    variants = (
+        ("str", str(part)),
+        ("Path", part),
+        ("bytes", raw),
+        ("bytearray", bytearray(raw)),
+        ("memoryview", memoryview(raw)),
+    )
+
+    ref_inspect = catpart.build_inspect_report(part)
+    ref_desc = catpart.describe_file(part, mesh=True).to_dict()
+    ref_diff = catpart.diff_versions(raw, raw, mesh=True).to_dict()
+
+    for label, inp in variants:
+        report = catpart.build_inspect_report(inp)
+        assert report == ref_inspect, f"build_inspect_report mismatch for {label}"
+
+        desc = catpart.describe_file(inp, mesh=True).to_dict()
+        assert desc["file"]["kind"] == ref_desc["file"]["kind"], f"describe_file mismatch for {label}"
+        assert desc["file"]["size_bytes"] == len(raw)
+
+        diff = catpart.diff_versions(inp, inp, mesh=True).to_dict()
+        assert diff["file"]["identical"] is True, f"diff_versions identical failed for {label}"
+        assert diff["file"]["changed_bytes"] == 0
+        assert diff["inputs"] == ref_diff["inputs"]
+
+        mesh_out = tmp_path / f"mesh_{label}.ply"
+        summary = catpart.export_mesh(inp, mesh_out)
+        assert summary["triangle_count"] == 12
+        assert mesh_out.is_file()
+
+        legacy_out = tmp_path / f"legacy_{label}.ply"
+        legacy_summary = catpart.build_export(inp, legacy_out)
+        assert legacy_summary["triangle_count"] == 12
+        assert legacy_out.is_file()
+
+        faces_out = tmp_path / f"faces_{label}.ply"
+        faces_summary, groups = build_export_with_faces(inp, faces_out)
+        assert faces_summary["triangle_count"] == 12
+        assert groups
+        assert faces_out.is_file()
+
+    # Cross-type diff (Path vs bytes, str vs Path)
+    cross_diff = catpart.diff_versions(str(part), raw, mesh=False).to_dict()
+    assert cross_diff["file"]["identical"] is True
+
+
+def test_exporters_raise_truncated_header_on_empty_inputs(tmp_path: Path) -> None:
+    from catpart.geometry.export import build_export_with_faces
+
+    empty_file = tmp_path / "empty.CATPart"
+    empty_file.write_bytes(b"")
+
+    for src in (empty_file, str(empty_file), b""):
+        out_mesh = tmp_path / "out_mesh.ply"
+        with pytest.raises(catpart.ExportError) as exc_mesh:
+            catpart.export_mesh(src, out_mesh)
+        assert exc_mesh.value.error_class == "truncated-header"
+        assert isinstance(exc_mesh.value, catpart.CatpartError)
+        assert not out_mesh.exists()
+
+        out_legacy = tmp_path / "out_legacy.ply"
+        with pytest.raises(catpart.ExportError) as exc_legacy:
+            catpart.build_export(src, out_legacy)
+        assert exc_legacy.value.error_class == "truncated-header"
+        assert not out_legacy.exists()
+
+        out_faces = tmp_path / "out_faces.ply"
+        with pytest.raises(catpart.ExportError) as exc_faces:
+            build_export_with_faces(src, out_faces)
+        assert exc_faces.value.error_class == "truncated-header"
+        assert not out_faces.exists()
+
+
+def test_build_assembly_graph_error_contracts(tmp_path: Path) -> None:
+    from catpart._cli_contract import InputValidationError
+
+    missing = tmp_path / "does_not_exist.CATProduct"
+    with pytest.raises(OSError) as exc_missing:
+        catpart.build_assembly_graph(missing)
+    assert not isinstance(exc_missing.value, InputValidationError)
+
+    empty = tmp_path / "empty.CATProduct"
+    empty.write_bytes(b"")
+    with pytest.raises(catpart.NotACatiaContainerError) as exc_empty:
+        catpart.build_assembly_graph(empty)
+    assert exc_empty.value.error_class == "truncated-header"
+    assert isinstance(exc_empty.value, catpart.CatpartError)
+    assert isinstance(exc_empty.value, ValueError)
+    assert not isinstance(exc_empty.value, InputValidationError)
+
+    short = tmp_path / "short.CATProduct"
+    short.write_bytes(b"V5_CFV2\x00short")
+    with pytest.raises(catpart.NotACatiaContainerError) as exc_short:
+        catpart.build_assembly_graph(short)
+    assert exc_short.value.error_class == "truncated-header"
+
+    non_catia = tmp_path / "plain.CATProduct"
+    non_catia.write_bytes(b"plain text longer than thirty-two bytes for sure!\n")
+    with pytest.raises(catpart.NotACatiaContainerError) as exc_non_catia:
+        catpart.build_assembly_graph(non_catia)
+    assert exc_non_catia.value.error_class == "not-a-catia-container"
+    assert not isinstance(exc_non_catia.value, InputValidationError)
 
 
 def test_top_level_export_mesh_multi_format_and_strict_suffix(

@@ -39,8 +39,8 @@ probed only when the named families found nothing.
 from __future__ import annotations
 
 import dataclasses
-import mmap
 
+from catpart._inputs import open_input
 from catpart.brep.exact_types import FaceGroup
 
 
@@ -243,19 +243,24 @@ def export_mesh_with_faces(data):
 def build_export_with_faces(path, out_path):
     """Export ``path`` to the PLY ``out_path`` and return the face groups.
 
+    ``path`` accepts a filesystem path (``str`` or :class:`os.PathLike`) or
+    an in-memory bytes-like buffer (``bytes``, ``bytearray``, ``memoryview``).
     The PLY is exactly :func:`build_export`'s; the return is
     ``(summary, groups)`` with the side channel of
     :func:`export_mesh_with_faces`.
     """
     try:
-        with open(path, "rb") as fh:
-            data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
-    except OSError as exc:
+        loaded = open_input(path)
+    except (OSError, ValueError) as exc:
         raise ExportError("unreadable-file", str(exc)) from exc
-    try:
-        summary, vertices, triangles, groups = export_mesh_with_faces(data)
-    finally:
-        data.close()
+    with loaded:
+        if loaded.size == 0:
+            label = str(loaded.path) if loaded.path is not None else "<bytes>"
+            raise ExportError(
+                "truncated-header",
+                f"{label}: empty file (the 32-byte header is the smallest documented structure)",
+            )
+        summary, vertices, triangles, groups = export_mesh_with_faces(loaded.data)
     try:
         with open(out_path, "wb") as fh:
             ply.write_binary_little_endian_ply(fh, vertices, triangles)
@@ -267,23 +272,29 @@ def build_export_with_faces(path, out_path):
 def build_export(path, out_path) -> dict:
     """Export ``path``'s nested-store geometry to the PLY ``out_path``.
 
-    Returns the summary dict (schema ``export-summary-v1``). Raises
-    :class:`ExportError` on every classified failure; the PLY is written
-    only after the whole store decodes, so failures leave no partial
-    output.
+    .. deprecated::
+        Legacy PLY-only compatibility alias. Prefer :func:`catpart.export_mesh`,
+        which writes atomically and supports PLY, STL, OBJ, and GLB.
 
-    ``path``/``out_path`` are anything :func:`open` accepts (usually
-    :class:`pathlib.Path`).
+    ``path`` accepts a filesystem path (``str`` or :class:`os.PathLike`) or
+    an in-memory bytes-like buffer (``bytes``, ``bytearray``, ``memoryview``).
+    Returns the summary dict (schema ``export-summary-v1``). Raises
+    :class:`ExportError` on every classified failure (including
+    ``truncated-header`` on 0-byte inputs); the PLY is written only after
+    the whole store decodes, so failures leave no partial output.
     """
     try:
-        with open(path, "rb") as fh:
-            data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
-    except OSError as exc:
+        loaded = open_input(path)
+    except (OSError, ValueError) as exc:
         raise ExportError("unreadable-file", str(exc)) from exc
-    try:
-        summary, vertices, triangles = _export_data(data)
-    finally:
-        data.close()
+    with loaded:
+        if loaded.size == 0:
+            label = str(loaded.path) if loaded.path is not None else "<bytes>"
+            raise ExportError(
+                "truncated-header",
+                f"{label}: empty file (the 32-byte header is the smallest documented structure)",
+            )
+        summary, vertices, triangles = _export_data(loaded.data)
     try:
         with open(out_path, "wb") as fh:
             ply.write_binary_little_endian_ply(fh, vertices, triangles)

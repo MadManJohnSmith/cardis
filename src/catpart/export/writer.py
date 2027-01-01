@@ -7,11 +7,11 @@ modifying the core CATIA geometry decoder under :mod:`catpart.geometry`.
 
 from __future__ import annotations
 
-import mmap
 import os
 import tempfile
 from pathlib import Path
 
+from catpart._inputs import open_input
 from catpart.export.glb import write_binary_glb
 from catpart.export.obj import write_ascii_obj
 from catpart.export.stl import write_binary_stl
@@ -95,27 +95,33 @@ def _write_mesh_atomically(out_path, writer, vertices, triangles) -> None:
 def export_mesh(path, out_path, *, fmt: str | None = None) -> dict:
     """Export ``path``'s nested-store geometry to ``out_path``.
 
+    ``path`` accepts a filesystem path (``str`` or :class:`os.PathLike`) or
+    an in-memory bytes-like buffer (``bytes``, ``bytearray``, ``memoryview``).
     Supports binary PLY (default), binary STL, ASCII OBJ, and binary glTF
     2.0 (GLB). The target format is selected via ``fmt`` or inferred from
     ``out_path``'s suffix (extensionless paths default to ``"ply"``;
     unrecognized suffixes raise :class:`ValueError`).
 
     Returns the summary dict (schema ``export-summary-v1``). Raises
-    :class:`ExportError` on every classified failure; the output file is
-    written atomically only after the whole store decodes, so failures
-    leave no partial output.
+    :class:`ExportError` on every classified failure (including
+    ``truncated-header`` on 0-byte inputs); the output file is written
+    atomically only after the whole store decodes, so failures leave no
+    partial output.
     """
     resolved_fmt = resolve_export_format(fmt, out_path)
     writer = _FORMAT_WRITERS[resolved_fmt]
     try:
-        with open(path, "rb") as fh:
-            data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
-    except OSError as exc:
+        loaded = open_input(path)
+    except (OSError, ValueError) as exc:
         raise ExportError("unreadable-file", str(exc)) from exc
-    try:
-        summary, vertices, triangles = _export_data(data)
-    finally:
-        data.close()
+    with loaded:
+        if loaded.size == 0:
+            label = str(loaded.path) if loaded.path is not None else "<bytes>"
+            raise ExportError(
+                "truncated-header",
+                f"{label}: empty file (the 32-byte header is the smallest documented structure)",
+            )
+        summary, vertices, triangles = _export_data(loaded.data)
     try:
         _write_mesh_atomically(out_path, writer, vertices, triangles)
     except OSError as exc:

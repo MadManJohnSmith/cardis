@@ -58,7 +58,6 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
-import mmap
 import sys
 import time
 from pathlib import Path
@@ -71,6 +70,7 @@ from catpart._cli_contract import (
     is_same_path,
 )
 from catpart._cli_metadata import PUBLIC_SUBCOMMANDS
+from catpart._inputs import InputSource, open_input
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.export import (
     SUPPORTED_FORMATS,
@@ -276,7 +276,8 @@ def build_inspect_report_from_bytes(data, *, file_size: int | None = None) -> di
         file_size = len(data)
     if file_size < HEADER_SIZE:
         raise NotACatiaContainerError(
-            f"not a CATIA V5 container: header needs {HEADER_SIZE} bytes, got {file_size}"
+            f"not a CATIA V5 container: header needs {HEADER_SIZE} bytes, got {file_size}",
+            error_class="truncated-header",
         )
     info = parse_header(data[:HEADER_SIZE])
     version = detect_version(data)
@@ -304,23 +305,20 @@ def build_inspect_report_from_bytes(data, *, file_size: int | None = None) -> di
     }
 
 
-def build_inspect_report(path: Path) -> dict:
-    """Build the schema-v1 report dict for ``path``.
+def build_inspect_report(path: InputSource) -> dict:
+    """Build the schema-v1 report dict for ``path`` (path or bytes-like).
 
-    The file is memory-mapped so the whole-file scans (the container-name
+    Accepts a filesystem path (``str`` or :class:`os.PathLike`) or an
+    in-memory bytes-like buffer (``bytes``, ``bytearray``, ``memoryview``).
+    Disk files are memory-mapped so the whole-file scans (the container-name
     table over the evidence-validated first 2 MB window; corpus maximum:
     a 375 MB part) never load the payload into RAM. Raises
     :class:`OSError` for unreadable paths and
-    :class:`NotACatiaContainerError` (a :class:`ValueError` subtype) for
-    files smaller than the 32-byte header.
+    :class:`NotACatiaContainerError` (a :class:`CatpartError` and
+    :class:`ValueError` subtype) for inputs smaller than the 32-byte header.
     """
-    file_size = path.stat().st_size
-    if file_size < HEADER_SIZE:
-        raise NotACatiaContainerError(
-            f"not a CATIA V5 container: header needs {HEADER_SIZE} bytes, got {file_size}"
-        )
-    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        return build_inspect_report_from_bytes(data, file_size=file_size)
+    with open_input(path) as loaded:
+        return build_inspect_report_from_bytes(loaded.data, file_size=loaded.size)
 
 
 def main_inspect(argv: list[str] | None = None, *, prog: str | None = None) -> int:

@@ -29,24 +29,28 @@ from __future__ import annotations
 
 import dataclasses
 
+from catpart.errors import CatpartError
+
 HEADER_SIZE = 32
 MAGIC_SIZE = 8
-
 #: Bytes 16-24 of a standard-generation header (Phase 1 evidence: 1672/1818).
 FF8 = b"\xff" * 8
 
 
-class NotACatiaContainerError(ValueError):
+class NotACatiaContainerError(ValueError, CatpartError):
     """Raised when the available bytes cannot contain a CATIA V5 header."""
+
+    def __init__(self, detail: str, *, error_class: str = "not-a-catia-container") -> None:
+        super().__init__(detail)
+        self.error_class, self.detail = error_class, detail
 
 
 @dataclasses.dataclass(frozen=True)
 class HeaderInfo:
     """The documented fields of the outer header (bytes 0-32).
 
-    ``header_dword16``/``header_dword20`` are ``None`` on the standard
-    ff x8 generation, where bytes 16-24 are the marker itself rather
-    than dwords.
+    ``header_dword16``/``header_dword20`` are ``None`` on the standard ff x8
+    generation, where bytes 16-24 are the marker itself rather than dwords.
     """
 
     magic: str
@@ -60,20 +64,17 @@ class HeaderInfo:
 def parse_header(head: bytes) -> HeaderInfo:
     """Parse the first :data:`HEADER_SIZE` bytes of a file.
 
-    ``magic`` is the ASCII (latin-1) decoding of bytes 0-8 with trailing
-    NUL bytes stripped; the dwords are big-endian uint32s (dword8 at
-    bytes 8-12, dword12 at 12-16, and — dual-region variant only —
-    dword16 at 16-20 and dword20 at 20-24).
+    ``magic`` is the ASCII (latin-1) decoding of bytes 0-8 with trailing NUL
+    bytes stripped; the dwords are big-endian uint32s (dword8 at 8-12, dword12
+    at 12-16, and — dual-region variant only — dword16/dword20 at 16-24).
 
-    Raises :class:`NotACatiaContainerError` (a :class:`ValueError`) when
-    fewer than 32 bytes are available:
-    the 32-byte header is the smallest documented structure, and a
-    shorter buffer cannot contain a CATIA V5 header and is classified
-    separately from unexpected parser exceptions by the fitness runner.
+    Raises :class:`NotACatiaContainerError` (a :class:`ValueError` and
+    :class:`CatpartError`) when fewer than 32 bytes are available.
     """
     if len(head) < HEADER_SIZE:
         raise NotACatiaContainerError(
-            f"not a CATIA V5 container: header needs {HEADER_SIZE} bytes, got {len(head)}"
+            f"not a CATIA V5 container: header needs {HEADER_SIZE} bytes, got {len(head)}",
+            error_class="truncated-header",
         )
     magic = head[:MAGIC_SIZE].rstrip(b"\x00").decode("latin-1")
     header_dword = int.from_bytes(head[8:12], "big")

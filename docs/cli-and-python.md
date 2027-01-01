@@ -156,21 +156,49 @@ scripts remain installed in `pyproject.toml` as compatibility aliases:
 
 ## Python API
 
-The `catpart` package exports seven curated top-level functions, plus the
-`SUPPORTED_FORMATS` tuple of mesh format names, in `catpart.__all__`:
+The `catpart` package exports curated top-level functions, constants (`__version__`,
+`SUPPORTED_FORMATS`), and a shared `CatpartError` exception hierarchy in
+`catpart.__all__`.
+
+### Functions
+
+Every single-file entry point (`build_inspect_report`, `export_mesh`, `build_export`,
+`describe_file`, and `diff_versions`) accepts a filesystem path (`str | os.PathLike[str]`,
+memory-mapped read-only for zero-copy reads on large files) or an in-memory bytes-like
+buffer (`bytes | bytearray | memoryview`). `build_assembly_graph` requires a filesystem
+path (`str | os.PathLike[str]`) because it resolves child parts from the root directory.
 
 | Function | Signature | Returns |
 |---|---|---|
-| `build_inspect_report` | `build_inspect_report(path: Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
-| `build_export` | `build_export(path, out_path) -> dict` | `export-summary-v1` dict after writing a binary PLY mesh |
-| `export_mesh` | `export_mesh(path, out_path, *, fmt=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
+| `build_inspect_report` | `build_inspect_report(path: str \| os.PathLike[str] \| bytes \| bytearray \| memoryview) -> dict` | Schema-v1 inspection dict (zero-copy memory-mapped read for paths) |
+| `export_mesh` | `export_mesh(path, out_path, *, fmt: str \| None = None) -> dict` | Primary multi-format atomic exporter (`ply`, `stl`, `obj`, `glb`); returns `export-summary-v1` dict |
+| `build_export` | `build_export(path, out_path) -> dict` | **Legacy compatibility alias** (PLY-only, non-atomic); prefer `export_mesh` |
 | `describe_file` | `describe_file(path_or_bytes, *, mesh: bool = True, exact: bool = False) -> Description` | Schema-validated `Description` object (`.to_dict()` for JSON) |
 | `to_prompt` | `to_prompt(description, max_tokens: int = 1024) -> str` | Deterministic prompt text bounded by `max_tokens` |
-| `diff_versions` | `diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff` | Schema-validated `VersionDiff` object (`.to_dict()` for JSON) |
-| `build_assembly_graph` | `build_assembly_graph(product_path: str \| Path, *, resolve_parts: bool = True, max_depth: int = 64, resolution: str = "normalised") -> AssemblyGraph` | Schema-validated `AssemblyGraph` object (`.to_json()` for JSON) |
+| `diff_versions` | `diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff` | Schema-validated `VersionDiff` object (`.to_dict()` for JSON); accepts paths or bytes-like buffers for either side |
+| `build_assembly_graph` | `build_assembly_graph(product_path: str \| os.PathLike[str], *, resolve_parts: bool = True, max_depth: int = 64, resolution: str = "normalised") -> AssemblyGraph` | Schema-validated `AssemblyGraph` object (`.to_json()` for JSON) |
 
-For multi-format export (`ply`, `stl`, `obj`, `glb`) from Python, use
-`catpart.export_mesh`.
+### Constants
+
+| Name | Type | Description |
+|---|---|---|
+| `__version__` | `str` | Installed `cardis` package version string (same source as `cardis --version`) |
+| `SUPPORTED_FORMATS` | `tuple[str, ...]` | Supported mesh export formats: `("ply", "stl", "obj", "glb")` |
+
+### Exceptions
+
+All domain exceptions inherit from `catpart.CatpartError`, allowing callers to wrap a
+multi-step pipeline in a single `except catpart.CatpartError` block. Filesystem I/O
+failures on path-taking APIs such as `build_inspect_report`, `diff_versions`, and
+`build_assembly_graph` raise standard `OSError`.
+
+| Exception | Base class(es) | Raised by |
+|---|---|---|
+| `CatpartError` | `Exception` | Base class for all public `catpart` domain exceptions |
+| `ExportError` | `CatpartError` | `export_mesh`, `build_export` (carries `.error_class` and `.detail`, including `"truncated-header"` on 0-byte inputs) |
+| `DescribeError` | `CatpartError` | `describe_file` (carries `.error_class` and `.detail`) |
+| `AssemblyGraphError` | `CatpartError` | `build_assembly_graph` on schema/graph errors |
+| `NotACatiaContainerError` | `CatpartError, ValueError` | `build_inspect_report`, `build_assembly_graph` on truncated or non-CATIA headers (also catchable via `ValueError`) |
 
 ### Example
 
@@ -178,26 +206,30 @@ For multi-format export (`ply`, `stl`, `obj`, `glb`) from Python, use
 from pathlib import Path
 import catpart
 
+print("cardis version:", catpart.__version__)
 part = Path("model.CATPart")
 
-# 1. Inspect container metadata and version
-report = catpart.build_inspect_report(part)
-print(report["kind"], report["detected_version"], report["document_name"])
+try:
+    # 1. Inspect container metadata and version (accepts str, Path, or bytes)
+    report = catpart.build_inspect_report(part)
+    print(report["kind"], report["detected_version"], report["document_name"])
 
-# 2. Export decoded mesh as binary PLY
-summary = catpart.build_export(part, Path("mesh.ply"))
-print(summary["vertices"], summary["triangles"])
+    # 2. Export decoded mesh (primary multi-format atomic exporter)
+    summary = catpart.export_mesh(part, Path("mesh.glb"))
+    print(summary["vertex_count"], summary["triangle_count"])
 
-# 3. Describe a part and render compact prompt text
-desc = catpart.describe_file(part, mesh=True)
-prompt = catpart.to_prompt(desc, max_tokens=512)
-print(prompt)
+    # 3. Describe a part and render compact prompt text
+    desc = catpart.describe_file(part, mesh=True)
+    prompt = catpart.to_prompt(desc, max_tokens=512)
+    print(prompt)
 
-# 4. Compare two revisions in memory
-diff = catpart.diff_versions(Path("A.CATPart").read_bytes(), Path("B.CATPart").read_bytes())
-print(diff.to_dict()["schema_version"])
+    # 4. Compare two revisions (accepts str, Path, or bytes)
+    diff = catpart.diff_versions("A.CATPart", "B.CATPart")
+    print(diff.to_dict()["schema_version"])
 
-# 5. Build an assembly graph from a .CATProduct
-graph = catpart.build_assembly_graph(Path("assembly.CATProduct"), resolve_parts=True)
-print(graph.to_json())
+    # 5. Build an assembly graph from a .CATProduct
+    graph = catpart.build_assembly_graph(Path("assembly.CATProduct"), resolve_parts=True)
+    print(graph.to_json())
+except catpart.CatpartError as exc:
+    print("CARDIS domain error:", exc)
 ```

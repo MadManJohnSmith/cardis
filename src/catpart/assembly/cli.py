@@ -15,7 +15,6 @@ from pathlib import Path
 
 from catpart._cli_contract import (
     ERROR_UNREADABLE,
-    InputValidationError,
     build_parser,
     emit_error,
 )
@@ -25,6 +24,7 @@ from catpart.assembly.graph import (
     build_assembly_graph,
     summarize,
 )
+from catpart.header import NotACatiaContainerError
 
 
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         graph = build_assembly_graph(
             args.file, resolve_parts=not args.no_parts, max_depth=args.max_depth
         )
-    except InputValidationError as exc:
+    except NotACatiaContainerError as exc:
         emit_error(
             parser.prog,
             exc.detail,
