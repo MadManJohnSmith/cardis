@@ -272,14 +272,22 @@ fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
 /// twin's `_raw_block_regions`) — the empty-scan fallback's scope.  The
 /// parametric blocks (`F32_RUN_SKIP_BLOCKS`) are dropped from the scan
 /// set, but every valid block still bounds its neighbours' regions.
+#[cfg(test)]
 fn raw_block_regions(data: &[u8]) -> Vec<(usize, usize)> {
+    let blocks = store::valid_blocks(data);
+    raw_block_regions_with_blocks(data, &blocks)
+}
+
+pub(crate) fn raw_block_regions_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let size = data.len();
     let outer = outer_dword8(data);
-    let blocks = store::valid_blocks(data);
     let mut regions: Vec<(usize, usize)> = blocks
         .iter()
         .filter(|(_, name)| !F32_RUN_SKIP_BLOCKS.contains(&name.as_str()))
-        .map(|(blk, _)| (*blk, store::probe_region(*blk, &blocks, outer, size)))
+        .map(|(blk, _)| (*blk, store::probe_region(*blk, blocks, outer, size)))
         .collect();
     regions.sort_unstable();
     regions.dedup();
@@ -506,10 +514,14 @@ fn f32_round(value: f64) -> f64 {
 }
 
 /// The part's carrier regions: the located store bodies + ``CATPrtCont``.
-fn region_list(data: &[u8], spans: &[(usize, usize)]) -> Vec<(usize, usize)> {
+pub(crate) fn region_list_with_blocks(
+    data: &[u8],
+    spans: &[(usize, usize)],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let mut regions: Vec<(usize, usize)> = spans.to_vec();
-    regions.extend(grid::regions(data));
-    regions.extend(located_store_regions(data));
+    regions.extend(grid::regions_with_blocks(data, blocks));
+    regions.extend(located_store_regions_with_blocks(data, blocks));
     regions.sort_unstable();
     regions.dedup();
     regions
@@ -518,9 +530,11 @@ fn region_list(data: &[u8], spans: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// The container-probing law's store bodies (the census/brep-probe law;
 /// the twin's `_located_store_regions`): CATStdCont, CATXDocLinkCont,
 /// CATSeeBodyCont, then any other block.  Failures contribute nothing.
-fn located_store_regions(data: &[u8]) -> Vec<(usize, usize)> {
+pub(crate) fn located_store_regions_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let d8 = outer_dword8(data);
-    let blocks = store::valid_blocks(data);
     let mut out: Vec<(usize, usize)> = Vec::new();
     for container in [
         store::CONTAINER_STDCONT,
@@ -534,11 +548,15 @@ fn located_store_regions(data: &[u8]) -> Vec<(usize, usize)> {
             store::CONTAINER_SEEBODY => Some("CATSeeBodyCont"),
             _ => None,
         };
-        for (blk, name) in &blocks {
-            if want.is_some_and(|want| name != want) {
+        for (blk, name) in blocks {
+            let matches = match want {
+                Some(want) => name == want,
+                None => !store::NAMED_PROBE_CONTAINERS.contains(&name.as_str()),
+            };
+            if !matches {
                 continue;
             }
-            if let Ok(Some(span)) = store::locate_store(data, *blk, &blocks, d8, container) {
+            if let Ok(Some(span)) = store::locate_store(data, *blk, blocks, d8, container) {
                 out.push((span.body_lo, span.body_hi));
             }
         }
@@ -548,14 +566,16 @@ fn located_store_regions(data: &[u8]) -> Vec<(usize, usize)> {
 
 /// The bag-rep payload containers' ``(start, end)``, in byte order (the
 /// twin's ``_bagrep_regions``).
-fn bagrep_regions(data: &[u8]) -> Vec<(usize, usize)> {
+pub(crate) fn bagrep_regions_with_blocks(
+    data: &[u8],
+    blocks: &[(usize, String)],
+) -> Vec<(usize, usize)> {
     let size = data.len();
     let outer = outer_dword8(data);
-    let blocks = store::valid_blocks(data);
     let mut regions: Vec<(usize, usize)> = blocks
         .iter()
         .filter(|(_, name)| BAGREP_PAYLOAD_BLOCKS.contains(&name.as_str()))
-        .map(|(blk, _)| (*blk, store::probe_region(*blk, &blocks, outer, size)))
+        .map(|(blk, _)| (*blk, store::probe_region(*blk, blocks, outer, size)))
         .filter(|(lo, hi)| hi - lo <= BAGREP_MAX_REGION)
         .collect();
     regions.sort_unstable();
@@ -773,7 +793,17 @@ pub fn scan_part(
     spans: &[(usize, usize)],
     pool_points: &[(f64, f64, f64)],
 ) -> DisplayScan {
-    let regions = region_list(data, spans);
+    let blocks = store::valid_blocks(data);
+    scan_part_with_blocks(data, spans, pool_points, &blocks)
+}
+
+pub(crate) fn scan_part_with_blocks(
+    data: &[u8],
+    spans: &[(usize, usize)],
+    pool_points: &[(f64, f64, f64)],
+    blocks: &[(usize, String)],
+) -> DisplayScan {
+    let regions = region_list_with_blocks(data, spans, blocks);
     let mut points: Vec<(f64, f64, f64)> = Vec::new();
     let mut segments: Vec<(u32, u32)> = Vec::new();
 
@@ -786,7 +816,7 @@ pub fn scan_part(
 
     let mut point_runs = 0usize;
     let mut run_points = 0usize;
-    for run in grid::iter_runs(data) {
+    for run in grid::iter_runs_with_blocks(data, blocks) {
         point_runs += 1;
         for point in &run.points {
             if append_point(&mut points, *point).is_some() {
@@ -795,7 +825,7 @@ pub fn scan_part(
         }
     }
 
-    let bagrep_spans = bagrep_regions(data);
+    let bagrep_spans = bagrep_regions_with_blocks(data, blocks);
     let mut bagrep_array_count = 0usize;
     let mut bagrep_floats = 0usize;
     let mut bagrep_points = 0usize;
@@ -874,7 +904,7 @@ pub fn scan_part(
     let mut f32_runs = 0usize;
     let mut f32_points = 0usize;
     if points.is_empty() {
-        for (lo, hi) in raw_block_regions(data) {
+        for (lo, hi) in raw_block_regions_with_blocks(data, blocks) {
             for (start, length) in f32_point_runs(data, lo, hi) {
                 f32_runs += 1;
                 for index in 0..length {
@@ -1677,5 +1707,66 @@ mod tests {
         assert_eq!(tree.containers, 2);
         assert_eq!(tree.feature_names, 1);
         assert!(tree.has_tree());
+    }
+
+    #[test]
+    fn located_store_regions_skips_named_containers_in_other_pass() {
+        fn build_nested_store(body_len: usize) -> Vec<u8> {
+            let mut tail = Vec::new();
+            tail.extend_from_slice(store::CB0001);
+            tail.extend_from_slice(&[0x55u8; 40]);
+            let tail_len = tail.len() + 36;
+            for dword in [1u32, 0, 0xE7, 0xE7, 0, 0, tail_len as u32] {
+                tail.extend_from_slice(&dword.to_be_bytes());
+            }
+            tail.extend_from_slice(store::CB_END);
+
+            let d8 = store::HEADER_LEN + body_len;
+            let mut nested = Vec::new();
+            nested.extend_from_slice(store::V5_CFV2);
+            nested.extend_from_slice(&(d8 as u32).to_be_bytes());
+            nested.extend_from_slice(&(tail.len() as u32).to_be_bytes());
+            nested.extend_from_slice(&[0xff; 8]);
+            nested.extend_from_slice(&[0x00; 8]);
+            nested.extend_from_slice(&vec![0x11u8; body_len]);
+            nested.extend_from_slice(&tail);
+            nested
+        }
+
+        let mut data = vec![0u8; 64];
+        data[0..8].copy_from_slice(store::V5_CFV2);
+
+        let std_blk = data.len();
+        data.extend_from_slice(&storage_block("CATStdCont"));
+        let std_nested_at = data.len();
+        data.extend_from_slice(&build_nested_store(32));
+
+        let custom_blk = data.len();
+        data.extend_from_slice(&storage_block("CustomCont"));
+        let custom_nested_at = data.len();
+        data.extend_from_slice(&build_nested_store(48));
+
+        let total = data.len();
+        data[8..12].copy_from_slice(&(total as u32).to_be_bytes());
+
+        let blocks = store::valid_blocks(&data);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0], (std_blk, "CATStdCont".to_string()));
+        assert_eq!(blocks[1], (custom_blk, "CustomCont".to_string()));
+
+        let located = located_store_regions_with_blocks(&data, &blocks);
+        assert_eq!(
+            located,
+            vec![
+                (
+                    std_nested_at + store::HEADER_LEN,
+                    std_nested_at + store::HEADER_LEN + 32
+                ),
+                (
+                    custom_nested_at + store::HEADER_LEN,
+                    custom_nested_at + store::HEADER_LEN + 48
+                ),
+            ]
+        );
     }
 }
