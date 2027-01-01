@@ -1036,6 +1036,8 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
     selBtn.setAttribute("aria-current", "true");
   }
 
+  selBtn.title = pn && pn !== name ? `${name} (${pn})` : name;
+
   const nameSpan = d.createElement("span");
   nameSpan.className = "inst-name";
   nameSpan.textContent = name;
@@ -1044,7 +1046,9 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   const flatPreview = Boolean(options.flatPreview || instance.flat_preview || instance.is_flat_preview);
   if (!flatPreview || (pn && pn !== name)) {
     const pnSpan = d.createElement("span");
-    pnSpan.className = "part-number dim";
+    // "Bolt:1 (Bolt)" says the part number twice; keep it for screen readers only.
+    const repeatsName = name.startsWith(pn) && /^([.:]\d+)?$/.test(name.slice(pn.length));
+    pnSpan.className = repeatsName ? "part-number dim sr-only" : "part-number dim";
     pnSpan.textContent = `(${pn})`;
     selBtn.appendChild(pnSpan);
   }
