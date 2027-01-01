@@ -330,15 +330,15 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
     ),
     Resolution(
         construct_id="SRF-05",
-        outcome=DOCUMENTED_OPEN,
-        evidence="docs/evidence/data/br4-quadrics-claims.csv",
-        claim_id="SRF-05_upper_bound_allscopes_presence",
-        claim_scope="full corpus",
-        claim_label="fact",
-        owner="BR4",
+        outcome=DECODED,
+        evidence="docs/evidence/data/dyn-973-srf05-l3-claims.csv",
+        claim_id="DYN973_srf05_presence",
+        claim_scope="dev parts read",
+        owner="dyn-973",
         note=(
-            "no class-shaped bound: the full classified population "
-            "(SRF-05_upper_bound_classified_patches) is the upper bound"
+            "E5 0xcc torus records read by catpart.geometry.e5_planar (dyn-962, "
+            "dyn-966); one left-handed record is still refused and one vertex is "
+            "0.000945 mm off its torus"
         ),
     ),
     Resolution(

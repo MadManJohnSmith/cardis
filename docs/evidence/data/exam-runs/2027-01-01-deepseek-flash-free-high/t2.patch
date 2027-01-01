@@ -1,0 +1,26 @@
+From 43a9f929f23bd602ccb1c7224f506b08b820cfda Mon Sep 17 00:00:00 2001
+From: exam candidate <exam@example.invalid>
+Date: Fri, 1 Jan 2027 20:43:51 +0000
+Subject: [PATCH] docs(evidence): add exam t2 inspect census shard
+
+---
+ docs/evidence/data/exam-t2-inspect-shard.csv | 7 +++++++
+ 1 file changed, 7 insertions(+)
+ create mode 100644 docs/evidence/data/exam-t2-inspect-shard.csv
+
+diff --git a/docs/evidence/data/exam-t2-inspect-shard.csv b/docs/evidence/data/exam-t2-inspect-shard.csv
+new file mode 100644
+index 000000000..63de3a81d
+--- /dev/null
++++ b/docs/evidence/data/exam-t2-inspect-shard.csv
+@@ -0,0 +1,7 @@
++sha12,kind,detected_version,file_size,containers,trailer
++9fd396b4eea1,product,V5R21SP0HF0,56624,4,yes
++9864e388e223,part,V5R13,396306,16,no
++0710a58b06e7,part,V5R19SP5HF0,135894,10,yes
++e65d21099fad,part,V5R19SP0HF0,353514,10,yes
++bdea3f55b84b,product,V5R18SP3HF0,10193,2,yes
++618357053e10,part,V5R17SP5HF0,114081,13,yes
+-- 
+2.98.0
+

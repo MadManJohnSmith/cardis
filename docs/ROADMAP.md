@@ -21,7 +21,7 @@ exact B-rep are out of scope of the closed plan.
 |---|---|---|
 | L0 | Public corpus + byte-level triage with reproducible evidence | done (Phase 0/1) |
 | L1 | Container/section map, metadata, container inventory, names | done (Phase 3, 2026-11-08) |
-| L2 | Renderable meshes; **faceted STEP (triangle mesh, not exact B-rep)** | done (Phase 4, 2026-11-13); now 1,280/1,381 Dev (accepted run of 2026-12-12). Merged on 2026-12-21 and not in that rate yet: +13 ([results](results.md)) |
+| L2 | Renderable meshes; **faceted STEP (triangle mesh, not exact B-rep)** | done (Phase 4, 2026-11-13); now 1,297/1,381 Dev (accepted run of 2026-12-26, [results](results.md)) |
 | Phase 5 | Part viewer: client-side `.CATPart` parsing in WebAssembly, WebGL render | done (2026-11-14) |
 | Phase 6 | Assembly viewer: client-side `.CATProduct` parsing, instancing, 3D placement | done (2026-11-16) |
 | L3 | B-rep constructs: topology graph + **faceted STEP (not exact B-rep)** | done (Phase 7, 2026-11-18): 14 decoded · 3 negative · 6 open |
@@ -36,7 +36,7 @@ Authoritative per-ticket state lives in the
 | A — tooling & CI ([#8](https://github.com/MadManJohnSmith/cardis/issues/8)) | package skeleton, CLI, fixture generator, fitness runner, GitHub Actions, gh-pages | 6/6 done (2026-11-09) |
 | B — format inference ([#9](https://github.com/MadManJohnSmith/cardis/issues/9)) | container table & trailer, header/tail semantics, payload blocks, CGMGeom/CATCGRCont, R19 vs R21, format doc v1 | 6/6 done (2026-11-09) |
 | C — L1 parser ([#10](https://github.com/MadManJohnSmith/cardis/issues/10)) | schema v1 + baseline, feature tree, names/units, acceptance, publication | 5/5 done (Phase 3, 2026-11-08) |
-| D — L2 geometry ([#28](https://github.com/MadManJohnSmith/cardis/issues/28)) | store navigation, vertex pool, primitive semantics, export CLI, L2 fitness, grind to bar | 6/6 done (Phase 4, 2026-11-13; now 92.69% after the full-XYZ see-body fallback, plus the post-v1.0 fixes, the 4-bit facet law, W26 and W28) |
+| D — L2 geometry ([#28](https://github.com/MadManJohnSmith/cardis/issues/28)) | store navigation, vertex pool, primitive semantics, export CLI, L2 fitness, grind to bar | 6/6 done (Phase 4, 2026-11-13; 92.69% after the full-XYZ see-body fallback, plus the post-v1.0 fixes, the 4-bit facet law, W26 and W28) |
 | E — WASM viewer ([#39](https://github.com/MadManJohnSmith/cardis/issues/39)) | Rust toolchain, L1/L2 port + fidelity harness, composite decode, WASM boundary + viewer shell, in-browser reproduction, publication | 7/7 done (Phase 5, 2026-11-14) |
 | F — assemblies ([#45](https://github.com/MadManJohnSmith/cardis/issues/45)) | product census, pairing law, transforms & instance binding, WASM product core, multi-file ingestion, 3D placement, UI + classification tree, headless Playwright acceptance | 12/12 done (Phase 6, 2026-11-16) |
 | G — B-rep ([#47](https://github.com/MadManJohnSmith/cardis/issues/47)) | B-rep construct vocabulary, per-construct decode, topology graph + faceted STEP, L3 close | 6/6 done (Phase 7, 2026-11-18) |
@@ -65,7 +65,10 @@ coverage summarized in `docs/corpus-report.md`.
 (grouped by repo/author). Version coverage in `docs/corpus-report.md`:
 41 distinct detected tokens spanning V5R15–V5R24, **1,480/1,818 = 81.4%**
 (1,402 in the first 8 KB + 78 from the 64 KB fallback), 338 `unknown`
-(backfill ticket #13). Digests reproduce (Git-LFS oid at download + 10
+(backfill ticket #13). Update 2027-01-01: official
+coverage is **1,739/1,818 = 95.7%** with the current detector, measured on
+development files ([dyn-976](evidence/2027-01-01-dyn-976-version-census.md)); the
+manifest column is older than the detector. Digests reproduce (Git-LFS oid at download + 10
 random re-hashes, 0 mismatches); **1,818/1,824** carry the `V5_CFV2\0`
 magic, and the 6 `magic_ok=no` misfits are itemised and excluded by
 column, never deleted.

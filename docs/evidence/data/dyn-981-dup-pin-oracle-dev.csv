@@ -1,0 +1,24 @@
+measure,value
+parts,686
+parts finished,685
+parts with a rejected pin,574
+parts with no decidable pin,48
+loops,254634
+battery_supported,254626
+summary_dup_pin_loops,254473
+curve_records,117660
+skips_verified,34770
+skips_corner,44363
+skips_violated,183276
+skips_undecided,643400
+slots_consistent,38952
+slots_conflict,3043
+slots_violated,122383
+slots_undecided,448734
+loops_verified,12772
+loops_partial,20711
+loops_violated,72382
+loops_undecided,148769
+loops_unpinnable,0
+pins with a verdict either way,262409
+pins,905809

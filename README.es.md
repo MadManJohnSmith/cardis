@@ -77,7 +77,7 @@ evidencia: [Resultados completos](docs/results.md).</sub>
 | `cardis assembly` | El grafo del ensamble de un `.CATProduct`: nodos, transformaciones, restricciones y piezas sin resolver |
 | `cardis properties` | Área superficial de la malla, volumen verificado y centroide en JSON |
 
-Los seis subcomandos también funcionan con `python -m catpart <subcomando>`.
+Los siete subcomandos también funcionan con `python -m catpart <subcomando>`.
 Los alias de compatibilidad `cardis-*` y `catpart-*` siguen instalados para
 `inspect`, `export`, `render`, `describe`, `diff` y `properties`; `cardis assembly` está
 disponible mediante la CLI unificada `cardis` y `python -m catpart`. El paquete
@@ -146,7 +146,7 @@ Plan completo y estado: [Roadmap](docs/ROADMAP.md).
 
 - [Resultados completos](docs/results.md): cada cifra, su corrida y su evidencia
 - [Cómo está hecho](docs/architecture.md) y [Nuestro método](docs/architecture.md#our-method)
-- [Referencia de CLI y API de Python](docs/cli-and-python.md): los seis subcomandos `cardis`, banderas de exportación y funciones públicas de `catpart`
+- [Referencia de CLI y API de Python](docs/cli-and-python.md): los siete subcomandos `cardis`, banderas de exportación y funciones públicas de `catpart`
 - [Roadmap](docs/ROADMAP.md): fases, estado y plan a largo plazo
 - [Cómo contribuir](CONTRIBUTING.md): instalación, pruebas y cómo elegir un issue
 - [Documentación del formato](docs/format/README.md): el formato tal como se ha descifrado hasta ahora

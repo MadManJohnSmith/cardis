@@ -1,0 +1,72 @@
+From 3113f87206fb96ad6a29ef91ad77cd728b8c7ca1 Mon Sep 17 00:00:00 2001
+From: exam candidate <exam@example.invalid>
+Date: Fri, 1 Jan 2027 20:16:47 +0000
+Subject: [PATCH] Report header bytes 24-32 zero tail in HeaderInfo
+
+---
+ src/catpart/header.py     |  7 ++++---
+ tests/test_header_tail.py | 15 +++++++++++++++
+ 2 files changed, 19 insertions(+), 3 deletions(-)
+ create mode 100644 tests/test_header_tail.py
+
+diff --git a/src/catpart/header.py b/src/catpart/header.py
+index eb9553b11..d33233ca7 100644
+--- a/src/catpart/header.py
++++ b/src/catpart/header.py
+@@ -18,7 +18,7 @@ the dword12 chain law and the dual-region variant:
+   generation whose header continues as two more big-endian dwords —
+   dword16 at 16-20 (the offset of an additional ``CATIA_V5 CB0001\\0``
+   region in 143/146) and dword20 at 20-24 (semantics unproven).
+-- bytes 24-32: zeros in all examined samples (not parsed).
++- bytes 24-32: zeros in all examined samples, reported as ``tail_zero``.
+ 
+ The magic is reported as observed — it is *not* verified here, because 6
+ corpus files are known to lack it and the tool must still describe them;
+@@ -45,8 +45,7 @@ class HeaderInfo:
+     """The documented fields of the outer header (bytes 0-32).
+ 
+     ``header_dword16``/``header_dword20`` are ``None`` on the standard
+-    ff x8 generation, where bytes 16-24 are the marker itself rather
+-    than dwords.
++    ff x8 generation, where bytes 16-24 are the marker itself, not dwords.
+     """
+ 
+     magic: str
+@@ -55,6 +54,7 @@ class HeaderInfo:
+     ff8_at_16_24: bool
+     header_dword16: int | None
+     header_dword20: int | None
++    tail_zero: bool
+ 
+ 
+ def parse_header(head: bytes) -> HeaderInfo:
+@@ -91,4 +91,5 @@ def parse_header(head: bytes) -> HeaderInfo:
+         ff8_at_16_24=ff8,
+         header_dword16=header_dword16,
+         header_dword20=header_dword20,
++        tail_zero=head[24:HEADER_SIZE] == b"\x00" * (HEADER_SIZE - 24),
+     )
+diff --git a/tests/test_header_tail.py b/tests/test_header_tail.py
+new file mode 100644
+index 000000000..936712f2d
+--- /dev/null
++++ b/tests/test_header_tail.py
+@@ -0,0 +1,15 @@
++from catpart.header import parse_header
++
++
++def _header(tail: bytes) -> bytes:
++    return b"V5_CFV2\x00" + (256).to_bytes(4, "big") + (64).to_bytes(4, "big") + b"\xff" * 8 + tail
++
++
++def test_tail_zero_true_when_bytes_24_32_are_zero() -> None:
++    info = parse_header(_header(b"\x00" * 8))
++    assert info.tail_zero is True
++
++
++def test_tail_zero_false_when_any_of_bytes_24_32_is_nonzero() -> None:
++    info = parse_header(_header(b"\x00\x00\x00\x01\x00\x00\x00\x00"))
++    assert info.tail_zero is False
+-- 
+2.98.0
+

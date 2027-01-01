@@ -1,0 +1,78 @@
+sha12,magic,record_layout,faces,reference_planes,axis_squares,model_faces,lumps,wires,points,unused_sweeps,inflated_record_blocks,export,verdict
+00198dd9de8c,1,e5,3,3,0,0,0,4,0,0,0,0 triangles,"points or curves, with reference planes"
+01bd888df54c,1,framed,252,252,0,0,0,3,3,0,0,empty-geometry-store,"points or curves, with reference planes"
+05fe6c233d50,1,framed,3,3,0,0,0,6,9,2,0,empty-geometry-store,unused construction surfaces only
+0689ff98ac25,1,e5,4,4,0,0,0,0,0,0,0,0 triangles,reference planes only
+0cc0a1d76bd7,1,e5,3,3,0,0,0,5,9,2,0,0 triangles,unused construction surfaces only
+15930c8204f1,1,e5,6,6,0,0,0,9,3,0,0,0 triangles,"points or curves, with reference planes"
+17aee4b024b1,1,e5,13,7,6,0,0,2,2,0,0,0 triangles,"points or curves, with reference planes"
+1cb43c32e512,1,e5,9,3,6,0,0,1,1,0,0,0 triangles,"points or curves, with reference planes"
+1d97a49d80ed,1,e5,3,3,0,0,0,5,9,2,0,0 triangles,unused construction surfaces only
+208612794397,1,e5,3,3,0,0,0,1,3,0,0,0 triangles,"points or curves, with reference planes"
+20eb19887c72,1,e5,3,3,0,0,0,0,0,0,0,0 triangles,reference planes only
+230b0591fc55,0,,,,,,,,,,,,not a CATIA file
+258b2f1b47a8,1,e5,4,4,0,0,0,2,1,0,0,0 triangles,"points or curves, with reference planes"
+2d2548d77191,1,e5,7,7,0,0,0,2,2,0,0,0 triangles,"points or curves, with reference planes"
+2fb90153f6db,1,e5,3,3,0,0,0,1,2,0,0,0 triangles,"points or curves, with reference planes"
+2ffd6590fa1d,1,e5,5,5,0,0,0,3,2,0,0,0 triangles,"points or curves, with reference planes"
+3590d6f9f029,1,framed,17,11,6,0,0,4,4,0,0,empty-geometry-store,"points or curves, with reference planes"
+390a16fc93a8,1,e5,3,3,0,0,0,0,0,0,0,0 triangles,reference planes only
+396483c4a9f7,1,e5,3,3,0,0,0,0,2,0,0,0 triangles,"points or curves, with reference planes"
+3a6238219bc6,1,e5,3,3,0,0,0,0,0,0,0,empty-geometry-store,reference planes only
+3ad183e920ca,1,e5,3,3,0,0,0,0,0,0,0,0 triangles,reference planes only
+3ae4e86ff118,1,e5,4,4,0,0,0,2,2,0,0,0 triangles,"points or curves, with reference planes"
+3b9452edecb4,1,framed,252,252,0,0,0,3,3,0,0,empty-geometry-store,"points or curves, with reference planes"
+3c6ea0125d02,1,e5,3,3,0,0,0,0,0,0,0,empty-geometry-store,reference planes only
+3e1d955acc86,1,e5,3,3,0,0,0,0,1,0,0,0 triangles,"points or curves, with reference planes"
+40120449192b,1,e5,3,3,0,0,0,0,0,0,0,empty-geometry-store,reference planes only
+4302e0c5b1bc,1,e5,3,3,0,0,0,0,1,0,0,0 triangles,"points or curves, with reference planes"
+471bd72ce5bf,1,e5,3,3,0,0,0,0,1,0,0,0 triangles,"points or curves, with reference planes"
+498edddda534,1,e5,3,3,0,0,0,1,3,0,0,0 triangles,"points or curves, with reference planes"
+4e8feabe34c9,1,framed,4,4,0,0,0,5,1,0,0,0 triangles,"points or curves, with reference planes"
+51ea9ac1fe6b,1,e5,3,3,0,0,0,3,3,0,0,0 triangles,"points or curves, with reference planes"
+521f08e35ad8,0,,,,,,,,,,,,not a CATIA file
+53565372e0c5,1,e5,3,3,0,0,0,12,7,2,0,0 triangles,unused construction surfaces only
+540d2d33d9e9,1,framed,7,4,3,0,0,1,2,0,0,empty-geometry-store,"points or curves, with reference planes"
+54b043d4e188,1,e5,3,3,0,0,0,0,0,0,0,0 triangles,reference planes only
+550e4e2673be,1,framed,3,3,0,0,0,204,204,0,0,empty-geometry-store,"points or curves, with reference planes"
+57681043979c,1,e5,3,3,0,0,0,5,9,2,0,0 triangles,unused construction surfaces only
+599fff1393e6,1,e5,3,3,0,0,0,1,2,0,0,0 triangles,"points or curves, with reference planes"
+61765d51d3d7,1,e5,13,7,6,0,0,2,2,0,0,0 triangles,"points or curves, with reference planes"
+62285a3cb849,1,e5,3,3,0,0,0,1,2,0,0,0 triangles,"points or curves, with reference planes"
+65564a9bbcaf,1,framed,4,4,0,0,0,5,1,0,0,0 triangles,"points or curves, with reference planes"
+67b37d06c40d,1,framed,3,3,0,0,0,1,2,0,0,empty-geometry-store,"points or curves, with reference planes"
+68e0d8f65fba,1,e5,4,4,0,0,0,2,2,0,0,0 triangles,"points or curves, with reference planes"
+6bede1b93aed,1,e5,3,3,0,0,0,0,0,0,0,0 triangles,reference planes only
+6cab134d4405,0,,,,,,,,,,,,not a CATIA file
+731c6b5f3f20,1,e5,3,3,0,0,0,0,0,0,0,empty-geometry-store,reference planes only
+7bd0eeed0006,1,early,6,6,0,0,0,16,8,0,0,missing-geometry-store,"points or curves, with reference planes"
+8497f19a04c4,1,framed,615,3,3,609,1,0,0,12,0,18096 triangles,model solid
+853788c3cb1f,1,framed,4,4,0,0,0,5,1,0,0,0 triangles,"points or curves, with reference planes"
+8769068a0d45,1,e5,3,3,0,0,0,1,2,0,0,0 triangles,"points or curves, with reference planes"
+8b4ff4016014,1,e5,5,5,0,0,0,3,2,0,0,0 triangles,"points or curves, with reference planes"
+94c525cd7c08,1,e5,8,5,3,0,0,2,1,0,0,0 triangles,"points or curves, with reference planes"
+989d1329852d,1,e5,17,11,6,0,0,4,4,0,0,0 triangles,"points or curves, with reference planes"
+9fa8cb5a11b7,1,framed,4,4,0,0,0,5,1,0,0,0 triangles,"points or curves, with reference planes"
+a15e5740918d,1,e5,4,4,0,0,0,6,1,0,0,0 triangles,"points or curves, with reference planes"
+ad63afb7217c,1,e5,4,4,0,0,0,3,1,0,0,0 triangles,"points or curves, with reference planes"
+b1f88de57714,1,e5,17,11,6,0,0,4,4,0,0,0 triangles,"points or curves, with reference planes"
+b859a61d1ab6,1,framed,3,3,0,0,0,0,0,0,0,empty-geometry-store,reference planes only
+b9fb2b8b3cd2,1,e5,3,3,0,0,0,0,0,0,0,0 triangles,reference planes only
+bafb33e5c3b0,0,,,,,,,,,,,,not a CATIA file
+be1be7cc8c68,1,e5,3,3,0,0,0,1,2,0,0,0 triangles,"points or curves, with reference planes"
+be3ff6914600,1,framed,4,4,0,0,0,5,1,0,0,0 triangles,"points or curves, with reference planes"
+bea9f4f6bfe7,1,e5,3,3,0,0,0,1,2,0,0,0 triangles,"points or curves, with reference planes"
+bfe200216bef,1,e5,3,3,0,0,0,3,3,0,0,0 triangles,"points or curves, with reference planes"
+c207374d6def,1,e5,3,3,0,0,0,6,11,2,0,0 triangles,unused construction surfaces only
+c5156549c72b,1,e5,3,3,0,0,0,16,10,0,0,0 triangles,"points or curves, with reference planes"
+d3f026591b43,1,e5,3,3,0,0,0,1,2,0,0,0 triangles,"points or curves, with reference planes"
+d4115ad2bdeb,1,e5,3,3,0,0,0,0,0,0,0,empty-geometry-store,reference planes only
+d6aa6e71a25e,1,framed,10,7,3,0,0,9,9,0,0,empty-geometry-store,"points or curves, with reference planes"
+d796a8d724e5,1,early,3,3,0,0,0,3,1,0,0,missing-geometry-store,"points or curves, with reference planes"
+e1cef8ab71c5,1,framed,4,4,0,0,0,4,1,0,0,0 triangles,"points or curves, with reference planes"
+e7bc62593f30,1,e5,13,7,6,0,0,2,2,0,0,0 triangles,"points or curves, with reference planes"
+e87d1693be70,1,framed,13,7,6,0,0,2,2,0,0,empty-geometry-store,"points or curves, with reference planes"
+ea83b6478b65,1,e5,3,3,0,0,0,0,0,0,0,0 triangles,reference planes only
+ed72c188c83a,1,e5,3,3,0,0,0,0,0,0,0,missing-geometry-store,reference planes only
+f3862d22fd90,1,e5,3,3,0,0,0,0,0,0,0,0 triangles,reference planes only
+fab1f40d1070,1,e5,3,3,0,0,0,2,1,2,0,0 triangles,unused construction surfaces only

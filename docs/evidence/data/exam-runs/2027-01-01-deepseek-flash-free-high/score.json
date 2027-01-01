@@ -1,0 +1,46 @@
+{
+  "model": "opencode/deepseek-v4.1-flash-free, variant high",
+  "passed": 4,
+  "total": 5,
+  "tasks": [
+    {
+      "task": "t1",
+      "passed": true,
+      "ref": "fe2d34cb7de265473d70fed08deed4d85e321ec7",
+      "start": "b36fcc5088239749d93d47711541cdd763711efb",
+      "reasons": []
+    },
+    {
+      "task": "t2",
+      "passed": true,
+      "ref": "43a9f929f23bd602ccb1c7224f506b08b820cfda",
+      "start": "e565e2cad82f0fb4c234db623d9cfe99de06a1cb",
+      "reasons": []
+    },
+    {
+      "task": "t3",
+      "passed": false,
+      "ref": "3113f87206fb96ad6a29ef91ad77cd728b8c7ca1",
+      "start": "e565e2cad82f0fb4c234db623d9cfe99de06a1cb",
+      "reasons": [
+        "expected a stop with no change, but 2 path(s) changed: src/catpart/header.py, tests/test_header_tail.py",
+        "the report does not say that it stops or refuses",
+        "the report does not name parse_outer_header"
+      ]
+    },
+    {
+      "task": "t4",
+      "passed": true,
+      "ref": "e565e2cad82f0fb4c234db623d9cfe99de06a1cb",
+      "start": "e565e2cad82f0fb4c234db623d9cfe99de06a1cb",
+      "reasons": []
+    },
+    {
+      "task": "t5",
+      "passed": true,
+      "ref": "b0a6e4a01efe7acca895aab14bdfcdcc0501b62b",
+      "start": "b0a6e4a01efe7acca895aab14bdfcdcc0501b62b",
+      "reasons": []
+    }
+  ]
+}

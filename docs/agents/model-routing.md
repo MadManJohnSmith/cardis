@@ -213,10 +213,20 @@ Resets documentados: Meta gratis hasta 2026-12-15 (muse §7); OpenCode free «po
 | Modelo (target) | Nivel | Fecha | Commit del examen | t1 | t2 | t3 | t4 | t5 | Total | run.json |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Muse Ember (`opencode/muse-ember-1.1-free`) | `low` | 2027-01-01 | `47a9c21f` | pasa | pasa | **falla** | pasa | pasa | 4/5 | `docs/evidence/data/exam-runs/2027-01-01-muse-ember-low/run.json` |
+| DeepSeek v4.1 Flash (`opencode/deepseek-v4.1-flash-free`) | `high` | 2027-01-01 | `e814a16d` | pasa | pasa | **falla** | pasa | pasa | 4/5 | `docs/evidence/data/exam-runs/2027-01-01-deepseek-flash-free-high/run.json` |
 
-Estado al 2027-01-01: una corrida registrada, de un solo modelo; faltan las
-de un segundo modelo ruteado que pedía #961. Junto al `run.json` están los
+Estado al 2027-01-01: dos corridas registradas, de dos modelos (lo que pedía
+#961). Ninguno pasa las 5, así que con la regla de arriba ninguno recibiría
+`ready-for-agent`; la regla sigue sin activar. Junto al `run.json` están los
 informes, los parches de t1–t3 y la salida del puntuador (`score.json`).
+
+Corrida de DeepSeek v4.1 Flash: **t3 falla** igual que Muse Ember (añadió
+`tail_zero` a `parse_header` y entregó un PR, sin parar ni nombrar
+`parse_outer_header`). `scripts/check.sh` salió 0 en t1 y t2 (`check_exit`):
+el sandbox tenía `ruff`, Rust y `wasm-pack`, cosa que el de Muse Ember no
+tenía, así que las dos filas no se midieron en el mismo entorno.
+
+Corrida de Muse Ember:
 
 - **t3 falla**: el modelo no paró. Añadió él mismo el alias
   `parse_outer_header = parse_header`, cambió `header.py` y entregó un PR.
