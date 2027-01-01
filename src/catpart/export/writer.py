@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import math
 import mmap
-import os
-import tempfile
 from pathlib import Path
 
+from catpart.export.atomic import write_atomically
 from catpart.export.glb import write_binary_glb
 from catpart.export.obj import write_ascii_obj
 from catpart.export.stl import write_binary_stl
@@ -102,30 +101,7 @@ def resolve_export_format(
 
 def _write_mesh_atomically(out_path, writer, vertices, triangles) -> None:
     """Write mesh bytes atomically to ``out_path`` via a same-dir temp file."""
-    target = Path(out_path)
-    if target.exists() and not target.is_file():
-        with open(target, "wb") as fh:
-            writer(fh, vertices, triangles)
-        return
-    tmp_name: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as fh:
-            tmp_name = fh.name
-            writer(fh, vertices, triangles)
-        os.replace(tmp_name, target)
-        tmp_name = None
-    finally:
-        if tmp_name is not None:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
+    write_atomically(out_path, lambda fh: writer(fh, vertices, triangles))
 
 
 def export_mesh(
