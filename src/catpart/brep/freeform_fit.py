@@ -60,6 +60,7 @@ patches.
 
 from __future__ import annotations
 
+import itertools
 import math
 import time
 from collections.abc import Callable, Sequence
@@ -67,13 +68,25 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from catpart.brep.exact_types import FaceGroup, FaceSurface, validate_surface_params
-from catpart.geometry.mesh import DisjointSet
+from catpart.brep.fit_linalg import (
+    bbox_diagonal as _bbox_diagonal,
+    centroid as _centroid,
+    jacobi_eigen as _jacobi_eigen,
+    max_abs as _max_abs,
+    perp_basis as _perp_basis,
+    position as _position,
+    rms as _rms,
+    solve_linear as _solve_gauss_single,
+    solve_spd_multi as _solve_spd,
+    triangle_cross as _triangle_cross,
+)
 from catpart.brep.spline_geometry import (
     basis_row,
     greville_abscissae,
     open_uniform_knots,
     surface_derivatives,
 )
+from catpart.geometry.mesh import DisjointSet
 
 __all__ = [
     "CONTROL_LADDER",
@@ -251,191 +264,13 @@ def _unit(a: Point3, *, eps: float = 0.0) -> Point3 | None:
     return (a[0] / length, a[1] / length, a[2] / length)
 
 
-def _centroid(points: Sequence[Point3]) -> Point3:
-    count = float(len(points))
-    return (
-        sum(point[0] for point in points) / count,
-        sum(point[1] for point in points) / count,
-        sum(point[2] for point in points) / count,
-    )
-
-
-def _max_abs(values: Sequence[float]) -> float:
-    return max((abs(value) for value in values), default=0.0)
-
-
-def _rms(values: Sequence[float]) -> float:
-    if not values:
-        return 0.0
-    return math.sqrt(sum(value * value for value in values) / len(values))
-
-
 def _clamp01(value: float) -> float:
     return min(1.0, max(0.0, value))
 
 
 # ---------------------------------------------------------------------------
-# Compact dense linear algebra (stdlib only)
-# ---------------------------------------------------------------------------
-
-
-def _jacobi_eigen(matrix: list[list[float]]) -> list[tuple[float, Point3]]:
-    """Eigenpairs of a symmetric 3x3 matrix, ascending by eigenvalue."""
-
-    a = [list(row) for row in matrix]
-    v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
-    scale = abs(a[0][0]) + abs(a[1][1]) + abs(a[2][2])
-    threshold = 1e-15 * max(scale, 1e-300)
-    for _ in range(64):
-        if abs(a[0][1]) + abs(a[0][2]) + abs(a[1][2]) <= threshold:
-            break
-        for p, q in ((0, 1), (0, 2), (1, 2)):
-            apq = a[p][q]
-            if abs(apq) <= threshold:
-                continue
-            theta = (a[q][q] - a[p][p]) / (2.0 * apq)
-            sign = 1.0 if theta >= 0.0 else -1.0
-            t = sign / (abs(theta) + math.sqrt(theta * theta + 1.0))
-            c = 1.0 / math.sqrt(t * t + 1.0)
-            s = t * c
-            for k in range(3):
-                akp, akq = a[k][p], a[k][q]
-                a[k][p] = c * akp - s * akq
-                a[k][q] = s * akp + c * akq
-            for k in range(3):
-                apk, aqk = a[p][k], a[q][k]
-                a[p][k] = c * apk - s * aqk
-                a[q][k] = s * apk + c * aqk
-            for k in range(3):
-                vkp, vkq = v[k][p], v[k][q]
-                v[k][p] = c * vkp - s * vkq
-                v[k][q] = s * vkp + c * vkq
-    pairs = [(a[i][i], (v[0][i], v[1][i], v[2][i])) for i in range(3)]
-    pairs.sort(key=lambda pair: pair[0])
-    return pairs
-
-
-def _solve_cholesky(
-    matrix: list[list[float]], rhs: list[list[float]]
-) -> list[list[float]] | None:
-    """Solve an SPD system with multiple right-hand sides (Cholesky)."""
-
-    n = len(matrix)
-    if n == 0 or len(rhs) != 3 or any(len(row) != n for row in rhs):
-        return None
-    lower = [[0.0] * n for _ in range(n)]
-    for i in range(n):
-        row = lower[i]
-        for j in range(i + 1):
-            other = lower[j]
-            acc = matrix[i][j]
-            for k in range(j):
-                acc -= row[k] * other[k]
-            if i == j:
-                if acc <= 0.0 or not math.isfinite(acc):
-                    return None
-                row[i] = math.sqrt(acc)
-            else:
-                if other[j] == 0.0:
-                    return None
-                row[j] = acc / other[j]
-    solutions: list[list[float]] = []
-    for column in range(3):
-        y = [0.0] * n
-        for i in range(n):
-            acc = rhs[column][i]
-            for k in range(i):
-                acc -= lower[i][k] * y[k]
-            y[i] = acc / lower[i][i]
-        x = [0.0] * n
-        for i in range(n - 1, -1, -1):
-            acc = y[i]
-            for k in range(i + 1, n):
-                acc -= lower[k][i] * x[k]
-            x[i] = acc / lower[i][i]
-        solutions.append(x)
-    return solutions
-
-
-def _solve_gauss(
-    matrix: list[list[float]], rhs: list[list[float]]
-) -> list[list[float]] | None:
-    """Gaussian elimination with partial pivoting and three right sides."""
-
-    n = len(matrix)
-    if n == 0 or len(rhs) != 3 or any(len(row) != n for row in rhs):
-        return None
-    augmented = [
-        list(matrix[i]) + [rhs[0][i], rhs[1][i], rhs[2][i]] for i in range(n)
-    ]
-    scale = max(
-        (abs(augmented[i][j]) for i in range(n) for j in range(n)),
-        default=0.0,
-    )
-    floor = 1e-14 * max(scale, 1e-300)
-    for column in range(n):
-        pivot_row = max(
-            range(column, n), key=lambda row: abs(augmented[row][column])
-        )
-        pivot = augmented[pivot_row][column]
-        if abs(pivot) <= floor or not math.isfinite(pivot):
-            return None
-        if pivot_row != column:
-            augmented[column], augmented[pivot_row] = (
-                augmented[pivot_row],
-                augmented[column],
-            )
-        inverse = 1.0 / pivot
-        for j in range(column, n + 3):
-            augmented[column][j] *= inverse
-        for row in range(n):
-            if row == column:
-                continue
-            factor = augmented[row][column]
-            if factor == 0.0:
-                continue
-            for j in range(column, n + 3):
-                augmented[row][j] -= factor * augmented[column][j]
-    return [
-        [augmented[i][n + column] for i in range(n)] for column in range(3)
-    ]
-
-
-def _solve_spd(
-    matrix: list[list[float]], rhs: list[list[float]]
-) -> list[list[float]] | None:
-    solution = _solve_cholesky(matrix, rhs)
-    if solution is not None:
-        return solution
-    return _solve_gauss(matrix, rhs)
-
-
-# ---------------------------------------------------------------------------
 # Geometry helpers
 # ---------------------------------------------------------------------------
-
-
-def _perp_basis(axis: Point3) -> tuple[Point3, Point3] | None:
-    """A right-handed orthonormal pair ``(e1, e2)`` with ``e1 x e2 == axis``."""
-
-    a = _unit(axis)
-    if a is None:
-        return None
-    if abs(a[0]) < 0.9:
-        reference: Point3 = (1.0, 0.0, 0.0)
-    elif abs(a[1]) < 0.9:
-        reference = (0.0, 1.0, 0.0)
-    else:
-        reference = (0.0, 0.0, 1.0)
-    e1 = _unit(_cross(a, reference))
-    if e1 is None:
-        return None
-    return e1, _cross(a, e1)
-
-
-def _triangle_cross(triangle: Triangle3) -> Point3:
-    a, b, c = triangle
-    return _cross(_sub(b, a), _sub(c, a))
 
 
 def _triangle_area(triangle: Triangle3) -> float:
@@ -847,11 +682,11 @@ def spine_chart(
     centre_p = [item[1] for item in centres]
     if any(
         right - left <= REL_EPS * max(diagonal, 1.0)
-        for left, right in zip(centre_t, centre_t[1:])
+        for left, right in itertools.pairwise(centre_t)
     ):
         return None
     cumulative = [0.0]
-    for left, right in zip(centre_p, centre_p[1:]):
+    for left, right in itertools.pairwise(centre_p):
         cumulative.append(cumulative[-1] + _norm(_sub(right, left)))
     total_length = cumulative[-1]
     if not math.isfinite(total_length) or total_length <= REL_EPS * max(
@@ -1973,69 +1808,9 @@ def ruling_strip_chart(
     return Chart("ruling-strip", parameters, mapper)
 
 
-def _solve_gauss_single(
-    matrix: list[list[float]], rhs: list[float]
-) -> list[float] | None:
-    """One-right-hand-side Gaussian elimination for the Kasa 4x4 system."""
-
-    n = len(matrix)
-    if n == 0 or len(rhs) != n:
-        return None
-    augmented = [list(matrix[i]) + [rhs[i]] for i in range(n)]
-    scale = max(
-        (abs(augmented[i][j]) for i in range(n) for j in range(n)),
-        default=0.0,
-    )
-    floor = 1e-14 * max(scale, 1e-300)
-    for column in range(n):
-        pivot_row = max(
-            range(column, n), key=lambda row: abs(augmented[row][column])
-        )
-        pivot = augmented[pivot_row][column]
-        if abs(pivot) <= floor or not math.isfinite(pivot):
-            return None
-        if pivot_row != column:
-            augmented[column], augmented[pivot_row] = (
-                augmented[pivot_row],
-                augmented[column],
-            )
-        inverse = 1.0 / pivot
-        for j in range(column, n + 1):
-            augmented[column][j] *= inverse
-        for row in range(n):
-            if row == column:
-                continue
-            factor = augmented[row][column]
-            if factor == 0.0:
-                continue
-            for j in range(column, n + 1):
-                augmented[row][j] -= factor * augmented[column][j]
-    return [augmented[i][n] for i in range(n)]
-
-
-def _bbox_diagonal(points: Sequence[Point3]) -> float:
-    lows = [min(point[i] for point in points) for i in range(3)]
-    highs = [max(point[i] for point in points) for i in range(3)]
-    return _norm(
-        (
-            highs[0] - lows[0],
-            highs[1] - lows[1],
-            highs[2] - lows[2],
-        )
-    )
-
-
 # ---------------------------------------------------------------------------
 # Group decoding, topology and crease gate
 # ---------------------------------------------------------------------------
-
-
-def _position(vertices: object, ref: object) -> Point3:
-    if isinstance(ref, int) and not isinstance(ref, bool):
-        point = vertices[ref]  # type: ignore[index]
-    else:
-        point = ref
-    return (float(point[0]), float(point[1]), float(point[2]))  # type: ignore[index]
 
 
 def _group_triangles(
@@ -2492,7 +2267,7 @@ def _build_surface(
         if any(not math.isfinite(float(knot)) for knot in knots):
             return None
         if any(
-            right <= left for left, right in zip(knots, knots[1:])
+            right <= left for left, right in itertools.pairwise(knots)
         ):
             return None
     world: list[list[Point3]] = []
