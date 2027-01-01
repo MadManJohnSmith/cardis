@@ -265,6 +265,7 @@ VALID_VARIANTS = (
     "geometry-othercontainer-store",
     "geometry-othercontainer-behind-empty-stdcont",
     "geometry-stdcont-precedence",
+    "geometry-self-named-store",
     # Stage-13 second-chance element-space positives (#34, 2026-11-13):
     # the composite element-space structure WITHOUT its routing markers
     # (no `01 02` edge group / opener) — the clean path fails with the
@@ -292,6 +293,7 @@ VALID_VARIANTS = (
     # count table (u16be refs, three per triangle, n == 3*ty); the
     # composite path exports it on the 0x42 terms.
     "geometry-composite-law-0x49",
+    "geometry-composite-law-0x49-primary-filter",
     # Stage-5 law variants (#34, 2026-11-12): the stage-4b width laws
     # (u24be for element counts above 65,535; the plane tiebreak over
     # interleaved families) and the per-rep decomposition (a rep that
@@ -480,6 +482,7 @@ GEOMETRY_VARIANTS = (
     "geometry-othercontainer-store",
     "geometry-othercontainer-behind-empty-stdcont",
     "geometry-stdcont-precedence",
+    "geometry-self-named-store",
 ) + (
     "geometry-bad-nested-magic",
     "geometry-composite-index-space",
@@ -521,6 +524,7 @@ COMPOSITE_VARIANTS = (
     "geometry-composite-law-curve-entries",
     "geometry-composite-law-u16be",
     "geometry-composite-law-0x49",
+    "geometry-composite-law-0x49-primary-filter",
     "geometry-composite-law-u24be",
     # Stage-12 recovery positive (#34, 2026-11-13): the composite-law
     # store inside a CATBRepModeContainer block — a recovered store
@@ -1861,6 +1865,17 @@ def _composite_store(variant: str) -> bytes:
                 faces = COMPOSITE_FACES[1:]
                 extra_record = _facet_record_049(
                     (0.0, 0.0, -1.0), (6, 0, 9)
+                ) + _facet_record_049((0.0, 0.0, -1.0), (3, 9, 0))
+            elif variant == "geometry-composite-law-0x49-primary-filter":
+                # Primary repeated-vertex member filter parity
+                # (PalmDown5motors2 / bad44bdf52f5 shape): a 0x49 record
+                # carrying one valid triangle (6, 0, 9) AND one
+                # repeated-vertex degenerate (0, 0, 9) in the same
+                # record.  The degenerate member is filtered out cleanly
+                # (repeated_vertex_filtered = 1, degenerate = 0, L2 pass).
+                faces = COMPOSITE_FACES[1:]
+                extra_record = _facet_record_049(
+                    (0.0, 0.0, -1.0), (6, 0, 9, 0, 0, 9)
                 ) + _facet_record_049((0.0, 0.0, -1.0), (3, 9, 0))
     if variant == "geometry-composite-law-unabsorbed":
         # The pool carries a vertex the node list does not re-list:
@@ -3306,6 +3321,20 @@ def _geometry_payload(variant: str) -> bytes:
         )
     if variant == "geometry-othercontainer-store":
         return _nested_store_block(b"CATBRepModeContainer", _geometry_store(variant))
+    if variant == "geometry-self-named-store":
+        # Secondary #810 self-named-tail catalog inside a CATIA block:
+        # CB0001..CB__END ends > 126 B before region_end so primary
+        # locate_store misses it and locate_self_named_stores recovers it.
+        canonical = _geometry_store("geometry")
+        inner = canonical[32 : canonical.index(NESTED_CB0001)]
+        tail_prefix = NESTED_CB0001 + b"CATIA\x00"
+        tail_len = len(tail_prefix) + 36
+        trailer = (
+            struct.pack(">7I", 1, 0, len(inner), len(inner), 0, 0, tail_len)
+            + b"CB__END\x00"
+        )
+        hdr = storage_property_block(b"CATIA", b"CATContainer")
+        return hdr + b"\x00" * (64 - len(hdr)) + inner + tail_prefix + trailer + b"\x00" * 200
     if variant == "geometry-othercontainer-behind-empty-stdcont":
         return _nested_store_block(b"CATStdCont", None) + _nested_store_block(
             b"CATBRepModeContainer", _geometry_store("geometry")

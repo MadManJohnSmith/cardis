@@ -85,6 +85,7 @@ CONTAINER_OTHER = "other-container"
 TAIL_LAW_SHIPPED = "shipped"
 TAIL_LAW_OVERSHOOT = "overshoot"
 TAIL_LAW_PADDED = "padded"
+TAIL_LAW_SELF_NAMED = "self-named"
 
 #: The doc-type names the export seam's named probe families cover
 #: (stage 3a + the shipped law). Every other valid block name belongs
@@ -328,3 +329,47 @@ def locate_store(
     # A CB0001 that validates as neither tail form is an embedded
     # document's own outer-style catalog (G1 N10), not a stream store.
     return None
+
+
+def locate_self_named_stores(
+    data,
+    blocks: list[tuple[int, str]],
+    d8_outer: int,
+) -> list[StoreSpan]:
+    """Fail-closed secondary probe for self-named-tail catalogs (#810).
+
+    Some unknown-version / dual-catalog parts place a header-less
+    ``CATIA_V5 CB0001`` catalog inside a valid storage block whose own
+    ``CB__END`` trailer ends before ``region_end - 126`` (so the two
+    fixed-length header-less windows in :func:`locate_store` miss it).
+    Each candidate is admitted only when its ``[cb, end + 8)`` tail
+    satisfies the strict N6 trailer laws (:func:`validate_catalog_tail`)
+    and leaves a non-empty body ``[blk + HDRLESS_BODY, cb)``.
+    """
+    spans: list[StoreSpan] = []
+    for blk, nm in blocks:
+        if nm in NAMED_PROBE_CONTAINERS:
+            continue
+        rend = probe_region(data, blk, blocks, d8_outer)
+        if blk + HDRLESS_BODY >= rend:
+            continue
+        for cb in find_all(data, CB0001, blk + HDRLESS_BODY, rend):
+            end = data.find(CB_END, cb, rend)
+            if end < 0:
+                continue
+            tail = bytes(data[cb : end + 8])
+            if not validate_catalog_tail(tail):
+                continue
+            spans.append(
+                StoreSpan(
+                    block_start=blk,
+                    origin=blk,
+                    origin_kind=ORIGIN_KIND_BLOCK,
+                    body_lo=blk + HDRLESS_BODY,
+                    body_hi=cb,
+                    catalog_len=len(tail),
+                    container=CONTAINER_OTHER,
+                    tail_law=TAIL_LAW_SELF_NAMED,
+                )
+            )
+    return spans

@@ -581,6 +581,28 @@ def _export_store_data(
             if result is not None:
                 return result
         if not located and first_error is None:
+            # Secondary fail-closed store-recovery pass (#810): probe
+            # self-named-tail CB0001..CB__END catalogs inside valid block
+            # regions (dual-catalog / unknown-version layouts). Only adopt a
+            # recovered span when it exports cleanly; otherwise preserve the
+            # honest missing-geometry-store refusal unchanged.
+            for ordinal, span in enumerate(
+                store.locate_self_named_stores(data, blocks, d8_outer)
+            ):
+                try:
+                    result = _export_store(
+                        data,
+                        span,
+                        ordinal,
+                        track_faces=track_faces,
+                        record_sets=record_sets,
+                    )
+                except ExportError:
+                    continue
+                if spans is not None:
+                    spans.append((span.body_lo, span.body_hi))
+                return result
+        if not located and first_error is None:
             if not stdcont:
                 raise ExportError(
                     "missing-geometry-store",

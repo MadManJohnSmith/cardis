@@ -1609,6 +1609,22 @@ fn export_store_data_collect(
                 return Ok(outcome);
             }
             if !located && first_error.is_none() {
+                // Secondary fail-closed store-recovery pass (#810): probe
+                // self-named-tail CB0001..CB__END catalogs inside valid block
+                // regions (dual-catalog / unknown-version layouts). Only adopt
+                // a recovered span when it exports cleanly; otherwise preserve
+                // the honest missing-geometry-store refusal unchanged.
+                for (ordinal, span) in store::locate_self_named_stores(data, &blocks, d8_outer)
+                    .into_iter()
+                    .enumerate()
+                {
+                    if let Ok(outcome) = export_store(data, &span, ordinal) {
+                        spans.push((span.body_lo, span.body_hi));
+                        return Ok(outcome);
+                    }
+                }
+            }
+            if !located && first_error.is_none() {
                 if stdcont.is_empty() {
                     return Err(ExportError::new(
                         MISSING_GEOMETRY_STORE,
