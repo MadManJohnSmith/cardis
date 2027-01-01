@@ -40,6 +40,7 @@ ALSO = (
     "e2e24efd2331",
 )
 CAUSES = ("missing-geometry-store", "empty-geometry-store")
+OUTCOMES = (*CAUSES, "exact_ok", "validation_failed", "emitter_refused")
 FIELDS = (
     "sha256",
     "in_issue_881",
@@ -83,8 +84,10 @@ def _emit(path: Path) -> tuple[str, str]:
             capture_output=True,
             text=True,
             timeout=900,
-            check=True,
         )
+    # The emitter exits 1 on a refusal and still prints its report.
+    if run.returncode not in (0, 1) or not run.stdout.strip():
+        raise SystemExit(f"{path.name}: emitter failed: {run.stderr[-2000:]}")
     report = json.loads(run.stdout)
     if report.get("refusal"):
         return "emitter_refused", ""
@@ -214,6 +217,8 @@ def check() -> int:
             problems.append(f"{sha12}: not this Dev part in the manifest")
         if row["in_issue_881"] != str(int(sha12 in listed)):
             problems.append(f"{sha12}: wrong in_issue_881")
+        if row["outcome"] not in OUTCOMES:
+            problems.append(f"{sha12}: unknown outcome {row['outcome']!r}")
         # "No solid to write" holds only while every failed part has none.
         if row["outcome"] in CAUSES and (
             row["store_solid_bodies"] != "0"
