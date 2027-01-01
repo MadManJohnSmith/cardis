@@ -18,6 +18,7 @@ from catpart._cli_contract import (
     InputValidationError,
     build_parser,
     emit_error,
+    quiet_broken_pipe,
 )
 from catpart.assembly.graph import (
     DEFAULT_MAX_DEPTH,
@@ -27,6 +28,7 @@ from catpart.assembly.graph import (
 )
 
 
+@quiet_broken_pipe
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     parser = build_parser(
         "python -m catpart.assembly",
