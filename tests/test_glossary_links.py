@@ -16,7 +16,11 @@ EXTERNAL_PREFIXES = ("http://", "https://", "mailto:", "#")
 
 
 def _domain_docs() -> list[Path]:
-    return [ROOT / "GLOSSARY.md", *sorted((ROOT / "docs" / "adr").glob("*.md"))]
+    return [
+        ROOT / "GLOSSARY.md",
+        ROOT / "docs" / "ROADMAP.md",
+        *sorted((ROOT / "docs" / "adr").glob("*.md")),
+    ]
 
 
 def _repo_relative_links(text: str) -> list[tuple[str, str]]:
