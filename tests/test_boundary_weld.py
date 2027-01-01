@@ -8,6 +8,9 @@ stages; the pinch case pins the fail-closed revert.
 
 from __future__ import annotations
 
+import statistics
+import time
+
 from catpart.brep.boundary_weld import BoundaryWeldResult, weld_open_boundaries
 from catpart.brep.exact_solid import extract_closed_components
 from catpart.brep.exact_types import FaceGroup
@@ -164,3 +167,123 @@ def test_weld_is_idempotent() -> None:
     second = weld_open_boundaries(first.vertices, first.face_groups, tol_mm=1e-4)
     assert second.face_groups == first.face_groups
     assert second.boundary_edges_after == first.boundary_edges_after
+
+
+def _multi_open_boxes(
+    count: int, offset: Point = (0.0, 0.0, 0.0)
+) -> tuple[list[Point], tuple[FaceGroup, ...]]:
+    """``count`` disjoint open boxes spaced along X, each with a separate lid."""
+    vertices: list[Point] = []
+    groups: list[FaceGroup] = []
+    for index in range(count):
+        box_vertices, box_group = _open_box_with_lid(offset)
+        shift_x = float(index * 3)
+        base = len(vertices)
+        vertices.extend(
+            (x + shift_x, y, z) for x, y, z in box_vertices
+        )
+        shifted_triangles = [
+            (a + base, b + base, c + base) for a, b, c in box_group.triangles
+        ]
+        groups.append(_group(shifted_triangles, face_id=index))
+    return vertices, tuple(groups)
+
+
+def test_multi_component_open_boxes_weld_all_seams() -> None:
+    count = 12
+    vertices, groups = _multi_open_boxes(count, (0.0, 0.0, 0.0))
+    result = weld_open_boundaries(vertices, groups)
+    assert result.boundary_edges_before == 8 * count
+    assert result.boundary_edges_after == 0
+    assert result.merged_exact_vertices == 4 * count
+    assert result.merged_tol_vertices == 0
+    assert result.rescued_components == count
+    assert result.reverted_components == 0
+    assert _closed_count(vertices, result.face_groups) == count
+
+
+def test_multi_round_rejection_with_pinching_component_preserves_valid_boxes() -> None:
+    box_count = 10
+    vertices, box_groups = _multi_open_boxes(box_count, (0.0, 0.0, 0.0))
+    shift_x = float(box_count * 3)
+    base = len(vertices)
+    vertices.extend(
+        [
+            (shift_x + 0.0, 0.0, 0.0),
+            (shift_x + 1.0, 0.0, 0.0),
+            (shift_x + 0.0, 1.0, 0.0),
+            (shift_x + 0.0, 0.0, 1.0),
+            (shift_x + 0.0, 0.0, 0.0),
+            (shift_x + 1.0, 0.0, 0.0),
+            (shift_x + 0.5, 0.5, 0.5),
+        ]
+    )
+    pinch_group = _group(
+        [
+            (base + 0, base + 1, base + 2),
+            (base + 1, base + 0, base + 3),
+            (base + 4, base + 5, base + 6),
+        ],
+        face_id=box_count,
+    )
+    groups = (*box_groups, pinch_group)
+    result = weld_open_boundaries(vertices, groups)
+    assert result.merged_exact_vertices == 4 * box_count
+    assert result.merged_tol_vertices == 0
+    assert result.boundary_edges_before == 8 * box_count + 7
+    assert result.boundary_edges_after == 7
+    assert result.rescued_components == box_count
+    assert result.reverted_components >= 1
+    assert result.face_groups[-1] == pinch_group
+    assert _closed_count(vertices, result.face_groups) == box_count
+
+
+def test_shared_pinch_vertex_across_two_components_reverts_both() -> None:
+    # Two edge-disjoint triangles share only one coincident vertex at the origin.
+    # Merging (0, 3) keeps them as two separate edge-connected components that
+    # both contain representative 0, creating a two-fan vertex pinch.
+    vertices: list[Point] = [
+        (0.0, 0.0, 0.0),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 0.0),
+        (-1.0, 0.0, 0.0),
+        (0.0, -1.0, 0.0),
+    ]
+    groups = (
+        _group([(0, 1, 2)], face_id=0),
+        _group([(3, 4, 5)], face_id=1),
+    )
+    result = weld_open_boundaries(vertices, groups)
+    assert result.merged_exact_vertices == 0
+    assert result.merged_tol_vertices == 0
+    assert result.boundary_edges_before == 6
+    assert result.boundary_edges_after == 6
+    assert result.rescued_components == 0
+    assert result.reverted_components == 2
+    assert result.face_groups == groups
+
+
+def test_weld_open_boundaries_scales_near_linearly_across_components() -> None:
+    medians: dict[int, float] = {}
+    for count in (20, 200):
+        vertices, groups = _multi_open_boxes(count, (0.0, 0.0, 0.0))
+        elapsed: list[float] = []
+        last_result: BoundaryWeldResult | None = None
+        for _ in range(3):
+            start = time.perf_counter()
+            last_result = weld_open_boundaries(vertices, groups)
+            elapsed.append(time.perf_counter() - start)
+        assert last_result is not None
+        assert last_result.boundary_edges_before == 8 * count
+        assert last_result.boundary_edges_after == 0
+        assert last_result.merged_exact_vertices == 4 * count
+        assert last_result.merged_tol_vertices == 0
+        assert last_result.rescued_components == count
+        assert last_result.reverted_components == 0
+        medians[count] = statistics.median(elapsed)
+
+    # A 10x increase in components should stay near-linear (~10x), well below
+    # the ~80-100x growth of an O(M * K) scan.
+    ratio = medians[200] / max(medians[20], 1e-6)
+    assert ratio < 25.0, f"expected near-linear scaling, got {ratio:.2f}x"
