@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use crate::bytes::{f32_le_widen, u32_le};
+use crate::bytes::{f32_le_widen, i16_le, u32_le};
 
 use super::face_record::{self, read_body, unit_normal};
 use super::grid::COORD_CEIL;
@@ -78,7 +78,7 @@ pub struct FaceMeta {
 }
 
 fn normal_at(data: &[u8], at: usize) -> [i16; 3] {
-    [0, 2, 4].map(|k| i16::from_le_bytes([data[at + k], data[at + k + 1]]))
+    [0, 2, 4].map(|k| i16_le(data, at + k))
 }
 
 fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {

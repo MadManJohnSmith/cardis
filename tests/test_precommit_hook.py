@@ -154,7 +154,7 @@ def repo(tmp_path: Path) -> Repo:
     (bin_dir / "python").symlink_to(sys.executable)
     (bin_dir / "ruff").write_text('#!/bin/sh\necho "ruff $*"\n! grep BAD\n', encoding="utf-8")
     (bin_dir / "ruff").chmod(0o755)
-    (tmp_path / ".gitignore").write_text(".venv/\n__pycache__/\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text(".venv/\nnode_modules/\n__pycache__/\n", encoding="utf-8")
     made.git("init", "-q")
     made.git("add", "-A")
     assert made.git("commit", "-q", "-m", "base").returncode == 0
@@ -521,3 +521,100 @@ def test_missing_python3_fails_instead_of_skipping(
     done = repo.commit(files, env_overrides=env)
     assert done.returncode != 0
     assert "python3 not found on PATH" in done.stderr
+
+
+def _install_stub_eslint(repo: Repo) -> None:
+    eslint = repo.path / "node_modules" / ".bin" / "eslint"
+    eslint.parent.mkdir(parents=True, exist_ok=True)
+    eslint.write_text(
+        '#!/bin/sh\n'
+        'echo "eslint $*"\n'
+        '! grep -q "LINT_BAD"\n',
+        encoding="utf-8",
+    )
+    eslint.chmod(0o755)
+
+
+def test_js_checks_allow_valid_staged_script_esm_and_mjs_without_venv(repo: Repo) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    _install_stub_eslint(repo)
+    done = repo.commit(
+        {
+            "site/common.js": "var x = 1;\n",
+            "site/viewer/embed.js": "export const ok = 1;\n",
+            "tests/sample.mjs": "export function f() { return 1; }\n",
+        }
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_js_syntax_blocks_invalid_staged_js(repo: Repo) -> None:
+    _install_stub_eslint(repo)
+    done = repo.commit({"site/viewer/embed.js": "export function broken( {\n"})
+    assert done.returncode != 0
+    assert "[js syntax]" in done.stderr
+    assert "site/viewer/embed.js" in done.stderr
+
+
+def test_eslint_blocks_lint_error_in_staged_js(repo: Repo) -> None:
+    _install_stub_eslint(repo)
+    done = repo.commit({"site/viewer/assembly_ui.js": "export const x = 'LINT_BAD';\n"})
+    assert done.returncode != 0
+    assert "[eslint]" in done.stderr
+    assert "--stdin-filename site/viewer/assembly_ui.js" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("staged", "on_disk", "commits"),
+    [
+        ("export const x = 'LINT_BAD';\n", "export const x = 1;\n", False),
+        ("export const x = 1;\n", "export const x = 'LINT_BAD';\n", True),
+        ("export function broken( {\n", "export const x = 1;\n", False),
+        ("export const x = 1;\n", "export function broken( {\n", True),
+    ],
+)
+def test_js_checks_read_what_is_staged(repo: Repo, staged: str, on_disk: str, commits: bool) -> None:
+    _install_stub_eslint(repo)
+    target = repo.path / "site" / "viewer" / "embed.js"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(staged, encoding="utf-8")
+    repo.git("add", "site/viewer/embed.js")
+    target.write_text(on_disk, encoding="utf-8")
+    done = repo.git("commit", "-q", "-m", "x")
+    assert (done.returncode == 0) == commits, done.stderr
+
+
+def test_js_checks_skip_excluded_generated_and_vendored_files(repo: Repo) -> None:
+    done = repo.commit(
+        {
+            "port/pkg/port.js": "LINT_BAD syntax ( {\n",
+            "site/viewer/pkg/port.js": "LINT_BAD syntax ( {\n",
+            "site/viewer/three.module.min.js": "LINT_BAD syntax ( {\n",
+        }
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_js_checks_skip_deleted_js_files(repo: Repo) -> None:
+    _install_stub_eslint(repo)
+    assert repo.commit({"site/old.js": "var ok = 1;\n"}).returncode == 0
+    shutil.rmtree(repo.path / "node_modules")
+    assert repo.git("rm", "-q", "site/old.js").returncode == 0
+    done = repo.git("commit", "-q", "-m", "delete js")
+    assert done.returncode == 0, done.stderr
+
+
+def test_missing_eslint_fails_instead_of_skipping(repo: Repo) -> None:
+    done = repo.commit({"site/common.js": "var ok = 1;\n"})
+    assert done.returncode != 0
+    assert "no node_modules/.bin/eslint" in done.stderr
+    assert "npm ci" in done.stderr
+
+
+def test_missing_node_fails_instead_of_skipping(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    _install_stub_eslint(repo)
+    env = {"PATH": _path_without_tool(tmp_path_factory.mktemp("no_node_bin"), "node")}
+    done = repo.commit({"site/common.js": "var ok = 1;\n"}, env_overrides=env)
+    assert done.returncode != 0
+    assert "node not found on PATH" in done.stderr
+
