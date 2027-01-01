@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html cebf5d6585e60723">
+<meta name="cardis:translation-of" content="viewer/viewer.html 58237951274900d9">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -51,7 +51,7 @@
           <span class="drop-line"><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</span>
           <span class="drop-line dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
           clasificado, nunca una pantalla en blanco.</span>
-          <span class="drop-compact-label">Cargar otro .CATPart — haz clic o suelta aquí.</span>
+          <span class="drop-compact-label">Cargar otro .CATPart, .CATProduct o .zip — haz clic o suelta aquí.</span>
         </span>
         <span id="drop-compact-prompt" class="drop-compact-prompt" hidden></span>
       </button>
@@ -98,6 +98,19 @@
               <span id="scene-loader-count" class="scene-loader-count">0 / 756 piezas</span>
               <span id="scene-loader-pct" class="scene-loader-pct">0%</span>
             </div>
+          </div>
+        </div>
+        <div id="stage-drop-overlay" class="stage-drop-overlay" aria-hidden="true" hidden>
+          <div class="stage-drop-card">
+            <div class="stage-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+            </div>
+            <p id="stage-drop-title" class="stage-drop-title">Suelta en cualquier lugar del visor 3D</p>
+            <p id="stage-drop-sub" class="stage-drop-sub">Abre un archivo <strong>.CATPart</strong>, <strong>.CATProduct</strong> o <strong>.zip</strong>.</p>
           </div>
         </div>
       </div>

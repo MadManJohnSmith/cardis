@@ -474,3 +474,24 @@ test("i18n.js translates keyboard measurement prompts, reticle status, and index
     "Quitar medición 3: Caras paralelas · 12 mm (separación)",
   );
 });
+
+test("i18n.js translates stage drop overlay copy", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const stdTitle = createElement("p", {}, ["Drop anywhere on the 3D stage"]);
+  const stdSub = createElement("p", {}, ["Open a .CATPart, .CATProduct, or .zip file."]);
+  const missingTitle = createElement("p", {}, ["Drop to add missing parts to this assembly"]);
+  const missingSub = createElement("p", {}, ["Drop missing .CATPart files or a .zip to add them to this assembly."]);
+
+  for (const el of [stdTitle, stdSub, missingTitle, missingSub]) {
+    root.appendChild(el);
+  }
+  runI18n();
+
+  assert.equal(stdTitle.firstChild.nodeValue, "Suelta en cualquier lugar del visor 3D");
+  assert.equal(stdSub.firstChild.nodeValue, "Abre un archivo .CATPart, .CATProduct o .zip.");
+  assert.equal(missingTitle.firstChild.nodeValue, "Suelta para agregar las piezas faltantes a este ensamble");
+  assert.equal(
+    missingSub.firstChild.nodeValue,
+    "Suelta los archivos .CATPart faltantes o un .zip para agregarlos a este ensamble.",
+  );
+});

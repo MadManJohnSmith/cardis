@@ -305,6 +305,11 @@
     [/^Excluded from volume\/mass: /, "Excluidas de volumen/masa: "],
     [/(\d+) open-shell\b/g, "$1 cáscara abierta"],
     [/(\d+) without mass data\b/g, "$1 sin datos de masa"],
+    // Full-stage viewport drop overlay
+    [/^Drop anywhere on the 3D stage$/, "Suelta en cualquier lugar del visor 3D"],
+    [/^Open a \.CATPart, \.CATProduct, or \.zip file\.$/, "Abre un archivo .CATPart, .CATProduct o .zip."],
+    [/^Drop to add missing parts to this assembly$/, "Suelta para agregar las piezas faltantes a este ensamble"],
+    [/^Drop missing \.CATPart files or a \.zip to add them to this assembly\.$/, "Suelta los archivos .CATPart faltantes o un .zip para agregarlos a este ensamble."],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

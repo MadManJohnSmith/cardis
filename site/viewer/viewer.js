@@ -158,6 +158,7 @@ import {
 } from "./url_loader.js";
 
 const els = {
+  stage: typeof document.querySelector === "function" ? document.querySelector(".stage") : null,
   drop: document.getElementById("drop"),
   dropCompactPrompt: document.getElementById("drop-compact-prompt"),
   input: document.getElementById("file-input"),
@@ -169,7 +170,11 @@ const els = {
   ingestWarning: document.getElementById("ingest-warning"),
   ingestWarningText: document.getElementById("ingest-warning-text"),
   ingestWarningDismiss: document.getElementById("ingest-warning-dismiss"),
+  sceneWrap: document.getElementById("scene-wrap"),
   canvas: document.getElementById("scene"),
+  stageDropOverlay: document.getElementById("stage-drop-overlay"),
+  stageDropTitle: document.getElementById("stage-drop-title"),
+  stageDropSub: document.getElementById("stage-drop-sub"),
   sceneLoader: document.getElementById("scene-loader"),
   sceneLoaderTitle: document.getElementById("scene-loader-title"),
   sceneLoaderBar: document.getElementById("scene-loader-bar"),
@@ -2235,21 +2240,66 @@ function publishState() {
   window.viewer = viewerState;
 }
 
+function isSpanishPage() {
+  return !!(document.documentElement && document.documentElement.lang === "es");
+}
+
+function hasUnresolvedActiveAssembly() {
+  return (
+    viewerState.mode === "assembly" &&
+    activeCatalog !== null &&
+    typeof activeCatalog.register === "function" &&
+    viewerState.assembly !== null &&
+    (Number(viewerState.assembly.unresolvedInstances || 0) > 0 ||
+      Number(viewerState.assembly.undecodableInstances || 0) > 0) &&
+    viewerState.assembly.kind !== "s42-unique-mesh-view"
+  );
+}
+
+function updateStageDropOverlayCopy() {
+  if (!els.stageDropOverlay) return;
+  const isEs = isSpanishPage();
+  const missingPartsMode = hasUnresolvedActiveAssembly();
+  els.stageDropOverlay.classList.toggle("has-missing-parts", missingPartsMode);
+  if (els.stageDropTitle) {
+    els.stageDropTitle.textContent = missingPartsMode
+      ? isEs
+        ? "Suelta para agregar las piezas faltantes a este ensamble"
+        : "Drop to add missing parts to this assembly"
+      : isEs
+        ? "Suelta en cualquier lugar del visor 3D"
+        : "Drop anywhere on the 3D stage";
+  }
+  if (els.stageDropSub) {
+    els.stageDropSub.innerHTML = missingPartsMode
+      ? isEs
+        ? "Suelta los archivos <strong>.CATPart</strong> faltantes o un <strong>.zip</strong> para agregarlos a este ensamble."
+        : "Drop missing <strong>.CATPart</strong> files or a <strong>.zip</strong> to add them to this assembly."
+      : isEs
+        ? "Abre un archivo <strong>.CATPart</strong>, <strong>.CATProduct</strong> o <strong>.zip</strong>."
+        : "Open a <strong>.CATPart</strong>, <strong>.CATProduct</strong>, or <strong>.zip</strong> file.";
+  }
+}
+
 function updateDropCompactPrompt(missingPartCount = 0) {
   const count = Math.max(0, Number(missingPartCount) || 0);
   if (!els.drop) return;
   if (count > 0) {
     els.drop.classList.add("has-missing-parts");
     if (els.dropCompactPrompt) {
-      const noun = count === 1 ? "file" : "files";
-      const pronoun = count === 1 ? "it" : "them";
+      const isEs = isSpanishPage();
+      const promptText = isEs
+        ? count === 1
+          ? `1 archivo <code>.CATPart</code> faltante — suéltalo aquí o haz clic para agregarlo a este ensamble`
+          : `${count} archivos <code>.CATPart</code> faltantes — suéltalos aquí o haz clic para agregarlos a este ensamble`
+        : `${count} missing <code>.CATPart</code> ${count === 1 ? "file" : "files"} — drop ${count === 1 ? "it" : "them"} here or click to add to this assembly`;
       els.dropCompactPrompt.innerHTML =
         `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
         `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>` +
         `<polyline points="17 8 12 3 7 8"/>` +
         `<line x1="12" y1="3" x2="12" y2="15"/>` +
         `</svg>` +
-        `<span>${count} missing <code>.CATPart</code> ${noun} — drop ${pronoun} here or click to add to this assembly</span>`;
+        `<span>${promptText}</span>`;
       els.dropCompactPrompt.hidden = false;
     }
   } else {
@@ -2259,6 +2309,7 @@ function updateDropCompactPrompt(missingPartCount = 0) {
       els.dropCompactPrompt.hidden = true;
     }
   }
+  updateStageDropOverlayCopy();
 }
 
 function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
@@ -3045,15 +3096,7 @@ async function handleUploadedInputs(
   if (!mergePending) {
     pendingAssemblyCatalog = null;
   }
-  const canMergeIntoActiveAssembly =
-    allowMerge &&
-    viewerState.mode === "assembly" &&
-    activeCatalog !== null &&
-    typeof activeCatalog.register === "function" &&
-    viewerState.assembly !== null &&
-    (Number(viewerState.assembly.unresolvedInstances || 0) > 0 ||
-      Number(viewerState.assembly.undecodableInstances || 0) > 0) &&
-    viewerState.assembly.kind !== "s42-unique-mesh-view";
+  const canMergeIntoActiveAssembly = allowMerge && hasUnresolvedActiveAssembly();
 
   if (canMergeIntoActiveAssembly) {
     let incoming;
@@ -3416,19 +3459,92 @@ if (els.errorLoadSample) {
     loadSample("box.sample");
   });
 }
-els.drop.addEventListener("dragover", (ev) => {
-  ev.preventDefault();
-  els.drop.classList.add("over");
-});
-els.drop.addEventListener("dragleave", () => els.drop.classList.remove("over"));
-els.drop.addEventListener("drop", (ev) => {
-  ev.preventDefault();
-  els.drop.classList.remove("over");
-  if (ev.dataTransfer) {
-    clearModelHash();
-    handleUploadedInputs(ev.dataTransfer);
+function preventWindowDropDefaults(target = window) {
+  if (!target || typeof target.addEventListener !== "function") {
+    return () => {};
   }
-});
+  const prevent = (ev) => ev.preventDefault();
+  target.addEventListener("dragover", prevent, false);
+  target.addEventListener("drop", prevent, false);
+  return () => {
+    target.removeEventListener("dragover", prevent, false);
+    target.removeEventListener("drop", prevent, false);
+  };
+}
+preventWindowDropDefaults(window);
+
+function isFileDragEvent(ev) {
+  const dt = ev && ev.dataTransfer;
+  if (!dt) return false;
+  if (dt.types) {
+    return Array.prototype.includes.call(dt.types, "Files");
+  }
+  return !!(dt.files && dt.files.length > 0);
+}
+
+let stageDragDepth = 0;
+
+function setStageDragActive(active) {
+  if (els.drop) {
+    els.drop.classList.toggle("over", active);
+  }
+  if (els.stageDropOverlay) {
+    if (active) updateStageDropOverlayCopy();
+    els.stageDropOverlay.hidden = !active;
+  }
+}
+
+function resetStageDragState() {
+  stageDragDepth = 0;
+  setStageDragActive(false);
+}
+
+const stageDropTarget = els.stage || els.drop;
+if (stageDropTarget) {
+  stageDropTarget.addEventListener("dragenter", (ev) => {
+    if (!isFileDragEvent(ev)) return;
+    ev.preventDefault();
+    stageDragDepth += 1;
+    if (stageDragDepth === 1) {
+      setStageDragActive(true);
+    }
+  });
+  stageDropTarget.addEventListener("dragover", (ev) => {
+    if (!isFileDragEvent(ev)) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) {
+      try {
+        ev.dataTransfer.dropEffect = "copy";
+      } catch {
+        // Ignore read-only dataTransfer in synthetic events.
+      }
+    }
+    if (stageDragDepth === 0) {
+      stageDragDepth = 1;
+      setStageDragActive(true);
+    }
+  });
+  stageDropTarget.addEventListener("dragleave", () => {
+    if (stageDragDepth === 0) return;
+    stageDragDepth = Math.max(0, stageDragDepth - 1);
+    if (stageDragDepth === 0) {
+      setStageDragActive(false);
+    }
+  });
+  stageDropTarget.addEventListener("drop", (ev) => {
+    const hasFiles = isFileDragEvent(ev);
+    resetStageDragState();
+    if (!hasFiles) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) {
+      clearModelHash();
+      handleUploadedInputs(ev.dataTransfer);
+    }
+  });
+}
+window.addEventListener("dragend", resetStageDragState);
+window.addEventListener("blur", resetStageDragState);
+window.addEventListener("drop", resetStageDragState);
 
 els.curvesBtn.addEventListener("click", () => {
   showCurves = !showCurves;
