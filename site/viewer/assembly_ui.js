@@ -28,11 +28,6 @@
 */
 
 import { escapeHtml } from "./html_escape.js";
-import {
-  formatArea,
-  formatDimensions,
-  formatVolume,
-} from "./geometry_metrics.js";
 
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
@@ -44,12 +39,12 @@ import {
   MATERIAL_PRESETS,
   computeAssemblyMassRollup,
   computeMassGrams,
-  formatArea as formatMassArea,
+  formatArea,
   formatExtents,
   formatInvalidVolumeNotice,
   formatMass,
   formatPoint,
-  formatVolume as formatMassVolume,
+  formatVolume,
   getMaterialPreset,
   getUnitConfig,
   transformPointByCatiaTuple,
@@ -729,6 +724,24 @@ export function getStatusDescriptionId(status) {
   return `assembly-status-desc-${normalizeStatus(status)}`;
 }
 
+function resolveFallbackVolumeReason(metrics) {
+  if (!metrics) return null;
+  if (metrics.closureStatus === "open-shell") return "open-shell";
+  if (metrics.closureStatus === "non-manifold") return "not-manifold";
+  return null;
+}
+
+function resolveFallbackBbox(metrics) {
+  if (!metrics) return null;
+  if (metrics.boundingBox && Array.isArray(metrics.boundingBox.min) && Array.isArray(metrics.boundingBox.max)) {
+    return metrics.boundingBox;
+  }
+  if (Array.isArray(metrics.dimensions) && metrics.dimensions.length >= 3) {
+    return { min: [0, 0, 0], max: metrics.dimensions };
+  }
+  return null;
+}
+
 /**
  * Resolves the target Document instance from an explicit argument or global `document`.
  *
@@ -1285,6 +1298,96 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     parent.appendChild(row);
   }
 
+  const instSummary = options.summary || null;
+  const instMassProps =
+    options.massProperties ||
+    (instSummary && instSummary.mass_properties) ||
+    null;
+  const instBbox =
+    options.boundingBox ||
+    (instSummary && instSummary.bounding_box) ||
+    null;
+  const fallbackMetrics = !instMassProps ? options.metrics || instance.geometry_metrics || null : null;
+  const fallbackLoading = !instMassProps && Boolean(options.metricsLoading);
+  const unit = options.unit || DEFAULT_UNIT;
+  const densityGcm3 =
+    typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3)
+      ? options.densityGcm3
+      : DEFAULT_DENSITY_GCM3;
+
+  function appendMassPropertiesSection(parent, resolvedTransform) {
+    if (!instMassProps && !instBbox && !fallbackMetrics && !fallbackLoading) {
+      return;
+    }
+    const massSection = d.createElement("div");
+    massSection.className = "inspector-section inspector-mass-section";
+    const massTitle = d.createElement("div");
+    massTitle.className = "section-title";
+    massTitle.textContent = "Geometric & mass properties";
+    massSection.appendChild(massTitle);
+
+    if (fallbackLoading && !fallbackMetrics) {
+      const p = d.createElement("p");
+      p.className = "dim";
+      p.textContent = "Computing geometric properties…";
+      massSection.appendChild(p);
+      parent.appendChild(massSection);
+      return;
+    }
+
+    const massKv = d.createElement("div");
+    massKv.className = "inspector-kv";
+    let noticeText = null;
+
+    if (instMassProps) {
+      if (instBbox) {
+        appendKvRow(massKv, "Extents", formatExtents(instBbox, unit), true);
+      }
+      appendKvRow(massKv, "Surface area", formatArea(instMassProps.surface_area, unit), true);
+      if (instMassProps.volume_valid && typeof instMassProps.volume === "number") {
+        appendKvRow(massKv, "Volume", formatVolume(instMassProps.volume, unit), true);
+        if (Array.isArray(instMassProps.centroid)) {
+          appendKvRow(massKv, "Local CoG", formatPoint(instMassProps.centroid, unit), true);
+          const worldCog = transformPointByCatiaTuple(
+            instMassProps.centroid,
+            resolvedTransform || [0, 0, 0, 1, 0, 0, 0],
+          );
+          appendKvRow(massKv, "World CoG", formatPoint(worldCog, unit), true);
+        }
+        const massG = computeMassGrams(instMassProps.volume, densityGcm3);
+        appendKvRow(massKv, "Mass", formatMass(massG), true);
+      } else {
+        appendKvRow(massKv, "Volume", "—", true);
+        appendKvRow(massKv, "Mass", "—", true);
+        noticeText = formatInvalidVolumeNotice(instMassProps.volume_invalid_reason);
+      }
+    } else if (fallbackMetrics) {
+      const fallbackBbox = instBbox || resolveFallbackBbox(fallbackMetrics);
+      if (fallbackBbox) {
+        appendKvRow(massKv, "Extents", formatExtents(fallbackBbox, unit), true);
+      }
+      appendKvRow(massKv, "Surface area", formatArea(fallbackMetrics.surfaceArea, unit), true);
+      appendKvRow(massKv, "Volume", "—", true);
+      appendKvRow(massKv, "Mass", "—", true);
+      noticeText = formatInvalidVolumeNotice(resolveFallbackVolumeReason(fallbackMetrics));
+    } else if (instBbox) {
+      appendKvRow(massKv, "Extents", formatExtents(instBbox, unit), true);
+    }
+
+    massSection.appendChild(massKv);
+
+    if (noticeText) {
+      const notice = d.createElement("div");
+      notice.className = "inspector-notice warn";
+      const desc = d.createElement("p");
+      desc.textContent = noticeText;
+      notice.appendChild(desc);
+      massSection.appendChild(notice);
+    }
+
+    parent.appendChild(massSection);
+  }
+
   if (flatPreview) {
     appendKvRow(kv, "Part Number", pn, true);
     appendKvRow(kv, "Mode", "Flat mesh preview (world-space geometry)", false);
@@ -1294,6 +1397,8 @@ export function createInspectorElement(instance, options = {}, doc = null) {
       appendKvRow(kv, "Geometry", `${vStr} vertices · ${tStr} triangles`, true);
     }
     content.appendChild(kv);
+
+    appendMassPropertiesSection(content, [0, 0, 0, 1, 0, 0, 0]);
 
     const notice = d.createElement("div");
     notice.className = "inspector-notice flat-preview-notice";
@@ -1311,56 +1416,6 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   if (hasTriangles) appendKvRow(kv, "Mesh Triangles", instance.triangle_count.toLocaleString("en-US"), true);
   appendKvRow(kv, "Placement", statusLabel, false);
   content.appendChild(kv);
-
-  // Geometry metrics section (when cached or computing for resolved parts)
-  const metrics = options.metrics || instance.geometry_metrics || null;
-  if (options.metricsLoading || metrics) {
-    const geomSection = d.createElement("div");
-    geomSection.className = "inspector-section inspector-geometry";
-    const geomTitle = d.createElement("div");
-    geomTitle.className = "section-title";
-    geomTitle.textContent = "Geometry";
-    geomSection.appendChild(geomTitle);
-
-    if (options.metricsLoading && !metrics) {
-      const p = d.createElement("p");
-      p.className = "dim";
-      p.textContent = "Computing geometric properties…";
-      geomSection.appendChild(p);
-    } else if (metrics) {
-      const gkv = d.createElement("div");
-      gkv.className = "inspector-kv";
-
-      function addGeomRow(k, v, unavailable = false) {
-        const row = d.createElement("div");
-        row.className = "kv-row";
-        const keyEl = d.createElement("span");
-        keyEl.className = "kv-key";
-        keyEl.textContent = k;
-        const valEl = d.createElement("span");
-        valEl.className = unavailable ? "kv-val geom-unavailable" : "kv-val";
-        const code = d.createElement("code");
-        code.textContent = v;
-        valEl.appendChild(code);
-        row.appendChild(keyEl);
-        row.appendChild(valEl);
-        gkv.appendChild(row);
-      }
-
-      addGeomRow("Vertices", Number(metrics.vertexCount || 0).toLocaleString("en-US"));
-      addGeomRow("Triangles", Number(metrics.triangleCount || 0).toLocaleString("en-US"));
-      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true));
-      addGeomRow("Surface area", formatArea(metrics.surfaceArea));
-      addGeomRow("Enclosed volume", formatVolume(metrics), metrics.volume === null);
-      geomSection.appendChild(gkv);
-
-      const note = d.createElement("p");
-      note.className = "geom-unit-note dim";
-      note.textContent = "Computed in browser from decoded mesh (file units, most likely mm).";
-      geomSection.appendChild(note);
-    }
-    content.appendChild(geomSection);
-  }
 
   // Section
   const section = d.createElement("div");
@@ -1440,69 +1495,9 @@ export function createInspectorElement(instance, options = {}, doc = null) {
 
   content.appendChild(section);
 
-  // Geometric & mass properties section (when summary/massProperties are available)
-  const instSummary = options.summary || null;
-  const instMassProps =
-    options.massProperties ||
-    (instSummary && instSummary.mass_properties) ||
-    null;
-  const instBbox =
-    options.boundingBox ||
-    (instSummary && instSummary.bounding_box) ||
-    null;
-  const unit = options.unit || DEFAULT_UNIT;
-  const densityGcm3 =
-    typeof options.densityGcm3 === "number" && Number.isFinite(options.densityGcm3)
-      ? options.densityGcm3
-      : DEFAULT_DENSITY_GCM3;
-
-  if (
-    (normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY) &&
-    (instMassProps || instBbox)
-  ) {
-    const massSection = d.createElement("div");
-    massSection.className = "inspector-section inspector-mass-section";
-    const massTitle = d.createElement("div");
-    massTitle.className = "section-title";
-    massTitle.textContent = "Geometric & mass properties";
-    massSection.appendChild(massTitle);
-
-    const massKv = d.createElement("div");
-    massKv.className = "inspector-kv";
-    if (instBbox) {
-      appendKvRow(massKv, "Extents", formatExtents(instBbox, unit), true);
-    }
-    if (instMassProps) {
-      appendKvRow(massKv, "Surface area", formatMassArea(instMassProps.surface_area, unit), true);
-      if (instMassProps.volume_valid && typeof instMassProps.volume === "number") {
-        appendKvRow(massKv, "Volume", formatMassVolume(instMassProps.volume, unit), true);
-        if (Array.isArray(instMassProps.centroid)) {
-          appendKvRow(massKv, "Local CoG", formatPoint(instMassProps.centroid, unit), true);
-          const worldCog = transformPointByCatiaTuple(
-            instMassProps.centroid,
-            resolvedTransform || [0, 0, 0, 1, 0, 0, 0],
-          );
-          appendKvRow(massKv, "World CoG", formatPoint(worldCog, unit), true);
-        }
-        const massG = computeMassGrams(instMassProps.volume, densityGcm3);
-        appendKvRow(massKv, "Mass", formatMass(massG), true);
-      } else {
-        appendKvRow(massKv, "Volume", "—", true);
-        appendKvRow(massKv, "Mass", "—", true);
-      }
-    }
-    massSection.appendChild(massKv);
-
-    if (instMassProps && !instMassProps.volume_valid) {
-      const notice = d.createElement("div");
-      notice.className = "inspector-notice warn";
-      const desc = d.createElement("p");
-      desc.textContent = formatInvalidVolumeNotice(instMassProps.volume_invalid_reason);
-      notice.appendChild(desc);
-      massSection.appendChild(notice);
-    }
-
-    content.appendChild(massSection);
+  // Unified Geometric & mass properties section (summary.mass_properties or fallback metrics)
+  if (normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY) {
+    appendMassPropertiesSection(content, resolvedTransform);
   }
 
   // Collapsible Technical details (Pairing Rule, Classification, Object Tag, Quaternion, diagnostics)
@@ -1650,8 +1645,8 @@ function formatMassRollupValues(rollup, unit, densityGcm3) {
   }
   return {
     surfaceArea:
-      rollup && rollup.totalSurfaceArea !== null ? formatMassArea(rollup.totalSurfaceArea, unit) : "—",
-    totalVolume: hasSolids ? formatMassVolume(rollup.totalVolume, unit) : "—",
+      rollup && rollup.totalSurfaceArea !== null ? formatArea(rollup.totalSurfaceArea, unit) : "—",
+    totalVolume: hasSolids ? formatVolume(rollup.totalVolume, unit) : "—",
     worldCog: hasSolids && rollup.worldCentroid ? formatPoint(rollup.worldCentroid, unit) : "—",
     totalMass: hasSolids ? formatMass(computeMassGrams(rollup.totalVolume, densityGcm3)) : "—",
     excludedText:
@@ -2910,29 +2905,32 @@ export class AssemblyUI {
       return;
     }
 
-    if (this.isFlatPreview) {
-      const opts = {
-        flatPreview: true,
-        previewNote:
-          (this.currentDocument && this.currentDocument.preview_note) || DEFAULT_FLAT_PREVIEW_NOTE,
-      };
-      this.inspectorContainer.replaceChildren(createInspectorElement(record, opts, this.doc));
-      return;
-    }
-
     const pn = record.part_number;
     const pool = this.scene && this.scene.geometryPool ? this.scene.geometryPool : null;
     const poolEntry =
       pn && pool && typeof pool.get === "function" ? pool.get(pn) : null;
+    const massProperties = poolEntry
+      ? poolEntry.massProperties || (poolEntry.summary && poolEntry.summary.mass_properties) || null
+      : null;
     const baseOpts = {
-      flatPreview: false,
+      flatPreview: Boolean(this.isFlatPreview),
+      previewNote: this.isFlatPreview
+        ? (this.currentDocument && this.currentDocument.preview_note) || DEFAULT_FLAT_PREVIEW_NOTE
+        : undefined,
       summary: poolEntry ? poolEntry.summary || null : null,
-      massProperties: poolEntry
-        ? poolEntry.massProperties || (poolEntry.summary && poolEntry.summary.mass_properties) || null
-        : null,
+      massProperties,
       unit: this.massUnit,
       densityGcm3: this.massDensityGcm3,
     };
+
+    const normStatus = normalizeStatus(record.placement_status);
+    const canShowProperties =
+      this.isFlatPreview || normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY;
+
+    if (massProperties || !canShowProperties) {
+      this.inspectorContainer.replaceChildren(createInspectorElement(record, baseOpts, this.doc));
+      return;
+    }
 
     const cachedMetrics =
       pn && this.scene && typeof this.scene.getPartMetrics === "function"
@@ -2949,10 +2947,9 @@ export class AssemblyUI {
     const hasGeometry =
       !!(
         pn &&
-        this.scene &&
-        this.scene.geometryPool &&
-        typeof this.scene.geometryPool.has === "function" &&
-        this.scene.geometryPool.has(pn) &&
+        pool &&
+        typeof pool.has === "function" &&
+        pool.has(pn) &&
         typeof this.scene.ensurePartMetrics === "function"
       );
 
