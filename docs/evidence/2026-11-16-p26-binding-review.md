@@ -2,9 +2,9 @@
 
 **Target Commit**: `8568f85` on `main`  
 **Reviewer**: Independent Verifier Sub-Agent  
-**Harness / Convention Authority**: [`docs/agents/dispatch-recipes.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/agents/dispatch-recipes.md)  
-**Deliverable Document**: [`docs/evidence/2026-11-16-p26-binding-review.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/evidence/2026-11-16-p26-binding-review.md)  
-**Independent Verifier Script**: [`scripts/triage/verify_p26_instance_binding.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/verify_p26_instance_binding.py)  
+**Harness / Convention Authority**: [`docs/agents/dispatch-recipes.md`](../agents/dispatch-recipes.md)  
+**Deliverable Document**: [`docs/evidence/2026-11-16-p26-binding-review.md`](2026-11-16-p26-binding-review.md)  
+**Independent Verifier Script**: [`scripts/triage/verify_p26_instance_binding.py`](../../scripts/triage/verify_p26_instance_binding.py)  
 
 ---
 
@@ -22,7 +22,7 @@ Three non-blocking findings are documented in Section 6 for transparency and fut
 
 | Requirement / Item | Status | Independent Measurement |
 |---|---|---|
-| **1. Independent Walker** | **PASS** | [`scripts/triage/verify_p26_instance_binding.py`](file:///home/alan/Documents/Repos/catpart-parser/scripts/triage/verify_p26_instance_binding.py) created; imports standard modules only (`p1`, `p2`, `p25`, `store`); zero functions imported from `p26_instance_binding.py`. |
+| **1. Independent Walker** | **PASS** | [`scripts/triage/verify_p26_instance_binding.py`](../../scripts/triage/verify_p26_instance_binding.py) created; imports standard modules only (`p1`, `p2`, `p25`, `store`); zero functions imported from `p26_instance_binding.py`. |
 | **2a. Record Framing & Separator `0x80`** | **PASS** | 129 B transform record and 81 B connector point record framing re-derived. Across the entire corpus, **837 of 837** candidate magic records exhibit invariant separator byte `0x80` (**0 violations**). |
 | **2b. Container Tiling Law** | **PASS** | Verified on `91fe0d674f7c30db`: container payload header length = 420 B (`0x01a4`), matching $2 \times 129\text{ B} + 2 \times 81\text{ B} = 420\text{ B}$ with **exactly 0 B residue**. |
 | **2c. Count Discrepancy Resolution** | **PASS** | Verified on lengua `126c9fda3c4218c3`: 143 dot names partition into **112 assembly constraints** (`Offset`: 48, `Surface contact`: 44, `Coincidence`: 19, `Fix`: 1) and **31 part instances** (`Part11`: 14, `Part2`: 4, `Part12`: 4, `Product1`: 3, `STS3215_03a`: 2, `Part21`: 2, `Part19`: 1, `Part31`: 1). $112 + 31 = 143$. |
