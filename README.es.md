@@ -77,8 +77,9 @@ evidencia: [Resultados completos](docs/results.md).</sub>
 | `cardis properties` | Área superficial de la malla, volumen verificado y centroide en JSON |
 
 Los seis subcomandos también funcionan con `python -m catpart <subcomando>`.
-Los comandos anteriores `cardis-*` y `catpart-*` (`cardis-inspect`,
-`catpart-inspect`, etc.) siguen instalados como alias de compatibilidad. El
+Los alias de compatibilidad `cardis-*` y `catpart-*` siguen instalados para
+`inspect`, `export`, `describe`, `diff` y `properties`; `cardis assembly` está
+disponible mediante la CLI unificada `cardis` y `python -m catpart`. El
 paquete de Python es `cardis` y el código lo importa como `catpart`.
 
 Cómo encajan las piezas: [Cómo está hecho](docs/architecture.md). Referencia completa de banderas y API: [Referencia de CLI y API de Python](docs/cli-and-python.md).

@@ -65,20 +65,23 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
 | Flag | Description |
 |---|---|
 | `file [file ...]` | One or more `.CATPart` files or directories |
-| `-o`, `--output PATH` | Output mesh path for a single input file. Default: the input path with the target format extension. Cannot be combined with multiple inputs, directories, `--output-dir`, `-r/--recursive`, or `-j/--jobs`. |
+| `-o`, `--output PATH` | Output mesh path for a single input file. Default: the input path with the target format extension. Cannot be combined with multiple inputs, directories, `--output-dir`, `-r/--recursive`, or `-j/--jobs` above `1`. |
 | `--format {ply,stl,obj,glb}` | Output mesh format: binary `ply`, binary `stl`, ASCII `obj`, or binary glTF 2.0 (`glb`). Default: inferred from `-o/--output` suffix when given, otherwise `ply`. |
 | `--output-dir`, `--out-dir DIR` | Directory where exported meshes are written (created if missing; preserves relative paths for directory inputs). Cannot be combined with `-o/--output`. |
 | `-r`, `--recursive` | Recursively search input directories for `.CATPart` files (case-insensitive). |
 | `-j`, `--jobs N` | Number of parallel worker processes for batch export (positive integer; default `1`). |
+| `--summary` | Print a one-line text summary to `stdout` instead of JSON. |
+| `--progress` | Print per-file progress to `stderr` in batch runs even when it is not a terminal (on by default in a terminal). |
+| `-q`, `--quiet` | Suppress progress lines. Error JSON lines are still printed. |
 
 #### Output and errors
 
-- **Single-file mode** (one non-directory path with no `--recursive` or `--jobs`):
+- **Single-file mode** (one non-directory path with no `--recursive`, and `--jobs` unset or `1`):
   prints the `export-summary-v1` JSON object to `stdout`. On failure, prints one
   machine-readable JSON line (`{"error_class": ..., "detail": ...}`) to `stderr`
   and exits `1`.
 - **Batch mode** (multiple paths, directory inputs, `-r/--recursive`, or
-  `-j/--jobs`): prints a JSON array of per-file summary records (with `"path"`,
+  `-j/--jobs` above `1`): prints a JSON array of per-file summary records (with `"path"`,
   `"output_path"`, and `"format"` added), continues past individual file
   failures (writing one JSON error line per failure to `stderr`), and exits `1`
   if any file failed.
@@ -166,13 +169,14 @@ scripts remain installed in `pyproject.toml` as compatibility aliases:
 
 ## Python API
 
-The `catpart` package exports seven curated top-level functions in
-`catpart.__all__`:
+The `catpart` package exports eight curated top-level functions, plus the
+`SUPPORTED_FORMATS` tuple of mesh format names, in `catpart.__all__`:
 
 | Function | Signature | Returns |
 |---|---|---|
 | `build_inspect_report` | `build_inspect_report(path: Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
 | `build_export` | `build_export(path, out_path) -> dict` | `export-summary-v1` dict after writing a binary PLY mesh |
+| `export_mesh` | `export_mesh(path, out_path, *, fmt=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
 | `describe_file` | `describe_file(path_or_bytes, *, mesh: bool = True, exact: bool = False) -> Description` | Schema-validated `Description` object (`.to_dict()` for JSON) |
 | `to_prompt` | `to_prompt(description, max_tokens: int = 1024) -> str` | Deterministic prompt text bounded by `max_tokens` |
 | `diff_versions` | `diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff` | Schema-validated `VersionDiff` object (`.to_dict()` for JSON) |
@@ -180,7 +184,7 @@ The `catpart` package exports seven curated top-level functions in
 | `compute_mass_properties_from_flags` | `compute_mass_properties_from_flags(vertices, triangles, *, manifold: bool, closed: bool, oriented: bool) -> dict` | Mass properties dict (`surface_area`, `volume`, `centroid`, `volume_valid`, `volume_invalid_reason`) |
 
 For multi-format export (`ply`, `stl`, `obj`, `glb`) from Python, use
-`catpart.export.export_mesh(path, out_path, *, fmt=None)`.
+`catpart.export_mesh`.
 
 ### Example
 
