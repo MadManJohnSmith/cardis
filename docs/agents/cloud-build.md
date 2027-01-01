@@ -65,8 +65,8 @@ assembly viewer acceptance step, as it does anywhere without it.
 ## Recipes
 
 ```bash
-# Full local merge gate
-cloud-build run -- 'bash scripts/check.sh'
+# Full local merge gate (npm ci installs the pinned ESLint check.sh requires)
+cloud-build run -- 'npm ci && bash scripts/check.sh'
 
 # port/ crate steps (native + wasm32), mirroring CI
 cloud-build run -- 'cd port && cargo build --locked && cargo build --locked --target wasm32-unknown-unknown \
