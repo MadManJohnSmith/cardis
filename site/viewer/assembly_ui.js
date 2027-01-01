@@ -1699,6 +1699,30 @@ export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
   return bar;
 }
 
+function hasClassName(el, cls) {
+  if (!el) return false;
+  if (el.classList && typeof el.classList.contains === "function") {
+    return el.classList.contains(cls);
+  }
+  if (typeof el.className === "string") {
+    return el.className.split(/\s+/).includes(cls);
+  }
+  return false;
+}
+
+function isDescendantOf(node, ancestor) {
+  if (!node || !ancestor) return false;
+  if (typeof ancestor.contains === "function") {
+    return ancestor.contains(node);
+  }
+  let cur = node;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parentNode || cur.parentElement || null;
+  }
+  return false;
+}
+
 /**
  * Formats display values and optional exclusion notice for the assembly mass
  * rollup strip.
@@ -1744,6 +1768,15 @@ function patchAssemblyMassRollupDom(dom, rollup, options = {}) {
       ? options.densityGcm3
       : DEFAULT_DENSITY_GCM3;
 
+  if (dom.strip && dom.strip._massRollupHandlers) {
+    if (typeof options.onUnitChange === "function") {
+      dom.strip._massRollupHandlers.onUnitChange = options.onUnitChange;
+    }
+    if (typeof options.onMaterialChange === "function") {
+      dom.strip._massRollupHandlers.onMaterialChange = options.onMaterialChange;
+    }
+  }
+
   for (const entry of dom.unitButtons) {
     const isActive = entry.unit === unit;
     entry.btn.className = isActive ? "unit-btn active" : "unit-btn";
@@ -1772,7 +1805,11 @@ function patchAssemblyMassRollupDom(dom, rollup, options = {}) {
       dom.strip.appendChild(dom.excludedNote);
     }
   } else if (dom.excludedNote && dom.excludedNote.parentNode === dom.strip) {
-    dom.strip.removeChild(dom.excludedNote);
+    if (typeof dom.strip.removeChild === "function") {
+      dom.strip.removeChild(dom.excludedNote);
+    } else if (typeof dom.excludedNote.remove === "function") {
+      dom.excludedNote.remove();
+    }
   }
 }
 
@@ -1790,6 +1827,10 @@ function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
 
   const strip = d.createElement("div");
   strip.className = "assembly-mass-rollup";
+  strip._massRollupHandlers = {
+    onUnitChange: typeof options.onUnitChange === "function" ? options.onUnitChange : null,
+    onMaterialChange: typeof options.onMaterialChange === "function" ? options.onMaterialChange : null,
+  };
 
   const head = d.createElement("div");
   head.className = "assembly-mass-head";
@@ -1812,9 +1853,11 @@ function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
     btn.type = "button";
     btn.setAttribute("data-unit", u);
     btn.textContent = u;
-    if (typeof options.onUnitChange === "function") {
-      btn.addEventListener("click", () => options.onUnitChange(u));
-    }
+    btn.addEventListener("click", () => {
+      if (typeof strip._massRollupHandlers?.onUnitChange === "function") {
+        strip._massRollupHandlers.onUnitChange(u);
+      }
+    });
     unitGroup.appendChild(btn);
     unitButtons.push({ unit: u, btn });
   }
@@ -1832,14 +1875,12 @@ function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
     matSelect.appendChild(opt);
     materialOptions.push({ id: preset.id, opt });
   }
-  if (typeof options.onMaterialChange === "function") {
-    matSelect.addEventListener("change", (ev) => {
-      const p = getMaterialPreset(ev.target.value);
-      if (p && typeof p.densityGcm3 === "number") {
-        options.onMaterialChange(p.id, p.densityGcm3);
-      }
-    });
-  }
+  matSelect.addEventListener("change", (ev) => {
+    const p = getMaterialPreset(ev.target.value);
+    if (p && typeof p.densityGcm3 === "number" && typeof strip._massRollupHandlers?.onMaterialChange === "function") {
+      strip._massRollupHandlers.onMaterialChange(p.id, p.densityGcm3);
+    }
+  });
   controls.appendChild(matSelect);
   head.appendChild(controls);
   strip.appendChild(head);
@@ -2340,6 +2381,17 @@ export class AssemblyUI {
     };
 
     if (!this._isMassRollupMounted()) {
+      let focusSelector = null;
+      const active = this.doc && this.doc.activeElement ? this.doc.activeElement : null;
+      if (active && isDescendantOf(active, this.massRollupContainer)) {
+        const unitAttr = typeof active.getAttribute === "function" ? active.getAttribute("data-unit") : null;
+        if (unitAttr && hasClassName(active, "unit-btn")) {
+          focusSelector = `.unit-btn[data-unit="${unitAttr}"]`;
+        } else if (hasClassName(active, "assembly-mass-select")) {
+          focusSelector = "select.assembly-mass-select";
+        }
+      }
+
       this._massRollupDom = createAssemblyMassRollupDom(
         rollup,
         {
@@ -2361,6 +2413,12 @@ export class AssemblyUI {
         this.doc,
       );
       this.massRollupContainer.replaceChildren(this._massRollupDom.strip);
+      if (focusSelector && typeof this._massRollupDom.strip.querySelector === "function") {
+        const restored = this._massRollupDom.strip.querySelector(focusSelector);
+        if (restored && typeof restored.focus === "function") {
+          restored.focus();
+        }
+      }
     } else {
       patchAssemblyMassRollupDom(this._massRollupDom, rollup, renderOptions);
     }
