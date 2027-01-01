@@ -51,6 +51,7 @@ import dataclasses
 import functools
 import importlib.util
 import json
+import math
 import mmap
 import os
 import sys
@@ -71,6 +72,7 @@ from catpart.brep.exact_types import (
 from catpart.brep.facet_repair import join_facets, read_e5_surfaces, stored_pieces
 from catpart.brep.framed_solid import framed_solid_step
 from catpart.brep.framed_sweeps import stored_sweep_surfaces
+from catpart.brep.quadric_intersections import signed_distance as _surface_signed_distance
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
@@ -88,6 +90,7 @@ from catpart.brep.stored_topology import read_records
 from catpart.brep.wall_fit import refit_walls
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry.export import export_mesh_with_faces
+from catpart.geometry.mesh import signed_volume
 from catpart.geometry.surface import decode_exact_surfaces
 from catpart.stream_pieces import in_one_piece
 
@@ -162,6 +165,198 @@ def _refusal(reason: str, metadata: dict[str, Any] | None = None) -> ExactStepEx
 def _env_absorb_slivers() -> bool:
     """Whether ``CATPART_ABSORB_SLIVERS=1`` opts into sliver absorption."""
     return os.environ.get(ABSORB_SLIVERS_ENV, "") == "1"
+
+
+#: Analytic surface entities whose infinite-surface distance is an O(1) lower bound.
+_ANALYTIC_ENTITIES = frozenset(
+    {
+        "PLANE",
+        "CYLINDRICAL_SURFACE",
+        "CONICAL_SURFACE",
+        "SPHERICAL_SURFACE",
+        "TOROIDAL_SURFACE",
+    }
+)
+
+#: Margin above Rule 3's 1e-3 mm vertex ceiling before refusing an excluded component.
+_EXCLUDED_RULE3_LOWER_BOUND_MM = 1.001e-3
+
+#: Internal metadata key carrying a deferred open-component refusal across retries.
+_DEFERRED_EXCLUDED_KEY = "_deferred_excluded_refusal"
+
+
+def _apply_deferred_excluded_refusal(export: ExactStepExport) -> ExactStepExport:
+    """Apply and strip any deferred ``open-component-excluded`` refusal after retries."""
+    if _DEFERRED_EXCLUDED_KEY not in export.metadata:
+        return export
+    metadata = dict(export.metadata)
+    excluded_meta = metadata.pop(_DEFERRED_EXCLUDED_KEY)
+    if export.refusal is None and excluded_meta is not None:
+        return _refusal("open-component-excluded", {**metadata, **excluded_meta})
+    return dataclasses.replace(export, metadata=metadata)
+
+
+def _aabb_distance(point: Point, low: Point, high: Point) -> float:
+    dx = (
+        low[0] - point[0]
+        if point[0] < low[0]
+        else (point[0] - high[0] if point[0] > high[0] else 0.0)
+    )
+    dy = (
+        low[1] - point[1]
+        if point[1] < low[1]
+        else (point[1] - high[1] if point[1] > high[1] else 0.0)
+    )
+    dz = (
+        low[2] - point[2]
+        if point[2] < low[2]
+        else (point[2] - high[2] if point[2] > high[2] else 0.0)
+    )
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+
+
+def _excluded_vertex_exceeds_rule3(
+    vertices: Sequence[Sequence[float]],
+    final_triangles: Sequence[Sequence[int]],
+    solids: Sequence[Any],
+    surfaces: dict[int, FaceSurface],
+    threshold_mm: float = _EXCLUDED_RULE3_LOWER_BOUND_MM,
+) -> float | None:
+    """Return a provable lower-bound vertex distance > ``threshold_mm``, or ``None``.
+
+    Only returns a distance when an excluded component's vertex is mathematically
+    guaranteed to violate Rule 3's 1e-3 mm vertex-to-face ceiling against every
+    emitted face (analytic infinite-surface distance / face AABB minus max edge
+    length, or B-spline positive-weight control-point convex-hull AABB).
+    """
+    emitted_verts: set[int] = set()
+    face_bounds: list[tuple[FaceSurface, Point, Point, float, float]] = []
+    for solid in solids:
+        for shell in (solid.outer, *solid.voids):
+            for face in shell.faces:
+                surface = surfaces.get(int(face.face_id))
+                if surface is None:
+                    return None
+                f_verts: set[int] = set()
+                max_edge = 0.0
+                for tri in face.triangles:
+                    a, b, c = int(tri[0]), int(tri[1]), int(tri[2])
+                    f_verts.update((a, b, c))
+                    va, vb, vc = vertices[a], vertices[b], vertices[c]
+                    max_edge = max(
+                        max_edge,
+                        math.dist(va, vb),
+                        math.dist(vb, vc),
+                        math.dist(vc, va),
+                    )
+                emitted_verts.update(f_verts)
+                if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+                    weights = surface.params.get("weights")
+                    if weights is not None:
+                        flat_w = [
+                            float(w)
+                            for row in weights
+                            for w in (row if isinstance(row, (list, tuple)) else (row,))
+                        ]
+                        if not flat_w or any(not math.isfinite(w) or w <= 0.0 for w in flat_w):
+                            return None
+                    poles = [
+                        (float(p[0]), float(p[1]), float(p[2]))
+                        for row in surface.params.get("control_points", ())
+                        for p in row
+                    ]
+                    if not poles:
+                        return None
+                    low = (
+                        min(p[0] for p in poles),
+                        min(p[1] for p in poles),
+                        min(p[2] for p in poles),
+                    )
+                    high = (
+                        max(p[0] for p in poles),
+                        max(p[1] for p in poles),
+                        max(p[2] for p in poles),
+                    )
+                    face_bounds.append((surface, low, high, 0.0, 0.0))
+                elif surface.entity in _ANALYTIC_ENTITIES:
+                    if not f_verts:
+                        return None
+                    pts = [
+                        (float(vertices[i][0]), float(vertices[i][1]), float(vertices[i][2]))
+                        for i in f_verts
+                    ]
+                    low = (
+                        min(p[0] for p in pts),
+                        min(p[1] for p in pts),
+                        min(p[2] for p in pts),
+                    )
+                    high = (
+                        max(p[0] for p in pts),
+                        max(p[1] for p in pts),
+                        max(p[2] for p in pts),
+                    )
+                    surf_margin = 0.0
+                    if surface.entity == "PLANE":
+                        # _split_nonplanar_plane_faces can split a fitted plane into
+                        # per-triangle planes passing through the face's vertices, so
+                        # emitted points can sit up to max_mm (or vertex deviation)
+                        # closer than the fitted plane.
+                        try:
+                            max_dev = max(
+                                abs(_surface_signed_distance(surface, p)) for p in pts
+                            )
+                        except (TypeError, ValueError, ZeroDivisionError):
+                            max_dev = 0.0
+                        surf_margin = max(0.0, float(surface.max_mm), max_dev)
+                    pad = max_edge + exact_solid.CORNER_REFIT_TOLERANCE_MM
+                    face_bounds.append((surface, low, high, pad, surf_margin))
+                else:
+                    return None
+
+    if not face_bounds:
+        return None
+    excluded_verts = sorted(
+        {
+            int(idx)
+            for tri in final_triangles
+            for idx in tri[:3]
+            if int(idx) not in emitted_verts
+        }
+    )
+    for idx in excluded_verts:
+        raw = vertices[idx]
+        point: Point = (float(raw[0]), float(raw[1]), float(raw[2]))
+        min_lb = math.inf
+        for surface, low, high, pad, surf_margin in face_bounds:
+            box_lb = _aabb_distance(point, low, high) - pad
+            if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+                face_lb = box_lb
+            else:
+                try:
+                    surf_lb = max(
+                        0.0,
+                        abs(_surface_signed_distance(surface, point)) - surf_margin,
+                    )
+                except (TypeError, ValueError, ZeroDivisionError):
+                    surf_lb = 0.0
+                face_lb = max(surf_lb, box_lb)
+            if face_lb < min_lb:
+                min_lb = face_lb
+                if min_lb <= threshold_mm:
+                    break
+        if min_lb > threshold_mm:
+            return min_lb
+    return None
+
+
+def _signed_mesh_volume(
+    vertices: Sequence[Sequence[float]],
+    triangles: Sequence[Sequence[int]],
+) -> float:
+    """Signed volume of the triangle soup, matching Rule 3's reference metric."""
+    points = [tuple(float(component) for component in vertex) for vertex in vertices]
+    tris = [tuple(int(index) for index in triangle[:3]) for triangle in triangles]
+    return signed_volume(points, tris)
 
 
 def _with_metadata(export: ExactStepExport, extra: dict[str, Any]) -> ExactStepExport:
@@ -428,6 +623,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    defer_excluded_refusal: bool = False,
     closure_cache: dict[
         tuple[bool, bool],
         tuple[list[Point], list[Triangle], tuple[FaceGroup, ...], dict[str, Any]],
@@ -775,38 +971,70 @@ def _emit_from_groups(
                 return walls, final_triangles
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
-        if extraction.excluded and export.refusal is None and attempt_index + 1 < len(cap_attempts):
-            capped_vertices, capped_triangles, capped_groups, closure = _cached_shell_closure(
-                vertices, triangles, groups, enabled=True, planar_caps_flag=True
-            )
-            if closure.get("shell_closure_planar_caps"):
-                capped, capped_triangles = _emit_from_groups(
-                    capped_vertices,
-                    capped_triangles,
-                    capped_groups,
-                    merge_cosurface=merge_cosurface,
-                    tol_mm=tol_mm,
-                    header_name=header_name,
-                    shell_closure=False,
-                    absorb_slivers_enabled=absorb_slivers_enabled,
-                    fit_budget_triangles=fit_budget_triangles,
-                    require_identity_face_ids=require_identity_face_ids,
-                    decoded_surfaces=decoded,
-                    decoded_error=decoded_error,
-                    store_circles=store_circles,
-                    store_circle_index=store_circle_index,
-                    stored_surfaces=stored_surfaces,
-                    e5_surfaces=e5_surfaces,
-                    repair_facets=repair_facets,
-                    patches_first=patches_first,
+        if extraction.excluded and export.refusal is None:
+            if attempt_index + 1 < len(cap_attempts):
+                capped_vertices, capped_triangles, capped_groups, closure = _cached_shell_closure(
+                    vertices, triangles, groups, enabled=True, planar_caps_flag=True
                 )
-                if capped.refusal is None:
-                    return (
-                        _with_metadata(
-                            capped, {**closure, "rescue_dropped_components": True}
-                        ),
+                if closure.get("shell_closure_planar_caps"):
+                    capped, capped_triangles = _emit_from_groups(
+                        capped_vertices,
                         capped_triangles,
+                        capped_groups,
+                        merge_cosurface=merge_cosurface,
+                        tol_mm=tol_mm,
+                        header_name=header_name,
+                        shell_closure=False,
+                        absorb_slivers_enabled=absorb_slivers_enabled,
+                        fit_budget_triangles=fit_budget_triangles,
+                        require_identity_face_ids=require_identity_face_ids,
+                        decoded_surfaces=decoded,
+                        decoded_error=decoded_error,
+                        store_circles=store_circles,
+                        store_circle_index=store_circle_index,
+                        stored_surfaces=stored_surfaces,
+                        e5_surfaces=e5_surfaces,
+                        repair_facets=repair_facets,
+                        patches_first=patches_first,
+                        defer_excluded_refusal=defer_excluded_refusal,
                     )
+                    if capped.refusal is None:
+                        return (
+                            _with_metadata(
+                                capped, {**closure, "rescue_dropped_components": True}
+                            ),
+                            capped_triangles,
+                        )
+            exceeded_lb = _excluded_vertex_exceeds_rule3(
+                vertices, final_triangles, extraction.solids, surfaces
+            )
+            if exceeded_lb is not None:
+                details = "; ".join(
+                    f"component {item.component_id}: {item.reason} ({item.detail})"
+                    for item in extraction.excluded
+                )
+                excluded_meta = {
+                    "excluded_component_count": len(extraction.excluded),
+                    "excluded_min_dist_lb_mm": exceeded_lb,
+                    "detail": details,
+                }
+                if defer_excluded_refusal:
+                    base[_DEFERRED_EXCLUDED_KEY] = excluded_meta
+                else:
+                    return (
+                        _refusal("open-component-excluded", {**base, **excluded_meta}),
+                        final_triangles,
+                    )
+        if export.refusal is None:
+            mesh_volume = _signed_mesh_volume(vertices, final_triangles)
+            if not math.isfinite(mesh_volume) or mesh_volume <= 0.0:
+                return (
+                    _refusal(
+                        "non-positive-mesh-volume",
+                        {**base, "mesh_volume_mm3": mesh_volume},
+                    ),
+                    final_triangles,
+                )
         return _with_metadata(export, base), final_triangles
     raise AssertionError("unreachable: every cap attempt returns")
 
@@ -990,6 +1218,7 @@ def emit_exact_step(
         store_circles=store_circles,
         store_circle_index=store_circle_index,
         e5_surfaces=e5_surfaces,
+        defer_excluded_refusal=True,
         closure_cache=closure_cache,
         fit_cache=fit_cache,
         refine_cache=refine_cache,
@@ -1064,6 +1293,7 @@ def emit_exact_step(
             triangle_list = again_triangles
         else:
             export = _with_metadata(export, {"facet_repair": again.refusal or error})
+    export = _apply_deferred_excluded_refusal(export)
     if framed and export.refusal is not None:
         name = header_name or "catpart_exact_solid"
         roads = {"framed_solids": lambda: framed_solid_step(framed, vertices, groups, name)}
@@ -1079,6 +1309,13 @@ def emit_exact_step(
                 break
             export = _with_metadata(export, {road: solid.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
+    if export.refusal is None and triangle_list:
+        mesh_volume = _signed_mesh_volume(vertex_list, triangle_list)
+        if not math.isfinite(mesh_volume) or mesh_volume <= 0.0:
+            export = _refusal(
+                "non-positive-mesh-volume",
+                {**export.metadata, "mesh_volume_mm3": mesh_volume},
+            )
     return export, vertex_list, triangle_list
 
 

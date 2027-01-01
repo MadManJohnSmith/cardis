@@ -240,21 +240,127 @@ def test_dropped_component_is_capped_and_validates(tmp_path: Path) -> None:
 def test_dropped_component_rescue_is_off_switchable() -> None:
     mesh = _closed_plus_open()
     export, _ = _emit(mesh, rescue_no_closed_shell=False)
-    assert export.refusal is None
+    assert export.refusal == "open-component-excluded"
+    assert export.step_text == ""
     assert "rescue_dropped_components" not in export.metadata
     assert export.metadata["shell_closure_planar_caps"] == 0
-    assert export.shell_count == 1
+    assert export.metadata["excluded_component_count"] == 1
 
 
 def test_unclosable_dropped_component_keeps_the_first_export() -> None:
-    """The rescue may not replace a good export with a failed attempt."""
+    """An unclosable excluded component must refuse fail-closed rather than emit a partial solid."""
     mesh = _closed_plus_sheet()
     before, before_triangles = _emit(mesh, rescue_no_closed_shell=False)
     after, after_triangles = _emit(mesh)
-    assert before.refusal is None and after.refusal is None
-    assert after.step_text == before.step_text
+    assert before.refusal == "open-component-excluded"
+    assert after.refusal == "open-component-excluded"
+    assert before.step_text == "" and after.step_text == ""
     assert after_triangles == before_triangles
     assert "rescue_dropped_components" not in after.metadata
+    assert after.metadata["excluded_component_count"] == 1
+
+
+def test_coplanar_excluded_sheet_keeps_the_first_export() -> None:
+    """An excluded sheet whose vertices lie on the emitted solid must not be falsely refused."""
+    mesh = _closed_box()
+    # Add an open duplicate sheet sitting right on the z=0 face (distinct vertices).
+    a = mesh.vertex((2.0, 2.0, 0.0))
+    b = mesh.vertex((8.0, 2.0, 0.0))
+    c = mesh.vertex((8.0, 8.0, 0.0))
+    d = mesh.vertex((2.0, 8.0, 0.0))
+    mesh.groups.append(
+        FaceGroup(
+            face_id=len(mesh.groups),
+            component_id=0,
+            triangles=((a, b, c), (a, c, d)),
+            provenance="record",
+        )
+    )
+    export, _triangles = _emit(mesh)
+    assert export.refusal is None
+    assert export.step_text
+    assert export.shell_count == 1
+
+
+def _box_with_top_pyramid(loose_z_offset: float) -> _Mesh:
+    """10 mm box with a tiny pyramid (h=0.0009, w=0.005) in its top FaceGroup + loose triangle."""
+    mesh = _Mesh()
+    # Five flat box faces (bottom and four sides)
+    mesh.add_quad([(0.0, 0.0, 0.0), (0.0, 10.0, 0.0), (10.0, 10.0, 0.0), (10.0, 0.0, 0.0)])
+    mesh.add_quad([(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (10.0, 0.0, 10.0), (0.0, 0.0, 10.0)])
+    mesh.add_quad([(0.0, 10.0, 0.0), (0.0, 10.0, 10.0), (10.0, 10.0, 10.0), (10.0, 10.0, 0.0)])
+    mesh.add_quad([(0.0, 0.0, 0.0), (0.0, 0.0, 10.0), (0.0, 10.0, 10.0), (0.0, 10.0, 0.0)])
+    mesh.add_quad([(10.0, 0.0, 0.0), (10.0, 10.0, 0.0), (10.0, 10.0, 10.0), (10.0, 0.0, 10.0)])
+
+    # Top face at z=10 with a tiny pyramid (h=0.0009, w=0.005) centered at (5, 5),
+    # all in one FaceGroup so refine_face_groups fits a PLANE and
+    # _split_nonplanar_plane_faces splits it during rendering.
+    half = 0.005 / 2.0
+    apex_z = 10.0 + 0.0009
+    o0 = mesh.vertex((0.0, 0.0, 10.0))
+    o1 = mesh.vertex((10.0, 0.0, 10.0))
+    o2 = mesh.vertex((10.0, 10.0, 10.0))
+    o3 = mesh.vertex((0.0, 10.0, 10.0))
+    i0 = mesh.vertex((5.0 - half, 5.0 - half, 10.0))
+    i1 = mesh.vertex((5.0 + half, 5.0 - half, 10.0))
+    i2 = mesh.vertex((5.0 + half, 5.0 + half, 10.0))
+    i3 = mesh.vertex((5.0 - half, 5.0 + half, 10.0))
+    apex = mesh.vertex((5.0, 5.0, apex_z))
+    top_tris = (
+        (o0, o1, i1),
+        (o0, i1, i0),
+        (o1, o2, i2),
+        (o1, i2, i1),
+        (o2, o3, i3),
+        (o2, i3, i2),
+        (o3, o0, i0),
+        (o3, i0, i3),
+        (i0, i1, apex),
+        (i1, i2, apex),
+        (i2, i3, apex),
+        (i3, i0, apex),
+    )
+    mesh.groups.append(
+        FaceGroup(
+            face_id=len(mesh.groups),
+            component_id=0,
+            triangles=top_tris,
+            provenance="record",
+        )
+    )
+
+    # Loose open triangle ``loose_z_offset`` above the pyramid apex.
+    z = apex_z + loose_z_offset
+    la = mesh.vertex((5.0, 5.0, z))
+    lb = mesh.vertex((5.0 + 0.0005, 5.0, z))
+    lc = mesh.vertex((5.0, 5.0 + 0.0005, z))
+    mesh.groups.append(
+        FaceGroup(
+            face_id=len(mesh.groups),
+            component_id=0,
+            triangles=((la, lb, lc),),
+            provenance="record",
+        )
+    )
+    return mesh
+
+
+def test_split_nonplanar_plane_face_pyramid_does_not_falsely_refuse() -> None:
+    """A loose triangle 0.0005 mm above a split-plane pyramid must not be refused."""
+    mesh = _box_with_top_pyramid(loose_z_offset=0.0005)
+    export, _triangles = _emit(mesh)
+    assert export.refusal is None, export.metadata
+    assert export.step_text
+    assert export.shell_count == 1
+    # Confirm _split_nonplanar_plane_faces actually split the top face into per-triangle planes.
+    plane_count = export.step_text.count("= PLANE(") + export.step_text.count("=PLANE(")
+    assert plane_count > 6
+
+    # Negative control: a loose triangle 0.002 mm above the pyramid apex still refuses.
+    far_mesh = _box_with_top_pyramid(loose_z_offset=0.002)
+    far_export, _ = _emit(far_mesh)
+    assert far_export.refusal == "open-component-excluded"
+    assert far_export.step_text == ""
 
 
 def test_rescue_is_off_switchable() -> None:
@@ -376,3 +482,37 @@ def test_non_planar_boundary_is_refused() -> None:
     assert export.step_text == ""
     assert export.metadata["rescue_no_closed_shell"] is True
     assert export.metadata["shell_closure_planar_caps"] == 0
+
+
+def test_non_positive_mesh_volume_is_refused_before_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A part whose emitted mesh has non-positive signed volume refuses fail-closed."""
+    outer, _, outer_groups = ese._box_geometry()
+    inverted_triangles = [
+        (c, b, a) for group in outer_groups for a, b, c in group.triangles
+    ]
+    monkeypatch.setattr(
+        ese,
+        "export_mesh_with_faces",
+        lambda _data: ({}, outer, inverted_triangles, outer_groups),
+    )
+    monkeypatch.setattr(
+        ese,
+        "_emit_from_groups",
+        lambda *args, **kwargs: (
+            ese.ExactStepExport(
+                step_text="ISO-10303-21;\nEND-ISO-10303-21;\n",
+                faces=(),
+                shell_count=1,
+                chord_vol_tol_rel=1e-6,
+            ),
+            inverted_triangles,
+        ),
+    )
+    part = tmp_path / "inverted.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export, _vertices, _triangles = ese.emit_exact_step(part, use_stored_solids=False)
+    assert export.refusal == "non-positive-mesh-volume"
+    assert export.step_text == ""
+    assert export.metadata["mesh_volume_mm3"] < 0.0
