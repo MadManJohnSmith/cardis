@@ -93,6 +93,7 @@ def summary(table: list[dict[str, object]]) -> list[dict[str, object]]:
 
     audi = json.loads((DATA / "phase4-weld-diagnosis-audi.json").read_text(encoding="utf-8"))
     add("audi", "reference_triangles", audi["ref_triangles"])
+    add("audi", "exported_triangles", audi["ours_triangles"])
     add("audi", "missing_triangles", audi["ref_triangles"] - audi["ours_triangles"])
     add("audi", "missing_area_mm2", round(audi["area_ref_mm2"] - audi["area_ours_mm2"]))
     add("audi", "missing_triangles_identified", 0)

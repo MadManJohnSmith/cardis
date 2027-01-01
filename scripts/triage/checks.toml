@@ -1109,6 +1109,13 @@ seconds = 0.5
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn986_tr1700_audi_gaps.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_framed_brep_census.py"
 args = ["--check"]
 corpus_free = true
@@ -4401,11 +4408,4 @@ script = "scripts/triage/typed_value_owner_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
-status = "green"
-
-[[check]]
-script = "scripts/triage/build_dyn986_tr1700_audi_gaps.py"
-args = ["--check"]
-corpus_free = true
-seconds = 0.2
 status = "green"
