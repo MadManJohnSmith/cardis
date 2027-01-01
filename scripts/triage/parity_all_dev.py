@@ -55,8 +55,8 @@ CAPABILITIES = ("inspect_native", "inspect_wasm", "export_native", "export_wasm"
 COLUMNS = ("sha256", "python_outcome", *CAPABILITIES, "detail")
 CLI = ROOT / "port" / "target" / "release" / "fidelity-cli"
 TIMEOUT = 900
-DATA = ROOT / "docs" / "evidence" / "data" / "dyn-979-parity-all-dev.csv"
-NOTE = ROOT / "docs" / "evidence" / "2027-01-01-dyn-979-parity-all-dev.md"
+DATA = ROOT / "docs" / "evidence" / "data" / "dyn-988-parity-all-dev.csv"
+NOTE = ROOT / "docs" / "evidence" / "2027-01-01-dyn-988-parity-gaps-closed.md"
 
 
 def dev_parts() -> list[dict]:
