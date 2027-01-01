@@ -460,3 +460,41 @@ def test_best_pool_candidate_multiple_candidates_and_equivalence() -> None:
     assert (start, end) == (expected_start, expected_end)
     assert [payload.decode("utf-8") for _, _, payload in spans] == scanned[2]
 
+
+def _build_overlapping_framing_payload(
+    k: int, m: int, *, with_tokens: bool = True
+) -> bytes:
+    tail = b"\x0bASMPRODUCT\x07PRDREP" if with_tokens else b"\x05HELLO\x05WORLD"
+    total_len = k * 254 + m + len(tail)
+    out = bytearray()
+    for j in range(k):
+        h = 254 * j
+        ln = total_len - h - 1
+        out.extend(FRAME_MARK)
+        out.append(FRAME_TAG_POOL)
+        out.extend(struct.pack("<I", ln))
+        out.extend(b"\x01" * 247)
+    out.extend(b"\x01" * m)
+    out.extend(tail)
+    return bytes(out)
+
+
+def test_overlapping_framing_headers_bounded_and_selects_first() -> None:
+    payload = _build_overlapping_framing_payload(40, 4000, with_tokens=True)
+    scanned = scan_structure_pool(payload)
+    best = _best_pool_candidate(payload)
+    assert scanned is not None
+    assert best is not None
+    tok_count, item_count, texts = scanned
+    c_tokens, c_items, c_start, c_end, _spans = best
+    assert (tok_count, item_count) == (c_tokens, c_items)
+    assert tok_count == 2
+    assert c_start == 0
+    assert c_end == len(payload)
+    assert texts[-2:] == ["ASMPRODUCT", "PRDREP"]
+
+    no_tokens = _build_overlapping_framing_payload(40, 4000, with_tokens=False)
+    assert scan_structure_pool(no_tokens) is None
+    assert _best_pool_candidate(no_tokens) is None
+
+
