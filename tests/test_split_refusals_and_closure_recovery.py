@@ -327,3 +327,81 @@ def test_midpoint_seam_bridge_reverts_on_non_manifold_or_unclosed_result() -> No
     assert bridged.bridged_vertices == 0
     assert bridged.vertices == tuple(vertices)
     assert bridged.face_groups == tuple(groups)
+
+
+def test_failed_seam_bridge_leaves_the_planar_cap_retry_untouched(monkeypatch) -> None:
+    vertices, groups = _cracked_box(gap_mm=2e-3)
+    triangles = [t for g in groups for t in g.triangles]
+    real_refine = ese.refine_with_stored_surfaces
+
+    def refine(cur_vertices, *args, **kwargs):
+        # Fail the fit on the bridged mesh only: its seam sits on x = 5.
+        if any(abs(v[0] - 5.0) < 1e-9 for v in cur_vertices):
+            raise ValueError("bridged mesh")
+        return real_refine(cur_vertices, *args, **kwargs)
+
+    monkeypatch.setattr(ese, "refine_with_stored_surfaces", refine)
+
+    export, _ = ese._emit_from_groups(vertices, triangles, groups)
+
+    assert export.refusal is None, export.metadata
+    assert export.shell_count == 2
+    assert export.metadata["shell_closure_planar_caps"] == 2
+
+
+def test_seam_bridge_never_trades_a_capped_component_for_a_dropped_one() -> None:
+    cracked_vertices, cracked_groups = _cracked_box(gap_mm=2e-3)
+    open_vertices, open_groups = _open_box_mesh(
+        (20.0, 0.0, 0.0), face_id_offset=100, component_id=5
+    )
+    offset = len(cracked_vertices)
+    vertices = cracked_vertices + open_vertices
+    groups = cracked_groups + [
+        dataclasses.replace(
+            g,
+            triangles=tuple(tuple(i + offset for i in t) for t in g.triangles),
+        )
+        for g in open_groups
+    ]
+    triangles = [t for g in groups for t in g.triangles]
+
+    export, _ = ese._emit_from_groups(vertices, triangles, groups)
+
+    assert export.refusal is None, export.metadata
+    assert export.shell_count == 3
+
+
+def test_non_manifold_solid_beside_a_sheet_is_not_reported_as_a_sheet() -> None:
+    # Two boxes sharing one edge: no boundary edge, yet not a valid solid.
+    first, _, first_groups = ese._box_geometry(
+        (0.0, 0.0, 0.0), (1.0, 1.0, 1.0), face_id_offset=0, component_id=0
+    )
+    second, _, second_groups = ese._box_geometry(
+        (1.0, 1.0, 0.0), (1.0, 1.0, 1.0), face_id_offset=10, component_id=0
+    )
+    vertices = list(first)
+    remap = {}
+    for index, point in enumerate(second):
+        if point in vertices:
+            remap[index] = vertices.index(point)
+        else:
+            remap[index] = len(vertices)
+            vertices.append(point)
+    groups = list(first_groups) + [
+        dataclasses.replace(
+            g, triangles=tuple(tuple(remap[i] for i in t) for t in g.triangles)
+        )
+        for g in second_groups
+    ]
+    sheet_points, sheet = _flat_sheet_mesh(vertex_offset=len(vertices))
+    vertices += sheet_points
+    groups.append(sheet)
+
+    code, diag = ese._no_closed_shell_outcome(
+        vertices,
+        groups,
+        [t for g in groups for t in g.triangles],
+        no_surface_display=False,
+    )
+
+    assert code == "no-closed-shell", diag

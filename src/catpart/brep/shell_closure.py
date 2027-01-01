@@ -1058,11 +1058,13 @@ def diagnose_open_components(
         if report.closed and report.oriented and abs(report.signed_volume) > _EPS:
             closed_components += 1
             continue
-        if report.boundary_edges == 0:
-            continue
-        open_components += 1
         local_flat = [flat[position] for position in report.positions]
         local_tris = [triangle for _group, triangle in local_flat]
+        # A volume with no open edge that is still not a solid (non-manifold,
+        # mis-wound) counts as open, so it is never mistaken for a sheet.
+        if report.boundary_edges == 0 and _is_flat_component(points, local_tris, tol_mm):
+            continue
+        open_components += 1
         planar_tol = max(tol_mm, _PLANARITY_REL_TOL * _diagonal(points, local_tris))
         if _is_flat_component(points, local_tris, tol_mm):
             flat_components += 1

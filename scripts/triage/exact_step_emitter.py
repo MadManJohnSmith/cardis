@@ -469,11 +469,11 @@ def _emit_from_groups(
     ]
     | None = None,
     fit_cache: dict[
-        tuple[bool, bool, float], dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]]
+        tuple[bool, bool], dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]]
     ]
     | None = None,
     refine_cache: dict[
-        tuple[tuple[bool, bool, float], bool, bool],
+        tuple[tuple[bool, bool], bool, bool],
         tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int],
     ]
     | None = None,
@@ -546,12 +546,9 @@ def _emit_from_groups(
     # component of the part becomes closed, manifold, consistently wound
     # and non-zero in volume.  The metric validator remains the final
     # gate, so a rescue that does not validate is not a pass.
-    cap_attempts: list[tuple[bool, float]] = [(bool(planar_caps), 0.0)]
+    cap_attempts: list[bool] = [bool(planar_caps)]
     if shell_closure and not planar_caps and rescue_no_closed_shell:
-        # Try bridging narrow cracks first (zero invented faces), then fall
-        # back to planar caps if bridging did not close the mesh.
-        cap_attempts.append((False, 2.0 * SNAP_MAX_TOL_MM))
-        cap_attempts.append((True, 0.0))
+        cap_attempts.append(True)
 
     def _cached_shell_closure(
         cur_vertices: Sequence[Sequence[float]],
@@ -585,19 +582,14 @@ def _emit_from_groups(
 
     first_detail = ""
     first_triangles: list[Triangle] | None = None
-    for attempt_index, (attempt_planar_caps, attempt_bridge_tol) in enumerate(cap_attempts):
-        closure_key = (
-            bool(shell_closure),
-            bool(attempt_planar_caps),
-            float(attempt_bridge_tol),
-        )
+    for attempt_index, attempt_planar_caps in enumerate(cap_attempts):
+        closure_key = (bool(shell_closure), bool(attempt_planar_caps))
         vertices, triangles, groups, closure = _cached_shell_closure(
             vertices,
             triangles,
             groups,
             enabled=shell_closure,
             planar_caps_flag=attempt_planar_caps,
-            bridge_seam_tol_mm=attempt_bridge_tol,
         )
         base: dict[str, Any] = {
             "vertex_count": len(vertices),
@@ -619,13 +611,10 @@ def _emit_from_groups(
             base["rescue_initial_detail"] = first_detail
             base["rescue_initial_triangle_count"] = len(first_triangles or ())
             caps_added = int(closure.get("shell_closure_planar_caps", 0) or 0)
-            bridged_added = int(closure.get("shell_closure_bridged_vertices", 0) or 0)
-            if caps_added == 0 and bridged_added == 0:
-                if attempt_index + 1 < len(cap_attempts):
-                    continue
-                # With no accepted cap or bridged seam the retry pool is
-                # bit-identical to the first attempt (same closure fixpoint);
-                # refuse without paying for a second fit.
+            if caps_added == 0:
+                # With no accepted cap the retry pool is bit-identical to
+                # the first attempt (same closure fixpoint); refuse
+                # without paying for a second fit.
                 refusal_code, diag = _no_closed_shell_outcome(
                     vertices,
                     groups,
@@ -784,6 +773,57 @@ def _emit_from_groups(
             if attempt_index + 1 < len(cap_attempts):
                 first_detail = details or "no closed manifold component"
                 first_triangles = final_triangles
+                # Bridge narrow cracks before inventing cap faces.  This is a
+                # side attempt on a copy: it is kept only when it emits every
+                # component, so the cap retry sees the same mesh either way.
+                b_vertices, b_triangles, b_groups, b_closure = _cached_shell_closure(
+                    vertices,
+                    triangles,
+                    groups,
+                    enabled=True,
+                    planar_caps_flag=False,
+                    bridge_seam_tol_mm=2.0 * SNAP_MAX_TOL_MM,
+                )
+                if (
+                    b_closure.get("shell_closure_bridged_vertices")
+                    and b_closure.get("shell_closure_boundary_after") == 0
+                ):
+                    bridged, b_final = _emit_from_groups(
+                        b_vertices,
+                        b_triangles,
+                        b_groups,
+                        merge_cosurface=merge_cosurface,
+                        tol_mm=tol_mm,
+                        header_name=header_name,
+                        shell_closure=False,
+                        absorb_slivers_enabled=absorb_slivers_enabled,
+                        fit_budget_triangles=fit_budget_triangles,
+                        require_identity_face_ids=require_identity_face_ids,
+                        decoded_surfaces=decoded,
+                        decoded_error=decoded_error,
+                        store_circles=store_circles,
+                        store_circle_index=store_circle_index,
+                        stored_surfaces=stored_surfaces,
+                        e5_surfaces=e5_surfaces,
+                        repair_facets=repair_facets,
+                        patches_first=patches_first,
+                    )
+                    if bridged.refusal is None and bridged.shell_count == b_closure.get(
+                        "shell_closure_closed_after"
+                    ):
+                        return (
+                            _with_metadata(
+                                bridged,
+                                {
+                                    **b_closure,
+                                    "rescue_no_closed_shell": True,
+                                    "rescue_initial_refusal": "no-closed-shell",
+                                    "rescue_initial_detail": first_detail,
+                                    "rescue_initial_triangle_count": len(first_triangles),
+                                },
+                            ),
+                            b_final,
+                        )
                 continue
             refusal_code, diag = _no_closed_shell_outcome(
                 vertices,
@@ -1024,14 +1064,14 @@ def emit_exact_step(
     ) = {} if use_retry_cache else None
     fit_cache: (
         dict[
-            tuple[bool, bool, float],
+            tuple[bool, bool],
             dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]],
         ]
         | None
     ) = {} if use_retry_cache else None
     refine_cache: (
         dict[
-            tuple[tuple[bool, bool, float], bool, bool],
+            tuple[tuple[bool, bool], bool, bool],
             tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int],
         ]
         | None

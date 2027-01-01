@@ -49,8 +49,9 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
     # Re-pinned per #837: split empty-mesh-no-surface / open-sheet-not-solid
-    # refusals, closure_diagnostics, midpoint seam bridging in the retry.
-    "scripts/triage/exact_step_emitter.py": "685d6ac065800af0991482f27da44516c6f6f1227985e87533a0839f5bb16d59",
+    # refusals, closure_diagnostics, midpoint seam bridging as a side attempt
+    # that never changes the planar-cap retry.
+    "scripts/triage/exact_step_emitter.py": "bd83816755150e71946eb15d0a0e6e0b7a7f08597df479315e700a7c1a8bb893",
     "scripts/triage/exact_step_validate.py": "cc939977bc5d81a1b125229bd2579d8d26ff8533d0f90f9fcc4b22a8ba5da1bf",
     "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
 }
