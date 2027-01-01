@@ -106,6 +106,11 @@ MESH_SAMPLES = 1000
 #: A parameter that moves less than this does not move, in mm of arc.
 STILL_MM = 1e-7
 MAX_SEGMENTS = 2048
+#: A fitted edge of a B-spline surface with more cubic segments than this is
+#: written with a higher degree.  OCCT projects such an edge onto the surface,
+#: at a number of points that grows with its segments (dyn-970).
+LONG_CUBIC_SEGMENTS = 24
+LONG_EDGE_DEGREE = 7
 #: The turn of a patch that goes round and on, in radians.
 MORE_THAN_A_TURN = 2.0 * math.pi * 1.01
 #: How much of a patch stays round a face that is cut out of it, a part of the face.
@@ -1664,8 +1669,8 @@ def _derivative(edge: Edge, t: float) -> Point3:
     return tuple((y - x) / (2.0 * step) for x, y in zip(a, b))
 
 
-def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
-    """A cubic B-spline along the edge, as close as ``CURVE_TOL_MM``."""
+def _cuts(edge: Edge) -> list[float]:
+    """The parameters where a fit of the edge has to break, from start to end."""
     low, high = sorted((edge.t_start, edge.t_end))
     inside = {*edge.form.knots}
     if edge.form.kind == LINE_FORM and edge.surface.kind == NURBS:
@@ -1678,6 +1683,13 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
     cuts = [low, *sorted(k for k in inside if low + room < k < high - room), high]
     if edge.t_end < edge.t_start:
         cuts.reverse()
+    return cuts
+
+
+def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
+    """A cubic B-spline along the edge, as close as ``CURVE_TOL_MM``."""
+    cuts = _cuts(edge)
+    room = abs(edge.t_end - edge.t_start) * 1e-6
     nodes = [(cuts[0], edge.point(cuts[0]), _derivative(edge, cuts[0]))]
     waiting = [(t, edge.point(t), _derivative(edge, t)) for t in reversed(cuts[1:])]
     while waiting:
@@ -1713,6 +1725,61 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
         "control_points": poles,
         "knots": knots,
         "multiplicities": [4, *([2] * (len(knots) - 2)), 4],
+    }
+
+
+def _bernstein(degree: int, x: float) -> list[float]:
+    return [
+        math.comb(degree, i) * x**i * (1.0 - x) ** (degree - i) for i in range(degree + 1)
+    ]
+
+
+def _long_curve(edge: Edge, start: Point3, end: Point3) -> dict:
+    """A B-spline of ``LONG_EDGE_DEGREE`` along the edge, as close as ``CURVE_TOL_MM``.
+
+    Each segment goes through the edge at the Chebyshev points of its span.
+    """
+    degree = LONG_EDGE_DEGREE
+    nodes = [(1.0 - math.cos(math.pi * i / degree)) / 2.0 for i in range(degree + 1)]
+    matrix = [_bernstein(degree, x) for x in nodes]
+    checks = [(x, _bernstein(degree, x)) for x in (k / (4 * degree) for k in range(1, 4 * degree))]
+    cuts = _cuts(edge)
+    room = abs(edge.t_end - edge.t_start) * 1e-6
+    waiting = list(itertools.pairwise(cuts))[::-1]
+    knots, poles, length = [cuts[0]], [start], 0.0
+    while waiting:
+        t0, t1 = waiting.pop()
+        h = t1 - t0
+        through = [list(edge.point(t0 + x * h)) for x in nodes]
+        solved = _solve_dense([row[:] for row in matrix], [row[:] for row in through])
+        _need(solved is not None, "edge-without-fit")
+        bezier = [tuple(pole) for pole in solved]
+        worst = max(
+            math.dist(
+                tuple(sum(w * p[k] for w, p in zip(weights, bezier)) for k in range(3)),
+                edge.point(t0 + x * h),
+            )
+            for x, weights in checks
+        )
+        if worst <= CURVE_TOL_MM or abs(h) <= room:
+            knots.append(t1)
+            poles.extend(bezier[1:])
+            length += math.dist(through[0], through[-1])
+        else:
+            middle = t0 + h / 2.0
+            waiting.extend(((middle, t1), (t0, middle)))
+        _need(len(knots) + len(waiting) <= MAX_SEGMENTS, "edge-with-too-many-segments")
+    # The parameter of the written curve is close to its length.
+    _need(length > 1e-9, "edge-of-no-length")
+    scale = length / (knots[-1] - knots[0])
+    knots = [(t - knots[0]) * scale for t in knots]
+    _need(all(a < b for a, b in itertools.pairwise(knots)), "edge-of-no-length")
+    poles[-1] = end
+    return {
+        "degree": degree,
+        "control_points": poles,
+        "knots": knots,
+        "multiplicities": [degree + 1, *([degree] * (len(knots) - 2)), degree + 1],
     }
 
 
@@ -1934,12 +2001,20 @@ class _Writer:
         elif (circle := _circle(edge)) is not None:
             curve = arena.circle(circle.centre, circle.axis, circle.radius, circle.towards)
         else:
-            curve, forward = _patch_line(edge) or (_fitted_curve(edge, start, end), True)
+            curve, forward = _patch_line(edge) or (self._fit(edge, start, end), True)
             self._curves[edge.record_id] = curve, forward
             return arena.edge_curve(
                 start, end, arena.b_spline_curve_with_knots(**curve), forward
             )
         return arena.edge_curve(start, end, curve)
+
+    def _fit(self, edge: Edge, start: Point3, end: Point3) -> dict:
+        cubic = _fitted_curve(edge, start, end)
+        if len(cubic["knots"]) - 1 > LONG_CUBIC_SEGMENTS and any(
+            other.surface.kind == NURBS for other in self.store.choices(edge.record_id)[0]
+        ):
+            return _long_curve(edge, start, end)
+        return cubic
 
     def surface(self, record_id: int) -> int:
         if record_id not in self._surfaces:
