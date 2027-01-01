@@ -27,6 +27,12 @@ else
     exit 1
   }
 fi
+# Fail before the slow steps, not after them, when `npm ci` was never run here.
+if [ ! -x node_modules/.bin/eslint ]; then
+  echo "check: FAIL — node_modules/.bin/eslint not found." >&2
+  echo "        Install the pinned JS linter first: npm ci" >&2
+  exit 1
+fi
 echo "check: PY=$PY RUFF=$RUFF"
 echo "check: ruff check ."
 "$RUFF" check .
@@ -118,11 +124,6 @@ diff -q -r port/pkg site/viewer/pkg || {
   exit 1
 }
 # JavaScript syntax, bug-only ESLint, and Node.js frontend tests (mirroring ci.yml's port job).
-if [ ! -x node_modules/.bin/eslint ]; then
-  echo "check: FAIL — node_modules/.bin/eslint not found." >&2
-  echo "        Install the pinned JS linter first: npm ci" >&2
-  exit 1
-fi
 echo "check: JavaScript syntax (node --check)"
 node scripts/check_js_syntax.mjs
 echo "check: JavaScript lint (eslint)"
