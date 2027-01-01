@@ -176,7 +176,7 @@ bar-revision rule the L2 bar re-adjusts to the measured ceiling
 **74.80% (margin 0)** with documented negatives. The per-class
 failure table and the render-sanity gate (G3-precedent software
 render, PASS on a 6-store Dev subset incl. the stage-15 flips):
-[docs/evidence/2026-11-13-phase4-close.md](../evidence/2026-11-13-phase4-close.md).
+[docs/evidence/2026-11-13-phase4-close.md](evidence/2026-11-13-phase4-close.md).
 Acceptance "a subset of corpus exports geometry that a neutral
 viewer renders sanely": met (the G3 facet-soup PASS + this gate).
 The decode climb chart lives on the GitHub Pages site
@@ -231,7 +231,7 @@ kind=part rows — 1,173 byte-identical-PLY exports + 269 classified
 double refusals agreeing pairwise: `undecoded-variant` 144,
 `missing-geometry-store` 125), wall-clock 255.9 s measured against
 the ≤ 2 h budget
-([docs/evidence/2026-11-14-v6-fidelity-full-corpus.md](../evidence/2026-11-14-v6-fidelity-full-corpus.md),
+([docs/evidence/2026-11-14-v6-fidelity-full-corpus.md](evidence/2026-11-14-v6-fidelity-full-corpus.md),
 CSV `docs/evidence/data/v6-fidelity-full-corpus-claims.csv`); the
 in-browser sanity = the published L2 scalar ± 0 per split (V5 #52:
 dev 1,033/1,381, held-out 56/61, WITHIN exact — cited, not re-run);
@@ -245,7 +245,7 @@ to `site/viewer/`. No-regret untouched: the phase changes no fitness
 row — the Python reference is unmodified, L1/L2 scalars stand (run
 `20261113T231506Z-c2ab64`). The full acceptance checklist against #39's
 verbatim criteria:
-[docs/evidence/2026-11-14-v6-phase5-close.md](../evidence/2026-11-14-v6-phase5-close.md).
+[docs/evidence/2026-11-14-v6-phase5-close.md](evidence/2026-11-14-v6-phase5-close.md).
 
 ## Phase 6 — Assemblies
 
@@ -268,22 +268,22 @@ viewer under the same mechanical rules; documented negatives for
 everything the census shows unreachable.
 
 **Status (2026-11-16): CLOSED — acceptance met in full.**
-- **P1 (#46) Product Census closed**: 382/382 product rows classified (380 CATIA + 2 misfits). Verified 0/382 geometry stores, 0/374 name-table hierarchy, located assembly records (Law B string pool `len = chars+1` on 380/380; block strings with 261 product doc refs; `CATXDocLinkCont` 2/382). Review PASS ([docs/evidence/2026-11-14-p1-product-census.md](../evidence/2026-11-14-p1-product-census.md)).
-- **P2 (#53) Structure Pool Pairing Law closed**: framing `fe 7c 02 <u32le ln>`, SHORT/LONG typed items, identity triples 216/253 FACT (180/253 bare adjacency inference), `_Position` absence proven, ceiling reconciled as 191 framed + 69 legacy ([docs/evidence/2026-11-14-p2-pool-pairing.md](../evidence/2026-11-14-p2-pool-pairing.md)).
-- **P4 Assembly Bar Declared**: [docs/evidence/2026-11-14-p4-assembly-bar.md](../evidence/2026-11-14-p4-assembly-bar.md) (1: 100% instance structure agreement on 253 framed; 2: PartNumber resolution by part number without hiding; 3: placement with DECODED transforms — NO identity-fallback masking for undecodable transforms).
-- **P2.5 Transform Encoding probe closed**: `[tx, ty, tz, qw, qx, qy, qz]` in `f64le`, unit quaternion `|‖q‖²−1| ≤ 1e-9`, w-first `(w, x, y, z)` proven across 504 corpus contradictions, carrier class `Cont_*` tail regions ([docs/evidence/2026-11-14-p25-position-encoding.md](../evidence/2026-11-14-p25-position-encoding.md)).
-- **P2.6 Instance Binding probe closed**: 129B/81B record strides, container tiling (420B in `91fe`), count discrepancy solved (lengua 143 dot names = 112 constraints + 31 instances), binding laws established ([docs/evidence/2026-11-16-p26-binding-probe.md](../evidence/2026-11-16-p26-binding-probe.md), [docs/evidence/2026-11-16-p26-binding-review.md](../evidence/2026-11-16-p26-binding-review.md)).
-- **Legacy R15 decode closed**: `8d 81` inline matrix stream and $\mathrm{SO}(3)$ orthogonality verified across 45 R15 and 220 unoverridden files ([docs/evidence/2026-11-16-r15-position-review.md](../evidence/2026-11-16-r15-position-review.md)).
-- **CB0001 Catalog Census verified**: 12 claims verified with 100% agreement on 44 files ([docs/evidence/2026-11-16-cb0001-catalog-review.md](../evidence/2026-11-16-cb0001-catalog-review.md)).
-- **Design Authority**: [docs/specs/phase6-assembly-viewer-spec.md](../specs/phase6-assembly-viewer-spec.md) committed at `a2f6b55`.
+- **P1 (#46) Product Census closed**: 382/382 product rows classified (380 CATIA + 2 misfits). Verified 0/382 geometry stores, 0/374 name-table hierarchy, located assembly records (Law B string pool `len = chars+1` on 380/380; block strings with 261 product doc refs; `CATXDocLinkCont` 2/382). Review PASS ([docs/evidence/2026-11-14-p1-product-census.md](evidence/2026-11-14-p1-product-census.md)).
+- **P2 (#53) Structure Pool Pairing Law closed**: framing `fe 7c 02 <u32le ln>`, SHORT/LONG typed items, identity triples 216/253 FACT (180/253 bare adjacency inference), `_Position` absence proven, ceiling reconciled as 191 framed + 69 legacy ([docs/evidence/2026-11-14-p2-pool-pairing.md](evidence/2026-11-14-p2-pool-pairing.md)).
+- **P4 Assembly Bar Declared**: [docs/evidence/2026-11-14-p4-assembly-bar.md](evidence/2026-11-14-p4-assembly-bar.md) (1: 100% instance structure agreement on 253 framed; 2: PartNumber resolution by part number without hiding; 3: placement with DECODED transforms — NO identity-fallback masking for undecodable transforms).
+- **P2.5 Transform Encoding probe closed**: `[tx, ty, tz, qw, qx, qy, qz]` in `f64le`, unit quaternion `|‖q‖²−1| ≤ 1e-9`, w-first `(w, x, y, z)` proven across 504 corpus contradictions, carrier class `Cont_*` tail regions ([docs/evidence/2026-11-14-p25-position-encoding.md](evidence/2026-11-14-p25-position-encoding.md)).
+- **P2.6 Instance Binding probe closed**: 129B/81B record strides, container tiling (420B in `91fe`), count discrepancy solved (lengua 143 dot names = 112 constraints + 31 instances), binding laws established ([docs/evidence/2026-11-16-p26-binding-probe.md](evidence/2026-11-16-p26-binding-probe.md), [docs/evidence/2026-11-16-p26-binding-review.md](evidence/2026-11-16-p26-binding-review.md)).
+- **Legacy R15 decode closed**: `8d 81` inline matrix stream and $\mathrm{SO}(3)$ orthogonality verified across 45 R15 and 220 unoverridden files ([docs/evidence/2026-11-16-r15-position-review.md](evidence/2026-11-16-r15-position-review.md)).
+- **CB0001 Catalog Census verified**: 12 claims verified with 100% agreement on 44 files ([docs/evidence/2026-11-16-cb0001-catalog-review.md](evidence/2026-11-16-cb0001-catalog-review.md)).
+- **Design Authority**: [docs/specs/phase6-assembly-viewer-spec.md](specs/phase6-assembly-viewer-spec.md) committed at `a2f6b55`.
 - **Implementation pipeline (P3-V0 through P3-V6) delivered & verified**:
-  - `P3-V0`: Rust product core framing, pool and pairing in `port/src/product/` ([docs/evidence/2026-11-16-p3-v0-core-review.md](../evidence/2026-11-16-p3-v0-core-review.md)).
-  - `P3-V1`: Transform record decoders & instance binding engine ([docs/evidence/2026-11-16-p3-v1-transforms-review.md](../evidence/2026-11-16-p3-v1-transforms-review.md)).
-  - `P3-V2`: WASM boundary exposing `decode_product_structure` ([docs/evidence/2026-11-16-p3-v2-wasm-review.md](../evidence/2026-11-16-p3-v2-wasm-review.md)).
+  - `P3-V0`: Rust product core framing, pool and pairing in `port/src/product/` ([docs/evidence/2026-11-16-p3-v0-core-review.md](evidence/2026-11-16-p3-v0-core-review.md)).
+  - `P3-V1`: Transform record decoders & instance binding engine ([docs/evidence/2026-11-16-p3-v1-transforms-review.md](evidence/2026-11-16-p3-v1-transforms-review.md)).
+  - `P3-V2`: WASM boundary exposing `decode_product_structure` ([docs/evidence/2026-11-16-p3-v2-wasm-review.md](evidence/2026-11-16-p3-v2-wasm-review.md)).
   - `Fixtures`: Synthetic multi-file assembly fixtures generator (`src/catpart/fixtures_assembly.py`) covering 4 canonical fixtures (canonical spatial, identity, partial, undecodable).
-  - `P3-V3 & P3-V4`: Multi-file drag-drop/folder/zip ingestion, virtual file catalog, 3D spatial scene graph with instancing and zero-redundancy GPU geometry sharing ([docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md](../evidence/2026-11-16-viewer-assembly-pipeline-review.md)).
-  - `P3-V5`: Assembly UI, hierarchical tree, 4-state classification tallies (`placed`, `identity`, `unresolved`, `undecodable`), and strict anti-masking invariant ([docs/evidence/2026-11-16-p3-v5-assembly-ui-review.md](../evidence/2026-11-16-p3-v5-assembly-ui-review.md)).
-  - `P3-V6`: Headless Playwright acceptance runner (`scripts/assembly_viewer_acceptance.py`, `tests/test_assembly_acceptance.py`) independently verified PASS WITH FINDINGS ([docs/evidence/2026-11-16-p3-v6-acceptance-review.md](../evidence/2026-11-16-p3-v6-acceptance-review.md)), confirming all 5 clauses of Spec §9.2 digit-for-digit.
+  - `P3-V3 & P3-V4`: Multi-file drag-drop/folder/zip ingestion, virtual file catalog, 3D spatial scene graph with instancing and zero-redundancy GPU geometry sharing ([docs/evidence/2026-11-16-viewer-assembly-pipeline-review.md](evidence/2026-11-16-viewer-assembly-pipeline-review.md)).
+  - `P3-V5`: Assembly UI, hierarchical tree, 4-state classification tallies (`placed`, `identity`, `unresolved`, `undecodable`), and strict anti-masking invariant ([docs/evidence/2026-11-16-p3-v5-assembly-ui-review.md](evidence/2026-11-16-p3-v5-assembly-ui-review.md)).
+  - `P3-V6`: Headless Playwright acceptance runner (`scripts/assembly_viewer_acceptance.py`, `tests/test_assembly_acceptance.py`) independently verified PASS WITH FINDINGS ([docs/evidence/2026-11-16-p3-v6-acceptance-review.md](evidence/2026-11-16-p3-v6-acceptance-review.md)), confirming all 5 clauses of Spec §9.2 digit-for-digit.
 
 ## Phase 7 — B-rep (L3)
 
@@ -333,7 +333,7 @@ count/rate cells have no committed generator
 (`docs/agents/br6-vocabulary-provenance.md`); the L3 headline is
 row-level construct coverage and does not rest on them, and the corpus
 rate (21,659/33,166 = 0.6530) is reported and never gates. Evidence:
-[docs/evidence/2026-11-18-phase7-close.md](../evidence/2026-11-18-phase7-close.md).
+[docs/evidence/2026-11-18-phase7-close.md](evidence/2026-11-18-phase7-close.md).
 
 ## Terminal state and closure (owner decision 2026-11-10; ADR-0004)
 
@@ -350,7 +350,7 @@ The project is **100% done** when, in order:
    closed or negatived; corpus frozen (the verified 2026-11-07 backup
    stands); remaining issues labelled `post-v1.0`.
    **Shipped 2026-11-18** — tag `v1.0` at `a8048c1`, release notes
-   [`docs/releases/v1.0.md`](../releases/v1.0.md); gh-pages republished
+   [`docs/releases/v1.0.md`](releases/v1.0.md); gh-pages republished
    from the v1.0 row with the L3 series live; #50 carries `post-v1.0`.
 
 The repo stays public and usable. **Amended 2026-11-29 (ADR-0004):** the
