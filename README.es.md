@@ -68,25 +68,32 @@ evidencia: [Resultados completos](docs/results.md).</sub>
 
 | Herramienta | Qué obtienes |
 |---|---|
-| `cardis-inspect` | La estructura y los metadatos del archivo en JSON |
-| `cardis-export` | Una malla 3D (PLY) y un reporte de lo que se decodificó, se omitió o se dedujo |
-| `cardis-describe` | Un resumen legible: unidades, tamaño, operaciones, parámetros, instancias del ensamble |
-| `cardis-diff` | Qué cambió entre dos versiones de un archivo |
 | [Visor en el navegador](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) | Suelta una pieza o un ensamble completo y míralo en 3D; no se sube nada |
+| `cardis inspect` | La estructura y los metadatos del archivo en JSON |
+| `cardis export` | Una malla 3D (PLY, STL, OBJ o GLB), archivo único o directorio por lotes (`--output-dir`, `-r`, `-j`), y un reporte de lo que se decodificó, se omitió o se dedujo |
+| `cardis describe` | Un resumen legible: unidades, tamaño, operaciones, parámetros, instancias del ensamble |
+| `cardis diff` | Qué cambió entre dos versiones de un archivo |
+| `cardis assembly` | El grafo del ensamble de un `.CATProduct`: nodos, transformaciones, restricciones y piezas sin resolver |
 
-Las herramientas se llamaban `catpart-inspect`, `catpart-export`, etc., y esos
-nombres siguen funcionando. El paquete de Python es `cardis` y el código lo
-importa como `catpart`.
+Los cinco subcomandos también funcionan con `python -m catpart <subcomando>`.
+Los alias de compatibilidad `cardis-*` y `catpart-*` siguen instalados para los
+cuatro comandos anteriores a la unificación (`inspect`, `export`, `describe`,
+`diff`); `cardis assembly` está disponible mediante la CLI unificada `cardis` y
+`python -m catpart`. El paquete de Python es `cardis` y el código lo importa
+como `catpart`.
 
-Cómo encajan las piezas: [Cómo está hecho](docs/architecture.md).
+Cómo encajan las piezas: [Cómo está hecho](docs/architecture.md). Referencia completa de banderas y API: [Referencia de CLI y API de Python](docs/cli-and-python.md).
 
 ## Pruébalo
 
 ```console
 $ pip install cardis
-$ cardis-inspect model.CATPart              # estructura y metadatos
-$ cardis-export model.CATPart -o mesh.ply   # malla 3D + reporte de exportación
-$ cardis-diff A.CATPart B.CATPart --json    # qué cambió
+$ cardis inspect model.CATPart                                 # estructura y metadatos
+$ cardis export model.CATPart -o mesh.ply                      # malla 3D (PLY, STL, OBJ, GLB) + reporte
+$ cardis export ./parts --format glb --output-dir out/ -r -j 4 # exportación por lotes de un directorio
+$ cardis describe model.CATPart                                # resumen legible
+$ cardis diff A.CATPart B.CATPart --json                       # qué cambió
+$ cardis assembly model.CATProduct                             # grafo del ensamble
 ```
 
 Necesita Python 3.11 o más reciente; ni CATIA ni licencia. O sin instalar
@@ -136,6 +143,7 @@ Plan completo y estado: [Roadmap](docs/ROADMAP.md).
 
 - [Resultados completos](docs/results.md): cada cifra, su corrida y su evidencia
 - [Cómo está hecho](docs/architecture.md) y [Nuestro método](docs/architecture.md#our-method)
+- [Referencia de CLI y API de Python](docs/cli-and-python.md): los cinco subcomandos `cardis`, banderas de exportación y funciones públicas de `catpart`
 - [Roadmap](docs/ROADMAP.md): fases, estado y plan a largo plazo
 - [Cómo contribuir](CONTRIBUTING.md): instalación, pruebas y cómo elegir un issue
 - [Documentación del formato](docs/format/README.md): el formato tal como se ha descifrado hasta ahora

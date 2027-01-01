@@ -32,6 +32,7 @@ from __future__ import annotations
 import bisect
 import collections
 import dataclasses
+import itertools
 import math
 import struct
 
@@ -164,7 +165,11 @@ def _mesh_signature(mesh_body: PlanarBodyMesh) -> object:
     vertices = [
         tuple(round(value, 9) for value in point) for point in mesh_body.vertices
     ]
-    volume = abs(_signed_volume(mesh_body.vertices, list(mesh_body.triangles)))
+    volume = abs(
+        mesh.signed_volume(
+            mesh_body.vertices, list(mesh_body.triangles), precise=True
+        )
+    )
     area = mesh.mesh_area(list(mesh_body.triangles), list(mesh_body.vertices))
     return (
         frozenset(vertices),
@@ -340,7 +345,7 @@ def _decode_body(
         area = mesh.triangle_area(triangle, vertices)
         if not math.isfinite(area) or area <= 0.0:
             return None
-    signed_volume = _signed_volume(vertices, triangles)
+    signed_volume = mesh.signed_volume(vertices, triangles, precise=True)
     if signed_volume < 0.0:
         triangles = [(a, c, b) for a, b, c in triangles]
         signed_volume = -signed_volume
@@ -2960,7 +2965,7 @@ def _triangulate_torus_cap(
     tube = [_tube_angle(basis, point, limit) for _key, point, _uv in first]
     if None in tube:
         return None
-    moves = [after - before for before, after in zip(tube, tube[1:], strict=False)]
+    moves = [after - before for before, after in itertools.pairwise(tube)]
     if not (all(move > 0.0 for move in moves) or all(move < 0.0 for move in moves)):
         return None
 
@@ -2978,7 +2983,7 @@ def _triangulate_torus_cap(
         )
     turns = [
         math.atan2(_dot(w_axis, _cross(before, after)), _dot(before, after))
-        for before, after in zip(across, across[1:], strict=False)
+        for before, after in itertools.pairwise(across)
     ]
     if not (all(turn > 0.0 for turn in turns) or all(turn < 0.0 for turn in turns)):
         return None
@@ -3250,7 +3255,7 @@ def _triangulate_cylinder_face(
 
     def fractions(points: list[Vec3]) -> list[float] | None:
         cumulative = [0.0]
-        for first, second in zip(points, points[1:], strict=False):
+        for first, second in itertools.pairwise(points):
             cumulative.append(cumulative[-1] + math.dist(first, second))
         if cumulative[-1] <= 0.0 or not math.isfinite(cumulative[-1]):
             return None
@@ -3649,7 +3654,7 @@ def _triangulate_fillet_patch(
         grid_keys.append(line)
     points3.update(inner)
     triangles: list[tuple[tuple[str, int, int], ...]] = []
-    for lower, upper in zip(grid_keys, grid_keys[1:], strict=False):
+    for lower, upper in itertools.pairwise(grid_keys):
         for column in range(len(lower) - 1):
             triangles.append((lower[column], lower[column + 1], upper[column + 1]))
             triangles.append((lower[column], upper[column + 1], upper[column]))
@@ -3828,27 +3833,14 @@ def _is_convex_polygon(points: list[Vec3], tolerance: float) -> bool:
 def _one_triangle_component(triangles: list[Triangle]) -> bool:
     if not triangles:
         return False
-    parent = list(range(len(triangles)))
-
-    def find(item: int) -> int:
-        while parent[item] != item:
-            parent[item] = parent[parent[item]]
-            item = parent[item]
-        return item
-
-    def union(first: int, second: int) -> None:
-        first_root = find(first)
-        second_root = find(second)
-        if first_root != second_root:
-            parent[second_root] = first_root
-
+    disjoint = mesh.DisjointSet(len(triangles))
     owners: dict[tuple[int, int], int] = {}
     for triangle_index, (a, b, c) in enumerate(triangles):
         for first, second in ((a, b), (b, c), (c, a)):
-            edge = (first, second) if first < second else (second, first)
+            edge = mesh.edge_key(first, second)
             prior = owners.setdefault(edge, triangle_index)
-            union(prior, triangle_index)
-    return len({find(index) for index in range(len(triangles))}) == 1
+            disjoint.union(prior, triangle_index)
+    return len({disjoint.find(index) for index in range(len(triangles))}) == 1
 
 
 def _project(point: Vec3, origin: Vec3, u_axis: Vec3, v_axis: Vec3) -> Vec2:
@@ -4343,18 +4335,3 @@ def _orient_shell(
                 else triangle
             )
     return triangles
-
-
-def _signed_volume(vertices: tuple[Vec3, ...], triangles: list[Triangle]) -> float:
-    return math.fsum(
-        (
-            vertices[a][0]
-            * (vertices[b][1] * vertices[c][2] - vertices[b][2] * vertices[c][1])
-            + vertices[a][1]
-            * (vertices[b][2] * vertices[c][0] - vertices[b][0] * vertices[c][2])
-            + vertices[a][2]
-            * (vertices[b][0] * vertices[c][1] - vertices[b][1] * vertices[c][0])
-        )
-        / 6.0
-        for a, b, c in triangles
-    )

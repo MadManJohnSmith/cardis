@@ -54,6 +54,7 @@ remains the validity authority.
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
 import math
 import os
@@ -138,39 +139,40 @@ class _StepRecord:
     body: str
 
 
+#: STEP string literal (honoring ``\.`` and ``''`` escapes) or ``/* ... */``
+#: comment (including an unterminated comment at EOF).
+_COMMENT_OR_STRING_RE = re.compile(
+    r"'(?:\\.|''|[^'\\])*'?|(/\*.*?(?:\*/|\Z))", re.S
+)
+
+#: STEP string literal or statement-terminating ``;`` outside strings.
+_STMT_TOKEN_RE = re.compile(r"'(?:\\.|''|[^'\\])*'?|(;)", re.S)
+
+#: One ``#id = BODY`` statement (between statement terminators).
+_STEP_RECORD_RE = re.compile(r"\s*#(\d+)\s*=\s*(.*)", re.S)
+
+#: Simple entity head ``NAME(`` at the start of a trimmed record body.
+_SIMPLE_ENTITY_RE = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)\s*\(")
+
+
 def _strip_comments(text: str) -> str:
     """Remove ``/* ... */`` comments while preserving string literals.
 
     STEP strings escape a quote as ``''`` and a backslash as ``\\``,
     so the scanner must honor both to know where a literal ends.
     """
-    out: list[str] = []
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if ch == "/" and text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            i = n if end < 0 else end + 2
-            continue
-        if ch == "'":
-            j = i + 1
-            while j < n:
-                if text[j] == "\\":
-                    j += 2
-                    continue
-                if text[j] == "'":
-                    if text.startswith("''", j):
-                        j += 2
-                        continue
-                    break
-                j += 1
-            out.append(text[i:min(j + 1, n)])
-            i = j + 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
+    if "/*" not in text:
+        return text
+    parts: list[str] = []
+    pos = 0
+    for match in _COMMENT_OR_STRING_RE.finditer(text):
+        if match.group(1) is not None:
+            parts.append(text[pos:match.start()])
+            pos = match.end()
+    if pos == 0:
+        return text
+    parts.append(text[pos:])
+    return "".join(parts)
 
 
 def _string_aware_scan(body: str, visit) -> None:
@@ -231,33 +233,17 @@ def parse_step_records(text: str) -> dict[int, _StepRecord]:
     cleaned = _strip_comments(text)
     records: dict[int, _StepRecord] = {}
     start = 0
-    n = len(cleaned)
-    i = 0
-    in_string = False
-    while i < n:
-        ch = cleaned[i]
-        if in_string:
-            if ch == "\\":
-                i += 2
-                continue
-            if ch == "'":
-                if cleaned.startswith("''", i):
-                    i += 2
-                    continue
-                in_string = False
-            i += 1
+    record_match = _STEP_RECORD_RE.match
+    for token in _STMT_TOKEN_RE.finditer(cleaned):
+        if token.group(1) is None:
             continue
-        if ch == "'":
-            in_string = True
-        elif ch == ";":
-            seg = cleaned[start:i]
-            m = re.match(r"\s*#(\d+)\s*=\s*(.*?)\s*\Z", seg, re.S)
-            if m:
-                rec_id = int(m.group(1))
-                body = m.group(2)
-                records[rec_id] = _StepRecord(names=_entity_names(body), body=body)
-            start = i + 1
-        i += 1
+        end = token.start()
+        m = record_match(cleaned, start, end)
+        if m is not None:
+            rec_id = int(m.group(1))
+            body = m.group(2).rstrip()
+            records[rec_id] = _StepRecord(names=_entity_names(body), body=body)
+        start = token.end()
     return records
 
 
@@ -268,13 +254,13 @@ def _entity_names(body: str) -> tuple[str, ...]:
         names: list[str] = []
 
         def visit_complex(depth: int, token: str, i: int, j: int) -> None:
-            nxt = body[j:j + 2].lstrip()
+            nxt = stripped[j:j + 2].lstrip()
             if depth == 1 and token[0].isalpha() and nxt.startswith("("):
                 names.append(token)
 
         _string_aware_scan(stripped, visit_complex)
         return tuple(names)
-    m = re.match(r"^\s*([A-Za-z_][A-Za-z_0-9]*)\s*\(", body)
+    m = _SIMPLE_ENTITY_RE.match(stripped)
     return (m.group(1),) if m else ()
 
 
@@ -491,6 +477,22 @@ _MIN_ACCEL_EDGES = 12
 #: their best lower bound.  Above this budget vertices keep input order.
 _WORST_FIRST_BUDGET = 5_000_000
 
+#: Maximum UV-patch convex-hull sub-boxes emitted per B-spline face.
+_MAX_BSPLINE_SUBBOXES = 32
+
+#: Minimum UV spans per axis when subdividing a B-spline copy for sub-boxes.
+_MIN_BSPLINE_SPANS = 4
+
+#: Default leaf size for the AABB BVH.
+_BVH_LEAF_SIZE = 4
+
+#: Minimum BVH entries required before using BVH traversal instead of linear scan.
+_BVH_MIN_ENTRIES = 16
+
+#: Only expand B-spline sub-boxes into the BVH when their total volume is
+#: strictly tighter than this fraction of the trimmed face AABB volume.
+_BSPLINE_SUBBOX_VOL_RATIO = 0.5
+
 
 def _dedupe_vertex_coords(
     vertices: list[list[float]],
@@ -537,7 +539,8 @@ def _surface_lower_bound(
 
     The trimmed face is a subset of the primitive surface, so this is a
     conservative lower bound.  ``kind``: ``1`` plane, ``2`` cylinder,
-    ``3`` sphere, ``4`` torus (``0`` means "no closed form").
+    ``3`` sphere, ``4`` torus, ``5`` cone (``0`` or ``6`` means "no
+    closed form").
     """
     x, y, z = point
     if kind == 1:  # plane through (ox, oy, oz) with unit normal (nx, ny, nz)
@@ -562,6 +565,13 @@ def _surface_lower_bound(
         radial = math.sqrt(radial2) if radial2 > 0.0 else 0.0
         dr = radial - major
         return abs(math.sqrt(dr * dr + axial * axial) - minor)
+    if kind == 5:  # unbounded double cone: apex, unit axis, cos/sin(half-angle)
+        ax, ay, az, dx, dy, dz, cos_a, sin_a = params
+        vx, vy, vz = x - ax, y - ay, z - az
+        axial = abs(vx * dx + vy * dy + vz * dz)
+        radial2 = vx * vx + vy * vy + vz * vz - axial * axial
+        radial = math.sqrt(radial2) if radial2 > 0.0 else 0.0
+        return abs(radial * cos_a - axial * sin_a)
     return 0.0
 
 
@@ -569,6 +579,8 @@ def _surface_analytic(face: Any) -> tuple[int, tuple[float, ...]]:
     """Closed-form parameters for the face's underlying primitive."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import (
+        GeomAbs_BSplineSurface,
+        GeomAbs_Cone,
         GeomAbs_Cylinder,
         GeomAbs_Plane,
         GeomAbs_Sphere,
@@ -618,7 +630,328 @@ def _surface_analytic(face: Any) -> tuple[int, tuple[float, ...]]:
                 torus.MajorRadius(), torus.MinorRadius(),
             ),
         )
+    if surface_type == GeomAbs_Cone:
+        cone = adaptor.Cone()
+        apex = cone.Apex()
+        direction = cone.Axis().Direction()
+        half_angle = abs(cone.SemiAngle())
+        if math.isfinite(half_angle) and all(
+            math.isfinite(v)
+            for v in (
+                apex.X(), apex.Y(), apex.Z(),
+                direction.X(), direction.Y(), direction.Z(),
+            )
+        ):
+            return (
+                5,
+                (
+                    apex.X(), apex.Y(), apex.Z(),
+                    direction.X(), direction.Y(), direction.Z(),
+                    math.cos(half_angle), math.sin(half_angle),
+                ),
+            )
+    if surface_type == GeomAbs_BSplineSurface:
+        return (6, ())
     return (0, ())
+
+
+def _bspline_sub_boxes(
+    face: Any,
+    pad_mm: float = 0.0,
+    clip_box: tuple[float, float, float, float, float, float] | None = None,
+) -> tuple[tuple[float, float, float, float, float, float], ...]:
+    """Conservative UV-patch convex-hull AABBs for a B-spline face.
+
+    Uses the strong convex-hull property of NURBS/B-splines with strictly
+    positive weights: every point on knot span ``(a, b)`` is a convex
+    combination of its ``(p + 1) x (q + 1)`` active control poles, so the
+    padded AABB of those poles is a guaranteed conservative enclosure.
+    Returns ``()`` on any ambiguity or non-positive weight (fail closed).
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
+
+    try:
+        adaptor = BRepAdaptor_Surface(face, True)
+        if adaptor.GetType() != GeomAbs_BSplineSurface:
+            return ()
+        bs = adaptor.BSpline().Copy()
+        if bs.IsUPeriodic():
+            bs.SetUNotPeriodic()
+        if bs.IsVPeriodic():
+            bs.SetVNotPeriodic()
+        if bs.IsURational() or bs.IsVRational():
+            for i in range(1, bs.NbUPoles() + 1):
+                for j in range(1, bs.NbVPoles() + 1):
+                    w = bs.Weight(i, j)
+                    if not math.isfinite(w) or w <= 0.0:
+                        return ()
+
+        u0, u1, v0, v1 = bs.Bounds()
+        if not all(math.isfinite(v) for v in (u0, u1, v0, v1)):
+            return ()
+        if bs.NbUKnots() - 1 < _MIN_BSPLINE_SPANS and u1 > u0:
+            for k in range(1, _MIN_BSPLINE_SPANS):
+                bs.InsertUKnot(
+                    u0 + (u1 - u0) * k / _MIN_BSPLINE_SPANS, 1, 1e-9, False
+                )
+        if bs.NbVKnots() - 1 < _MIN_BSPLINE_SPANS and v1 > v0:
+            for k in range(1, _MIN_BSPLINE_SPANS):
+                bs.InsertVKnot(
+                    v0 + (v1 - v0) * k / _MIN_BSPLINE_SPANS, 1, 1e-9, False
+                )
+
+        p = bs.UDegree()
+        q = bs.VDegree()
+        nu = bs.NbUPoles()
+        nv = bs.NbVPoles()
+        uk = bs.UKnotSequence()
+        vk = bs.VKnotSequence()
+        if uk.Length() < nu + p + 1 or vk.Length() < nv + q + 1:
+            return ()
+
+        u_spans = [
+            (k - p, k)
+            for k in range(p + 1, nu + 1)
+            if uk.Value(k + 1) > uk.Value(k)
+        ]
+        v_spans = [
+            (k - q, k)
+            for k in range(q + 1, nv + 1)
+            if vk.Value(k + 1) > vk.Value(k)
+        ]
+        if not u_spans or not v_spans:
+            return ()
+
+        # Merge adjacent spans when the grid exceeds _MAX_BSPLINE_SUBBOXES.
+        while len(u_spans) * len(v_spans) > _MAX_BSPLINE_SUBBOXES:
+            if len(u_spans) >= len(v_spans) and len(u_spans) > 1:
+                u_spans = [
+                    (u_spans[i][0], u_spans[min(i + 1, len(u_spans) - 1)][1])
+                    for i in range(0, len(u_spans), 2)
+                ]
+            elif len(v_spans) > 1:
+                v_spans = [
+                    (v_spans[j][0], v_spans[min(j + 1, len(v_spans) - 1)][1])
+                    for j in range(0, len(v_spans), 2)
+                ]
+            else:
+                break
+
+        poles_xyz: list[list[tuple[float, float, float]]] = []
+        for i in range(1, nu + 1):
+            row_pts: list[tuple[float, float, float]] = []
+            for j in range(1, nv + 1):
+                pole = bs.Pole(i, j)
+                row_pts.append((pole.X(), pole.Y(), pole.Z()))
+            poles_xyz.append(row_pts)
+        pad = max(float(pad_mm), 0.0)
+        boxes: list[tuple[float, float, float, float, float, float]] = []
+        for i0, i1 in u_spans:
+            for j0, j1 in v_spans:
+                xmin = ymin = zmin = math.inf
+                xmax = ymax = zmax = -math.inf
+                for i in range(i0 - 1, i1):
+                    row = poles_xyz[i]
+                    for j in range(j0 - 1, j1):
+                        px, py, pz = row[j]
+                        if px < xmin:
+                            xmin = px
+                        if px > xmax:
+                            xmax = px
+                        if py < ymin:
+                            ymin = py
+                        if py > ymax:
+                            ymax = py
+                        if pz < zmin:
+                            zmin = pz
+                        if pz > zmax:
+                            zmax = pz
+                x0, y0, z0 = xmin - pad, ymin - pad, zmin - pad
+                x1, y1, z1 = xmax + pad, ymax + pad, zmax + pad
+                if clip_box is not None:
+                    if clip_box[0] > x0:
+                        x0 = clip_box[0]
+                    if clip_box[1] > y0:
+                        y0 = clip_box[1]
+                    if clip_box[2] > z0:
+                        z0 = clip_box[2]
+                    if clip_box[3] < x1:
+                        x1 = clip_box[3]
+                    if clip_box[4] < y1:
+                        y1 = clip_box[4]
+                    if clip_box[5] < z1:
+                        z1 = clip_box[5]
+                    if x0 > x1 or y0 > y1 or z0 > z1:
+                        continue
+                box = (x0, y0, z0, x1, y1, z1)
+                if not all(math.isfinite(v) for v in box):
+                    return ()
+                boxes.append(box)
+        return tuple(boxes)
+    except Exception:  # noqa: BLE001 - conservative fallback to face AABB
+        return ()
+
+
+class _BVHNode:
+    """Binary AABB bounding volume hierarchy node (pure Python)."""
+
+    __slots__ = ("box", "left", "right", "items")
+
+    def __init__(
+        self,
+        box: tuple[float, float, float, float, float, float],
+        left: "_BVHNode | None" = None,
+        right: "_BVHNode | None" = None,
+        items: tuple[tuple[tuple[float, float, float, float, float, float], int], ...] = (),
+    ) -> None:
+        self.box = box
+        self.left = left
+        self.right = right
+        self.items = items
+
+
+def _union_aabb(
+    entries: list[tuple[tuple[float, float, float, float, float, float], int]],
+) -> tuple[float, float, float, float, float, float]:
+    xmin = ymin = zmin = math.inf
+    xmax = ymax = zmax = -math.inf
+    for box, _ in entries:
+        if box[0] < xmin:
+            xmin = box[0]
+        if box[1] < ymin:
+            ymin = box[1]
+        if box[2] < zmin:
+            zmin = box[2]
+        if box[3] > xmax:
+            xmax = box[3]
+        if box[4] > ymax:
+            ymax = box[4]
+        if box[5] > zmax:
+            zmax = box[5]
+    return (xmin, ymin, zmin, xmax, ymax, zmax)
+
+
+def _build_bvh(
+    entries: list[tuple[tuple[float, float, float, float, float, float], int]],
+    leaf_size: int = _BVH_LEAF_SIZE,
+) -> _BVHNode | None:
+    """Build a top-down median-split AABB BVH over ``(box, index)`` entries."""
+    if not entries:
+        return None
+    box = _union_aabb(entries)
+    if len(entries) <= leaf_size:
+        return _BVHNode(box=box, items=tuple(entries))
+
+    # Split along the longest axis of entry centroids.
+    cxmin = cymin = czmin = math.inf
+    cxmax = cymax = czmax = -math.inf
+    for b, _ in entries:
+        cx = b[0] + b[3]
+        cy = b[1] + b[4]
+        cz = b[2] + b[5]
+        if cx < cxmin:
+            cxmin = cx
+        if cx > cxmax:
+            cxmax = cx
+        if cy < cymin:
+            cymin = cy
+        if cy > cymax:
+            cymax = cy
+        if cz < czmin:
+            czmin = cz
+        if cz > czmax:
+            czmax = cz
+    ext_x = cxmax - cxmin
+    ext_y = cymax - cymin
+    ext_z = czmax - czmin
+    if ext_x >= ext_y and ext_x >= ext_z:
+        axis = 0
+    elif ext_y >= ext_z:
+        axis = 1
+    else:
+        axis = 2
+    axis_hi = axis + 3
+    ordered = sorted(entries, key=lambda item: item[0][axis] + item[0][axis_hi])
+    mid = len(ordered) // 2
+    left = _build_bvh(ordered[:mid], leaf_size=leaf_size)
+    right = _build_bvh(ordered[mid:], leaf_size=leaf_size)
+    return _BVHNode(box=box, left=left, right=right)
+
+
+def _bvh_best_first_distance(
+    root: _BVHNode,
+    point: tuple[float, float, float],
+    eval_item: Any,
+    item_lower_bound: Any | None = None,
+    item_cost: Any | None = None,
+    safety_mm: float = _BND_BOX_SAFETY_MM,
+    stop_at: float = 0.0,
+) -> float:
+    """Best-first branch-and-bound distance over a BVH.
+
+    Pops nodes and candidate items in non-decreasing order of conservative
+    lower bound, terminating as soon as the next lower bound reaches the
+    current best distance or ``best <= stop_at``.  Pure Python so unit
+    tests can verify pruning without OCCT.
+    """
+    root_lb = _point_to_aabb_lower_bound(point, root.box) - safety_mm
+    if root_lb < 0.0:
+        root_lb = 0.0
+    heap: list[tuple[float, int, int, Any]] = [(root_lb, 0, 0, root)]
+    counter = 1
+    best = math.inf
+    visited: set[int] = set()
+    heappop = heapq.heappop
+    heappush = heapq.heappush
+
+    while heap:
+        lb, is_item, _, payload = heappop(heap)
+        if lb >= best:
+            break
+        if is_item:
+            if payload in visited:
+                continue
+            visited.add(payload)
+            value = eval_item(payload, best)
+            if value < best:
+                best = value
+                if best <= stop_at or best == 0.0:
+                    break
+            continue
+
+        node: _BVHNode = payload
+        if node.items:
+            for entry_box, idx in node.items:
+                if idx in visited:
+                    continue
+                if item_lower_bound is not None:
+                    plb = item_lower_bound(idx, entry_box)
+                else:
+                    plb = _point_to_aabb_lower_bound(point, entry_box) - safety_mm
+                    if plb < 0.0:
+                        plb = 0.0
+                if plb < best:
+                    cost = item_cost(idx) if item_cost is not None else 0
+                    heappush(heap, (plb, 1, cost, idx))
+        else:
+            left = node.left
+            if left is not None:
+                llb = _point_to_aabb_lower_bound(point, left.box) - safety_mm
+                if llb < 0.0:
+                    llb = 0.0
+                if llb < best:
+                    heappush(heap, (llb, 0, counter, left))
+                    counter += 1
+            right = node.right
+            if right is not None:
+                rlb = _point_to_aabb_lower_bound(point, right.box) - safety_mm
+                if rlb < 0.0:
+                    rlb = 0.0
+                if rlb < best:
+                    heappush(heap, (rlb, 0, counter, right))
+                    counter += 1
+    return best
 
 
 def _closest_point_on_shape(dist: Any) -> Any:
@@ -652,7 +985,7 @@ class _FaceProbe:
 
     __slots__ = (
         "face", "box", "kind", "params", "cost", "edges", "edge_boxes",
-        "accel", "surface_analysis", "uv_bounds", "tolerance",
+        "accel", "surface_analysis", "uv_bounds", "tolerance", "sub_boxes",
     )
 
     def __init__(
@@ -667,22 +1000,24 @@ class _FaceProbe:
         surface_analysis: Any | None,
         uv_bounds: tuple[float, float, float, float],
         tolerance: float,
+        sub_boxes: tuple[tuple[float, float, float, float, float, float], ...] = (),
     ) -> None:
         self.face = face
         self.box = box
         self.kind = kind
         self.params = params
-        self.cost = len(edges)
+        self.cost = len(edges) + (1000 if kind == 6 else 0)
         self.edges = edges
         self.edge_boxes = edge_boxes
         self.accel = accel
         self.surface_analysis = surface_analysis
         self.uv_bounds = uv_bounds
         self.tolerance = tolerance
+        self.sub_boxes = sub_boxes
 
     def lower_bound(self, point: tuple[float, float, float]) -> float:
         lower = _point_to_aabb_lower_bound(point, self.box) - _BND_BOX_SAFETY_MM
-        if self.kind:
+        if self.params:
             analytic = _surface_lower_bound(self.kind, self.params, point) - 1e-9
             if analytic > lower:
                 lower = analytic
@@ -788,6 +1123,9 @@ def _build_accel_face(face: Any) -> Any | None:
             return None
         if surface.IsUPeriodic() and surface.UPeriod() > 0.0:
             if u1 - u0 > surface.UPeriod() + _ACCEL_COVER_TOL_MM:
+                return None
+        if surface.IsVPeriodic() and surface.VPeriod() > 0.0:
+            if v1 - v0 > surface.VPeriod() + _ACCEL_COVER_TOL_MM:
                 return None
         maker = BRepBuilderAPI_MakeFace(surface, u0, u1, v0, v1, tolerance)
         return maker.Face() if maker.IsDone() else None
@@ -921,6 +1259,7 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                 edges.append(TopoDS.Edge(explorer.Current()))
                 explorer.Next()
             edge_boxes = []
+            max_edge_tol = 0.0
             for edge in edges:
                 edge_box = Bnd_Box()
                 BRepBndLib.Add_s(edge, edge_box, False)
@@ -930,11 +1269,29 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                         edge_box.GetXMax(), edge_box.GetYMax(), edge_box.GetZMax(),
                     )
                 )
+                edge_tol = BRep_Tool.Tolerance_s(edge)
+                if math.isfinite(edge_tol) and edge_tol > max_edge_tol:
+                    max_edge_tol = edge_tol
             accel = None
             surface_analysis = None
             uv_bounds = BRepTools.UVBounds_s(face)
             tolerance = BRep_Tool.Tolerance_s(face)
-            if len(edges) >= _MIN_ACCEL_EDGES and kind in (2, 3, 4):
+            sub_boxes = (
+                _bspline_sub_boxes(
+                    face, pad_mm=max(tolerance, max_edge_tol), clip_box=bounds
+                )
+                if kind == 6
+                else ()
+            )
+            # Untrimmed-face acceleration only pays off on analytic surfaces
+            # (cylinder/sphere/torus, and high-edge cones). On B-splines
+            # (kind == 6), untrimmed BRepExtrema is still numerical and the
+            # ValueOfUV + FaceClassifier + validation overhead is net slower.
+            use_accel = (
+                (len(edges) >= _MIN_ACCEL_EDGES and kind in (2, 3, 4))
+                or (len(edges) >= _MIN_ACCEL_EDGES * 3 and kind == 5)
+            )
+            if use_accel:
                 candidate = _build_accel_face(face)
                 if candidate is not None:
                     surface = BRep_Tool.Surface_s(face)
@@ -942,6 +1299,7 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                     probe = _FaceProbe(
                         face, bounds, kind, params, edges, edge_boxes,
                         candidate, surface_analysis, uv_bounds, tolerance,
+                        sub_boxes=sub_boxes,
                     )
                     if _validate_accel(probe):
                         accel = candidate
@@ -949,7 +1307,7 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                 _FaceProbe(
                     face, bounds, kind, params, edges, edge_boxes,
                     accel, surface_analysis if accel is not None else None,
-                    uv_bounds, tolerance,
+                    uv_bounds, tolerance, sub_boxes=sub_boxes,
                 )
             )
         return probes
@@ -997,6 +1355,35 @@ def _max_vertex_face_distance(
     if probes is None:
         return _naive_vertex_face_distance(unique, faces_compound)
 
+    def _aabb_volume(box: tuple[float, float, float, float, float, float]) -> float:
+        dx = box[3] - box[0]
+        dy = box[4] - box[1]
+        dz = box[5] - box[2]
+        return dx * dy * dz if dx > 0.0 and dy > 0.0 and dz > 0.0 else 0.0
+
+    bvh_entries: list[
+        tuple[tuple[float, float, float, float, float, float], int]
+    ] = []
+    expanded_sub_boxes: list[bool] = [False] * len(probes)
+    for index, probe in enumerate(probes):
+        use_sub = False
+        if len(probes) > 1 and len(probe.sub_boxes) > 1:
+            face_vol = _aabb_volume(probe.box)
+            if face_vol > 0.0:
+                sub_vol = sum(_aabb_volume(sb) for sb in probe.sub_boxes)
+                if sub_vol < face_vol * _BSPLINE_SUBBOX_VOL_RATIO:
+                    use_sub = True
+        if use_sub:
+            expanded_sub_boxes[index] = True
+            for sub_box in probe.sub_boxes:
+                bvh_entries.append((sub_box, index))
+        else:
+            bvh_entries.append((probe.box, index))
+    use_bvh = len(bvh_entries) > _BVH_MIN_ENTRIES
+    bvh = _build_bvh(bvh_entries) if use_bvh else None
+    if use_bvh and bvh is None:
+        return _naive_vertex_face_distance(unique, faces_compound)
+
     worst = 0.0
     if len(unique) * len(probes) <= _WORST_FIRST_BUDGET:
         indexed = list(enumerate(unique))
@@ -1007,23 +1394,54 @@ def _max_vertex_face_distance(
     else:
         ordered = unique
 
+    def _cost(index: int) -> int:
+        return probes[index].cost
+
     for coord, first_index in ordered:
         try:
             vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*coord)).Vertex()
-            lower_bounds = [probe.lower_bound(coord) for probe in probes]
-            order = sorted(
-                range(len(probes)),
-                key=lambda index: (lower_bounds[index], probes[index].cost),
-            )
-            best = math.inf
-            for index in order:
-                if lower_bounds[index] >= best:
-                    break
-                value = probes[index].face_distance(vertex, coord, best)
-                if value < best:
-                    best = value
-                    if best <= worst or best == 0.0:
+            if bvh is None:
+                lower_bounds = [probe.lower_bound(coord) for probe in probes]
+                order = sorted(
+                    range(len(probes)),
+                    key=lambda index: (lower_bounds[index], probes[index].cost),
+                )
+                best = math.inf
+                for index in order:
+                    if lower_bounds[index] >= best:
                         break
+                    value = probes[index].face_distance(vertex, coord, best)
+                    if value < best:
+                        best = value
+                        if best <= worst or best == 0.0:
+                            break
+            else:
+                def _item_lb(
+                    index: int,
+                    entry_box: tuple[float, float, float, float, float, float],
+                    _coord: tuple[float, float, float] = coord,
+                ) -> float:
+                    if expanded_sub_boxes[index]:
+                        lb = _point_to_aabb_lower_bound(_coord, entry_box) - _BND_BOX_SAFETY_MM
+                        return lb if lb > 0.0 else 0.0
+                    return probes[index].lower_bound(_coord)
+
+                def _eval_probe(
+                    index: int,
+                    current_best: float,
+                    _vertex: Any = vertex,
+                    _coord: tuple[float, float, float] = coord,
+                ) -> float:
+                    return probes[index].face_distance(_vertex, _coord, current_best)
+
+                best = _bvh_best_first_distance(
+                    bvh,
+                    coord,
+                    eval_item=_eval_probe,
+                    item_lower_bound=_item_lb,
+                    item_cost=_cost,
+                    stop_at=worst,
+                )
             if best == math.inf:
                 best = _naive_vertex_face_distance(
                     [(coord, first_index)], faces_compound
@@ -1064,6 +1482,49 @@ def _signed_mesh_volume_mm3(
     return signed / 6.0
 
 
+def _split_loose_sheets(
+    vertices: list[list[float]], triangles: list[list[int]]
+) -> tuple[list[list[int]], int]:
+    """Triangles of the closed shells, and how many loose open sheets were left out.
+
+    Owner decision D2 (2026-12-26): Rule 3 counts the volume of closed shells
+    only.  A sheet is an edge-connected component with an edge used by one
+    triangle; points with equal coordinates are one point.  A mesh with no
+    closed shell is returned unchanged.  The vertex-distance check does not
+    use this and still measures every vertex.
+    """
+    point: dict[tuple[float, ...], int] = {}
+    keys = []
+    for triangle in triangles:
+        keys.append(
+            [
+                point.setdefault(tuple(vertices[int(i)]), len(point))
+                for i in triangle
+            ]
+        )
+    parent = list(range(len(keys)))
+
+    def find(item: int) -> int:
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    edges: dict[tuple[int, int], list[int]] = {}
+    for index, (a, b, c) in enumerate(keys):
+        for u, v in ((a, b), (b, c), (c, a)):
+            if u != v:
+                edges.setdefault((u, v) if u < v else (v, u), []).append(index)
+    for users in edges.values():
+        for other in users[1:]:
+            parent[find(other)] = find(users[0])
+    open_roots = {find(users[0]) for users in edges.values() if len(users) == 1}
+    closed = [t for i, t in enumerate(triangles) if find(i) not in open_roots]
+    if not closed:
+        return triangles, 0
+    return closed, len(open_roots)
+
+
 def _effective_mesh_volume_mm3(
     mesh_volume_mm3: float | None,
     vertices: list[list[float]] | None,
@@ -1078,7 +1539,9 @@ def _effective_mesh_volume_mm3(
     if mesh_volume_mm3 is not None:
         return mesh_volume_mm3
     if triangles and vertices:
-        return _signed_mesh_volume_mm3(vertices, triangles)
+        return _signed_mesh_volume_mm3(
+            vertices, _split_loose_sheets(vertices, triangles)[0]
+        )
     return None
 
 
@@ -1486,6 +1949,7 @@ class PersistentOCCTValidator:
         self._stderr_tail: deque[str] = deque(maxlen=8)
         self._reader: threading.Thread | None = None
         self._drainer: threading.Thread | None = None
+        self._last_failure: str | None = None
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -1588,23 +2052,31 @@ class PersistentOCCTValidator:
         self._proc = None
 
     def _request(self, payload: dict[str, Any], timeout_s: float) -> dict[str, Any] | None:
+        self._last_failure = None
         if self._proc is None:
             self._spawn()
         assert self._proc is not None and self._stdin_fd is not None
         try:
             os.write(self._stdin_fd, (json.dumps(payload) + "\n").encode("utf-8"))
         except (BrokenPipeError, OSError):
+            self._last_failure = "worker_crash"
             self._kill_worker()
             return None
         try:
             line = self._resp_q.get(timeout=timeout_s)
         except queue.Empty:
+            if self._proc is not None and self._proc.poll() is not None:
+                self._last_failure = "worker_crash"
+            else:
+                self._last_failure = "worker_timeout"
             return None
         if line is None:
+            self._last_failure = "worker_crash"
             return None
         try:
             return json.loads(line)
         except json.JSONDecodeError:
+            self._last_failure = "worker_crash"
             return None
 
     def validate(
@@ -1636,12 +2108,28 @@ class PersistentOCCTValidator:
             return resp
         # Timeout or crash: kill whatever remains and restart so the
         # next item gets a clean worker.
+        failure = self._last_failure or "worker_crash"
+        exit_code = self._proc.poll() if self._proc is not None else None
         detail = "".join(self._stderr_tail).strip()
         self._kill_worker()
         self._spawn()
+        if failure == "worker_timeout":
+            return {
+                "worker_pid": None,
+                "error_kind": "worker_timeout",
+                "error": (
+                    f"worker_timeout: worker restart after timeout ({self.timeout_s:g}s); "
+                    f"stderr tail: {detail or '<none>'}"
+                ),
+            }
+        exit_suffix = f" (exit {exit_code})" if exit_code is not None else ""
         return {
             "worker_pid": None,
-            "error": f"worker restart after timeout/crash; stderr tail: {detail or '<none>'}",
+            "error_kind": "worker_crash",
+            "error": (
+                f"worker_crash: worker restart after crash{exit_suffix}; "
+                f"stderr tail: {detail or '<none>'}"
+            ),
         }
 
 

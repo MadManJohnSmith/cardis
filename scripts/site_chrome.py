@@ -52,17 +52,19 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
     "results.html": ("en", "results", "Results — CARDIS",
                      "What CARDIS can do today, in plain words: how many CATIA files it reads, how many parts it shows in 3D, and what each figure means."),
     "docs.html": ("en", "docs", "Docs — CARDIS",
-                  "How CARDIS is built, the CATIA V5 file format as worked out so far, the roadmap and the release notes."),
+                  "User guide for the 3D viewer and CLI, supported formats, troubleshooting, how CARDIS is built, the CATIA V5 file format, roadmap and release notes."),
     "gallery.html": ("en", "gallery", "Export gallery — CARDIS",
                      "Real 3D meshes written by CARDIS's export tool, from generated test files and a real public CATIA part."),
     "evidence.html": ("en", "evidence", "Evidence — CARDIS",
                       "The data behind CARDIS's claims about the CATIA V5 format, searchable and sortable."),
     "grind.html": ("en", "grind", "Progress log — CARDIS",
                    "How CARDIS got here: dated milestones, the measurement chart and the full working log."),
-    "exact-step.html": ("en", "results", "Exact STEP progress — CARDIS",
+    "exact-step.html": ("en", "exact-step", "Exact STEP progress — CARDIS",
                         "The research track toward exact CAD solids from CATIA V5 files, with its latest measurements."),
     "viewer/viewer.html": ("en", "viewer", "3D viewer — CARDIS",
                            "Open CATIA V5 .CATPart and .CATProduct files in 3D in your browser. Nothing is uploaded."),
+    "licensing.html": ("en", "licensing", "Licensing — CARDIS",
+                       "Commercial licensing for CARDIS without AGPL obligations: AGPL-3.0 vs. Commercial comparison, optional support and SLAs, FAQ, and inquiry form."),
     "404.html": ("en", "", "Page not found — CARDIS",
                  "This page does not exist. CARDIS used to be called catpart-parser."),
     "es/index.html": ("es", "index", "CARDIS: abre archivos CATIA V5 sin CATIA",
@@ -71,49 +73,61 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
                        "Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada."),
     "es/results.html": ("es", "results", "Resultados — CARDIS",
                         "Lo que CARDIS puede hacer hoy, en palabras claras: cuántos archivos CATIA lee, cuántas piezas muestra en 3D y qué significa cada cifra."),
+    "es/licensing.html": ("es", "licensing", "Licencia — CARDIS",
+                          "Licencia comercial de CARDIS sin obligaciones AGPL: comparación AGPL-3.0 vs. Comercial, soporte y SLA opcionales, preguntas frecuentes y formulario de solicitud."),
 }
 VIEWERS = ("viewer/viewer.html", "es/viewer.html")
 # Pages that exist in both languages: English path -> Spanish path.
 TRANSLATED = {"index.html": "es/index.html", "results.html": "es/results.html",
-              "viewer/viewer.html": "es/viewer.html"}
+              "viewer/viewer.html": "es/viewer.html", "licensing.html": "es/licensing.html"}
 
 NAV = {
-    "en": [("viewer", "Viewer", "viewer/viewer.html"), ("results", "Results", "results.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html"),
+    "en": [("viewer", "Viewer", "viewer/viewer.html"),
+           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html")],
+    "es": [("viewer", "Visor", "es/viewer.html"),
+           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html")],
+}
+RESEARCH_NAV = {
+    "en": [("results", "Results", "results.html"), ("exact-step", "Exact STEP", "exact-step.html"),
            ("evidence", "Evidence", "evidence.html"), ("grind", "Progress", "grind.html")],
-    "es": [("viewer", "Visor", "es/viewer.html"), ("results", "Resultados", "es/results.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html"),
+    "es": [("results", "Resultados", "es/results.html"), ("exact-step", "STEP exacto", "exact-step.html"),
            ("evidence", "Evidencia", "evidence.html"), ("grind", "Progreso", "grind.html")],
 }
 TEXT = {
     "en": {"skip": "Skip to content", "site": "Site", "other": "Español", "theme": "Switch between light and dark",
+           "research": "Research", "menu": "Menu",
            "cols": [
                ("Use it", [("Open the viewer", "viewer/viewer.html"),
                            ("Submarine demo", "viewer/viewer.html?flatAssembly=assets/s42/assembly.json"),
                            ("Install the tools", REPO + "#try-it"), ("Export gallery", "gallery.html")]),
                ("Results", [("All results", "results.html"), ("Exact STEP progress", "exact-step.html"),
                             ("Progress log", "grind.html"), ("Evidence", "evidence.html")]),
-               ("Docs", [("How it's built", "docs.html#architecture"), ("File format", "docs.html#format/README"),
-                         ("Roadmap", "docs.html#roadmap"), ("Release notes", "docs.html#release-1.0")]),
+               ("Docs", [("User guide", "docs.html#viewer-manual"), ("Supported formats", "docs.html#supported-formats"),
+                         ("Troubleshooting", "docs.html#troubleshooting"), ("How it's built", "docs.html#architecture"),
+                         ("File format", "docs.html#format/README"), ("Roadmap", "docs.html#roadmap"),
+                         ("Release notes", "docs.html#release-1.0")]),
                ("Project", [("Source on GitHub", REPO), ("Report a problem", REPO + "/issues/new"),
                             ("License (AGPL-3.0)", REPO + "/blob/main/LICENSE"),
-                            ("Commercial license", REPO + "/blob/main/COMMERCIAL.md")]),
+                            ("Commercial license", "licensing.html")]),
            ],
            "legal": "This project reads the format for interoperability. It uses no Dassault code and no leaked "
                     "specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or "
                     "endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license."},
     "es": {"skip": "Ir al contenido", "site": "Sitio", "other": "English", "theme": "Cambiar entre claro y oscuro",
+           "research": "Investigación", "menu": "Menú",
            "cols": [
                ("Úsalo", [("Abrir el visor", "es/viewer.html"),
                           ("Demo del submarino", "es/viewer.html?flatAssembly=../viewer/assets/s42/assembly.json"),
                           ("Instalar las herramientas", REPO + "#try-it"), ("Galería", "gallery.html")]),
                ("Resultados", [("Todos los resultados", "es/results.html"), ("Avance de STEP exacto", "exact-step.html"),
                                ("Registro de progreso", "grind.html"), ("Evidencia", "evidence.html")]),
-               ("Docs", [("Cómo está hecho", "docs.html#architecture"), ("Formato de archivo", "docs.html#format/README"),
-                         ("Hoja de ruta", "docs.html#roadmap"), ("Notas de versión", "docs.html#release-1.0")]),
+               ("Docs", [("Guía de uso", "docs.html#viewer-manual"), ("Formatos compatibles", "docs.html#supported-formats"),
+                         ("Solución de problemas", "docs.html#troubleshooting"), ("Cómo está hecho", "docs.html#architecture"),
+                         ("Formato de archivo", "docs.html#format/README"), ("Hoja de ruta", "docs.html#roadmap"),
+                         ("Notas de versión", "docs.html#release-1.0")]),
                ("Proyecto", [("Código en GitHub", REPO), ("Reportar un problema", REPO + "/issues/new"),
                              ("Licencia (AGPL-3.0)", REPO + "/blob/main/LICENSE"),
-                             ("Licencia comercial", REPO + "/blob/main/COMMERCIAL.md")]),
+                             ("Licencia comercial", "es/licensing.html")]),
            ],
            "legal": "Este proyecto lee el formato para lograr interoperabilidad. No usa código de Dassault ni especificaciones "
                     "filtradas. CATIA es una marca de Dassault Systèmes SE; este proyecto no está afiliado a Dassault Systèmes "
@@ -135,6 +149,15 @@ LOGO = (
 THEME_ICON = (
     '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" '
     'stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg>'
+)
+MENU_ICON = (
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+    '<path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+)
+CHEVRON_ICON = (
+    '<svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true">'
+    '<path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.6" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
 )
 
 
@@ -220,20 +243,44 @@ def software_ld(lang: str, url: str, desc: str) -> str:
 def nav_block(path: str) -> str:
     lang, key, _, _ = PAGES[path]
     t = TEXT[lang]
-    links = []
+    primary = []
     for k, label, target in NAV[lang]:
         cur = ' class="active" aria-current="page"' if k == key else ""
-        links.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
-    links.append(f'<a class="gh" href="{REPO}">GitHub</a>')
+        primary.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
+    research_keys = {k for k, _, _ in RESEARCH_NAV[lang]}
+    research_links = []
+    for k, label, target in RESEARCH_NAV[lang]:
+        cur = ' class="active" aria-current="page"' if k == key else ""
+        research_links.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
+    res_cur = ' class="active"' if key in research_keys else ""
+    research_menu = (
+        f'<details class="nav-menu">'
+        f'<summary{res_cur}>{t["research"]}{CHEVRON_ICON}</summary>'
+        f'<div class="nav-pop">{"".join(research_links)}</div>'
+        f'</details>'
+    )
+    gh_link = f'<a class="gh" href="{REPO}">GitHub</a>'
     other, other_lang = _pair(path)
-    links.append(f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>')
+    lang_link = f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>'
     home = _href(path, "es/index.html" if lang == "es" else "index.html")
+    desktop_links = "".join(primary) + research_menu + gh_link + lang_link
+    drawer = (
+        f'<details class="nav-drawer">'
+        f'<summary class="nav-toggle">{MENU_ICON}<span>{t["menu"]}</span></summary>'
+        f'<div class="drawer-panel">'
+        f'<div class="drawer-primary">{"".join(primary)}</div>'
+        f'<div class="drawer-group"><p class="drawer-label">{t["research"]}</p>{"".join(research_links)}</div>'
+        f'<div class="drawer-util">{gh_link}{lang_link}</div>'
+        f'</div></details>'
+    )
     return (
         f'<a class="skip" href="#main">{t["skip"]}</a>\n'
         f'<nav class="top" aria-label="{t["site"]}"><div class="in">'
         f'<a class="logo" href="{home}">{LOGO}CARDIS</a>'
-        f'<div class="links">{"".join(links)}</div>'
+        f'<div class="links">{desktop_links}</div>'
+        f'<div class="nav-actions">'
         f'<button class="theme" type="button" hidden aria-label="{t["theme"]}" title="{t["theme"]}">{THEME_ICON}</button>'
+        f'{drawer}</div>'
         '</div></nav>'
     )
 

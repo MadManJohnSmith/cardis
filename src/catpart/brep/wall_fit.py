@@ -35,12 +35,14 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import itertools
 import math
 from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any
 
 from catpart.brep.exact_types import FaceGroup, FaceSurface
+from catpart.geometry.mesh import edge_key
 
 #: Vertices of one rim of a wall, and the two ends of a vertical edge, agree
 #: within this.  It only selects candidates: the gate is ``tol_mm``.
@@ -110,10 +112,6 @@ def _unit(a) -> Point3 | None:
     if not length > 0.0 or not math.isfinite(length):
         return None
     return (a[0] / length, a[1] / length, a[2] / length)
-
-
-def _edge(a: int, b: int) -> Edge:
-    return (a, b) if a < b else (b, a)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -256,7 +254,7 @@ def _strip_order(
     crossing: dict[Edge, list[int]] = defaultdict(list)
     for index, triangle in enumerate(triangles):
         edges = [
-            _edge(triangle[i], triangle[(i + 1) % 3])
+            edge_key(triangle[i], triangle[(i + 1) % 3])
             for i in range(3)
             if is_low(triangle[i]) != is_low(triangle[(i + 1) % 3])
         ]
@@ -428,7 +426,7 @@ def _fit_strip(
         return corner(*(place(columns[step]) for step in (at, middle, to)))
 
     def holds(cuts: Sequence[int]) -> bool:
-        spans = list(zip(cuts, cuts[1:]))
+        spans = list(itertools.pairwise(cuts))
         if not all(stands(at, to) for at, to in spans):
             return False
         corners = list(zip(cuts, cuts[1:], cuts[2:]))
@@ -473,7 +471,7 @@ def _fit_strip(
         if not ways:
             return None
         cuts = min(ways, key=len)
-    spans = list(zip(cuts, cuts[1:]))
+    spans = list(itertools.pairwise(cuts))
 
     pieces = []
     for at, to in spans:
@@ -575,7 +573,7 @@ def refit_walls(
     owners: dict[Edge, set[int]] = defaultdict(set)
     for index, group_triangles in enumerate(triangles):
         for a, b, c in group_triangles:
-            for edge in (_edge(a, b), _edge(b, c), _edge(c, a)):
+            for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
                 owners[edge].add(index)
     beside: dict[int, set[int]] = defaultdict(set)
     for touching in owners.values():

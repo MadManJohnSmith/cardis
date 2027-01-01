@@ -40,6 +40,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from catpart.brep.exact_types import FaceGroup
+from catpart.geometry.mesh import DisjointSet, edge_key, edge_uses, signed_volume
 
 __all__ = [
     "BoundaryWeldResult",
@@ -84,56 +85,8 @@ class BoundaryWeldResult:
 # ---------------------------------------------------------------------------
 
 
-def _edge_key(a: int, b: int) -> tuple[int, int]:
-    return (a, b) if a <= b else (b, a)
-
-
-def _edge_uses(corners: Sequence[Triangle]) -> dict[tuple[int, int], int]:
-    uses: dict[tuple[int, int], int] = {}
-    for a, b, c in corners:
-        for key in (_edge_key(a, b), _edge_key(b, c), _edge_key(c, a)):
-            uses[key] = uses.get(key, 0) + 1
-    return uses
-
-
 def _boundary_count(corners: Sequence[Triangle]) -> int:
-    return sum(1 for value in _edge_uses(corners).values() if value == 1)
-
-
-def _signed_volume(vertices: Sequence[Point], corners: Sequence[Triangle]) -> float:
-    total = 0.0
-    for a, b, c in corners:
-        pa, pb, pc = vertices[a], vertices[b], vertices[c]
-        total += (
-            pa[0] * (pb[1] * pc[2] - pb[2] * pc[1])
-            + pa[1] * (pb[2] * pc[0] - pb[0] * pc[2])
-            + pa[2] * (pb[0] * pc[1] - pb[1] * pc[0])
-        )
-    return total / 6.0
-
-
-class _DisjointSet:
-    def __init__(self, size: int) -> None:
-        self._parent = list(range(size))
-        self._rank = [0] * size
-
-    def find(self, item: int) -> int:
-        parent = self._parent
-        while parent[item] != item:
-            parent[item] = parent[parent[item]]
-            item = parent[item]
-        return item
-
-    def union(self, left: int, right: int) -> None:
-        left_root = self.find(left)
-        right_root = self.find(right)
-        if left_root == right_root:
-            return
-        if self._rank[left_root] < self._rank[right_root]:
-            left_root, right_root = right_root, left_root
-        self._parent[right_root] = left_root
-        if self._rank[left_root] == self._rank[right_root]:
-            self._rank[left_root] += 1
+    return sum(1 for value in edge_uses(corners).values() if value == 1)
 
 
 # ---------------------------------------------------------------------------
@@ -166,11 +119,11 @@ def _assign_components(records: Sequence[_Record]) -> list[_Record]:
     """Edge-connected components over triangle records (shared edges)."""
     if not records:
         return []
-    disjoint = _DisjointSet(len(records))
+    disjoint = DisjointSet(len(records))
     owner: dict[tuple[int, int], int] = {}
     for position, record in enumerate(records):
         a, b, c = record.corners
-        for key in (_edge_key(a, b), _edge_key(b, c), _edge_key(c, a)):
+        for key in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
             first = owner.get(key)
             if first is None:
                 owner[key] = position
@@ -193,7 +146,7 @@ def _component_reports(records: Sequence[_Record]) -> dict[int, dict[str, object
         component_corners[record.base_component].append(record.corners)
         for start, end in ((a, b), (b, c), (c, a)):
             sign = 1 if start < end else -1
-            component_edges[record.base_component][_edge_key(start, end)].append(sign)
+            component_edges[record.base_component][edge_key(start, end)].append(sign)
     reports: dict[int, dict[str, object]] = {}
     for component, corners in component_corners.items():
         boundary = 0
@@ -354,14 +307,14 @@ def _vertex_fan_count(
     """
     if len(incident) <= 1:
         return len(incident)
-    local = _DisjointSet(len(incident))
+    local = DisjointSet(len(incident))
     edge_owner: dict[tuple[int, int], int] = {}
     for slot, position in enumerate(incident):
         a, b, c = corners[position]
         for start, end in ((a, b), (b, c), (c, a)):
             if vertex not in (start, end):
                 continue
-            key = _edge_key(start, end)
+            key = edge_key(start, end)
             first = edge_owner.get(key)
             if first is None:
                 edge_owner[key] = slot
@@ -380,12 +333,18 @@ def _validate_clusters(
     Returns ``(accepted, reverted_base_components)``.  Reverting is
     whole-cluster: a rejected merge never leaves half a seam welded.
     """
-    accepted = list(clusters)
+    accepted: list[tuple[int, frozenset[int]]] = [
+        (min(cluster), cluster) for cluster in clusters
+    ]
     reverted: set[int] = set()
     for _ in range(len(clusters) + 1):
         if not accepted:
             break
-        remap = _remap_from_clusters(accepted)
+        remap: dict[int, int] = {}
+        for representative, cluster in accepted:
+            for member in cluster:
+                if member != representative:
+                    remap[member] = representative
         # (group, remapped corners, base component, original corners)
         mapped: list[tuple[int, Triangle, int, Triangle]] = []
         for record in records:
@@ -406,14 +365,14 @@ def _validate_clusters(
         directed: dict[tuple[int, int], int] = {}
         for a, b, c in remapped_corners:
             for start, end in ((a, b), (b, c), (c, a)):
-                key = _edge_key(start, end)
+                key = edge_key(start, end)
                 uses[key] = uses.get(key, 0) + 1
                 directed[(start, end)] = directed.get((start, end), 0) + 1
 
-        disjoint = _DisjointSet(len(mapped))
+        disjoint = DisjointSet(len(mapped))
         owner: dict[tuple[int, int], int] = {}
         for position, (a, b, c) in enumerate(remapped_corners):
-            for key in (_edge_key(a, b), _edge_key(b, c), _edge_key(c, a)):
+            for key in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
                 first = owner.get(key)
                 if first is None:
                     owner[key] = position
@@ -423,31 +382,35 @@ def _validate_clusters(
         for position in range(len(mapped)):
             members[disjoint.find(position)].append(position)
 
-        clustered: dict[int, list[frozenset[int]]] = defaultdict(list)
+        rep_to_clusters: dict[int, list[frozenset[int]]] = defaultdict(list)
+        for representative, cluster in accepted:
+            rep_to_clusters[representative].append(cluster)
+
+        clustered: dict[int, list[frozenset[int]]] = {}
+        bad_roots: set[int] = set()
         for root, positions in members.items():
             used_vertices = {
                 corner for position in positions for corner in remapped_corners[position]
             }
-            for cluster in accepted:
-                if min(cluster) in used_vertices:
-                    clustered[root].append(cluster)
-
-        bad_roots: set[int] = set()
-        for root, positions in members.items():
-            if not clustered.get(root):
+            matched_reps = [
+                vertex for vertex in used_vertices if vertex in rep_to_clusters
+            ]
+            if not matched_reps:
                 continue
+            root_clusters: list[frozenset[int]] = []
+            for representative in matched_reps:
+                root_clusters.extend(rep_to_clusters[representative])
+            clustered[root] = root_clusters
+
             component_edges: set[tuple[int, int]] = set()
             for position in positions:
                 a, b, c = remapped_corners[position]
                 component_edges.update(
-                    (_edge_key(a, b), _edge_key(b, c), _edge_key(c, a))
+                    (edge_key(a, b), edge_key(b, c), edge_key(c, a))
                 )
             manifold = all(uses[edge] <= 2 for edge in component_edges)
             if manifold:
-                merged_reps = {min(cluster) for cluster in accepted}
-                for vertex in {
-                    corner for position in positions for corner in remapped_corners[position]
-                } & merged_reps:
+                for vertex in matched_reps:
                     if _vertex_fan_count(
                         vertex, remapped_corners, incidence.get(vertex, ())
                     ) > 1:
@@ -455,14 +418,14 @@ def _validate_clusters(
                         break
             boundary_after = sum(1 for edge in component_edges if uses[edge] == 1)
             original_corners = [mapped[position][3] for position in positions]
-            original_uses = _edge_uses(original_corners)
+            original_uses = edge_uses(original_corners)
             boundary_before = sum(1 for value in original_uses.values() if value == 1)
             oriented = all(
                 directed.get((edge[0], edge[1]), 0)
                 == directed.get((edge[1], edge[0]), 0)
                 for edge in component_edges
             )
-            volume = _signed_volume(
+            volume = signed_volume(
                 vertices, [remapped_corners[position] for position in positions]
             )
             improved = boundary_after < boundary_before or (
@@ -479,10 +442,10 @@ def _validate_clusters(
             for cluster in clustered[root]:
                 rejected.add(cluster)
             reverted.update(mapped[position][2] for position in members[root])
-        accepted = [cluster for cluster in accepted if cluster not in rejected]
+        accepted = [item for item in accepted if item[1] not in rejected]
         if not accepted:
             break
-    return accepted, reverted
+    return [cluster for _, cluster in accepted], reverted
 
 
 # ---------------------------------------------------------------------------
@@ -533,7 +496,7 @@ def _rescued(
             continue
         corners = report["corners"]
         assert isinstance(corners, list)
-        if abs(_signed_volume(vertices, corners)) <= 1e-12:
+        if abs(signed_volume(vertices, corners)) <= 1e-12:
             continue
         used = {corner for triangle in corners for corner in triangle}
         if used & merged_vertices:
@@ -551,7 +514,7 @@ def _eligible_boundary_vertices(
             corners = report["corners"]
             assert isinstance(corners, list)
             closed_vertices.update(corner for triangle in corners for corner in triangle)
-    uses = _edge_uses([record.corners for record in records])
+    uses = edge_uses([record.corners for record in records])
     boundary_vertices: set[int] = set()
     for (start, end), count in uses.items():
         if count == 1:

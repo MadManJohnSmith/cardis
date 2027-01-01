@@ -12,6 +12,13 @@
      <iframe> embed snippets so no untrusted markup can be injected.
 */
 
+import {
+  applyDecodedCut,
+  createSectionState,
+  decodeSectionCut,
+  encodeSectionCut,
+} from "./section.js";
+
 export const REMOTE_FETCH_LIMITS = Object.freeze({
   maxFileBytes: 128 * 1024 * 1024, // 128 MiB per file
   maxTotalBytes: 512 * 1024 * 1024, // 512 MiB total across a multi-file batch
@@ -430,18 +437,41 @@ export function formatViewPose(pose) {
 }
 
 /**
- * Formats a section cut setting into `<axis>:<pos>` (e.g. `x:500`).
+ * Formats a section cut setting into `<axis>:<pos>` or multi-axis
+ * `[-]<axis>:<pos>,...` (e.g. `x:500`, `-x:580,z:420`).
+ * Supports the multi-axis `sectionState` shape from `section.js`,
+ * legacy single-axis `{ active, axis, slider }`, or an encoded cut string.
  *
- * @param {{ active: boolean, axis: string, slider: number|string }|null} cut
+ * @param {{
+ *   open?: boolean,
+ *   axes?: Record<string, { enabled: boolean, flipped?: boolean, slider: number|string }>,
+ *   active?: boolean,
+ *   axis?: string,
+ *   slider?: number|string,
+ *   flipped?: boolean,
+ * }|string|null} cut
  * @returns {string|null}
  */
 export function formatSectionCut(cut) {
-  if (!cut || !cut.active) return null;
+  if (!cut) return null;
+  if (typeof cut === "string") {
+    const trimmed = cut.trim();
+    if (!trimmed) return null;
+    const decoded = decodeSectionCut(trimmed);
+    if (!decoded) return null;
+    const state = createSectionState();
+    applyDecodedCut(state, decoded);
+    return encodeSectionCut(state) || null;
+  }
+  if (cut.axes && typeof cut.axes === "object") {
+    return encodeSectionCut(cut) || null;
+  }
+  if (!cut.active) return null;
   const axis = String(cut.axis || "").toLowerCase();
   if (!/^[xyz]$/.test(axis)) return null;
   const pos = Math.max(0, Math.min(1000, Math.round(Number(cut.slider))));
   if (!Number.isFinite(pos)) return null;
-  return `${axis}:${pos}`;
+  return `${cut.flipped ? "-" : ""}${axis}:${pos}`;
 }
 
 /**
@@ -609,10 +639,13 @@ export function escapeHtmlAttr(value) {
  * attribute values so no untrusted markup can be injected.
  *
  * @param {string} embedUrl
- * @param {{ width?: string, height?: string }} [opts]
+ * @param {{ width?: string, height?: string, title?: string }} [opts]
  * @returns {string}
  */
-export function buildEmbedSnippet(embedUrl, { width = "100%", height = "480" } = {}) {
+export function buildEmbedSnippet(
+  embedUrl,
+  { width = "100%", height = "480", title = "CARDIS 3D model viewer" } = {},
+) {
   let parsed;
   try {
     parsed = new URL(String(embedUrl));
@@ -623,7 +656,8 @@ export function buildEmbedSnippet(embedUrl, { width = "100%", height = "480" } =
     throw new RemoteFetchError("invalid-url-scheme", "Embed URL must use https: or http:.");
   }
   const safeSrc = escapeHtmlAttr(parsed.toString());
+  const safeTitle = escapeHtmlAttr(String(title ?? "").trim() || "CARDIS 3D model viewer");
   const safeWidth = escapeHtmlAttr(String(width).replace(/[^0-9%pxa-zA-Z]/g, "") || "100%");
   const safeHeight = escapeHtmlAttr(String(height).replace(/[^0-9%pxa-zA-Z]/g, "") || "480");
-  return `<iframe\n  src="${safeSrc}"\n  width="${safeWidth}" height="${safeHeight}" frameborder="0"></iframe>`;
+  return `<iframe\n  src="${safeSrc}"\n  title="${safeTitle}"\n  width="${safeWidth}" height="${safeHeight}" frameborder="0"></iframe>`;
 }

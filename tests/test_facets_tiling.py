@@ -46,6 +46,7 @@ from fixtures_gen import (
     NESTED_POOL_SUBKIND,
     NESTED_VREC,
 )
+from timing_guard import best_seconds
 
 
 def u32le(value: int) -> bytes:
@@ -511,3 +512,57 @@ def test_a_record_reads_as_many_loops_as_its_type_byte_declares() -> None:
 def test_a_loop_count_the_type_byte_does_not_declare_stays_unread() -> None:
     body = facet_record(0x42, 7, 18, (3,) * 6, u16be_refs(tuple(range(0x0100, 0x0112))))
     assert facets.parse_facet_record(body, 0, len(body), len(body)) is None
+
+
+@pytest.mark.parametrize("clean_store", [False, True], ids=["default", "clean"])
+def test_monotonic_scan_handles_accepted_gaps_and_body_end(clean_store: bool) -> None:
+    """Multi-header scan with interleaved accepted records, unparseable gap
+    candidates, and a trailing record ending either at or before ``body_hi``."""
+    r1 = exported_exact_w2()
+    bad_candidate = bytes((0x01, 0x44, 0x01, 0xFF)) + u32le(facets.MAX_REFS + 1)
+    r2 = exported_cluster_final_w2()
+    r3 = exported_exact_w2()
+
+    o1 = 0
+    o2 = len(r1) + len(bad_candidate)
+    o3 = o2 + len(r2) + len(GAP) + len(bad_candidate)
+
+    body_at_end = r1 + bad_candidate + r2 + GAP + bad_candidate + r3
+    scan_at_end = scan_facets(body_at_end, 0, len(body_at_end), clean_store=clean_store)
+    assert scan_at_end.candidates == 5
+    assert scan_at_end.unresolved_candidates == 2
+    assert len(scan_at_end.records) == 3
+    assert [r.offset for r in scan_at_end.records] == [o1, o2, o3]
+    assert scan_at_end.records[0].end == o1 + len(r1)
+    assert scan_at_end.records[1].width == (2 if clean_store else 1)
+    assert scan_at_end.records[2].end == len(body_at_end)
+
+    body_before_end = body_at_end + GAP
+    scan_before_end = scan_facets(
+        body_before_end, 0, len(body_before_end), clean_store=clean_store
+    )
+    assert scan_before_end.candidates == 5
+    assert scan_before_end.unresolved_candidates == 2
+    assert len(scan_before_end.records) == 3
+    assert [r.offset for r in scan_before_end.records] == [o1, o2, o3]
+    assert scan_before_end.records[2].end < len(body_before_end)
+
+
+def test_scan_facets_scales_linearly_with_header_count() -> None:
+    """Guard against O(H^2) header-advance rescanning regressions."""
+    unit = exported_exact_w2()
+    small = unit * 1000
+    large = unit * 4000
+
+    (t_small, t_large), (small_scan, large_scan) = best_seconds(
+        lambda: scan_facets(small, 0, len(small), clean_store=False),
+        lambda: scan_facets(large, 0, len(large), clean_store=False),
+    )
+    assert len(small_scan.records) == 1000
+    assert len(large_scan.records) == 4000
+    ratio = t_large / max(t_small, 1e-9)
+    assert ratio < 9.0, (
+        f"expected near-linear scaling for 4x header count (1000 -> 4000), "
+        f"got {ratio:.2f}x ({t_small:.4f}s -> {t_large:.4f}s)"
+    )
+
