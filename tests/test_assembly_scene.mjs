@@ -1004,4 +1004,297 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Stale worldBoundingSphere reset verified");
 }
 
-console.log("\nAll 13/13 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 14: Stale-Generation Decode Failures & Decode Parity ---------------
+
+{
+  console.log("  Testing stale-generation decode failures and loadAssembly/resolveIncrementalParts parity...");
+
+  const origWarn = console.warn;
+  const warnCalls = [];
+  console.warn = (...args) => {
+    warnCalls.push(args);
+  };
+
+  try {
+    // 1. Stale-generation decode failure in loadAssembly via getGeometry() catch path
+    {
+      const assembly = new AssemblyScene(null);
+      assembly.setEdges(false);
+      warnCalls.length = 0;
+
+      let rejectGeom;
+      const catalog = {
+        resolvePart: (partNumber) =>
+          partNumber === "SlowGeom"
+            ? {
+                getGeometry: () =>
+                  new Promise((_, reject) => {
+                    rejectGeom = reject;
+                  }),
+              }
+            : null,
+      };
+      const doc = {
+        instances: [
+          {
+            instance_name: "SlowGeom.1",
+            part_number: "SlowGeom",
+            placement_status: STATUS_PLACED,
+            transform: [0, 0, 0, 1, 0, 0, 0],
+          },
+        ],
+      };
+
+      const loadPromise = assembly.loadAssembly(doc, catalog, { autoFrame: false });
+      await new Promise((r) => setTimeout(r, 0));
+
+      // Supersede the in-flight load before getGeometry() rejects
+      assembly.clear();
+      rejectGeom(new Error("stale predecoded failure"));
+
+      const counts = await loadPromise;
+      assert.equal(counts.cancelled, undefined, "Stale generation exit should return snapshot counts, not cancelled");
+      assert.equal(counts.totalInstances, 0, "Stale load must not instantiate failed part");
+      assert.equal(counts.undecodableInstances, 0, "Stale load must not record undecodable instances");
+      assert.equal(assembly.instances.size, 0, "Scene instances remain empty after stale getGeometry rejection");
+      assert.equal(assembly.geometryPool.uniqueGeometryCount, 0, "GeometryPool remains untouched");
+      assert.equal(warnCalls.length, 0, "Stale getGeometry rejection must not log console.warn");
+      assembly.dispose();
+    }
+
+    // 2. Stale-generation decode failure in loadAssembly via getBytes() catch path
+    {
+      const assembly = new AssemblyScene(null);
+      assembly.setEdges(false);
+      warnCalls.length = 0;
+
+      let rejectBytes;
+      const catalog = {
+        resolvePart: (partNumber) =>
+          partNumber === "SlowBytes"
+            ? {
+                getBytes: () =>
+                  new Promise((_, reject) => {
+                    rejectBytes = reject;
+                  }),
+              }
+            : null,
+      };
+      const doc = {
+        instances: [
+          {
+            instance_name: "SlowBytes.1",
+            part_number: "SlowBytes",
+            placement_status: STATUS_PLACED,
+            transform: [0, 0, 0, 1, 0, 0, 0],
+          },
+        ],
+      };
+
+      const loadPromise = assembly.loadAssembly(doc, catalog, {
+        autoFrame: false,
+        decodeExport: () => {
+          throw new Error("should not be called");
+        },
+      });
+      await new Promise((r) => setTimeout(r, 0));
+
+      // Supersede the in-flight load before getBytes() rejects
+      assembly.clear();
+      rejectBytes({ error_class: "io-error", detail: "aborted read" });
+
+      const counts = await loadPromise;
+      assert.equal(counts.cancelled, undefined, "Stale generation exit should return snapshot counts, not cancelled");
+      assert.equal(counts.totalInstances, 0, "Stale load must not instantiate failed part");
+      assert.equal(counts.undecodableInstances, 0, "Stale load must not record undecodable instances");
+      assert.equal(assembly.instances.size, 0, "Scene instances remain empty after stale getBytes rejection");
+      assert.equal(assembly.geometryPool.uniqueGeometryCount, 0, "GeometryPool remains untouched");
+      assert.equal(warnCalls.length, 0, "Stale getBytes rejection must not log console.warn");
+      assembly.dispose();
+    }
+
+    // 3. Stale-generation and cancellation disposal of decoded.geometry after getGeometry() resolves
+    for (const mode of ["cancelled", "stale"]) {
+      const assembly = new AssemblyScene(null);
+      assembly.setEdges(false);
+      let resolveGeom;
+      let cancelled = false;
+      let disposedCount = 0;
+
+      const geom = buildBufferGeometry([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2]);
+      const origDispose = geom.dispose.bind(geom);
+      geom.dispose = () => {
+        disposedCount += 1;
+        origDispose();
+      };
+
+      const catalog = {
+        resolvePart: () => ({
+          getGeometry: () =>
+            new Promise((resolve) => {
+              resolveGeom = resolve;
+            }),
+        }),
+      };
+      const doc = {
+        instances: [
+          {
+            instance_name: "LateGeom.1",
+            part_number: "LateGeom",
+            placement_status: STATUS_PLACED,
+            transform: [0, 0, 0, 1, 0, 0, 0],
+          },
+        ],
+      };
+
+      const loadPromise = assembly.loadAssembly(doc, catalog, {
+        autoFrame: false,
+        isCancelled: () => cancelled,
+      });
+      await new Promise((r) => setTimeout(r, 0));
+
+      if (mode === "cancelled") {
+        cancelled = true;
+      } else {
+        assembly.clear();
+      }
+      resolveGeom({ geometry: geom });
+
+      const counts = await loadPromise;
+      assert.equal(disposedCount, 1, `decoded.geometry must be disposed on ${mode} getGeometry resolution`);
+      assert.equal(assembly.geometryPool.has("LateGeom"), false, `GeometryPool must not register ${mode} geometry`);
+      assert.equal(counts.cancelled, mode === "cancelled" ? true : undefined);
+      assembly.dispose();
+    }
+
+    // 4. Decode error formatting, classificationDetail, and summary || null parity
+    //    between loadAssembly and resolveIncrementalParts
+    {
+      const errorCases = [
+        {
+          part: "ErrClassDetail",
+          err: { error_class: "corrupt-part", detail: "truncated B-Rep stream" },
+          existingDetail: "placement warning",
+          expectedDetail: "placement warning; part decode failed: corrupt-part: truncated B-Rep stream",
+        },
+        {
+          part: "ErrDetailOnly",
+          err: { detail: "empty tessellation" },
+          existingDetail: null,
+          expectedDetail: "part decode failed: empty tessellation",
+        },
+        {
+          part: "ErrMessage",
+          err: new Error("invalid magic bytes"),
+          existingDetail: null,
+          expectedDetail: "part decode failed: invalid magic bytes",
+        },
+        {
+          part: "ErrString",
+          err: "raw failure string",
+          existingDetail: null,
+          expectedDetail: "part decode failed: raw failure string",
+        },
+        {
+          part: "ErrNull",
+          err: null,
+          existingDetail: null,
+          expectedDetail: "part decode failed: unknown decode error",
+        },
+      ];
+
+      const doc = {
+        instances: [
+          {
+            instance_name: "ValidNoSummary.1",
+            part_number: "ValidNoSummary",
+            placement_status: STATUS_PLACED,
+            transform: [0, 0, 0, 1, 0, 0, 0],
+          },
+          ...errorCases.map((tc, i) => ({
+            instance_name: `${tc.part}.1`,
+            part_number: tc.part,
+            placement_status: STATUS_PLACED,
+            classification_detail: tc.existingDetail,
+            transform: [(i + 1) * 10, 0, 0, 1, 0, 0, 0],
+          })),
+        ],
+      };
+
+      const errByPart = new Map(errorCases.map((tc) => [tc.part, tc.err]));
+      const makeCatalog = () => ({
+        resolvePart: (partNumber) => ({
+          getBytes: async () => new TextEncoder().encode(partNumber),
+        }),
+      });
+      const decodeExport = (bytes) => {
+        const pn = new TextDecoder().decode(bytes);
+        if (errByPart.has(pn)) {
+          throw errByPart.get(pn);
+        }
+        return {
+          vertices: new Float32Array([0, 0, 0, 5, 0, 0, 0, 5, 0]),
+          triangles: new Uint32Array([0, 1, 2]),
+          // Intentionally omit `summary` to verify normalization to `null`
+        };
+      };
+
+      // Full load path
+      const fullScene = new AssemblyScene(null);
+      fullScene.setEdges(false);
+      const fullCounts = await fullScene.loadAssembly(doc, makeCatalog(), {
+        autoFrame: false,
+        decodeExport,
+      });
+
+      // Incremental path: start with empty catalog, then resolve all parts incrementally
+      const incScene = new AssemblyScene(null);
+      incScene.setEdges(false);
+      await incScene.loadAssembly(doc, null, { autoFrame: false });
+      const incCounts = await incScene.resolveIncrementalParts(doc, makeCatalog(), {
+        decodeExport,
+      });
+
+      assert.equal(fullCounts.placedInstances, 1);
+      assert.equal(incCounts.placedInstances, 1);
+      assert.equal(fullCounts.undecodableInstances, errorCases.length);
+      assert.equal(incCounts.undecodableInstances, errorCases.length);
+      assert.strictEqual(
+        fullScene.geometryPool.get("ValidNoSummary").summary,
+        null,
+        "loadAssembly normalizes missing decoded.summary to null",
+      );
+      assert.strictEqual(
+        incScene.geometryPool.get("ValidNoSummary").summary,
+        null,
+        "resolveIncrementalParts normalizes missing decoded.summary to null",
+      );
+
+      for (const tc of errorCases) {
+        const fullInst = fullScene.getInstance(`${tc.part}.1`);
+        const incInst = incScene.getInstance(`${tc.part}.1`);
+        assert.equal(fullInst.userData.placementStatus, STATUS_UNDECODABLE, `loadAssembly marks ${tc.part} undecodable`);
+        assert.equal(incInst.userData.placementStatus, STATUS_UNDECODABLE, `resolveIncrementalParts marks ${tc.part} undecodable`);
+        assert.equal(
+          fullInst.userData.classificationDetail,
+          tc.expectedDetail,
+          `loadAssembly formats decode error for ${tc.part}`,
+        );
+        assert.equal(
+          incInst.userData.classificationDetail,
+          tc.expectedDetail,
+          `resolveIncrementalParts formats decode error for ${tc.part}`,
+        );
+      }
+
+      fullScene.dispose();
+      incScene.dispose();
+    }
+  } finally {
+    console.warn = origWarn;
+  }
+
+  console.log("  ✓ Stale-generation decode failures & loadAssembly/resolveIncrementalParts parity verified");
+}
+
+console.log("\nAll 14/14 Assembly Scene Graph & Placement tests passed successfully!");
