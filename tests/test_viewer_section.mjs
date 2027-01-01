@@ -8,8 +8,11 @@ import {
   computePlaneParams,
   createSectionState,
   decodeSectionCut,
+  displayOffsetToMm,
   encodeSectionCut,
   formatOffset,
+  formatSectionOffset,
+  mmToDisplayOffset,
   offsetToSlider,
   resetSectionState,
   resolveAxisOffset,
@@ -153,4 +156,28 @@ test("resetSectionState clears finite world-unit offsets so resolveAxisOffset re
   assert.equal(resolveAxisOffset(s.axes.x, "x", newFit), 110);
   assert.equal(resolveAxisOffset(s.axes.y, "y", newFit), 210);
   assert.equal(resolveAxisOffset(s.axes.z, "z", newFit), 310);
+});
+
+test("section offset unit conversions round-trip accurately between display units and internal mm", () => {
+  // User types 1.5 in -> internal 38.1 mm -> slider moves accurately -> switching back to mm shows 38.1
+  const mmFromIn = displayOffsetToMm(1.5, "in");
+  assert.ok(Math.abs(mmFromIn - 38.1) < 1e-9);
+  assert.equal(formatSectionOffset(mmFromIn, "in"), "1.5");
+  assert.equal(formatSectionOffset(mmFromIn, "mm"), "38.1");
+  assert.equal(formatSectionOffset(mmFromIn, "cm"), "3.81");
+
+  // Slider reflects internal mm coordinate regardless of display unit
+  const slider = offsetToSlider(mmFromIn, 0, 50); // range [-50, 50] -> (38.1 + 50)/100 * 1000 = 881
+  assert.equal(slider, 881);
+
+  // cm conversion
+  const mmFromCm = displayOffsetToMm(-2.5, "cm");
+  assert.ok(Math.abs(mmFromCm - -25) < 1e-9);
+  assert.ok(Math.abs(mmToDisplayOffset(-25, "cm") - -2.5) < 1e-9);
+  assert.equal(formatSectionOffset(-25, "cm"), "-2.5");
+  assert.equal(formatSectionOffset(-25, "mm"), "-25.0");
+
+  // Unknown unit falls back safely to mm
+  assert.equal(displayOffsetToMm(12.5, "unknown"), 12.5);
+  assert.equal(mmToDisplayOffset(12.5, "unknown"), 12.5);
 });

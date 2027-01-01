@@ -20,6 +20,7 @@ import {
   formatDimensions,
   formatSizeReadout,
   formatVolume,
+  geometryUnitNote,
 } from "../site/viewer/geometry_metrics.js";
 
 /**
@@ -300,4 +301,57 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
   assert.ok(rendered.includes("48.0 mm³"), "inspector must show enclosed volume");
 
   scene.dispose();
+});
+
+test("geometry_metrics formatting and Instance Inspector convert dimensions, area, volume, and unit note across mm, cm, and in", () => {
+  // 25.4 mm × 50.8 mm × 76.2 mm = 1 in × 2 in × 3 in
+  // surface area = 2*(25.4*50.8 + 50.8*76.2 + 25.4*76.2) = 14,193.52 mm² = 22.0 in²
+  // volume = 25.4 * 50.8 * 76.2 = 98,322.384 mm³ = 6.0 in³
+  const dimsMm = [25.4, 50.8, 76.2];
+  const areaMm2 = 2 * (25.4 * 50.8 + 50.8 * 76.2 + 25.4 * 76.2);
+  const volMm3 = 25.4 * 50.8 * 76.2;
+  const metrics = {
+    vertexCount: 8,
+    triangleCount: 12,
+    dimensions: dimsMm,
+    surfaceArea: areaMm2,
+    volume: volMm3,
+    closureStatus: "closed-manifold",
+    volumeUnavailableReason: null,
+  };
+
+  assert.equal(formatDimensions(dimsMm, true, "mm"), "25.4 × 50.8 × 76.2 mm");
+  assert.equal(formatDimensions(dimsMm, true, "cm"), "2.54 × 5.08 × 7.62 cm");
+  assert.equal(formatDimensions(dimsMm, true, "in"), "1.0 × 2.0 × 3.0 in");
+  assert.equal(formatDimensions(dimsMm, false, "in"), "1.0 × 2.0 × 3.0");
+
+  assert.equal(formatArea(areaMm2, "cm"), "141.94 cm²");
+  assert.equal(formatArea(areaMm2, "in"), "22.0 in²");
+
+  assert.equal(formatVolume(metrics, "cm"), "98.32 cm³");
+  assert.equal(formatVolume(metrics, "in"), "6.0 in³");
+  assert.equal(
+    formatVolume({ volume: null, volumeUnavailableReason: "open shell" }, "in"),
+    "Unavailable (open shell)",
+  );
+
+  assert.match(geometryUnitNote("mm"), /file units, most likely mm/);
+  assert.match(geometryUnitNote("cm"), /converted from assumed mm/);
+  assert.match(geometryUnitNote("in"), /converted from assumed mm/);
+
+  const doc = createMinimalDocument();
+  const el = createInspectorElement(
+    {
+      instance_name: "Block.1",
+      part_number: "Block",
+      placement_status: STATUS_PLACED,
+      transform: [0, 0, 0, 1, 0, 0, 0],
+    },
+    { metrics, unit: "in" },
+    doc,
+  );
+  assert.ok(el.innerHTML.includes("1.0 × 2.0 × 3.0 in"));
+  assert.ok(el.innerHTML.includes("22.0 in²"));
+  assert.ok(el.innerHTML.includes("6.0 in³"));
+  assert.ok(el.innerHTML.includes("converted from assumed mm"));
 });

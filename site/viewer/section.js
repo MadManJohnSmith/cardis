@@ -85,6 +85,41 @@ export function formatOffset(value) {
   return Object.is(rounded, -0) ? "0.0" : rounded.toFixed(Math.abs(rounded) >= 100 ? 1 : Math.abs(rounded * 10 - Math.round(rounded * 10)) < 1e-6 ? 1 : 2);
 }
 
+const SECTION_UNIT_MM = {
+  mm: 1,
+  cm: 10,
+  in: 25.4,
+};
+
+function mmPerSectionUnit(unit) {
+  return Object.prototype.hasOwnProperty.call(SECTION_UNIT_MM, unit) ? SECTION_UNIT_MM[unit] : 1;
+}
+
+/**
+ * Converts an internal file-unit (assumed mm) section offset into the active display unit.
+ */
+export function mmToDisplayOffset(mmValue, unit = "mm") {
+  const n = Number(mmValue);
+  if (!Number.isFinite(n)) return 0;
+  return n / mmPerSectionUnit(unit);
+}
+
+/**
+ * Converts a user-entered section offset in the active display unit back into internal assumed mm.
+ */
+export function displayOffsetToMm(displayValue, unit = "mm") {
+  const n = Number(displayValue);
+  if (!Number.isFinite(n)) return 0;
+  return n * mmPerSectionUnit(unit);
+}
+
+/**
+ * Formats an internal assumed-mm section offset in the active display unit.
+ */
+export function formatSectionOffset(mmValue, unit = "mm") {
+  return formatOffset(mmToDisplayOffset(mmValue, unit));
+}
+
 /**
  * Computes plane normal and constant for a single axis at a given offset.
  * Unflipped keeps geometry with coord <= offset (normal = -axis, constant = +offset).

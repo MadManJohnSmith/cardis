@@ -348,6 +348,37 @@ export async function computeComponentMetrics(
 
 /* ---- Formatting helpers (shared by Part Mode, Bodies panel, and Assembly Inspector) ---- */
 
+const GEOM_UNITS = {
+  mm: {
+    label: "mm",
+    areaLabel: "mm²",
+    volumeLabel: "mm³",
+    lengthDivisor: 1,
+    areaDivisor: 1,
+    volumeDivisor: 1,
+  },
+  cm: {
+    label: "cm",
+    areaLabel: "cm²",
+    volumeLabel: "cm³",
+    lengthDivisor: 10,
+    areaDivisor: 100,
+    volumeDivisor: 1000,
+  },
+  in: {
+    label: "in",
+    areaLabel: "in²",
+    volumeLabel: "in³",
+    lengthDivisor: 25.4,
+    areaDivisor: 25.4 * 25.4,
+    volumeDivisor: 25.4 * 25.4 * 25.4,
+  },
+};
+
+function getGeomUnit(unit) {
+  return Object.prototype.hasOwnProperty.call(GEOM_UNITS, unit) ? GEOM_UNITS[unit] : GEOM_UNITS.mm;
+}
+
 /**
  * Formats a scalar geometric value with clean engineering precision.
  *
@@ -374,42 +405,70 @@ export function formatMetricNumber(value) {
 }
 
 /**
- * Formats X × Y × Z dimensions.
+ * Formats X × Y × Z dimensions in the requested display unit.
  *
- * @param {number[]} dims
+ * @param {number[]} dims - Raw dimensions in assumed mm
  * @param {boolean} [includeUnit=true]
+ * @param {string} [unit="mm"]
  * @returns {string}
  */
-export function formatDimensions(dims, includeUnit = true) {
+export function formatDimensions(dims, includeUnit = true, unit = "mm") {
   if (!Array.isArray(dims) || dims.length < 3) return "—";
-  const text = dims.slice(0, 3).map((v) => formatMetricNumber(v)).join(" × ");
-  return includeUnit ? `${text} mm` : text;
+  let showUnit = includeUnit;
+  let u = unit;
+  if (typeof includeUnit === "string") {
+    u = includeUnit;
+    showUnit = true;
+  }
+  const cfg = getGeomUnit(u);
+  const text = dims
+    .slice(0, 3)
+    .map((v) => formatMetricNumber(v / cfg.lengthDivisor))
+    .join(" × ");
+  return showUnit ? `${text} ${cfg.label}` : text;
 }
 
 /**
- * Formats surface area in file units squared (most likely mm²).
+ * Formats surface area converted from assumed mm² into the requested display unit.
  *
- * @param {number} area
+ * @param {number} area - Raw area in assumed mm²
+ * @param {string} [unit="mm"]
  * @returns {string}
  */
-export function formatArea(area) {
+export function formatArea(area, unit = "mm") {
   if (!Number.isFinite(area)) return "—";
-  return `${formatMetricNumber(area)} mm²`;
+  const cfg = getGeomUnit(unit);
+  return `${formatMetricNumber(area / cfg.areaDivisor)} ${cfg.areaLabel}`;
 }
 
 /**
  * Formats guarded enclosed volume or explicit unavailability notice.
  *
  * @param {{ volume: number|null, volumeUnavailableReason?: string|null }} metrics
+ * @param {string} [unit="mm"]
  * @returns {string}
  */
-export function formatVolume(metrics) {
+export function formatVolume(metrics, unit = "mm") {
   if (!metrics) return "—";
   if (metrics.volume !== null && Number.isFinite(metrics.volume)) {
-    return `${formatMetricNumber(metrics.volume)} mm³`;
+    const cfg = getGeomUnit(unit);
+    return `${formatMetricNumber(metrics.volume / cfg.volumeDivisor)} ${cfg.volumeLabel}`;
   }
   const reason = metrics.volumeUnavailableReason || "open shell";
   return `Unavailable (${reason})`;
+}
+
+/**
+ * Returns the unit assumption footnote for geometric properties panels.
+ *
+ * @param {string} [unit="mm"]
+ * @returns {string}
+ */
+export function geometryUnitNote(unit = "mm") {
+  const cfg = getGeomUnit(unit);
+  return cfg.label === "mm"
+    ? "Computed in browser from decoded mesh (file units, most likely mm)."
+    : "Computed in browser from decoded mesh (converted from assumed mm).";
 }
 
 /**

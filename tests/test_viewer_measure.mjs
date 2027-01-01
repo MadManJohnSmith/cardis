@@ -17,6 +17,7 @@ import {
   formatMeasurementRow,
   formatSizeReadout,
   measurePrompt,
+  resolveMeasurePick,
   unitAssumptionNote,
   worldFaceNormal,
 } from "../site/viewer/measure.js";
@@ -173,4 +174,40 @@ test("formatMeasurementRow formats all modes across units and preserves exploded
   assert.match(measurePrompt("distance", 0), /first point/);
   assert.match(measurePrompt("angle", 1), /second face/);
   assert.match(measurePrompt("parallel", 1), /parallel face/);
+});
+
+test("resolveMeasurePick preserves pendingPick on non-parallel second click and clears only on commit", () => {
+  const firstPick = {
+    point: new THREE.Vector3(0, 0, 0),
+    normal: new THREE.Vector3(0, 0, 1),
+  };
+
+  // Second click hits a perpendicular face -> must NOT clear pendingPick
+  const rejected = resolveMeasurePick(
+    firstPick,
+    new THREE.Vector3(10, 5, 0),
+    new THREE.Vector3(0, 1, 0),
+    "parallel",
+    false,
+  );
+  assert.equal(rejected.committed, false);
+  assert.equal(rejected.clearPending, false);
+  assert.strictEqual(rejected.nextPendingPick, firstPick);
+  assert.equal(rejected.entry, null);
+  assert.match(rejected.error, /Faces are not parallel \(90\.0° apart; max 2\.0°\)/);
+
+  // Subsequent click hits a valid opposing parallel face -> commits and clears pendingPick
+  const accepted = resolveMeasurePick(
+    rejected.nextPendingPick,
+    new THREE.Vector3(12, -3, 25.4),
+    new THREE.Vector3(0, 0, -1),
+    "parallel",
+    false,
+  );
+  assert.equal(accepted.committed, true);
+  assert.equal(accepted.clearPending, true);
+  assert.equal(accepted.nextPendingPick, null);
+  assert.equal(accepted.error, null);
+  assert.equal(accepted.entry.type, "parallel");
+  assert.ok(Math.abs(accepted.entry.distanceMm - 25.4) < EPS);
 });

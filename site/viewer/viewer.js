@@ -78,6 +78,7 @@ import {
   formatSizeReadout as formatMeasureSizeReadout,
   measurePrompt,
   normalizeUnit,
+  resolveMeasurePick,
   unitAssumptionNote,
   worldFaceNormal,
 } from "./measure.js";
@@ -89,8 +90,10 @@ import {
   buildClippingPlanes,
   createSectionState,
   decodeSectionCut,
+  displayOffsetToMm,
   encodeSectionCut,
   formatOffset,
+  formatSectionOffset,
   offsetToSlider,
   resetSectionState,
   resolveAxisOffset,
@@ -121,6 +124,7 @@ import {
   formatClosureLabel,
   formatDimensions,
   formatVolume,
+  geometryUnitNote,
 } from "./geometry_metrics.js";
 import {
   buildDirectLink,
@@ -161,7 +165,7 @@ const els = {
   gate: document.getElementById("gate"),
   gatePanel: document.getElementById("gate-panel"),
   massPanel: document.getElementById("mass-panel"),
-  massUnitToggle: document.getElementById("mass-unit-toggle"),
+  massUnitBadge: document.getElementById("mass-unit-badge"),
   massMaterial: document.getElementById("mass-material"),
   massDensity: document.getElementById("mass-density"),
   massExtents: document.getElementById("mass-extents"),
@@ -173,6 +177,7 @@ const els = {
   cogToggle: document.getElementById("cog-toggle"),
   massCopyJson: document.getElementById("mass-copy-json"),
   geometryPanel: document.getElementById("geometry-panel"),
+  geometryUnitBadge: document.getElementById("geometry-unit-badge"),
   geometryProps: document.getElementById("geometry-props"),
   featurePanel: document.getElementById("feature-panel"),
   featureTree: document.getElementById("feature-tree"),
@@ -427,7 +432,7 @@ let metricsEpoch = 0; // guards the async geometric properties calculation acros
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 let cogMarkerGroup = null; // 3D Center of Gravity crosshair pin in Part mode
 let showCogMarker = false;
-let massUnit = DEFAULT_UNIT;
+var displayUnit = DEFAULT_UNIT;
 let massMaterialId = DEFAULT_MATERIAL_ID;
 let massDensityGcm3 = DEFAULT_DENSITY_GCM3;
 let currentMassSummary = null; // latest decoded Part summary for live unit/material updates
@@ -672,12 +677,13 @@ function renderMassProperties(summary) {
   const valid = Boolean(mp.volume_valid && typeof mp.volume === "number");
 
   if (els.massPanel) els.massPanel.hidden = false;
-  if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, massUnit);
-  if (els.massArea) els.massArea.textContent = formatMassArea(mp.surface_area, massUnit);
+  if (els.massUnitBadge) els.massUnitBadge.textContent = displayUnit;
+  if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, displayUnit);
+  if (els.massArea) els.massArea.textContent = formatMassArea(mp.surface_area, displayUnit);
 
   const massGrams = valid ? computeMassGrams(mp.volume, massDensityGcm3) : null;
-  if (els.massVolume) els.massVolume.textContent = valid ? formatMassVolume(mp.volume, massUnit) : "—";
-  if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, massUnit) : "—";
+  if (els.massVolume) els.massVolume.textContent = valid ? formatMassVolume(mp.volume, displayUnit) : "—";
+  if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, displayUnit) : "—";
   if (els.massWeight) els.massWeight.textContent = valid ? formatMass(massGrams) : "—";
 
   if (els.massNotice) {
@@ -701,7 +707,7 @@ function renderMassProperties(summary) {
   syncCogMarker(valid ? mp.centroid : null);
 
   viewerState.massProperties = {
-    unit: massUnit,
+    unit: displayUnit,
     materialId: massMaterialId,
     densityGcm3: massDensityGcm3,
     cogMarkerVisible: showCogMarker && valid,
@@ -1215,16 +1221,17 @@ function renderBodiesPanel() {
 
       infoEl.appendChild(topEl);
 
+      let metricsEl = null;
       if (comp.dimensions && Number.isFinite(comp.surfaceArea)) {
-        const metricsEl = document.createElement("div");
+        metricsEl = document.createElement("div");
         metricsEl.className = "body-metrics";
-        metricsEl.textContent = `${formatDimensions(comp.dimensions, false)} · ${formatArea(comp.surfaceArea)}`;
+        metricsEl.textContent = `${formatDimensions(comp.dimensions, false, displayUnit)} · ${formatArea(comp.surfaceArea, displayUnit)}`;
         infoEl.appendChild(metricsEl);
       }
 
       row.appendChild(infoEl);
       frag.appendChild(row);
-      rows.push({ row, toggle });
+      rows.push({ row, toggle, metricsEl });
     }
 
     const showAllBtn = document.createElement("button");
@@ -1243,6 +1250,9 @@ function renderBodiesPanel() {
     const entry = bodiesDom.rows[k];
     entry.row.classList.toggle("body-hidden", !comp.visible);
     entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
+    if (entry.metricsEl && comp.dimensions && Number.isFinite(comp.surfaceArea)) {
+      entry.metricsEl.textContent = `${formatDimensions(comp.dimensions, false, displayUnit)} · ${formatArea(comp.surfaceArea, displayUnit)}`;
+    }
   }
   bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
@@ -1262,11 +1272,13 @@ function renderGeometryPropertiesPanel(metrics, loading = false) {
     return;
   }
   els.geometryPanel.hidden = false;
-  const dims = formatDimensions(metrics.dimensions, true);
-  const area = formatArea(metrics.surfaceArea);
-  const volText = formatVolume(metrics);
+  if (els.geometryUnitBadge) els.geometryUnitBadge.textContent = displayUnit;
+  const dims = formatDimensions(metrics.dimensions, true, displayUnit);
+  const area = formatArea(metrics.surfaceArea, displayUnit);
+  const volText = formatVolume(metrics, displayUnit);
   const volClass = metrics.volume === null ? "geom-unavailable" : "";
   const closureText = formatClosureLabel(metrics.closureStatus);
+  const unitNote = geometryUnitNote(displayUnit);
   els.geometryProps.innerHTML = `
     <dl class="geom-dl">
       <div class="geom-row">
@@ -1286,7 +1298,7 @@ function renderGeometryPropertiesPanel(metrics, loading = false) {
         <dd>${esc(closureText)}</dd>
       </div>
     </dl>
-    <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+    <p class="geom-unit-note dim">${esc(unitNote)}</p>
   `;
 }
 
@@ -1312,7 +1324,7 @@ function updateAssemblySizeReadout() {
     return;
   }
   const b = bboxFromBox3(box);
-  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, displayUnit) : "";
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -1403,13 +1415,11 @@ function bboxFromBox3(box) {
   };
 }
 
-var measureUnit = "mm";
-
 function updateSizeReadout() {
   if (!els.sizeReadout) return;
   const b = (lastExport && lastExport.bbox) ||
     (viewerState.mode === "assembly" ? bboxFromBox3(assemblyScene.catiaBoundingBox) : null);
-  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, displayUnit) : "";
 }
 
 function collectCurrentExport(scope = "entire") {
@@ -3252,25 +3262,6 @@ els.shadingBtn.addEventListener("click", () => {
   publishState();
 });
 
-if (els.massUnitToggle) {
-  els.massUnitToggle.addEventListener("click", (ev) => {
-    const btn = ev.target && ev.target.closest ? ev.target.closest("button[data-unit]") : null;
-    if (!btn) return;
-    const nextUnit = btn.getAttribute("data-unit");
-    if (!nextUnit || nextUnit === massUnit) return;
-    massUnit = nextUnit;
-    for (const b of els.massUnitToggle.querySelectorAll("button[data-unit]")) {
-      const active = b.getAttribute("data-unit") === massUnit;
-      b.classList.toggle("active", active);
-      b.setAttribute("aria-pressed", active ? "true" : "false");
-    }
-    if (currentMassSummary) {
-      renderMassProperties(currentMassSummary);
-      publishState();
-    }
-  });
-}
-
 if (els.massMaterial) {
   els.massMaterial.addEventListener("change", () => {
     massMaterialId = els.massMaterial.value;
@@ -3319,7 +3310,7 @@ if (els.massCopyJson) {
       fileName: viewerState.fileName,
       bbox: currentMassSummary.bounding_box || null,
       massProperties: currentMassSummary.mass_properties || null,
-      unit: massUnit,
+      unit: displayUnit,
       materialId: massMaterialId,
       densityGcm3: massDensityGcm3,
     });
@@ -3696,6 +3687,7 @@ const sectionControls = Object.fromEntries(
       flip: document.getElementById(`section-flip-${axis}`),
       slider: document.getElementById(`section-slider-${axis}`),
       offset: document.getElementById(`section-offset-${axis}`),
+      unit: document.getElementById(`section-unit-${axis}`),
     },
   ]),
 );
@@ -3762,11 +3754,14 @@ function syncSectionUI(fit, skipOffsetAxis = null) {
       ctrl.slider.disabled = !ax.enabled;
       ctrl.slider.value = String(ax.slider);
     }
+    if (ctrl.unit) {
+      ctrl.unit.textContent = displayUnit;
+    }
     if (ctrl.offset) {
       ctrl.offset.disabled = !ax.enabled;
       if (skipOffsetAxis !== axis) {
         const val = resolveAxisOffset(ax, axis, fit);
-        ctrl.offset.value = formatOffset(val);
+        ctrl.offset.value = formatSectionOffset(val, displayUnit);
       }
     }
   }
@@ -3848,8 +3843,9 @@ for (const axis of SECTION_AXES) {
       const val = Number(raw);
       if (!Number.isFinite(val)) return;
       const fit = currentFit();
-      sectionState.axes[axis].offset = val;
-      sectionState.axes[axis].slider = offsetToSlider(val, fit.center[axis], fit.radius);
+      const valMm = displayOffsetToMm(val, displayUnit);
+      sectionState.axes[axis].offset = valMm;
+      sectionState.axes[axis].slider = offsetToSlider(valMm, fit.center[axis], fit.radius);
       applySection(axis);
     });
     ctrl.offset.addEventListener("change", () => {
@@ -4720,7 +4716,7 @@ function removeMeasurement(id) {
 
 function renderMeasureList() {
   if (measureUnitNote) {
-    measureUnitNote.textContent = unitAssumptionNote(measureUnit);
+    measureUnitNote.textContent = unitAssumptionNote(displayUnit);
   }
   if (!measureList || !measureListBox) return;
   const focused = document.activeElement?.closest?.("li.measure-row")?.dataset.measureId;
@@ -4734,7 +4730,7 @@ function renderMeasureList() {
 
     const text = document.createElement("span");
     text.className = "measure-row-text";
-    text.textContent = formatMeasurementRow(entry, measureUnit);
+    text.textContent = formatMeasurementRow(entry, displayUnit);
 
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
@@ -4782,19 +4778,33 @@ function clearMeasure() {
   setMeasureStatus(measuring ? measurePrompt(measureMode, 0) : "", false);
 }
 
-function setMeasureUnit(nextUnit) {
-  measureUnit = normalizeUnit(nextUnit);
+function setDisplayUnit(nextUnit) {
+  displayUnit = normalizeUnit(nextUnit);
   if (measureUnitsGroup) {
     measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.dataset.unit === measureUnit));
+      btn.setAttribute("aria-pressed", String(btn.dataset.unit === displayUnit));
     });
   }
+  if (els.massUnitBadge) els.massUnitBadge.textContent = displayUnit;
+  if (els.geometryUnitBadge) els.geometryUnitBadge.textContent = displayUnit;
   updateSizeReadout();
   renderMeasureList();
   if (measuring && activeMeasureId !== null && !pendingPick) {
     const active = measureEntries.find((e) => e.id === activeMeasureId);
-    if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit), false);
+    if (active) setMeasureStatus(formatMeasurementRow(active, displayUnit), false);
   }
+  if (currentMassSummary) {
+    renderMassProperties(currentMassSummary);
+  }
+  if (viewerState.geometryMetrics) {
+    renderGeometryPropertiesPanel(viewerState.geometryMetrics, false);
+  }
+  if (bodiesDom && bodiesComponents) {
+    syncBodiesUi();
+  }
+  assemblyUI.setDisplayUnit(displayUnit);
+  syncSectionUI(currentFit());
+  publishState();
 }
 
 function appendMeasurement(entry) {
@@ -4808,7 +4818,7 @@ function appendMeasurement(entry) {
   requestRender();
   measureEntries.push(entry);
   renderMeasureList();
-  setMeasureStatus(formatMeasurementRow(entry, measureUnit), false);
+  setMeasureStatus(formatMeasurementRow(entry, displayUnit), false);
 }
 
 function measureAt(ev) {
@@ -4831,95 +4841,68 @@ function measureAt(ev) {
     return;
   }
 
-  const first = pendingPick;
-  clearPendingPick();
   const isExploded = viewerState.mode === "assembly" && assemblyScene.explodedScale > 0;
-
-  if (measureMode === "distance") {
-    const { distance, dx, dy, dz } = computeDistance(first.point, point);
-    appendMeasurement({
-      type: "distance",
-      p1: first.point,
-      p2: point,
-      distanceMm: distance,
-      dxMm: dx,
-      dyMm: dy,
-      dzMm: dz,
-      exploded: isExploded,
-    });
+  const outcome = resolveMeasurePick(
+    pendingPick,
+    point,
+    normal,
+    measureMode,
+    isExploded,
+    PARALLEL_TOLERANCE_DEG,
+  );
+  if (outcome.error) {
+    setMeasureStatus(outcome.error, true);
     return;
   }
-
-  if (measureMode === "angle") {
-    const angleDeg = computeFaceAngle(first.normal, normal);
-    appendMeasurement({
-      type: "angle",
-      p1: first.point,
-      p2: point,
-      n1: first.normal,
-      n2: normal,
-      angleDeg,
-    });
-    return;
+  if (outcome.clearPending) {
+    clearPendingPick();
   }
+  if (outcome.committed && outcome.entry) {
+    appendMeasurement(outcome.entry);
+  }
+}
 
-  if (measureMode === "parallel") {
-    const res = computeParallelClearance(first.point, first.normal, point, normal, PARALLEL_TOLERANCE_DEG);
-    if (!res.parallel) {
-      setMeasureStatus(
-        `Faces are not parallel (${res.deviationDeg.toFixed(1)}° apart; max ${res.toleranceDeg.toFixed(1)}°). Select two parallel faces.`,
-        true,
-      );
-      return;
-    }
-    appendMeasurement({
-      type: "parallel",
-      p1: first.point,
-      p2: point,
-      n1: first.normal,
-      n2: normal,
-      projectedPoint: res.projectedPoint,
-      distanceMm: res.distance,
-      exploded: isExploded,
-    });
+function setMeasuring(active) {
+  measuring = Boolean(active);
+  if (measureBtn) measureBtn.setAttribute("aria-pressed", String(measuring));
+  els.canvas.classList.toggle("measuring", measuring);
+  if (measureTools) measureTools.hidden = !measuring;
+  clearPendingPick();
+  if (!measuring) {
+    hideHoverReticle();
+    setMeasureStatus("", false);
+  } else {
+    setMeasureStatus(measurePrompt(measureMode, 0), false);
   }
 }
 
 if (measureBtn) {
   measureBtn.addEventListener("click", () => {
-    measuring = measureBtn.getAttribute("aria-pressed") !== "true";
-    measureBtn.setAttribute("aria-pressed", String(measuring));
-    els.canvas.classList.toggle("measuring", measuring);
-    if (measureTools) measureTools.hidden = !measuring;
-    clearPendingPick();
-    if (!measuring) {
-      hideHoverReticle();
-      setMeasureStatus("", false);
-    } else {
-      setMeasureStatus(measurePrompt(measureMode, 0), false);
-    }
+    setMeasuring(measureBtn.getAttribute("aria-pressed") !== "true");
   });
+}
 
-  if (measureModeSelect) {
-    measureModeSelect.addEventListener("change", () => {
-      measureMode = measureModeSelect.value;
-      clearPendingPick();
-      if (measuring) setMeasureStatus(measurePrompt(measureMode, 0), false);
-    });
-  }
+if (measureModeSelect) {
+  measureModeSelect.addEventListener("change", () => {
+    measureMode = measureModeSelect.value;
+    clearPendingPick();
+    if (measuring) setMeasureStatus(measurePrompt(measureMode, 0), false);
+  });
+}
 
-  if (measureUnitsGroup) {
-    measureUnitsGroup.addEventListener("click", (ev) => {
-      const btn = ev.target && ev.target.closest("button[data-unit]");
-      if (!btn) return;
-      setMeasureUnit(btn.dataset.unit);
-    });
-  }
+if (measureUnitsGroup) {
+  measureUnitsGroup.addEventListener("click", (ev) => {
+    const btn = ev.target && ev.target.closest("button[data-unit]");
+    if (!btn) return;
+    setDisplayUnit(btn.dataset.unit);
+  });
+}
 
-  if (measureClearBtn) {
-    measureClearBtn.addEventListener("click", () => clearMeasure());
-  }
+if (measureClearBtn) {
+  measureClearBtn.addEventListener("click", () => clearMeasure());
+}
 
+if (measureBtn) {
   let down = null;
   let hoverQueued = false;
   let lastHoverEvent = null;
@@ -5284,6 +5267,19 @@ document.addEventListener("keydown", (ev) => {
   }
   if (isAnyModalOpen()) return;
   if (exportDialog && exportDialog.isOpen()) return;
+  if (ev.key === "Escape") {
+    if (pendingPick) {
+      clearPendingPick();
+      if (measuring) setMeasureStatus(measurePrompt(measureMode, 0), false);
+      ev.preventDefault();
+      return;
+    }
+    if (measuring) {
+      setMeasuring(false);
+      ev.preventDefault();
+      return;
+    }
+  }
   const action = resolveShortcutAction(ev, shortcutMode, {
     canvas: els.canvas,
     stage: stageEl,

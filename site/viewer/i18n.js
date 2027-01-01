@@ -136,6 +136,8 @@
     [/^Unavailable \(closure unverified\)$/, "No disponible (cierre sin verificar)"],
     [/^Computing geometric properties…$/, "Calculando propiedades geométricas…"],
     [/^Computed in browser from decoded mesh \(file units, most likely mm\)\.$/, "Calculado en el navegador a partir de la malla decodificada (unidades del archivo, probablemente mm)."],
+    [/^Computed in browser from decoded mesh \(converted from assumed mm\)\.$/, "Calculado en el navegador a partir de la malla decodificada (convertido desde mm supuestos)."],
+    [/^Units: (mm|cm|in)$/, "Unidades: $1"],
     [/^Unknown Instance$/, "Instancia desconocida"], [/^Unresolved Part$/, "Pieza sin resolver"],
     [/^Identity$/, "Identidad"],
     [/^Unresolved$/, "Sin resolver"], [/^Undecodable$/, "Sin decodificar"],

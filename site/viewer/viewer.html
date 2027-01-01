@@ -171,14 +171,14 @@
               <option value="angle">Face angle</option>
               <option value="parallel">Parallel faces</option>
             </select>
-            <span class="measure-sep" aria-hidden="true"></span>
-            <span id="measure-units" class="measure-units" role="group" aria-label="Measurement units">
+          </span>
+          <span id="viewer-units-wrap" class="viewer-units-wrap">
+            <span class="viewer-units-label">Units:</span>
+            <span id="measure-units" class="measure-units" role="group" aria-label="Display units">
               <button type="button" data-unit="mm" aria-pressed="true">mm</button>
               <button type="button" data-unit="cm" aria-pressed="false">cm</button>
               <button type="button" data-unit="in" aria-pressed="false">in</button>
             </span>
-            <span class="measure-sep" aria-hidden="true"></span>
-            <button id="measure-clear" type="button" class="measure-clear">Clear</button>
           </span>
           <button id="share-view" type="button" disabled>Share view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
@@ -205,21 +205,30 @@
             <label for="section-enable-x" class="section-axis-label">X</label>
             <button type="button" id="section-flip-x" class="section-flip-btn" aria-pressed="false" aria-label="Flip X section plane">Flip</button>
             <input type="range" id="section-slider-x" class="section-slider" min="0" max="1000" value="500" aria-label="X section plane offset">
-            <input type="number" id="section-offset-x" class="section-offset" step="any" value="0.0" aria-label="X section plane numeric offset">
+            <span class="section-offset-wrap">
+              <input type="number" id="section-offset-x" class="section-offset" step="any" value="0.0" aria-label="X section plane numeric offset">
+              <span id="section-unit-x" class="section-offset-unit" aria-hidden="true">mm</span>
+            </span>
           </div>
           <div class="section-row is-disabled" data-axis="y">
             <input type="checkbox" id="section-enable-y" class="section-enable" aria-label="Enable Y section plane">
             <label for="section-enable-y" class="section-axis-label">Y</label>
             <button type="button" id="section-flip-y" class="section-flip-btn" aria-pressed="false" aria-label="Flip Y section plane" disabled>Flip</button>
             <input type="range" id="section-slider-y" class="section-slider" min="0" max="1000" value="500" aria-label="Y section plane offset" disabled>
-            <input type="number" id="section-offset-y" class="section-offset" step="any" value="0.0" aria-label="Y section plane numeric offset" disabled>
+            <span class="section-offset-wrap">
+              <input type="number" id="section-offset-y" class="section-offset" step="any" value="0.0" aria-label="Y section plane numeric offset" disabled>
+              <span id="section-unit-y" class="section-offset-unit" aria-hidden="true">mm</span>
+            </span>
           </div>
           <div class="section-row is-disabled" data-axis="z">
             <input type="checkbox" id="section-enable-z" class="section-enable" aria-label="Enable Z section plane">
             <label for="section-enable-z" class="section-axis-label">Z</label>
             <button type="button" id="section-flip-z" class="section-flip-btn" aria-pressed="false" aria-label="Flip Z section plane" disabled>Flip</button>
             <input type="range" id="section-slider-z" class="section-slider" min="0" max="1000" value="500" aria-label="Z section plane offset" disabled>
-            <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Z section plane numeric offset" disabled>
+            <span class="section-offset-wrap">
+              <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Z section plane numeric offset" disabled>
+              <span id="section-unit-z" class="section-offset-unit" aria-hidden="true">mm</span>
+            </span>
           </div>
         </div>
       </div>
@@ -227,6 +236,7 @@
         <ul id="measure-list" class="measure-list" aria-label="Saved measurements"></ul>
         <div class="measure-list-foot">
           <span id="measure-unit-note" class="dim">Assumed file units: mm</span>
+          <button id="measure-clear" type="button" class="measure-clear">Clear all</button>
         </div>
       </div>
       <div id="keys-help" class="keys-help" hidden>
@@ -250,6 +260,7 @@
           <div><dt>A</dt><dd>Origin axes</dd></div>
           <div><dt>S</dt><dd>Section cut</dd></div>
           <div><dt>M</dt><dd>Measure (distance, face angle, parallel faces)</dd></div>
+          <div><dt>Esc</dt><dd>Cancel pending pick or exit Measure mode (or close open dialogs)</dd></div>
           <div><dt>↑ ↓ ← →</dt><dd>Move across rows and buttons in the assembly list (Home / End for row ends)</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
@@ -403,11 +414,7 @@
         <div class="mass-body">
           <div class="mass-unit-row">
             <span class="mass-unit-label">Units</span>
-            <div id="mass-unit-toggle" class="unit-toggle" role="group" aria-label="Unit selection">
-              <button type="button" class="unit-btn active" data-unit="mm" aria-pressed="true">mm</button>
-              <button type="button" class="unit-btn" data-unit="cm" aria-pressed="false">cm</button>
-              <button type="button" class="unit-btn" data-unit="in" aria-pressed="false">in</button>
-            </div>
+            <span id="mass-unit-badge" class="unit-badge" aria-label="Active display unit">mm</span>
           </div>
           <div class="mass-material-row">
             <select id="mass-material" class="mass-material-select" aria-label="Material preset">
@@ -454,7 +461,10 @@
       </section>
       <section id="geometry-panel" class="panel" hidden>
         <div class="fold">
-          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="geometry-body">Geometric Properties</button></h2>
+          <div class="fold-head-row">
+            <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="geometry-body">Geometric Properties</button></h2>
+            <span id="geometry-unit-badge" class="unit-badge" aria-label="Active display unit">mm</span>
+          </div>
           <div id="geometry-body" class="fold-body">
             <div id="geometry-props" class="geometry-props"></div>
           </div>

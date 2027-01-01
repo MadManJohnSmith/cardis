@@ -397,3 +397,22 @@ test("i18n.js translates mass-properties notices, inspector rows, and assembly r
     "Excluidas de volumen/masa: 2 sin resolver, 1 sin decodificar, 3 cáscara abierta, 4 sin datos de masa",
   );
 });
+
+test("i18n.js translates read-only unit badges and converted geometry unit note", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const badge = createElement("span", { "aria-label": "Assembly mass unit" }, ["Units: in"]);
+  const geomNote = createElement("p", {}, [
+    "Computed in browser from decoded mesh (converted from assumed mm).",
+  ]);
+  root.appendChild(badge);
+  root.appendChild(geomNote);
+
+  runI18n();
+
+  assert.equal(badge.getAttribute("aria-label"), "Unidad de masa del ensamble");
+  assert.equal(badge.firstChild.nodeValue, "Unidades: in");
+  assert.equal(
+    geomNote.firstChild.nodeValue,
+    "Calculado en el navegador a partir de la malla decodificada (convertido desde mm supuestos).",
+  );
+});

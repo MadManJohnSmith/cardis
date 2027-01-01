@@ -185,3 +185,110 @@ export function measurePrompt(mode, step) {
     ? "Distance: click a first point on the model"
     : "Distance: now click a second point";
 }
+
+/**
+ * Resolves a second-click pick against an existing pendingPick.
+ * Preserves pendingPick (clearPending: false) when Parallel faces mode
+ * rejects a non-parallel second face, and clears it only on commit.
+ */
+export function resolveMeasurePick(
+  pendingPick,
+  point,
+  normal,
+  mode,
+  isExploded = false,
+  toleranceDeg = PARALLEL_TOLERANCE_DEG,
+) {
+  if (!pendingPick) {
+    return {
+      committed: false,
+      clearPending: false,
+      nextPendingPick: { point, normal },
+      entry: null,
+      error: null,
+    };
+  }
+
+  if (mode === "distance") {
+    const { distance, dx, dy, dz } = computeDistance(pendingPick.point, point);
+    return {
+      committed: true,
+      clearPending: true,
+      nextPendingPick: null,
+      entry: {
+        type: "distance",
+        p1: pendingPick.point,
+        p2: point,
+        distanceMm: distance,
+        dxMm: dx,
+        dyMm: dy,
+        dzMm: dz,
+        exploded: Boolean(isExploded),
+      },
+      error: null,
+    };
+  }
+
+  if (mode === "angle") {
+    const angleDeg = computeFaceAngle(pendingPick.normal, normal);
+    return {
+      committed: true,
+      clearPending: true,
+      nextPendingPick: null,
+      entry: {
+        type: "angle",
+        p1: pendingPick.point,
+        p2: point,
+        n1: pendingPick.normal,
+        n2: normal,
+        angleDeg,
+      },
+      error: null,
+    };
+  }
+
+  if (mode === "parallel") {
+    const res = computeParallelClearance(
+      pendingPick.point,
+      pendingPick.normal,
+      point,
+      normal,
+      toleranceDeg,
+    );
+    if (!res.parallel) {
+      return {
+        committed: false,
+        clearPending: false,
+        nextPendingPick: pendingPick,
+        entry: null,
+        error: `Faces are not parallel (${res.deviationDeg.toFixed(1)}° apart; max ${res.toleranceDeg.toFixed(1)}°). Select two parallel faces.`,
+        deviationDeg: res.deviationDeg,
+        toleranceDeg: res.toleranceDeg,
+      };
+    }
+    return {
+      committed: true,
+      clearPending: true,
+      nextPendingPick: null,
+      entry: {
+        type: "parallel",
+        p1: pendingPick.point,
+        p2: point,
+        n1: pendingPick.normal,
+        n2: normal,
+        projectedPoint: res.projectedPoint,
+        distanceMm: res.distance,
+        exploded: Boolean(isExploded),
+      },
+      error: null,
+    };
+  }
+
+  return {
+    committed: false,
+    clearPending: false,
+    nextPendingPick: pendingPick,
+    entry: null,
+    error: null,
+  };
+}

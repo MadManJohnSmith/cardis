@@ -31,6 +31,7 @@ import {
   formatArea,
   formatDimensions,
   formatVolume,
+  geometryUnitNote,
 } from "./geometry_metrics.js";
 
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
@@ -1440,16 +1441,17 @@ export function createInspectorElement(instance, options = {}, doc = null) {
         gkv.appendChild(row);
       }
 
+      const geomUnit = options.unit || DEFAULT_UNIT;
       addGeomRow("Vertices", Number(metrics.vertexCount || 0).toLocaleString("en-US"));
       addGeomRow("Triangles", Number(metrics.triangleCount || 0).toLocaleString("en-US"));
-      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true));
-      addGeomRow("Surface area", formatArea(metrics.surfaceArea));
-      addGeomRow("Enclosed volume", formatVolume(metrics), metrics.volume === null);
+      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true, geomUnit));
+      addGeomRow("Surface area", formatArea(metrics.surfaceArea, geomUnit));
+      addGeomRow("Enclosed volume", formatVolume(metrics, geomUnit), metrics.volume === null);
       geomSection.appendChild(gkv);
 
       const note = d.createElement("p");
       note.className = "geom-unit-note dim";
-      note.textContent = "Computed in browser from decoded mesh (file units, most likely mm).";
+      note.textContent = geometryUnitNote(geomUnit);
       geomSection.appendChild(note);
     }
     content.appendChild(geomSection);
@@ -1744,10 +1746,9 @@ function patchAssemblyMassRollupDom(dom, rollup, options = {}) {
       ? options.densityGcm3
       : DEFAULT_DENSITY_GCM3;
 
-  for (const entry of dom.unitButtons) {
-    const isActive = entry.unit === unit;
-    entry.btn.className = isActive ? "unit-btn active" : "unit-btn";
-    entry.btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  if (dom.unitBadge) {
+    dom.unitBadge.textContent = `Units: ${unit}`;
+    dom.unitBadge.setAttribute("data-unit", unit);
   }
 
   dom.materialSelect.value = materialId;
@@ -1802,23 +1803,11 @@ function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
   const controls = d.createElement("div");
   controls.className = "assembly-mass-controls";
 
-  const unitGroup = d.createElement("div");
-  unitGroup.className = "unit-toggle unit-toggle-compact";
-  unitGroup.setAttribute("role", "group");
-  unitGroup.setAttribute("aria-label", "Assembly mass unit");
-  const unitButtons = [];
-  for (const u of ["mm", "cm", "in"]) {
-    const btn = d.createElement("button");
-    btn.type = "button";
-    btn.setAttribute("data-unit", u);
-    btn.textContent = u;
-    if (typeof options.onUnitChange === "function") {
-      btn.addEventListener("click", () => options.onUnitChange(u));
-    }
-    unitGroup.appendChild(btn);
-    unitButtons.push({ unit: u, btn });
-  }
-  controls.appendChild(unitGroup);
+  const unitBadge = d.createElement("span");
+  unitBadge.className = "unit-badge assembly-mass-unit-badge";
+  unitBadge.setAttribute("aria-label", "Assembly mass unit");
+  unitBadge.textContent = `Units: ${options.unit || DEFAULT_UNIT}`;
+  controls.appendChild(unitBadge);
 
   const matSelect = d.createElement("select");
   matSelect.className = "assembly-mass-select";
@@ -1869,7 +1858,7 @@ function createAssemblyMassRollupDom(rollup, options = {}, doc = null) {
 
   const dom = {
     strip,
-    unitButtons,
+    unitBadge,
     materialSelect: matSelect,
     materialOptions,
     metrics,
@@ -2344,12 +2333,6 @@ export class AssemblyUI {
         rollup,
         {
           ...renderOptions,
-          onUnitChange: (nextUnit) => {
-            this.massUnit = nextUnit;
-            this.renderMassRollup();
-            const selected = this.getSelectedInstance();
-            if (selected) this.renderInspector(selected);
-          },
           onMaterialChange: (nextMatId, nextDensity) => {
             this.massMaterialId = nextMatId;
             this.massDensityGcm3 = nextDensity;
@@ -2367,6 +2350,24 @@ export class AssemblyUI {
 
     this.massRollupContainer.hidden = false;
     return rollup;
+  }
+
+  /**
+   * Synchronizes the assembly UI's display unit from the global viewer toolbar.
+   * Re-renders the assembly mass rollup strip and active instance inspector.
+   *
+   * @param {string} nextUnit - "mm" | "cm" | "in"
+   */
+  setDisplayUnit(nextUnit) {
+    const normalized = nextUnit === "cm" || nextUnit === "in" ? nextUnit : DEFAULT_UNIT;
+    this.massUnit = normalized;
+    if (this.instanceMap.size > 0 && !this.isFlatPreview) {
+      this.renderMassRollup();
+    }
+    const selected = this.getSelectedInstance();
+    if (selected) {
+      this.renderInspector(selected);
+    }
   }
 
   /**

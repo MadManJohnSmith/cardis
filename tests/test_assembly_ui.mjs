@@ -2275,49 +2275,39 @@ test("A11y: Assembly mass rollup patches in place and preserves focus across uni
 
   const stripBefore = massRollupContainer.querySelector(".assembly-mass-rollup");
   const unitBtns = massRollupContainer.querySelectorAll("button.unit-btn");
+  const unitBadge = massRollupContainer.querySelector(".assembly-mass-unit-badge");
   const matSelect = massRollupContainer.querySelector("select.assembly-mass-select");
   const dds = massRollupContainer.querySelectorAll("dd");
 
   assert.ok(stripBefore, "mass rollup strip must be mounted");
-  assert.equal(unitBtns.length, 3, "must render mm, cm, in buttons");
+  assert.equal(unitBtns.length, 0, "redundant per-panel unit toggle buttons must be replaced by read-only indicator");
+  assert.ok(unitBadge, "synchronized read-only unit badge must be mounted");
+  assert.equal(unitBadge.textContent, "Units: mm");
   assert.ok(matSelect, "material preset select must be mounted");
   assert.equal(dds.length, 4, "must render four mass metric dd nodes");
 
-  const [mmBtn, cmBtn, inBtn] = unitBtns;
-
-  // Activate each unit toggle while focused; activeElement must remain the exact button node
-  cmBtn.focus();
-  assert.equal(doc.activeElement, cmBtn);
-  cmBtn.click();
-  assert.equal(doc.activeElement, cmBtn, "clicking cm button must keep focus on the exact same DOM node");
+  // Switch display unit via toolbar controller (setDisplayUnit) while matSelect is focused;
+  // strip and controls must patch in place without stealing focus.
+  matSelect.focus();
+  assert.equal(doc.activeElement, matSelect);
+  ui.setDisplayUnit("cm");
+  assert.equal(doc.activeElement, matSelect, "setDisplayUnit('cm') must keep focus on the exact same DOM node");
   assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), stripBefore, "strip node must be reused");
   assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect, "select node must be reused");
-  assert.equal(mmBtn.getAttribute("aria-pressed"), "false");
-  assert.equal(mmBtn.className, "unit-btn");
-  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
-  assert.equal(cmBtn.className, "unit-btn active");
-  assert.equal(inBtn.getAttribute("aria-pressed"), "false");
-  assert.equal(inBtn.className, "unit-btn");
+  assert.equal(unitBadge.textContent, "Units: cm");
   assert.equal(dds[0].textContent, "184.00 cm²");
   assert.equal(dds[1].textContent, "120.00 cm³");
   assert.match(inspectorContainer.textContent, /184\.00 cm²/, "selected inspector must re-render on unit change");
 
-  inBtn.focus();
-  assert.equal(doc.activeElement, inBtn);
-  inBtn.click();
-  assert.equal(doc.activeElement, inBtn, "clicking in button must keep focus on the exact same DOM node");
-  assert.equal(inBtn.getAttribute("aria-pressed"), "true");
-  assert.equal(inBtn.className, "unit-btn active");
-  assert.equal(cmBtn.getAttribute("aria-pressed"), "false");
+  ui.setDisplayUnit("in");
+  assert.equal(doc.activeElement, matSelect, "setDisplayUnit('in') must keep focus on the exact same DOM node");
+  assert.equal(unitBadge.textContent, "Units: in");
   assert.match(dds[0].textContent, /in²/);
   assert.match(dds[1].textContent, /in³/);
 
-  mmBtn.focus();
-  assert.equal(doc.activeElement, mmBtn);
-  mmBtn.click();
-  assert.equal(doc.activeElement, mmBtn, "clicking mm button must keep focus on the exact same DOM node");
-  assert.equal(mmBtn.getAttribute("aria-pressed"), "true");
-  assert.equal(mmBtn.className, "unit-btn active");
+  ui.setDisplayUnit("mm");
+  assert.equal(doc.activeElement, matSelect, "setDisplayUnit('mm') must keep focus on the exact same DOM node");
+  assert.equal(unitBadge.textContent, "Units: mm");
   assert.equal(dds[0].textContent, "18,400.0 mm²");
   assert.equal(dds[1].textContent, "120,000.0 mm³");
   assert.equal(dds[3].textContent, "324.0 g");
@@ -2423,11 +2413,12 @@ test("A11y: Assembly mass rollup toggles excluded note in place and resets clean
   ui.renderMassRollup();
   const strip4 = massRollupContainer.querySelector(".assembly-mass-rollup");
   assert.ok(strip4 && strip4 !== strip3, "must remount strip if container was externally cleared");
-  const cmBtn = strip4.querySelector('button[data-unit="cm"]');
-  cmBtn.focus();
-  cmBtn.click();
-  assert.equal(doc.activeElement, cmBtn, "remounted strip controls must remain interactive and preserve focus");
-  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
+  const matSelect4 = strip4.querySelector("select.assembly-mass-select");
+  const badge4 = strip4.querySelector(".assembly-mass-unit-badge");
+  matSelect4.focus();
+  ui.setDisplayUnit("cm");
+  assert.equal(doc.activeElement, matSelect4, "remounted strip controls must remain interactive and preserve focus");
+  assert.equal(badge4.textContent, "Units: cm");
 });
 
 /* -------------------------------------------------------------------------- */
