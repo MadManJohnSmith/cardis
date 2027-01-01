@@ -311,7 +311,12 @@ def _decode_body(
                     triangles = polygon
             if triangles is None and wall[0] == CONE:
                 triangles = _triangulate_cone_tip(wall, loops[0], coordinates)
-            if triangles is None and wall[0] in (CONE, TORUS, SPHERE):
+            twisted = (
+                wall[0] == CONE
+                and triangles is not None
+                and _strip_is_twisted(wall, triangles, loops[0], coordinates)
+            )
+            if (triangles is None or twisted) and wall[0] in (CONE, TORUS, SPHERE):
                 notched = _triangulate_curved_polygon(
                     face_id, wall, loops[0], coordinates
                 )
@@ -4174,6 +4179,35 @@ def _triangulate_cone_tip(
         keys = [key for key, _point, _uv in _edge_entries(rim, coordinates)]
         return [(("v", apex, 0), a, b) for a, b in itertools.pairwise(keys)]
     return None
+
+
+def _strip_is_twisted(
+    surface: tuple[int, bytes],
+    triangles: list[tuple[tuple[str, int, int], ...]],
+    loop: _Face,
+    coordinates: dict[int, Vec3],
+) -> bool:
+    """True when a side of a strip triangle turns more than two arc steps.
+
+    The zipper pairs two rims of different point counts by length along the
+    rim and its side, which turns one rim against the other. The chords then
+    cut far inside a cone. Measured on the neck of ``fou``: 74 degrees.
+    """
+    basis = _cone_basis(surface[1])
+    if basis is None:
+        return False
+    # The angle about the axis; NaN at the apex, which compares as not wide.
+    angles = {
+        key: _cone_uv(basis, point)[0] / basis[6]
+        for edge in loop.edges
+        for key, point, _uv in _edge_entries(edge, coordinates)
+    }
+    return any(
+        abs(math.remainder(angles[triangle[i - 1]] - angles[triangle[i]], math.tau))
+        > 2.0 * _ARC_STEP_RAD * (1.0 + 1e-9)
+        for triangle in triangles
+        for i in range(3)
+    )
 
 
 def _one_sense(

@@ -707,7 +707,11 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
             if triangles.is_none() && wall.0 == CONE {
                 triangles = triangulate_cone_tip(wall.1, &face.loops[0], &coordinates);
             }
-            if triangles.is_none()
+            let twisted = wall.0 == CONE
+                && triangles
+                    .as_ref()
+                    .is_some_and(|t| strip_is_twisted(wall.1, t, &face.loops[0], &coordinates));
+            if (triangles.is_none() || twisted)
                 && matches!(wall.0, CONE | TORUS | SPHERE)
                 && let Some((notched, inner_points)) =
                     triangulate_curved_polygon(face.face_id, wall, &face.loops[0], &coordinates)
@@ -4726,6 +4730,36 @@ fn triangulate_cone_tip(
     None
 }
 
+/// True when a side of a strip triangle turns more than two arc steps — the
+/// twin's ``_strip_is_twisted``.
+fn strip_is_twisted(
+    payload: &[u8],
+    triangles: &[[Key; 3]],
+    lp: &Loop,
+    coordinates: &Coordinates,
+) -> bool {
+    let Some(basis) = cone_basis(payload) else {
+        return false;
+    };
+    // The angle about the axis; NaN at the apex, which compares as not wide.
+    let mut angles: BTreeMap<Key, f64> = BTreeMap::new();
+    for edge in &lp.edges {
+        let Some(entries) = edge_entries(edge, coordinates) else {
+            return false;
+        };
+        for (key, point, _) in entries {
+            angles.insert(key, cone_uv(&basis, &point)[0] / basis.scale);
+        }
+    }
+    let limit = 2.0 * ARC_STEP_RAD * (1.0 + 1e-9);
+    triangles.iter().any(|triangle| {
+        (0..3).any(|i| {
+            let turn = angles[&triangle[(i + 2) % 3]] - angles[&triangle[i]];
+            (turn - 2.0 * PI * (turn / (2.0 * PI)).round()).abs() > limit
+        })
+    })
+}
+
 /// What says which side of a torus, sphere or cone a triangle looks to.
 enum Core {
     Ball(Ball),
@@ -7088,5 +7122,70 @@ mod tests {
         };
         assert!(face(10).is_some());
         assert!(face(MAX_FACE_VERTICES / 4).is_none());
+    }
+
+    #[test]
+    fn a_strip_that_turns_one_rim_of_a_cone_is_found() {
+        let mut payload = vec![0x80_u8];
+        let frame: [f64; 12] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let tail = [
+            PI / 4.0,
+            5.0,
+            0.0,
+            6.0,
+            -10.0,
+            10.0,
+            10.0,
+            1.0,
+            0.0,
+            0.0,
+            6.0,
+        ];
+        for value in frame.into_iter().chain(tail) {
+            payload.extend(value.to_le_bytes());
+        }
+        let basis = cone_basis(&payload).expect("a cone");
+        // Half a turn between two rims of ``low`` and ``high`` steps.
+        let twisted = |low: usize, high: usize| {
+            let rim = |steps: usize, v: f64, back: bool| -> Vec<V3> {
+                (0..=steps)
+                    .map(|i| {
+                        let u = 30.0 * i as f64 / steps as f64;
+                        let u = if back { 30.0 - u } else { u };
+                        cone_point(&basis, u, v).expect("on the cone")
+                    })
+                    .collect()
+            };
+            let (first, second) = (rim(low, 0.0, false), rim(high, 5.0, true));
+            let ends = [first[0], first[low], second[0], second[high]];
+            let mut coordinates = Coordinates::default();
+            for (id, point) in ends.into_iter().enumerate() {
+                coordinates.insert(id as u32, point);
+            }
+            let mids = [
+                first[1..low].to_vec(),
+                Vec::new(),
+                second[1..high].to_vec(),
+                Vec::new(),
+            ];
+            let edges = mids
+                .into_iter()
+                .enumerate()
+                .map(|(side, mid_points)| Edge {
+                    v0: side as u32,
+                    v1: ((side + 1) % 4) as u32,
+                    p0: ends[side],
+                    p1: ends[(side + 1) % 4],
+                    mid_points,
+                    edge_id: 10 + side as u32,
+                    uv_points: Vec::new(),
+                })
+                .collect();
+            let lp = Loop { edges };
+            let strip = triangulate_cylinder_face(&lp, &coordinates).expect("a strip");
+            strip_is_twisted(&payload, &strip, &lp, &coordinates)
+        };
+        assert!(twisted(40, 24));
+        assert!(!twisted(24, 24));
     }
 }

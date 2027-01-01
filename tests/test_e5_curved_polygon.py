@@ -103,3 +103,42 @@ def test_a_curved_polygon_over_the_vertex_limit_is_refused() -> None:
 
     assert face(10) is not None
     assert face(e5_planar.MAX_FACE_VERTICES // 4) is None
+
+
+def test_a_strip_that_turns_one_rim_of_a_cone_is_found() -> None:
+    surface = (e5_planar.CONE, _cone())
+    basis = e5_planar._cone_basis(surface[1])
+
+    def face(low: int, high: int):
+        """Half a turn between two rims of ``low`` and ``high`` steps."""
+        rims = [
+            [e5_planar._cone_point(basis, 30.0 * i / low, 0.0) for i in range(low + 1)],
+            [e5_planar._cone_point(basis, 30.0 - 30.0 * i / high, 5.0) for i in range(high + 1)],
+        ]
+        coordinates = {0: rims[0][0], 1: rims[0][-1], 2: rims[1][0], 3: rims[1][-1]}
+
+        def edge(a: int, b: int, mids: tuple, number: int):
+            return e5_planar._Edge(a, b, coordinates[a], coordinates[b], mids, number)
+
+        loop = e5_planar._Face(
+            1,
+            (
+                edge(0, 1, tuple(rims[0][1:-1]), 10),
+                edge(1, 2, (), 11),
+                edge(2, 3, tuple(rims[1][1:-1]), 12),
+                edge(3, 0, (), 13),
+            ),
+        )
+        return loop, coordinates
+
+    loop, coordinates = face(40, 24)
+    strip = e5_planar._triangulate_cylinder_face(loop, coordinates)
+    assert e5_planar._strip_is_twisted(surface, strip, loop, coordinates)
+    better, _inner = e5_planar._triangulate_curved_polygon(1, surface, loop, coordinates)
+    assert not e5_planar._strip_is_twisted(
+        surface, [t for t in better if all(k[0] != "f" for k in t)], loop, coordinates
+    )
+
+    loop, coordinates = face(24, 24)
+    strip = e5_planar._triangulate_cylinder_face(loop, coordinates)
+    assert not e5_planar._strip_is_twisted(surface, strip, loop, coordinates)
