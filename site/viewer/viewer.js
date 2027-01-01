@@ -2813,7 +2813,7 @@ function formatZipWarnings(warnings) {
 async function handleUploadedInputs(
   inputs,
   epoch = nextLoadEpoch(),
-  { mergePending = false, allowMerge = true } = {},
+  { mergePending = false, allowMerge = true, ingested = null } = {},
 ) {
   clearIngestWarning();
   const existingCatalog = mergePending ? pendingAssemblyCatalog : null;
@@ -2876,7 +2876,9 @@ async function handleUploadedInputs(
           if (matchedPartNumbers.length === 0) {
             // With no part missing there is nothing to protect: open what was added.
             if (Number(before.unresolvedInstances || 0) === 0) {
-              await handleUploadedInputs(inputs, epoch, { allowMerge: false });
+              // The browser empties a drop or a file list once the handler yields,
+              // so what was already read is passed on.
+              await handleUploadedInputs(inputs, epoch, { allowMerge: false, ingested: incoming });
               return;
             }
             showIngestWarning(
@@ -2946,7 +2948,7 @@ async function handleUploadedInputs(
     }
   }
   let isSinglePart = false;
-  if (!existingCatalog) {
+  if (!existingCatalog && !ingested) {
     if (inputs instanceof FileList || Array.isArray(inputs)) {
       if (inputs.length === 1) {
         const name = (inputs[0].name || "").toLowerCase();
@@ -2985,7 +2987,7 @@ async function handleUploadedInputs(
     if (existingCatalog) {
       ingestOptions.catalog = existingCatalog;
     }
-    result = await ingestFiles(inputs, ingestOptions);
+    result = ingested || await ingestFiles(inputs, ingestOptions);
     if (isStaleLoad(epoch)) return;
     const zipWarning = formatZipWarnings(result.warnings);
     if (zipWarning) noticeParts.push(zipWarning);
