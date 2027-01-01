@@ -3,13 +3,13 @@
 **Target Commit**: `4603aba` on `main`  
 **Date**: 2026-11-16  
 **Reviewer**: Independent Verifier Sub-Agent  
-**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase6-assembly-viewer-spec.md) (§7.1, §7.2, §7.3, and §8)  
-**Prior Seam Spec**: [`docs/specs/phase5-viewer-spec.md`](file:///home/alan/Documents/Repos/catpart-parser/docs/specs/phase5-viewer-spec.md) (§2.3)  
+**Design Authority**: [`docs/specs/phase6-assembly-viewer-spec.md`](../specs/phase6-assembly-viewer-spec.md) (§7.1, §7.2, §7.3, and §8)  
+**Prior Seam Spec**: [`docs/specs/phase5-viewer-spec.md`](../specs/phase5-viewer-spec.md) (§2.3)  
 **Target Surface Under Review**:
-- [`port/src/wasm_boundary.rs`](file:///home/alan/Documents/Repos/catpart-parser/port/src/wasm_boundary.rs)
-- [`port/tests/wasm.rs`](file:///home/alan/Documents/Repos/catpart-parser/port/tests/wasm.rs)
-- [`port/pkg/`](file:///home/alan/Documents/Repos/catpart-parser/port/pkg/)
-- [`site/viewer/pkg/`](file:///home/alan/Documents/Repos/catpart-parser/site/viewer/pkg/)
+- [`port/src/wasm_boundary.rs`](../../port/src/wasm_boundary.rs)
+- [`port/tests/wasm.rs`](../../port/tests/wasm.rs)
+- [`port/pkg/`](../../port/pkg)
+- [`site/viewer/pkg/`](../../site/viewer/pkg)
 
 ---
 

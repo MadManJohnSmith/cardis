@@ -158,7 +158,6 @@ test("createMeshPackReader parallel prefetching reduces wall-clock load time vs 
   assert.equal(DEFAULT_PACK_PREFETCH_CONCURRENCY, 4);
   const manifestUrl = new URL("https://viewer.test/assets/s42/assembly.json");
   const packCount = 4;
-  const delayMs = 40;
   const meshPacks = [];
   const meshPackConsumers = new Map();
   const payloads = new Map();
@@ -176,6 +175,21 @@ test("createMeshPackReader parallel prefetching reduces wall-clock load time vs 
   async function runSequentialConsumption(concurrency) {
     let maxInFlight = 0;
     let inFlight = 0;
+    // Load time counted in fetch round trips, not wall-clock: fetches in flight
+    // together complete together on the next event-loop turn and cost one round.
+    let rounds = 0;
+    let pending = [];
+    const roundTrip = () => new Promise((resolve) => {
+      if (pending.length === 0) {
+        setImmediate(() => {
+          rounds += 1;
+          const batch = pending;
+          pending = [];
+          for (const complete of batch) complete();
+        });
+      }
+      pending.push(resolve);
+    });
     const reader = createMeshPackReader({
       manifestUrl,
       meshPacks,
@@ -185,7 +199,7 @@ test("createMeshPackReader parallel prefetching reduces wall-clock load time vs 
         inFlight += 1;
         maxInFlight = Math.max(maxInFlight, inFlight);
         try {
-          await new Promise((r) => setTimeout(r, delayMs));
+          await roundTrip();
           const gz = payloads.get(url.href);
           return { ok: true, status: 200, arrayBuffer: async () => toArrayBuffer(gz) };
         } finally {
@@ -193,7 +207,6 @@ test("createMeshPackReader parallel prefetching reduces wall-clock load time vs 
         }
       },
     });
-    const t0 = performance.now();
     try {
       for (let i = 0; i < packCount; i += 1) {
         const packUrl = new URL(`meshes/pack-00${i}.meshpack`, manifestUrl);
@@ -203,7 +216,7 @@ test("createMeshPackReader parallel prefetching reduces wall-clock load time vs 
     } finally {
       reader.dispose();
     }
-    return { elapsedMs: performance.now() - t0, maxInFlight };
+    return { rounds, maxInFlight };
   }
 
   const serial = await runSequentialConsumption(1);
@@ -211,10 +224,8 @@ test("createMeshPackReader parallel prefetching reduces wall-clock load time vs 
 
   assert.equal(serial.maxInFlight, 1);
   assert.equal(parallel.maxInFlight, 4);
-  assert.ok(
-    parallel.elapsedMs < serial.elapsedMs * 0.65,
-    `expected parallel pack prefetch (${parallel.elapsedMs.toFixed(1)}ms) to be significantly faster than serial (${serial.elapsedMs.toFixed(1)}ms)`,
-  );
+  assert.equal(serial.rounds, packCount);
+  assert.equal(parallel.rounds, 1, "parallel pack prefetch must overlap all pack fetches in one round trip");
 });
 
 function encodeMesh(vertices, triangles) {

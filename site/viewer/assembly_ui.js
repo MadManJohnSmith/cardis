@@ -938,6 +938,11 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null, opt
   return container;
 }
 
+/** Statuses with no spatial placement: never shown in the 3D view. */
+function isNotSpatial(status) {
+  return status === STATUS_UNRESOLVED || status === STATUS_UNDECODABLE;
+}
+
 /**
  * Creates an individual tree node list item DOM element.
  *
@@ -952,7 +957,9 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   const pn = String(instance.part_number || "");
   const normStatus = normalizeStatus(instance.placement_status);
   const isUnresolved = normStatus === STATUS_UNRESOLVED;
-  const isVisible = options.visible !== false && !isUnresolved;
+  const isHidden = isNotSpatial(normStatus);
+  const isVisible = options.visible !== false && !isHidden;
+  const hiddenTitle = isUnresolved ? "Part missing from catalog" : "Part could not be decoded";
   const isIsolated = !!options.isolated;
   const isSelected = !!options.selected;
 
@@ -975,14 +982,14 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
 
   const visBtn = d.createElement("button");
   visBtn.type = "button";
-  visBtn.className = `inst-vis-toggle icon-btn${!isVisible && !isUnresolved ? " is-hidden" : ""}`;
+  visBtn.className = `inst-vis-toggle icon-btn${!isVisible && !isHidden ? " is-hidden" : ""}`;
   visBtn.setAttribute("data-instance-id", name);
   visBtn.setAttribute("aria-label", `Toggle visibility for ${name}`);
   visBtn.setAttribute("aria-pressed", String(isVisible));
   visBtn.setAttribute("tabindex", "-1");
-  if (isUnresolved) {
+  if (isHidden) {
     visBtn.disabled = true;
-    visBtn.title = "Part missing from catalog";
+    visBtn.title = hiddenTitle;
   } else {
     visBtn.title = isVisible ? "Hide instance" : "Show instance";
   }
@@ -1004,9 +1011,9 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   isoBtn.setAttribute("aria-label", `Isolate ${name}`);
   isoBtn.setAttribute("aria-pressed", String(isIsolated));
   isoBtn.setAttribute("tabindex", "-1");
-  if (isUnresolved) {
+  if (isHidden) {
     isoBtn.disabled = true;
-    isoBtn.title = "Part missing from catalog";
+    isoBtn.title = hiddenTitle;
   } else {
     isoBtn.title = isIsolated ? "Restore all instances" : "Isolate instance";
   }
@@ -2142,13 +2149,23 @@ export class AssemblyUI {
         }
       }
 
+      const node = this.scene?.getInstance?.(name)?.userData;
+      const notDrawn =
+        !!node &&
+        node.partNumber === String(inst.part_number || "") &&
+        isNotSpatial(node.placementStatus);
+      if (notDrawn) status = node.placementStatus;
+
       const rec = {
         ...inst,
         placement_status: status,
       };
+      if (notDrawn && node.classificationDetail) {
+        rec.classification_detail = node.classificationDetail;
+      }
 
       this.instanceMap.set(name, rec);
-      const isVis = status !== STATUS_UNRESOLVED;
+      const isVis = !isNotSpatial(status);
       this.visibilityMap.set(name, isVis);
 
       if (status === STATUS_PLACED) placedCount++;
@@ -3506,8 +3523,8 @@ export class AssemblyUI {
     const record = this.instanceMap.get(instanceId);
     if (!record) return false;
 
-    // Unresolved parts cannot be made visible in 3D scene
-    if (record.placement_status === STATUS_UNRESOLVED) {
+    // Unresolved and undecodable parts cannot be made visible in 3D scene
+    if (isNotSpatial(record.placement_status)) {
       this.visibilityMap.set(instanceId, false);
       return false;
     }
@@ -3571,6 +3588,8 @@ export class AssemblyUI {
    */
   isolateInstance(instanceId) {
     const prevIsolatedId = this.isolatedInstanceId;
+    const wanted = instanceId ? this.instanceMap.get(instanceId) : null;
+    if (wanted && isNotSpatial(wanted.placement_status)) return prevIsolatedId;
     const restoring = !instanceId || prevIsolatedId === instanceId;
     this.isolatedInstanceId = restoring ? null : instanceId;
 
@@ -3579,7 +3598,7 @@ export class AssemblyUI {
 
     // Single linear UI pass: update visibilityMap and changed cached visibility buttons without calling scene.setInstanceVisibility when scene.isolateInstance exists
     for (const [id, rec] of this.instanceMap) {
-      if (rec.placement_status === STATUS_UNRESOLVED) {
+      if (isNotSpatial(rec.placement_status)) {
         this.visibilityMap.set(id, false);
         continue;
       }
@@ -3782,12 +3801,11 @@ export class AssemblyUI {
     this.isolatedInstanceId = null;
 
     for (const [id, rec] of this.instanceMap) {
-      const isUnresolved = rec.placement_status === STATUS_UNRESOLVED;
-      const isVis = !isUnresolved;
+      const isVis = !isNotSpatial(rec.placement_status);
       this.visibilityMap.set(id, isVis);
 
       const cached = this.rowCache.get(id);
-      if (cached && !isUnresolved) {
+      if (cached && isVis) {
         if (cached.visBtn) this._updateVisibilityButton(cached.visBtn, true);
         if (cached.isoBtn) {
           cached.isoBtn.classList.remove("is-isolated");
@@ -3841,7 +3859,7 @@ export class AssemblyUI {
       for (const btn of allBtns) {
         const id = btn.getAttribute("data-instance-id");
         const rec = this.instanceMap.get(id);
-        if (rec && rec.placement_status === STATUS_UNRESOLVED) continue;
+        if (rec && isNotSpatial(rec.placement_status)) continue;
         if (id === targetId) {
           btn.classList.add("is-isolated");
           btn.setAttribute("aria-pressed", "true");

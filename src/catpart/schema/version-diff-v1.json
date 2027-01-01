@@ -115,7 +115,8 @@
               "value": {"type": "number"},
               "unit": {"enum": ["mm", "deg", null]},
               "unit_confidence": {"enum": ["confirmed", "candidate", "inference", null]},
-              "confidence": {"enum": ["confirmed", "candidate", "inference"]}
+              "confidence": {"enum": ["confirmed", "candidate", "inference"]},
+              "saved_view": {"type": "boolean", "description": "true for the camera of the saved view (viewAngle, focus, zoom back to back): not a design parameter."}
             },
             "required": ["name", "value", "unit", "unit_confidence", "confidence"],
             "additionalProperties": false
@@ -130,7 +131,8 @@
               "value": {"type": "number"},
               "unit": {"enum": ["mm", "deg", null]},
               "unit_confidence": {"enum": ["confirmed", "candidate", "inference", null]},
-              "confidence": {"enum": ["confirmed", "candidate", "inference"]}
+              "confidence": {"enum": ["confirmed", "candidate", "inference"]},
+              "saved_view": {"type": "boolean", "description": "true for the camera of the saved view (viewAngle, focus, zoom back to back): not a design parameter."}
             },
             "required": ["name", "value", "unit", "unit_confidence", "confidence"],
             "additionalProperties": false
@@ -146,7 +148,8 @@
               "new": {"type": "number"},
               "unit": {"enum": ["mm", "deg", null]},
               "unit_confidence": {"enum": ["confirmed", "candidate", "inference", null]},
-              "confidence": {"enum": ["confirmed", "candidate", "inference"]}
+              "confidence": {"enum": ["confirmed", "candidate", "inference"]},
+              "saved_view": {"type": "boolean", "description": "true for the camera of the saved view (viewAngle, focus, zoom back to back): not a design parameter."}
             },
             "required": ["name", "old", "new", "unit", "unit_confidence", "confidence"],
             "additionalProperties": false
