@@ -59,6 +59,7 @@
 //! the same narrowing the twin performs with ``struct.pack("<f")``.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::sort::SharedSort;
 use std::collections::BTreeMap;
 
 use crate::bytes::{f32_be_widen, f32_le_widen, outer_dword8};
@@ -309,7 +310,7 @@ pub(crate) fn raw_block_regions_with_blocks(
         .filter(|(_, name)| !F32_RUN_SKIP_BLOCKS.contains(&name.as_str()))
         .map(|(blk, _)| (*blk, store::probe_region(*blk, blocks, outer, size)))
         .collect();
-    regions.sort_unstable();
+    regions.shared_sort();
     regions.dedup();
     regions
         .into_iter()
@@ -542,7 +543,7 @@ pub(crate) fn region_list_with_blocks(
     let mut regions: Vec<(usize, usize)> = spans.to_vec();
     regions.extend(grid::regions_with_blocks(data, blocks));
     regions.extend(located_store_regions_with_blocks(data, blocks));
-    regions.sort_unstable();
+    regions.shared_sort();
     regions.dedup();
     regions
 }
@@ -598,7 +599,7 @@ pub(crate) fn bagrep_regions_with_blocks(
         .map(|(blk, _)| (*blk, store::probe_region(*blk, blocks, outer, size)))
         .filter(|(lo, hi)| hi - lo <= BAGREP_MAX_REGION)
         .collect();
-    regions.sort_unstable();
+    regions.shared_sort();
     regions.dedup();
     regions
 }
@@ -781,7 +782,7 @@ fn bagrep_arrays(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
         }
         offset += 1;
     }
-    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    found.shared_sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     // Sorted by start: the one with the largest end holds any repeat.
     let mut kept_end = lo;
     found.retain(|&(start, count)| {
@@ -1018,7 +1019,7 @@ fn walk_list_records(
 fn scan_polyline_lists(data: &[u8], lo: usize, hi: usize) -> Vec<PolylineList> {
     let mut ends = store::find_all(data, pool::FULL_WRAP, lo, hi);
     ends.push(hi);
-    ends.sort_unstable();
+    ends.shared_sort();
     ends.dedup();
     let limit = hi.saturating_sub(3);
     let mut out = Vec::new();

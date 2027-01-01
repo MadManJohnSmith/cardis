@@ -112,6 +112,7 @@
 //! ``../lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::sort::SharedSort;
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -1181,7 +1182,7 @@ fn parse_strip_records(
             .into_iter()
             .filter(|&h| facets::header_len(data, h) == Some(6)),
     );
-    bounds.sort_unstable();
+    bounds.shared_sort();
     bounds.dedup();
     // The #65 overlap guard's own accepts: exception-admitted records
     // may span past the next candidate header, so in-span positions are
@@ -1469,7 +1470,7 @@ struct SpanReach {
 impl SpanReach {
     fn new(spans: impl Iterator<Item = (usize, usize)>) -> Self {
         let mut ordered: Vec<(usize, usize)> = spans.collect();
-        ordered.sort_unstable();
+        ordered.shared_sort();
         let mut furthest = 0;
         let ends = ordered
             .iter()
@@ -1537,7 +1538,7 @@ fn parse_escaped_extended_records(
             positions.push(h);
         }
     }
-    positions.sort_unstable();
+    positions.shared_sort();
     positions.dedup();
     if positions.is_empty() {
         return (Vec::new(), 0);
@@ -1545,7 +1546,7 @@ fn parse_escaped_extended_records(
     let mut bounds: Vec<usize> = hdrs.to_vec();
     bounds.extend_from_slice(&positions);
     bounds.push(hi);
-    bounds.sort_unstable();
+    bounds.shared_sort();
     bounds.dedup();
     let widths: &[u8] = if element_count > 65_535 {
         &[1, 2, 3]
@@ -1802,7 +1803,7 @@ pub(crate) fn parse_extended_facet_records(
     let mut candidates = 0usize;
     let mut hdrs = facets::strip_headers(data, lo, hi);
     hdrs.extend(facets::facet_headers(data, lo, hi));
-    hdrs.sort_unstable();
+    hdrs.shared_sort();
     let widths: &[u8] = if element_count > 65_535 {
         &[1, 2, 3]
     } else {
@@ -2080,7 +2081,7 @@ pub(crate) fn parse_extended_facet_records(
         parse_escaped_extended_records(data, lo, hi, &hdrs, element_count, elements, &records);
     if !escaped.is_empty() {
         records.extend(escaped);
-        records.sort_by_key(|r| r.offset);
+        records.shared_sort_by_key(|r| r.offset);
     }
     let mut spans = shipped.to_vec();
     spans.extend(records.iter().map(|r| (r.offset, r.end)));
@@ -2095,7 +2096,7 @@ pub(crate) fn parse_extended_facet_records(
     let declared = records_declared(data, lo, hi, spans, element_count);
     if !declared.is_empty() {
         records.extend(declared);
-        records.sort_by_key(|r| r.offset);
+        records.shared_sort_by_key(|r| r.offset);
     }
     (records, candidates + escaped_candidates)
 }
@@ -2312,7 +2313,7 @@ fn records_counted(
     element_count: u32,
 ) -> Option<Vec<ExtendedFacetRecord>> {
     let mut spans = spans.to_vec();
-    spans.sort_unstable();
+    spans.shared_sort();
     let (&(first, _), &(_, last)) = (spans.first()?, spans.last()?);
     let whole = list_ends(data, last, hi) && spans.windows(2).all(|w| w[0].1 == w[1].0);
     // A damaged store can have many false counts, and they share one budget.
@@ -2347,7 +2348,7 @@ fn records_declared(
     mut spans: Vec<(usize, usize)>,
     element_count: u32,
 ) -> Vec<ExtendedFacetRecord> {
-    spans.sort_unstable();
+    spans.shared_sort();
     let Some(&(first, _)) = spans.first() else {
         return Vec::new();
     };
@@ -2952,8 +2953,9 @@ impl TolMatchIndex {
             2
         };
 
-        finite_pts
-            .sort_by(|a, b| Self::axis_coord(*a, axis).total_cmp(&Self::axis_coord(*b, axis)));
+        finite_pts.shared_sort_by(|a, b| {
+            Self::axis_coord(*a, axis).total_cmp(&Self::axis_coord(*b, axis))
+        });
         let keys: Vec<f64> = finite_pts
             .iter()
             .map(|&p| Self::axis_coord(p, axis))
@@ -3557,7 +3559,7 @@ fn without_shared_folds(
         guard.fold(&gone);
         return None;
     }
-    places.sort_unstable_by(|a, b| b.cmp(a));
+    places.shared_sort_by(|a, b| b.cmp(a));
     for (m, i) in places {
         meshes[m].remove(i);
     }
@@ -3795,7 +3797,7 @@ pub(crate) fn dedup_unordered(
             }
         };
         let mut key = [corner(tri.0), corner(tri.1), corner(tri.2)];
-        key.sort_unstable();
+        key.shared_sort();
         keyed.push(Some(key));
         match best.get(&key) {
             Some(existing) if *existing <= (rank, pos) => {}

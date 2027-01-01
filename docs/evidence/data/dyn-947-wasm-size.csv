@@ -1,0 +1,14 @@
+variant,bytes,gzip_bytes,total_ms,median_pct_of_merged,parts_timed
+main,1046899,373728,15286,102,277
+merged_unchanged,1090775,387995,14582,100,277
+shared_sort,968845,351439,15157,101,277
+opt_level_z,853616,312643,20973,141,277
+wasm_opt_os,903051,382250,15392,104,277
+wasm_opt_oz,896484,382806,,,
+opt_level_2_unchanged,1194569,456450,,,
+opt_level_3_unchanged,1253959,474452,,,
+panic_abort_unchanged,1090792,388007,,,
+codegen_units_16_unchanged,1113802,390055,,,
+lto_thin_unchanged,1090775,387993,,,
+opt_level_z_unchanged,927737,328465,,,
+shared_sort_review_fixes,974487,352679,,,

@@ -34,6 +34,7 @@
 //! the ``vector_norm`` emulation, where CPython itself uses ``fma``.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::sort::SharedSort;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::f64::consts::PI;
@@ -655,12 +656,16 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
                 }
             }
             TORUS => {
-                let (triangles, inner_points) = triangulate_torus_cap(
-                    face.face_id,
-                    surface_payload,
-                    &face.loops[0],
-                    &coordinates,
-                )?;
+                let lp = &face.loops[0];
+                let mut cap =
+                    triangulate_torus_cap(face.face_id, surface_payload, lp, &coordinates)
+                        .map(|(triangles, inner)| (triangles, inner.into_iter().collect()));
+                if cap.is_none() && edges_on_fillet(wall, lp, &coordinates, tolerance)? {
+                    cap = triangulate_fillet_patch(face.face_id, wall, lp, &coordinates).or_else(
+                        || triangulate_curved_polygon(face.face_id, wall, lp, &coordinates),
+                    );
+                }
+                let (triangles, inner_points) = cap?;
                 mid_points.extend(inner_points);
                 if mid_points.len() > MAX_MID_POINTS {
                     return None;
@@ -698,6 +703,21 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
                 if polygon.is_some() || face.surface_class == FILLET {
                     triangles = polygon;
                 }
+            }
+            if triangles.is_none() && wall.0 == CONE {
+                triangles = triangulate_cone_tip(wall.1, &face.loops[0], &coordinates);
+            }
+            let twisted = wall.0 == CONE
+                && triangles
+                    .as_ref()
+                    .is_some_and(|t| strip_is_twisted(wall.1, t, &face.loops[0], &coordinates));
+            if (triangles.is_none() || twisted)
+                && matches!(wall.0, CONE | TORUS | SPHERE)
+                && let Some((notched, inner_points)) =
+                    triangulate_curved_polygon(face.face_id, wall, &face.loops[0], &coordinates)
+            {
+                triangles = Some(notched);
+                mid_points.extend(inner_points);
             }
             per_face_triangles.push(triangles?);
             continue;
@@ -872,7 +892,7 @@ fn unlinked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
     candidates
 }
 
-fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
+pub(crate) fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
     e5_tokens::compact(payload, offset, TagMode::E5Planar)
 }
 
@@ -2068,6 +2088,124 @@ fn min_first(a: f64, b: f64) -> f64 {
     if b < a { b } else { a }
 }
 
+/// Marks of a ratio of cosine groups: ``u16 3, u16 2`` before the numerator
+/// and ``u16 2`` before the denominator.
+const RATIO_HEAD: &[u8] = b"\x03\x00\x02\x00";
+const RATIO_SPLIT: &[u8] = b"\x02\x00";
+const RATIO_BYTES: usize = 70;
+
+/// A ratio of two cosine groups of one wave number.
+#[derive(Debug, Clone, Copy)]
+struct Ratio {
+    num: [f64; 4],
+    den: [f64; 4],
+}
+
+impl Ratio {
+    fn new(remainder: &[u8], offset: usize) -> Option<Self> {
+        if &remainder[offset..offset + 4] != RATIO_HEAD
+            || &remainder[offset + 36..offset + 38] != RATIO_SPLIT
+        {
+            return None;
+        }
+        let num = f64s_at::<4>(remainder, offset + 4);
+        let den = f64s_at::<4>(remainder, offset + 38);
+        if !finite(&num)
+            || !finite(&den)
+            || num[2] <= 0.0
+            || num[2] != den[2]
+            || den[0].abs() >= den[3].abs()
+        {
+            return None;
+        }
+        Some(Self { num, den })
+    }
+
+    fn wave(&self) -> f64 {
+        self.num[2]
+    }
+
+    fn at(&self, parameter: f64) -> f64 {
+        let angle = self.wave() * parameter;
+        let group = |g: &[f64; 4]| g[0] * (angle - g[1]).cos() + g[3];
+        group(&self.num) / group(&self.den)
+    }
+}
+
+/// A class-0x9b rim between a plane and a cone — the twin's
+/// ``_conic_9b_points``.
+fn conic_9b_points(
+    payload: &[u8],
+    surface_id: u32,
+    surface_record: (u8, &[u8]),
+    start_parameter: f64,
+    end_parameter: f64,
+    records: &Records<'_>,
+) -> Option<Points> {
+    let (refs, refs_end) = references(payload)?;
+    if refs != [surface_id] {
+        return None;
+    }
+    let remainder = &payload[refs_end..];
+    if !bounded_range(start_parameter, end_parameter) || remainder.len() < 32 {
+        return None;
+    }
+    let head = f64s_at::<4>(remainder, 0);
+    if !finite(&head) {
+        return None;
+    }
+    // The first pair of the header is the range of this rim.
+    let slack = 1e-9 * max_with_one([head[0].abs(), head[1].abs()]);
+    if start_parameter < head[0] - slack || end_parameter > head[1] + slack {
+        return None;
+    }
+    let (u_ratio, v_ratio) = if surface_record.0 == CONE {
+        let mut fixed = vec![0x01_u8, 0x00, 0x01, 0x00];
+        fixed.extend([0_u8; 16]);
+        fixed.extend([0xf0_u8, 0x3f]);
+        let basis = cone_basis(surface_record.1)?;
+        if remainder.len() != 54 + RATIO_BYTES || remainder[32..54] != fixed[..] {
+            return None;
+        }
+        let v_ratio = Ratio::new(remainder, 54)?;
+        if (v_ratio.wave() - 1.0 / basis.scale).abs() > 1e-9 * v_ratio.wave() {
+            return None;
+        }
+        (None, v_ratio)
+    } else if surface_record.0 == PLANE {
+        if remainder.len() != 32 + 2 * RATIO_BYTES {
+            return None;
+        }
+        let u_ratio = Ratio::new(remainder, 32)?;
+        let v_ratio = Ratio::new(remainder, 32 + RATIO_BYTES)?;
+        if u_ratio.wave() != v_ratio.wave() {
+            return None;
+        }
+        (Some(u_ratio), v_ratio)
+    } else {
+        return None;
+    };
+    let segments = arc_segments(v_ratio.wave() * (end_parameter - start_parameter))?;
+    let mut points = Vec::new();
+    let mut uv_points = Vec::new();
+    for step in 0..=segments {
+        let parameter = sample_parameter(start_parameter, end_parameter, step, segments);
+        let u = u_ratio.map_or(parameter, |ratio| ratio.at(parameter));
+        let (point, uv) = surface_uv_point(
+            surface_record,
+            u,
+            v_ratio.at(parameter),
+            records,
+            surface_id,
+        )?;
+        points.push(point);
+        if let Some(uv) = uv {
+            uv_points.push(uv);
+        }
+    }
+    Some((points, uv_points))
+}
+
 /// Evaluate a class-0x9b cosine p-curve (plane/cylinder rims).
 fn cosine_9b_points(
     payload: &[u8],
@@ -2082,6 +2220,16 @@ fn cosine_9b_points(
         return None;
     }
     let remainder = &payload[refs_end..];
+    if surface_record.0 == CONE || remainder.len() == 32 + 2 * RATIO_BYTES {
+        return conic_9b_points(
+            payload,
+            surface_id,
+            surface_record,
+            start_parameter,
+            end_parameter,
+            records,
+        );
+    }
     if !bounded_range(start_parameter, end_parameter) || remainder.len() < 32 {
         return None;
     }
@@ -2103,7 +2251,12 @@ fn cosine_9b_points(
             return None;
         }
         let basis = cylinder_basis(surface_record.1)?;
-        if !(head_c == basis.u_min && head_d == basis.u_max) {
+        // The header repeats the surface's u range; the writer can round it
+        // differently by a few ulp.
+        let close = |head: f64, bound: f64| {
+            (head - bound).abs() <= (1e-12 * head.abs().max(bound.abs())).max(1e-12)
+        };
+        if !(close(head_c, basis.u_min) && close(head_d, basis.u_max)) {
             return None;
         }
         let [amplitude, phase, wave, offset] = f64s_at::<4>(remainder, 64);
@@ -2455,7 +2608,7 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
         .iter()
         .flat_map(|(_, _, v0, v1, _)| [*v0, *v1])
         .collect();
-    unique_vertices.sort_unstable();
+    unique_vertices.shared_sort();
     unique_vertices.dedup();
     if unique_vertices.len() != 4 {
         return None;
@@ -2716,6 +2869,118 @@ fn candidate_surface(records: &Records<'_>, candidate_id: u32) -> Option<(u32, u
     }
     let surface_class = records.class_of(refs[0])?;
     Some((refs[0], surface_class))
+}
+
+/// The range of a 0x96 form that only one end of the edge keys — the twin's
+/// ``_vertex_trimmed_range``.
+fn vertex_trimmed_range(
+    records: &Records<'_>,
+    form_id: u32,
+    vertices: [u32; 2],
+    values: [Option<f64>; 2],
+) -> Option<(f64, f64)> {
+    let form = records.get(form_id)?;
+    if form.0 != PCURVE {
+        return None;
+    }
+    let coeffs = pcurve96_coeffs(form.1)?;
+    let (keyed, value) = match values {
+        [Some(value), None] => (0, value),
+        [None, Some(value)] => (1, value),
+        _ => return None,
+    };
+    let native = [coeffs.native_start, coeffs.native_end];
+    let slack = 1e-9 * max_with_one(native.map(f64::abs));
+    if !(native[0] + slack < value && value < native[1] - slack) {
+        return None;
+    }
+    let truth = vertex_truth(records, vertices[1 - keyed])?;
+    let reach = 1e-7 * max_with_one(truth.map(f64::abs));
+    let mut found = native.into_iter().filter(|&end| {
+        form_point(records, form_id, end).is_some_and(|point| py_dist(&point, &truth) <= reach)
+    });
+    let end = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    Some((min_first(value, end), max_first(value, end)))
+}
+
+/// The points of the first attempt whose form lies on one of the classes.
+fn first_points(
+    records: &Records<'_>,
+    attempts: &[(u32, f64, f64)],
+    surface_classes: &[u8],
+) -> Option<Points> {
+    let mut points_and_uv: Option<Points> = None;
+    for &(candidate_id, start_parameter, end_parameter) in attempts {
+        let Some(candidate) = records.get(candidate_id) else {
+            continue;
+        };
+        if !matches!(
+            candidate.0,
+            PCURVE | SPLINE_PCURVE | COSINE_PCURVE | ELLIPSE_PCURVE
+        ) {
+            continue;
+        }
+        let Some((candidate_refs, _)) = references(candidate.1) else {
+            continue;
+        };
+        if candidate_refs.len() != 1 {
+            continue;
+        }
+        let surface_id = candidate_refs[0];
+        let Some(mut surface_record) = records.get(surface_id) else {
+            continue;
+        };
+        if surface_record.0 == FILLET {
+            // N-250: a fillet is its ref0 surface; the p-curve keeps the
+            // fillet id as its surface key.
+            let Some(base) = fillet_surface(records, surface_id) else {
+                continue;
+            };
+            surface_record = base;
+        } else if !surface_classes.contains(&surface_record.0) {
+            continue;
+        }
+        points_and_uv = match candidate.0 {
+            PCURVE => pcurve96_points(
+                candidate.1,
+                surface_id,
+                surface_record,
+                start_parameter,
+                end_parameter,
+                records,
+            ),
+            SPLINE_PCURVE => spline_a0_points(
+                candidate.1,
+                surface_id,
+                surface_record,
+                start_parameter,
+                end_parameter,
+                records,
+            ),
+            ELLIPSE_PCURVE => ellipse98_points(
+                candidate.1,
+                surface_id,
+                surface_record,
+                start_parameter,
+                end_parameter,
+            ),
+            _ => cosine_9b_points(
+                candidate.1,
+                surface_id,
+                surface_record,
+                start_parameter,
+                end_parameter,
+                records,
+            ),
+        };
+        if points_and_uv.is_some() {
+            break;
+        }
+    }
+    points_and_uv
 }
 
 /// Decode one edge-use from any p-curve its curve record lists — the
@@ -3003,6 +3268,28 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
         }
     }
     for &candidate_id in &candidate_order {
+        let keyed = |values: Option<&Vec<(u32, f64)>>, entries: Option<&Vec<(u32, (f64, u32))>>| {
+            if values.is_some_and(|map| !map.is_empty()) {
+                lookup(values, candidate_id)
+            } else {
+                lookup(entries, candidate_id)
+                    .filter(|entry| entry.1 == 1)
+                    .map(|entry| entry.0)
+            }
+        };
+        if let Some((low, high)) = vertex_trimmed_range(
+            records,
+            candidate_id,
+            [v0, v1],
+            [
+                keyed(start_values.as_ref(), start_entries.as_ref()),
+                keyed(end_values.as_ref(), end_entries.as_ref()),
+            ],
+        ) {
+            attempts.push((candidate_id, low, high));
+        }
+    }
+    for &candidate_id in &candidate_order {
         let Some(record) = records.get(candidate_id) else {
             continue;
         };
@@ -3020,77 +3307,11 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
         }
     }
 
-    let mut points_and_uv: Option<Points> = None;
-    for (candidate_id, start_parameter, end_parameter) in attempts {
-        let Some(candidate) = records.get(candidate_id) else {
-            continue;
-        };
-        if !matches!(
-            candidate.0,
-            PCURVE | SPLINE_PCURVE | COSINE_PCURVE | ELLIPSE_PCURVE
-        ) {
-            continue;
-        }
-        let Some((candidate_refs, _)) = references(candidate.1) else {
-            continue;
-        };
-        if candidate_refs.len() != 1 {
-            continue;
-        }
-        let surface_id = candidate_refs[0];
-        let Some(mut surface_record) = records.get(surface_id) else {
-            continue;
-        };
-        if surface_record.0 == FILLET {
-            // N-250: a fillet is its ref0 surface; the p-curve keeps the
-            // fillet id as its surface key.
-            let Some(base) = fillet_surface(records, surface_id) else {
-                continue;
-            };
-            surface_record = base;
-        } else if !matches!(
-            surface_record.0,
-            PLANE | CYLINDER | CONE | EXTRUSION | SPHERE
-        ) {
-            continue;
-        }
-        points_and_uv = match candidate.0 {
-            PCURVE => pcurve96_points(
-                candidate.1,
-                surface_id,
-                surface_record,
-                start_parameter,
-                end_parameter,
-                records,
-            ),
-            SPLINE_PCURVE => spline_a0_points(
-                candidate.1,
-                surface_id,
-                surface_record,
-                start_parameter,
-                end_parameter,
-                records,
-            ),
-            ELLIPSE_PCURVE => ellipse98_points(
-                candidate.1,
-                surface_id,
-                surface_record,
-                start_parameter,
-                end_parameter,
-            ),
-            _ => cosine_9b_points(
-                candidate.1,
-                surface_id,
-                surface_record,
-                start_parameter,
-                end_parameter,
-                records,
-            ),
-        };
-        if points_and_uv.is_some() {
-            break;
-        }
-    }
+    let mut points_and_uv = first_points(
+        records,
+        &attempts,
+        &[PLANE, CYLINDER, CONE, EXTRUSION, SPHERE],
+    );
     if points_and_uv.is_none() {
         points_and_uv = torus_edge_points(
             records,
@@ -3099,6 +3320,9 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
             end_values.as_ref(),
         );
     }
+    // Forms that lie on a sphere or a torus itself, when nothing else gives
+    // the edge.
+    let points_and_uv = points_and_uv.or_else(|| first_points(records, &attempts, &[TORUS]));
     let (points, uv_points) = points_and_uv?;
     let last = points.len() - 1;
     Some(Edge {
@@ -3840,7 +4064,7 @@ fn ear_clip_narrow(points: &[V2]) -> Option<Vec<[usize; 3]>> {
     // The remaining vertices by u, to look up those an ear can reach.
     let by_u_order = |&i: &usize, &j: &usize| points[i][0].total_cmp(&points[j][0]).then(i.cmp(&j));
     let mut by_u = order.clone();
-    by_u.sort_by(by_u_order);
+    by_u.shared_sort_by(by_u_order);
     let mut heap: BinaryHeap<NarrowEar> = BinaryHeap::with_capacity(n);
     for &v in &order {
         let a = points[prev_idx[v]];
@@ -4102,7 +4326,7 @@ fn triangulate_cylinder_multiloop(
         projected.push((keys, points, area));
     }
 
-    projected.sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
+    projected.shared_sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
     let outer_points = &projected[0].1;
     let outer_min_u = outer_points
         .iter()
@@ -4456,24 +4680,382 @@ fn triangulate_fillet_patch(
             }
         }
     }
-    // Every triangle looks to the same side of the surface.
-    let mut outward = None;
-    for triangle in &triangles {
-        let [a, b, c] = triangle.map(|key| points3[&key]);
-        let centre: V3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0);
-        let core = ball.centre(&centre)?;
-        let first: V3 = std::array::from_fn(|i| b[i] - a[i]);
-        let second: V3 = std::array::from_fn(|i| c[i] - a[i]);
-        let arm: V3 = std::array::from_fn(|i| centre[i] - core[i]);
-        let facing = dot3(&cross(&first, &second), &arm);
-        if !facing.is_finite() || facing == 0.0 {
-            return None;
-        }
-        if *outward.get_or_insert(facing > 0.0) != (facing > 0.0) {
-            return None;
-        }
+    if !one_sense(wall_surface(surface)?, &triangles, &points3)? {
+        return None;
     }
     Some((triangles, inner))
+}
+
+/// Fan a cone face that is two rulings and one rim, from the apex — the
+/// twin's ``_triangulate_cone_tip``.
+fn triangulate_cone_tip(
+    payload: &[u8],
+    lp: &Loop,
+    coordinates: &Coordinates,
+) -> Option<Vec<[Key; 3]>> {
+    let basis = cone_basis(payload)?;
+    if lp.edges.len() != 3 {
+        return None;
+    }
+    for (index, rim) in lp.edges.iter().enumerate() {
+        let [first, second] = match index {
+            0 => [&lp.edges[1], &lp.edges[2]],
+            1 => [&lp.edges[0], &lp.edges[2]],
+            _ => [&lp.edges[0], &lp.edges[1]],
+        };
+        if !first.mid_points.is_empty() || !second.mid_points.is_empty() {
+            continue;
+        }
+        let near: HashSet<u32> = [first.v0, first.v1].into();
+        let far: HashSet<u32> = [second.v0, second.v1].into();
+        let shared: Vec<u32> = near.intersection(&far).copied().collect();
+        let [apex] = shared[..] else { continue };
+        let ends: HashSet<u32> = near.union(&far).copied().filter(|&v| v != apex).collect();
+        if rim.v0 == apex || rim.v1 == apex || ends != HashSet::from([rim.v0, rim.v1]) {
+            continue;
+        }
+        if !cone_uv(&basis, coordinates.get(&apex)?)[0].is_nan() {
+            continue;
+        }
+        let keys: Vec<Key> = edge_entries(rim, coordinates)?
+            .into_iter()
+            .map(|entry| entry.0)
+            .collect();
+        return Some(
+            keys.windows(2)
+                .map(|pair| [(KEY_VERTEX, apex, 0), pair[0], pair[1]])
+                .collect(),
+        );
+    }
+    None
+}
+
+/// True when a side of a strip triangle turns more than two arc steps — the
+/// twin's ``_strip_is_twisted``.
+fn strip_is_twisted(
+    payload: &[u8],
+    triangles: &[[Key; 3]],
+    lp: &Loop,
+    coordinates: &Coordinates,
+) -> bool {
+    let Some(basis) = cone_basis(payload) else {
+        return false;
+    };
+    // The angle about the axis; NaN at the apex, which compares as not wide.
+    let mut angles: BTreeMap<Key, f64> = BTreeMap::new();
+    for edge in &lp.edges {
+        let Some(entries) = edge_entries(edge, coordinates) else {
+            return false;
+        };
+        for (key, point, _) in entries {
+            angles.insert(key, cone_uv(&basis, &point)[0] / basis.scale);
+        }
+    }
+    let limit = 2.0 * ARC_STEP_RAD * (1.0 + 1e-9);
+    triangles.iter().any(|triangle| {
+        (0..3).any(|i| {
+            let turn = angles[&triangle[(i + 2) % 3]] - angles[&triangle[i]];
+            (turn - 2.0 * PI * (turn / (2.0 * PI)).round()).abs() > limit
+        })
+    })
+}
+
+/// What says which side of a torus, sphere or cone a triangle looks to.
+enum Core {
+    Ball(Ball),
+    Cone(ConeBasis),
+}
+
+fn wall_surface(surface: (u8, &[u8])) -> Option<Core> {
+    match surface.0 {
+        CONE => cone_basis(surface.1).map(Core::Cone),
+        _ => Ball::new(surface).map(Core::Ball),
+    }
+}
+
+/// True when every triangle looks to the same side of the surface.
+fn one_sense(core: Core, triangles: &[[Key; 3]], points3: &MidPoints) -> Option<bool> {
+    let mut outward = None;
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(|key| points3[&key]);
+        let centre: V3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0);
+        let inner = match &core {
+            Core::Ball(ball) => ball.centre(&centre)?,
+            Core::Cone(cone) => cone_inward(cone, &centre),
+        };
+        let first: V3 = std::array::from_fn(|i| b[i] - a[i]);
+        let second: V3 = std::array::from_fn(|i| c[i] - a[i]);
+        let arm: V3 = std::array::from_fn(|i| centre[i] - inner[i]);
+        let facing = dot3(&cross(&first, &second), &arm);
+        if !facing.is_finite() || facing == 0.0 {
+            return Some(false);
+        }
+        if *outward.get_or_insert(facing > 0.0) != (facing > 0.0) {
+            return Some(false);
+        }
+    }
+    Some(outward.is_some())
+}
+
+/// Inverse of the cone map; ``u`` is NaN at the apex.
+fn cone_uv(basis: &ConeBasis, point: &V3) -> V2 {
+    let relative: V3 = std::array::from_fn(|i| point[i] - basis.origin[i]);
+    let x = dot3(&relative, &basis.u_axis);
+    let y = dot3(&relative, &basis.v_axis);
+    let height = dot3(&relative, &basis.w_axis);
+    // The slant distance, from both parts of the generator.
+    let slant =
+        height * basis.wall_angle.sin() + (py_hypot(x, y) - basis.radius) * basis.wall_angle.cos();
+    if py_hypot(x, y) <= 1e-7 * basis.scale {
+        return [f64::NAN, slant];
+    }
+    [basis.scale * y.atan2(x), slant]
+}
+
+/// A point one unit from ``point`` against the outward normal of the cone.
+fn cone_inward(basis: &ConeBasis, point: &V3) -> V3 {
+    let relative: V3 = std::array::from_fn(|i| point[i] - basis.origin[i]);
+    let theta = dot3(&relative, &basis.v_axis).atan2(dot3(&relative, &basis.u_axis));
+    std::array::from_fn(|i| {
+        point[i]
+            - basis.wall_angle.sin()
+                * (theta.cos() * basis.u_axis[i] + theta.sin() * basis.v_axis[i])
+            + basis.wall_angle.cos() * basis.w_axis[i]
+    })
+}
+
+/// True when d lies inside the circle of the counterclockwise a, b, c.
+fn in_circle(a: &V2, b: &V2, c: &V2, d: &V2) -> bool {
+    let rows = [a, b, c].map(|p| [p[0] - d[0], p[1] - d[1]]);
+    let squares = rows.map(|[x, y]| x * x + y * y);
+    let determinant = rows[0][0] * (rows[1][1] * squares[2] - squares[1] * rows[2][1])
+        - rows[0][1] * (rows[1][0] * squares[2] - squares[1] * rows[2][0])
+        + squares[0] * (rows[1][0] * rows[2][1] - rows[1][1] * rows[2][0]);
+    determinant > 1e-12
+}
+
+/// The triangles of a polygon while its inner edges are flipped and split.
+#[derive(Default)]
+struct Refinement {
+    triangles: BTreeMap<usize, [usize; 3]>,
+    owners: HashMap<(usize, usize), usize>,
+    pending: Vec<(usize, usize)>,
+    serial: usize,
+}
+
+impl Refinement {
+    fn add(&mut self, triangle: [usize; 3]) {
+        self.triangles.insert(self.serial, triangle);
+        for i in 0..3 {
+            let edge = (triangle[i], triangle[(i + 1) % 3]);
+            self.owners.insert(edge, self.serial);
+            self.pending.push(edge);
+        }
+        self.serial += 1;
+    }
+
+    fn remove(&mut self, number: usize) {
+        if let Some(triangle) = self.triangles.remove(&number) {
+            for i in 0..3 {
+                self.owners.remove(&(triangle[i], triangle[(i + 1) % 3]));
+            }
+        }
+    }
+
+    fn apex(&self, number: usize, a: usize, b: usize) -> Option<usize> {
+        self.triangles[&number]
+            .into_iter()
+            .find(|&index| index != a && index != b)
+    }
+
+    fn flip(&mut self, points: &[V2]) -> Option<()> {
+        let mut budget = 64 * (points.len() + 16);
+        while budget > 0 {
+            let Some((a, b)) = self.pending.pop() else {
+                break;
+            };
+            let (Some(&left), Some(&right)) = (self.owners.get(&(a, b)), self.owners.get(&(b, a)))
+            else {
+                continue;
+            };
+            let (c, d) = (self.apex(left, a, b)?, self.apex(right, a, b)?);
+            if orientation(&points[c], &points[a], &points[d]) <= 1e-12
+                || orientation(&points[d], &points[b], &points[c]) <= 1e-12
+                || self.owners.contains_key(&(d, c))
+                || self.owners.contains_key(&(c, d))
+                || !in_circle(&points[a], &points[b], &points[c], &points[d])
+            {
+                continue;
+            }
+            budget -= 1;
+            self.remove(left);
+            self.remove(right);
+            self.add([c, a, d]);
+            self.add([d, b, c]);
+        }
+        self.pending.clear();
+        Some(())
+    }
+}
+
+/// Delaunay flips and midpoint splits of the inner edges of a polygon — the
+/// twin's ``_refine_in_angles``.
+fn refine_in_angles(
+    clipped: &[[usize; 3]],
+    points: &mut Vec<V2>,
+    limit: f64,
+) -> Option<Vec<[usize; 3]>> {
+    let count = points.len();
+    let mut mesh = Refinement::default();
+    for &triangle in clipped {
+        mesh.add(triangle);
+    }
+    mesh.flip(points)?;
+    loop {
+        let (mut longest, mut split) = (limit * (1.0 + 1e-9), None);
+        // In the order of the triangles, so that a tie is broken the same way.
+        for triangle in mesh.triangles.values() {
+            for i in 0..3 {
+                let (a, b) = (triangle[i], triangle[(i + 1) % 3]);
+                if !mesh.owners.contains_key(&(b, a)) {
+                    continue;
+                }
+                let span = max_first(
+                    (points[a][0] - points[b][0]).abs(),
+                    (points[a][1] - points[b][1]).abs(),
+                );
+                if span > longest {
+                    (longest, split) = (span, Some((a, b)));
+                }
+            }
+        }
+        let Some((a, b)) = split else {
+            return Some(mesh.triangles.into_values().collect());
+        };
+        if points.len() - count >= MAX_FACE_VERTICES {
+            return None;
+        }
+        let middle = points.len();
+        points.push(std::array::from_fn(|i| 0.5 * (points[a][i] + points[b][i])));
+        for (first, second) in [(a, b), (b, a)] {
+            let number = *mesh.owners.get(&(first, second))?;
+            let other = mesh.apex(number, a, b)?;
+            mesh.remove(number);
+            mesh.add([first, middle, other]);
+            mesh.add([middle, second, other]);
+        }
+        mesh.flip(points)?;
+    }
+}
+
+/// Triangulate a torus or cone face that no strip or patch takes — the
+/// twin's ``_triangulate_curved_polygon``.
+fn triangulate_curved_polygon(
+    face_id: u32,
+    surface: (u8, &[u8]),
+    lp: &Loop,
+    coordinates: &Coordinates,
+) -> Option<Patch> {
+    let core = wall_surface(surface)?;
+    let (major, minor, turns) = match (&core, surface.0) {
+        (Core::Ball(Ball::Torus(b)), TORUS) => {
+            (b.major, b.minor, [2.0 * PI * b.major, 2.0 * PI * b.minor])
+        }
+        (Core::Cone(b), CONE) => (b.scale, b.scale, [2.0 * PI * b.scale, 0.0]),
+        _ => return None,
+    };
+    let order = cycle_edge_order(&lp.edges)?;
+    let mut keys: Vec<Key> = Vec::new();
+    let mut uvs: Vec<V2> = Vec::new();
+    let mut points3: MidPoints = BTreeMap::new();
+    for (edge_index, forward) in order {
+        let mut entries = edge_entries(&lp.edges[edge_index], coordinates)?;
+        if !forward {
+            entries.reverse();
+        }
+        entries.pop();
+        for (key, point, _) in entries {
+            let [mut u, mut v] = match &core {
+                Core::Ball(ball) => ball.uv(&point),
+                Core::Cone(cone) => cone_uv(cone, &point),
+            };
+            if u.is_nan() {
+                return None;
+            }
+            if let Some(near) = uvs.last() {
+                u = unwrap(u, near[0], turns[0]);
+                if turns[1] != 0.0 {
+                    v = unwrap(v, near[1], turns[1]);
+                }
+            }
+            points3.insert(key, point);
+            keys.push(key);
+            uvs.push([u, v]);
+        }
+    }
+    // The same bound as the other polygon route: ear clipping is not linear.
+    if !(3..=MAX_FACE_VERTICES).contains(&keys.len())
+        || keys.iter().collect::<HashSet<_>>().len() != keys.len()
+    {
+        return None;
+    }
+    // The walk must close in (u, v) too: no turn around an axis.
+    let (first, last) = (uvs[0], *uvs.last()?);
+    let closing = [
+        unwrap(first[0], last[0], turns[0]),
+        if turns[1] != 0.0 {
+            unwrap(first[1], last[1], turns[1])
+        } else {
+            first[1]
+        },
+    ];
+    if py_dist2(&closing, &first) > 1e-6 * turns[0].max(turns[1]) || !is_simple_polygon2d(&uvs) {
+        return None;
+    }
+    let mut ids: Vec<usize> = (0..uvs.len()).collect();
+    if signed_area(&uvs) < 0.0 {
+        ids.reverse();
+    }
+    // A greedy scan can end with one straight side left over; another start
+    // corner clears it.
+    let clipped = (0..ids.len())
+        .step_by((ids.len() / 32).max(1))
+        .find_map(|start| {
+            let mut turned = ids.clone();
+            turned.rotate_left(start);
+            let points: Vec<V2> = turned.iter().map(|&index| uvs[index]).collect();
+            let names: Vec<Key> = turned.iter().map(|&i| (KEY_VERTEX, i as u32, 0)).collect();
+            ear_clip(&points, &names)
+        })?;
+    let clipped: Vec<[usize; 3]> = clipped
+        .iter()
+        .map(|triangle| triangle.map(|key| key.1 as usize))
+        .collect();
+    let mut angles: Vec<V2> = uvs
+        .iter()
+        .map(|uv| [uv[0] / major, uv[1] / minor])
+        .collect();
+    let triangles = refine_in_angles(&clipped, &mut angles, 2.0 * ARC_STEP_RAD)?;
+    let mut inner: MidPoints = BTreeMap::new();
+    for angle in &angles[keys.len()..] {
+        let uv = [angle[0] * major, angle[1] * minor];
+        let point = match &core {
+            Core::Ball(ball) => ball.point(uv)?,
+            Core::Cone(cone) => cone_point(cone, uv[0], uv[1])?,
+        };
+        let key = (KEY_FACE, face_id, inner.len() as u32);
+        inner.insert(key, point);
+        points3.insert(key, point);
+        keys.push(key);
+    }
+    let keyed: Vec<[Key; 3]> = triangles
+        .iter()
+        .map(|triangle| triangle.map(|index| keys[index]))
+        .collect();
+    if !one_sense(core, &keyed, &points3)? {
+        return None;
+    }
+    Some((keyed, inner))
 }
 
 /// The unique endpoint assignment consistent across shared vertex IDs.
@@ -4733,7 +5315,7 @@ type Polygon = (Vec<Key>, Vec<V2>, f64);
 /// Triangulate one face: the largest loop is the outer boundary, every
 /// other loop a convex hole strictly inside it (bridged, ear clipped).
 fn triangulate_loops(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
-    polygons.sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
+    polygons.shared_sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
     let (mut outer_ids, mut outer_points, outer_area) = polygons.first()?.clone();
     let holes = &polygons[1..];
     if holes.iter().any(|hole| hole.2 >= outer_area) {
@@ -4872,7 +5454,7 @@ fn triangulate_loops_visible(polygons: &[Polygon]) -> Option<Vec<[Key; 3]>> {
             + 0.0
     };
     let mut remaining: Vec<&Polygon> = polygons[1..].iter().collect();
-    remaining.sort_by(|a, b| rightmost(b).total_cmp(&rightmost(a)));
+    remaining.shared_sort_by(|a, b| rightmost(b).total_cmp(&rightmost(a)));
     let hole_points_list: Vec<&[V2]> = remaining.iter().map(|hole| hole.1.as_slice()).collect();
     let mut merged_ids = outer_ids;
     let mut merged_points = outer_points.clone();
@@ -4941,7 +5523,7 @@ fn bridge_hole(
         .map(|point| py_dist2(point, &hole_point))
         .collect();
     let mut candidates: Vec<usize> = (0..merged_points.len()).collect();
-    candidates.sort_by(|a, b| distances[*a].total_cmp(&distances[*b]));
+    candidates.shared_sort_by(|a, b| distances[*a].total_cmp(&distances[*b]));
     for bridge_index in candidates {
         let bridge_point = merged_points[bridge_index];
         if bridge_point == hole_point {
@@ -6441,5 +7023,123 @@ mod tests {
         // Fail closed when edges do not lie on the sphere.
         let bad = build(2.5, false);
         assert!(decode_records(&index(&bad)).is_none());
+    }
+
+    #[test]
+    fn a_curved_polygon_over_the_vertex_limit_is_refused() {
+        let mut payload = vec![0x80_u8];
+        let frame: [f64; 12] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let tail = [
+            PI / 4.0,
+            5.0,
+            0.0,
+            6.0,
+            -10.0,
+            10.0,
+            10.0,
+            1.0,
+            0.0,
+            0.0,
+            6.0,
+        ];
+        for value in frame.into_iter().chain(tail) {
+            payload.extend(value.to_le_bytes());
+        }
+        let basis = cone_basis(&payload).expect("a cone");
+        // A rectangle in (u, v) with ``inner`` points on each side.
+        let face = |inner: usize| {
+            let corners = [[0.0, 0.0], [5.0, 0.0], [5.0, 2.0], [0.0, 2.0]];
+            let at = |uv: [f64; 2]| cone_point(&basis, uv[0], uv[1]).expect("on the cone");
+            let mut coordinates = Coordinates::default();
+            let edges = (0..4)
+                .map(|side| {
+                    let (a, b) = (corners[side], corners[(side + 1) % 4]);
+                    coordinates.insert(side as u32, at(a));
+                    let mid_points = (1..=inner)
+                        .map(|step| {
+                            let t = step as f64 / (inner + 1) as f64;
+                            at([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+                        })
+                        .collect();
+                    Edge {
+                        v0: side as u32,
+                        v1: ((side + 1) % 4) as u32,
+                        p0: at(a),
+                        p1: at(b),
+                        mid_points,
+                        edge_id: side as u32,
+                        uv_points: Vec::new(),
+                    }
+                })
+                .collect();
+            triangulate_curved_polygon(1, (CONE, &payload), &Loop { edges }, &coordinates)
+        };
+        assert!(face(10).is_some());
+        assert!(face(MAX_FACE_VERTICES / 4).is_none());
+    }
+
+    #[test]
+    fn a_strip_that_turns_one_rim_of_a_cone_is_found() {
+        let mut payload = vec![0x80_u8];
+        let frame: [f64; 12] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let tail = [
+            PI / 4.0,
+            5.0,
+            0.0,
+            6.0,
+            -10.0,
+            10.0,
+            10.0,
+            1.0,
+            0.0,
+            0.0,
+            6.0,
+        ];
+        for value in frame.into_iter().chain(tail) {
+            payload.extend(value.to_le_bytes());
+        }
+        let basis = cone_basis(&payload).expect("a cone");
+        // Half a turn between two rims of ``low`` and ``high`` steps.
+        let twisted = |low: usize, high: usize| {
+            let rim = |steps: usize, v: f64, back: bool| -> Vec<V3> {
+                (0..=steps)
+                    .map(|i| {
+                        let u = 30.0 * i as f64 / steps as f64;
+                        let u = if back { 30.0 - u } else { u };
+                        cone_point(&basis, u, v).expect("on the cone")
+                    })
+                    .collect()
+            };
+            let (first, second) = (rim(low, 0.0, false), rim(high, 5.0, true));
+            let ends = [first[0], first[low], second[0], second[high]];
+            let mut coordinates = Coordinates::default();
+            for (id, point) in ends.into_iter().enumerate() {
+                coordinates.insert(id as u32, point);
+            }
+            let mids = [
+                first[1..low].to_vec(),
+                Vec::new(),
+                second[1..high].to_vec(),
+                Vec::new(),
+            ];
+            let edges = mids
+                .into_iter()
+                .enumerate()
+                .map(|(side, mid_points)| Edge {
+                    v0: side as u32,
+                    v1: ((side + 1) % 4) as u32,
+                    p0: ends[side],
+                    p1: ends[(side + 1) % 4],
+                    mid_points,
+                    edge_id: 10 + side as u32,
+                    uv_points: Vec::new(),
+                })
+                .collect();
+            let lp = Loop { edges };
+            let strip = triangulate_cylinder_face(&lp, &coordinates).expect("a strip");
+            strip_is_twisted(&payload, &strip, &lp, &coordinates)
+        };
+        assert!(twisted(40, 24));
+        assert!(!twisted(24, 24));
     }
 }

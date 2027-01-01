@@ -36,11 +36,13 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/triage")]
 import build_dyn910_l2_parts_left as dyn910  # noqa: E402
 
 from catpart.fitness.runner import _documented_negative_shas  # noqa: E402
-from catpart.geometry import e5_planar, early_brep  # noqa: E402
+from catpart.brep import framed_solid  # noqa: E402
+from catpart.geometry import e5_planar, early_brep, framed_brep  # noqa: E402
+from catpart.stream_pieces import in_one_piece  # noqa: E402
 
 NOTE = ROOT / "docs/evidence/2026-12-31-dyn-945-l2-dev-left.md"
 CSV = ROOT / "docs/evidence/data/dyn-945-l2-dev-left.csv"
-AB = ROOT / "docs/evidence/data/ab-ba374f6-a8c4f1a-all-dev.csv"
+AB = ROOT / "docs/evidence/data/ab-6496098-9af22c3-all-dev.csv"
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
 BEGIN = "<!-- dyn-945:result-table:begin (written by the builder from the CSV; do not edit) -->"
 END = "<!-- dyn-945:result-table:end -->"
@@ -52,13 +54,13 @@ CREDITED = "negative, already credited"
 #: The parts that no earlier CSV credits: verdict and where the reader stops.
 LOOKED = {
     "ca047ae9ad9e": ("fixed", "a chain with back-references; read now"),
+    "6f71ac5eba3f": ("fixed", "a cosine form whose u range was rounded by 4e-16"),
+    "740a5d6654eb": ("fixed", "conic rims, sphere faces and notched torus and cone faces"),
+    "e0bacb7ff69e": ("fixed", "one plane record with the flag 0x81"),
+    "cab3b6f2e49a": ("fixed", "the E5 stream is big-endian; drill point on a cone"),
+    "e2e24efd2331": ("fixed", "the E5 stream is big-endian; drill point on a cone"),
     "d796a8d724e5": ("negative, new here", "every face is a reference plane"),
-    "6f71ac5eba3f": ("open", "the failing faces of the largest body share one edge with a cosine p-curve"),
-    "740a5d6654eb": ("open", "failing faces of the largest body on planes, cones, spheres and tori"),
-    "8497f19a04c4": ("open", "framed B-rep with surfaces that no route reads (dyn-902)"),
-    "e0bacb7ff69e": ("open", "the chain records do not frame"),
-    "cab3b6f2e49a": ("open", "no face record in the three known forms"),
-    "e2e24efd2331": ("open", "no face record in the three known forms"),
+    "8497f19a04c4": ("open", "framed B-rep; 206 faces of the largest body do not decode"),
 }
 
 
@@ -96,8 +98,15 @@ def build(faces: dict[str, dict[str, str]]) -> list[dict[str, str]]:
 
 
 def _largest_body(path: Path) -> dict[str, str]:
-    """The faces of the largest body of the early chain, and how many do not decode."""
-    records = early_brep.frame_records(path.read_bytes())
+    """The faces of the largest body, and how many do not decode.
+
+    The early chain is read, and the framed records when there is none.
+    """
+    data = path.read_bytes()
+    records = early_brep.frame_records(data)
+    if records is None:
+        framed = framed_solid.read_framed_records(in_one_piece(data))
+        records = framed_brep.adapt_records(framed) if framed else None
     bodies = [] if records is None else e5_planar._linked_bodies(records)
     if not bodies:
         return {"body_faces": "", "failing_faces": ""}

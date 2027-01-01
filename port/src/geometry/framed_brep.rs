@@ -12,6 +12,7 @@
 //! Evidence: ``docs/evidence/2026-12-23-dyn-935-framed-solids.md``.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::sort::SharedSort;
 use std::collections::{HashMap, HashSet};
 
 use crate::bytes::{f64_le, i16_le, i32_le, u32_le};
@@ -1407,7 +1408,7 @@ fn short_parameter(records: &OrderedRecords, ids: &[u32], tail: &[u8]) -> Option
     }
     let marked: HashSet<usize> = if marks > 0 && marks < given.len() {
         let mut order = given.clone();
-        order.sort_by_key(|&i| {
+        order.shared_sort_by_key(|&i| {
             let cls = records.get(ids[i]).map(|(c, _)| c).unwrap_or(0);
             usize::from(matches!(cls, 0x96..=0x98))
         });

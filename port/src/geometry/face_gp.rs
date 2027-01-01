@@ -3,6 +3,7 @@
 #![allow(clippy::suboptimal_flops)]
 #![allow(clippy::type_complexity)]
 
+use crate::sort::SharedSort;
 use std::collections::HashSet;
 
 use crate::bytes::{f32_le_widen, i16_le, u32_le};
@@ -92,7 +93,7 @@ fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {
             pos = hit + 1;
         }
     }
-    found.sort_by_key(|&(s, _)| s);
+    found.shared_sort_by_key(|&(s, _)| s);
     let mut out = Vec::new();
     for i in 0..found.len() {
         let (start, surfacic) = found[i];
@@ -260,7 +261,7 @@ fn assemble(
         let mut fresh: Vec<(u32, u32, u32)> = Vec::new();
         for &tri in tris {
             let mut arr = [tri.0, tri.1, tri.2];
-            arr.sort();
+            arr.shared_sort();
             let skey = (arr[0], arr[1], arr[2]);
             if seen.contains(&skey) {
                 dedup += 1;
@@ -274,7 +275,7 @@ fn assemble(
         }
         for tri in &fresh {
             let mut arr = [tri.0, tri.1, tri.2];
-            arr.sort();
+            arr.shared_sort();
             seen.insert((arr[0], arr[1], arr[2]));
         }
         folded.extend_from_slice(&fresh);
