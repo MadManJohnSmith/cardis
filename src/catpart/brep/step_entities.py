@@ -34,6 +34,7 @@ The module stays stdlib + ``catpart.*`` only (``test_import_hygiene``).
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -41,6 +42,12 @@ from typing import Any
 from catpart.brep.exact_types import (
     SURFACE_PROVENANCES,
     validate_surface_params,
+)
+from catpart.brep.step_format import (
+    assemble_part21,
+    escape_step_string as _step_string,
+    format_step_real as _real,
+    step_ref_direction as _ref_direction,
 )
 
 __all__ = [
@@ -132,34 +139,9 @@ def _point(value: Sequence[float]) -> Point:
     return result
 
 
-def _real(value: float, digits: int = 15) -> str:
-    """A deterministic STEP real (no ``-0`` and always a decimal point)."""
-    if value == 0.0:
-        return "0."
-    text = f"{value:.{digits}g}"
-    mantissa, separator, exponent = text.partition("e")
-    if "." not in mantissa:
-        mantissa += "."
-    if separator:
-        return f"{mantissa}E{int(exponent)}"
-    return mantissa
-
-
 def _name_real(value: float) -> str:
     """The ``rms=``/``max=`` number form the Rule-1 regex expects."""
     return f"{float(value):.6g}"
-
-
-def _step_string(value: str) -> str:
-    return value.replace("'", "''")
-
-
-def _ref_direction(axis: Point) -> Point:
-    """A deterministic unit X axis perpendicular to ``axis``."""
-    axes: tuple[Point, ...] = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-    candidate = min(axes, key=lambda item: (abs(_dot(axis, item)), item))
-    reference = _unit(_cross(candidate, axis))
-    return reference if reference is not None else (1.0, 0.0, 0.0)
 
 
 def _orthonormal_frame(
@@ -670,7 +652,7 @@ class StepEntityArena:
                 raise StepEntityError(f"multiplicities must be int >= 1, got {mult!r}")
         if any(not math.isfinite(value) for value in knot_values):
             raise StepEntityError(f"knots must be finite, got {knot_values!r}")
-        if any(b <= a for a, b in zip(knot_values, knot_values[1:])):
+        if any(b <= a for a, b in itertools.pairwise(knot_values)):
             raise StepEntityError(f"knots must be strictly increasing, got {knot_values!r}")
         total = sum(mults)
         if total != len(points) + degree + 1:
@@ -955,23 +937,19 @@ class StepEntityArena:
             file_name if file_name is not None else f"{self.part_name}.stp"
         )
         separator = "=" if compact else " = "
-        lines = [
-            "ISO-10303-21;",
-            "HEADER;",
-            f"FILE_DESCRIPTION(('{_step_string(resolved_description)}'),'2;1');",
-            "FILE_NAME("
-            f"'{_step_string(resolved_file_name)}','{_step_string(time_stamp)}',"
-            f"('catpart'),('catpart'),'{_step_string(preprocessor)}',"
-            f"'{_step_string(originating_system)}','');",
-            f"FILE_SCHEMA(('{_SCHEMA_IDENTIFIERS[schema]}'));",
-            "ENDSEC;",
-            "DATA;",
+        data_lines = [
             *self._leading_comments,
             *(
                 f"#{index}{separator}{body};"
                 for index, body in enumerate(self._bodies, start=1)
             ),
-            "ENDSEC;",
-            "END-ISO-10303-21;",
         ]
-        return "\n".join(lines) + "\n"
+        return assemble_part21(
+            description=_step_string(resolved_description),
+            file_name=_step_string(resolved_file_name),
+            time_stamp=_step_string(time_stamp),
+            preprocessor_version=_step_string(preprocessor),
+            originating_system=_step_string(originating_system),
+            schema=_SCHEMA_IDENTIFIERS[schema],
+            data_lines=data_lines,
+        )

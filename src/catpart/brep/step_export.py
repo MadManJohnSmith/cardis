@@ -81,7 +81,9 @@ from catpart.brep.step_entities import (
     StepEntityArena,
     StepEntityError,
     _UNIT_ENTITIES,
-    _real,  # noqa: F401 - pinned by test_step_real_format_is_pinned
+)
+from catpart.brep.step_format import (
+    format_step_real as _real,  # noqa: F401 - pinned by test_step_real_format_is_pinned
 )
 from catpart.geometry.errors import ExportError
 
