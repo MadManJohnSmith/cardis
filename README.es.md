@@ -42,7 +42,7 @@ desciframos: [Nuestro método](docs/architecture.md#our-method).
 | Leer la estructura y los metadatos del archivo | **1,745/1,751** archivos (99.66%) |
 | Exportar una malla 3D | **1,297/1,381** piezas (93.92%) |
 | Exportar malla de piezas nunca usadas en el desarrollo | **292/319 (91.54%)** |
-| El mismo resultado en Python, Rust y el navegador | **3,266/3,266** (Rust) · **1,442/1,442** (navegador) el 2026-11-29; una revisión de `main` del 2026-12-25 encontró 1,381/1,381 piezas Dev iguales ([filas](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). El visor del sitio es esa versión |
+| El mismo resultado en Python, Rust y el navegador | **3,266/3,266** (Rust) · **1,442/1,442** (navegador) el 2026-11-29; una revisión de `main` (`b22f1561`) del 2026-12-25 encontró 1,381/1,381 piezas Dev iguales ([filas](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). El visor se recompiló desde entonces; pendiente de una nueva revisión Dev |
 | Construir sólidos CAD exactos (STEP, investigación) | **1,028/1,381** piezas (74.44%) |
 | Reconocer los tipos de forma que guarda CATIA | **20 decodificados** de 23 tipos; 2 descartados, 1 aún abierto |
 | Coincidir con las caras de CATIA en un modelo de referencia | **0/9** archivos (meta: 5) |
@@ -71,16 +71,17 @@ evidencia: [Resultados completos](docs/results.md).</sub>
 | [Visor en el navegador](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) | Suelta una pieza o un ensamble completo y míralo en 3D; no se sube nada |
 | `cardis inspect` | La estructura y los metadatos del archivo en JSON |
 | `cardis export` | Una malla 3D (PLY, STL, OBJ o GLB), archivo único o directorio por lotes (`--output-dir`, `-r`, `-j`), y un reporte de lo que se decodificó, se omitió o se dedujo |
+| `cardis render` | Una vista previa PNG 2D (archivo único o directorio por lotes) y un resumen JSON |
 | `cardis describe` | Un resumen legible: unidades, tamaño, operaciones, parámetros, instancias del ensamble |
 | `cardis diff` | Qué cambió entre dos versiones de un archivo |
 | `cardis assembly` | El grafo del ensamble de un `.CATProduct`: nodos, transformaciones, restricciones y piezas sin resolver |
+| `cardis properties` | Área superficial de la malla, volumen verificado y centroide en JSON |
 
-Los cinco subcomandos también funcionan con `python -m catpart <subcomando>`.
-Los alias de compatibilidad `cardis-*` y `catpart-*` siguen instalados para los
-cuatro comandos anteriores a la unificación (`inspect`, `export`, `describe`,
-`diff`); `cardis assembly` está disponible mediante la CLI unificada `cardis` y
-`python -m catpart`. El paquete de Python es `cardis` y el código lo importa
-como `catpart`.
+Los seis subcomandos también funcionan con `python -m catpart <subcomando>`.
+Los alias de compatibilidad `cardis-*` y `catpart-*` siguen instalados para
+`inspect`, `export`, `render`, `describe`, `diff` y `properties`; `cardis assembly` está
+disponible mediante la CLI unificada `cardis` y `python -m catpart`. El paquete
+de Python es `cardis` y el código lo importa como `catpart`.
 
 Cómo encajan las piezas: [Cómo está hecho](docs/architecture.md). Referencia completa de banderas y API: [Referencia de CLI y API de Python](docs/cli-and-python.md).
 
@@ -91,9 +92,11 @@ $ pip install cardis
 $ cardis inspect model.CATPart                                 # estructura y metadatos
 $ cardis export model.CATPart -o mesh.ply                      # malla 3D (PLY, STL, OBJ, GLB) + reporte
 $ cardis export ./parts --format glb --output-dir out/ -r -j 4 # exportación por lotes de un directorio
+$ cardis render model.CATPart -o preview.png                   # vista previa PNG 2D
 $ cardis describe model.CATPart                                # resumen legible
 $ cardis diff A.CATPart B.CATPart --json                       # qué cambió
 $ cardis assembly model.CATProduct                             # grafo del ensamble
+$ cardis properties model.CATPart                              # área superficial, volumen verificado, centroide
 ```
 
 Necesita Python 3.11 o más reciente; ni CATIA ni licencia. O sin instalar
@@ -143,7 +146,7 @@ Plan completo y estado: [Roadmap](docs/ROADMAP.md).
 
 - [Resultados completos](docs/results.md): cada cifra, su corrida y su evidencia
 - [Cómo está hecho](docs/architecture.md) y [Nuestro método](docs/architecture.md#our-method)
-- [Referencia de CLI y API de Python](docs/cli-and-python.md): los cinco subcomandos `cardis`, banderas de exportación y funciones públicas de `catpart`
+- [Referencia de CLI y API de Python](docs/cli-and-python.md): los seis subcomandos `cardis`, banderas de exportación y funciones públicas de `catpart`
 - [Roadmap](docs/ROADMAP.md): fases, estado y plan a largo plazo
 - [Cómo contribuir](CONTRIBUTING.md): instalación, pruebas y cómo elegir un issue
 - [Documentación del formato](docs/format/README.md): el formato tal como se ha descifrado hasta ahora

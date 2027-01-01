@@ -34,12 +34,12 @@ VIEWER_PAGES = [
     (
         "viewer/viewer.html",
         "Drop a .CATPart, .CATProduct, or .zip here",
-        "Load another .CATPart — click or drop here.",
+        "Load another .CATPart, .CATProduct, or .zip — click or drop here.",
     ),
     (
         "es/viewer.html",
         "Suelta aquí un .CATPart, .CATProduct o .zip",
-        "Cargar otro .CATPart — haz clic o suelta aquí.",
+        "Cargar otro .CATPart, .CATProduct o .zip — haz clic o suelta aquí.",
     ),
 ]
 
@@ -273,6 +273,149 @@ def test_dropzone_keyboard_focus_activation_and_drag_drop(
             assert compact_metrics["compactDisplay"] == "block"
             assert compact_metrics["allDefaultLinesHidden"] is True
             assert compact_metrics["visibleText"] == compact_label
+
+            browser.close()
+    finally:
+        server.stop()
+
+
+@pytest.mark.parametrize(
+    "page_path, expected_overlay_title",
+    [
+        ("viewer/viewer.html", "Drop anywhere on the 3D stage"),
+        ("es/viewer.html", "Suelta en cualquier lugar del visor 3D"),
+    ],
+)
+def test_stage_viewport_drop_overlay_and_window_drop_guard(
+    page_path: str, expected_overlay_title: str
+) -> None:
+    """Verify full-stage drag overlay over #scene, repeat drop on #scene without
+    navigation, nested child drag stability, and window drop guard outside .stage."""
+    playwright_sync = pytest.importorskip("playwright.sync_api")
+
+    runner = _load_acceptance_runner()
+    fixture_bytes = build_fixture("part", seed=0, variant="geometry")
+    fixture_b64 = base64.b64encode(fixture_bytes).decode("ascii")
+
+    server = runner.StaticServer(_find_free_port())
+    try:
+        server.wait_ready()
+        with playwright_sync.sync_playwright() as p:
+            browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
+            context = browser.new_context()
+            page = context.new_page()
+            initial_url = f"{server.base}/{page_path}"
+            page.goto(initial_url, wait_until="load")
+            page.wait_for_function("window.viewer && window.viewer.status === 'idle'", timeout=15000)
+
+            # 1. Load initial model via #drop.
+            page.evaluate(
+                """(b64) => {
+                  const raw = atob(b64);
+                  const bytes = new Uint8Array(raw.length);
+                  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+                  const file = new File([bytes], 'first.CATPart', { type: 'application/octet-stream' });
+                  const dt = new DataTransfer();
+                  dt.items.add(file);
+                  const drop = document.getElementById('drop');
+                  drop.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                  drop.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                }""",
+                fixture_b64,
+            )
+            page.wait_for_function("window.viewer.status === 'loaded' && window.viewer.fileName === 'first.CATPart'", timeout=30000)
+
+            # 2. Dragging over #scene shows #stage-drop-overlay with pointer-events: none
+            #    and localized copy, and stays steady across nested child transitions.
+            drag_state = page.evaluate(
+                """(b64) => {
+                  const raw = atob(b64);
+                  const bytes = new Uint8Array(raw.length);
+                  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+                  const file = new File([bytes], 'second.CATPart', { type: 'application/octet-stream' });
+                  const dt = new DataTransfer();
+                  dt.items.add(file);
+
+                  const scene = document.getElementById('scene');
+                  const gizmo = document.getElementById('gizmo-overlay');
+                  const overlay = document.getElementById('stage-drop-overlay');
+                  const title = document.getElementById('stage-drop-title');
+
+                  // Non-file text drag must NOT show overlay
+                  const textDt = new DataTransfer();
+                  textDt.setData('text/plain', 'hello');
+                  scene.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: textDt }));
+                  const hiddenAfterTextDrag = overlay.hidden;
+
+                  // Real file drag onto #scene shows overlay
+                  scene.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                  const visibleAfterEnter = !overlay.hidden;
+                  const cs = getComputedStyle(overlay);
+                  const pointerEvents = cs.pointerEvents;
+                  const zIndex = Number(cs.zIndex) || 0;
+                  const titleText = title.textContent.trim();
+
+                  // Moving into nested #gizmo-overlay and leaving #scene must not flicker
+                  gizmo.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                  scene.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                  const steadyAcrossChild = !overlay.hidden;
+
+                  // Drop directly onto #scene loads the new model and hides overlay
+                  const dropEv = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt });
+                  scene.dispatchEvent(dropEv);
+                  const hiddenAfterDrop = overlay.hidden;
+
+                  return {
+                    hiddenAfterTextDrag,
+                    visibleAfterEnter,
+                    pointerEvents,
+                    zIndex,
+                    titleText,
+                    steadyAcrossChild,
+                    dropPrevented: dropEv.defaultPrevented,
+                    hiddenAfterDrop,
+                  };
+                }""",
+                fixture_b64,
+            )
+            assert drag_state["hiddenAfterTextDrag"] is True
+            assert drag_state["visibleAfterEnter"] is True
+            assert drag_state["pointerEvents"] == "none"
+            assert drag_state["zIndex"] > 2
+            assert drag_state["titleText"] == expected_overlay_title
+            assert drag_state["steadyAcrossChild"] is True
+            assert drag_state["dropPrevented"] is True
+            assert drag_state["hiddenAfterDrop"] is True
+
+            page.wait_for_function("window.viewer.status === 'loaded' && window.viewer.fileName === 'second.CATPart'", timeout=30000)
+            assert page.url == initial_url
+
+            # 3. Stray drop onto sidebar (#meta-panel) prevents default navigation and preserves loaded model.
+            sidebar_drop = page.evaluate(
+                """(b64) => {
+                  const raw = atob(b64);
+                  const bytes = new Uint8Array(raw.length);
+                  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+                  const file = new File([bytes], 'stray.CATPart', { type: 'application/octet-stream' });
+                  const dt = new DataTransfer();
+                  dt.items.add(file);
+                  const sidebar = document.getElementById('meta-panel');
+                  const overEv = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt });
+                  sidebar.dispatchEvent(overEv);
+                  const dropEv = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt });
+                  sidebar.dispatchEvent(dropEv);
+                  return {
+                    overPrevented: overEv.defaultPrevented,
+                    dropPrevented: dropEv.defaultPrevented,
+                    fileName: window.viewer.fileName,
+                  };
+                }""",
+                fixture_b64,
+            )
+            assert sidebar_drop["overPrevented"] is True
+            assert sidebar_drop["dropPrevented"] is True
+            assert sidebar_drop["fileName"] == "second.CATPart"
+            assert page.url == initial_url
 
             browser.close()
     finally:

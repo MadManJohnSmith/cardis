@@ -6,7 +6,12 @@
    are created only when document.createElement is available). */
 
 import * as THREE from "./three.module.min.js";
-import { CATIA_VIEW_PRESETS, catiaToWorld } from "./cadviews.js";
+import {
+  CATIA_VIEW_PRESETS,
+  catiaToWorld,
+  normalizeUpVector,
+  upAxisBasisQuaternion,
+} from "./cadviews.js";
 
 export const GIZMO_SIZE_PX = 96;
 export const GIZMO_MARGIN_PX = 12;
@@ -101,15 +106,6 @@ function makeAxisLabelSprite(text, colorCss, scale = 0.28) {
   return sprite;
 }
 
-function modeBasisQuaternion(mode) {
-  const q = new THREE.Quaternion();
-  if (normalizeMode(mode) === "assembly") {
-    // R_X(-pi/2): maps CATIA (x, y, z) -> world (x, z, -y), matching catiaToWorld().
-    q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-  }
-  return q;
-}
-
 /* Compute the bottom-left scissor / viewport rect in CSS pixels so the
    WebGL gizmo pass aligns with the #gizmo-overlay DOM element on both
    standard and high-DPI displays (Three.js multiplies by pixelRatio). */
@@ -128,6 +124,7 @@ export function getGizmoViewportRect(viewportWidth, viewportHeight, opts = {}) {
    the 6-face orientation cube and RGB X/Y/Z stems. */
 export function createOrientationGizmo(opts = {}) {
   let mode = normalizeMode(opts.mode);
+  let upAxisOverride = normalizeUpVector(opts.upAxis);
   const gizmoScene = new THREE.Scene();
   const gizmoCamera = new THREE.OrthographicCamera(
     -GIZMO_FRUSTUM_HALF,
@@ -221,15 +218,25 @@ export function createOrientationGizmo(opts = {}) {
   let hoveredFace = null;
   const raycaster = new THREE.Raycaster();
 
-  function applyMode() {
-    root.quaternion.copy(modeBasisQuaternion(mode));
+  function applyOrientation() {
+    root.quaternion.copy(upAxisBasisQuaternion(upAxisOverride, mode));
     root.updateMatrixWorld(true);
   }
-  applyMode();
+  applyOrientation();
 
   function setMode(nextMode) {
     mode = normalizeMode(nextMode);
-    applyMode();
+    applyOrientation();
+  }
+
+  function setUpAxis(nextUpAxis) {
+    upAxisOverride = normalizeUpVector(nextUpAxis);
+    applyOrientation();
+  }
+
+  function getUpAxis() {
+    root.updateMatrixWorld(true);
+    return new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion).normalize();
   }
 
   function syncFromCamera(mainCamera) {
@@ -284,6 +291,8 @@ export function createOrientationGizmo(opts = {}) {
     faceMeshes,
     setMode,
     getMode: () => mode,
+    setUpAxis,
+    getUpAxis,
     syncFromCamera,
     hitTestFace,
     setHoverFace,

@@ -74,6 +74,8 @@
     [/^(.+): (\d+) feature record\(s\) in this part \(name list only, not 3D geometry\)\.$/, "$1: $2 registro(s) de operación en esta pieza (solo lista de nombres, no geometría 3D)."],
     [/^failed check$/, "prueba fallida"], [/^vertices$/, "vértices"], [/^triangles$/, "triángulos"],
     [/^degenerate$/, "degenerados"], [/^bounding box$/, "caja envolvente"], [/^warnings$/, "advertencias"],
+    [/^Bounding box \((.+)\): (.+) (mm|cm|in)$/, "Caja envolvente ($1): $2 $3"],
+    [/^Bounding box: (.+) (mm|cm|in)$/, "Caja envolvente: $1 $2"],
     [/^no file loaded$/, "sin archivo cargado"],
     [/^Select a part in the tree to view its position and orientation\.$/, "Elige una pieza del árbol para ver su posición y orientación."],
     [/^Restore all instances$/, "Mostrar todas las instancias"],
@@ -123,19 +125,8 @@
     [/^The \.CATPart file for this component was not included\. It remains listed in the assembly tree, but its 3D shape is not available\.$/, "No se incluyó el archivo .CATPart de este componente. Permanece en el árbol del ensamble, pero su forma 3D no está disponible."],
     [/^No separate position was stored for this part, so it is placed at the assembly origin \(0, 0, 0\)\.$/, "No se guardó una posición separada para esta pieza, por lo que se coloca en el origen del ensamble (0, 0, 0)."],
     [/^Geometry$/, "Geometría"],
-    [/^Dimensions \(X × Y × Z\)$/, "Dimensiones (X × Y × Z)"],
     [/^Surface area$/, "Área superficial"],
-    [/^Enclosed volume$/, "Volumen encerrado"],
-    [/^Closure$/, "Cierre"],
-    [/^Closed manifold$/, "Variedad cerrada"],
-    [/^Open shell$/, "Cáscara abierta"],
-    [/^Non-manifold$/, "No variedad"],
-    [/^Unverified$/, "Sin verificar"],
-    [/^Unavailable \(open shell\)$/, "No disponible (cáscara abierta)"],
-    [/^Unavailable \(non-manifold mesh\)$/, "No disponible (malla no variedad)"],
-    [/^Unavailable \(closure unverified\)$/, "No disponible (cierre sin verificar)"],
     [/^Computing geometric properties…$/, "Calculando propiedades geométricas…"],
-    [/^Computed in browser from decoded mesh \(file units, most likely mm\)\.$/, "Calculado en el navegador a partir de la malla decodificada (unidades del archivo, probablemente mm)."],
     [/^Unknown Instance$/, "Instancia desconocida"], [/^Unresolved Part$/, "Pieza sin resolver"],
     [/^Identity$/, "Identidad"],
     [/^Unresolved$/, "Sin resolver"], [/^Undecodable$/, "Sin decodificar"],
@@ -150,13 +141,37 @@
     [/^size (.+) \(file units, most likely mm\)$/, "tamaño $1 (unidades del archivo, probablemente mm)"],
     [/^Assumed file units: mm$/, "Unidades supuestas del archivo: mm"],
     [/^Converted from assumed file units: mm$/, "Convertido desde unidades supuestas del archivo: mm"],
-    [/^Distance: click a first point on the model$/, "Distancia: haz clic en un primer punto del modelo"],
-    [/^Distance: now click a second point$/, "Distancia: ahora haz clic en un segundo punto"],
-    [/^Face angle: click a first face on the model$/, "Ángulo entre caras: haz clic en una primera cara del modelo"],
-    [/^Face angle: now click a second face$/, "Ángulo entre caras: ahora haz clic en una segunda cara"],
-    [/^Parallel faces: click a first face on the model$/, "Caras paralelas: haz clic en una primera cara del modelo"],
-    [/^Parallel faces: now click a second parallel face$/, "Caras paralelas: ahora haz clic en una segunda cara paralela"],
+    [/^Distance: click a first point on the model, or focus the 3D view and press Enter or Space$/, "Distancia: haz clic en un primer punto del modelo, o enfoca la vista 3D y pulsa Intro o Espacio"],
+    [/^Distance: now click a second point, or press Enter or Space \(Esc to cancel\)$/, "Distancia: ahora haz clic en un segundo punto, o pulsa Intro o Espacio (Esc para cancelar)"],
+    [/^Face angle: click a first face on the model, or focus the 3D view and press Enter or Space$/, "Ángulo entre caras: haz clic en una primera cara del modelo, o enfoca la vista 3D y pulsa Intro o Espacio"],
+    [/^Face angle: now click a second face, or press Enter or Space \(Esc to cancel\)$/, "Ángulo entre caras: ahora haz clic en una segunda cara, o pulsa Intro o Espacio (Esc para cancelar)"],
+    [/^Parallel faces: click a first face on the model, or focus the 3D view and press Enter or Space$/, "Caras paralelas: haz clic en una primera cara del modelo, o enfoca la vista 3D y pulsa Intro o Espacio"],
+    [/^Parallel faces: now click a second parallel face, or press Enter or Space \(Esc to cancel\)$/, "Caras paralelas: ahora haz clic en una segunda cara paralela, o pulsa Intro o Espacio (Esc para cancelar)"],
+    [/^Distance: click or press Enter\/Space on the 3D view for a first point$/, "Distancia: haz clic o pulsa Enter/Espacio en la vista 3D para un primer punto"],
+    [/^Distance: click or press Enter\/Space for a second point \(Esc cancels\)$/, "Distancia: haz clic o pulsa Enter/Espacio para un segundo punto (Esc cancela)"],
+    [/^Face angle: click or press Enter\/Space on the 3D view for a first face$/, "Ángulo entre caras: haz clic o pulsa Enter/Espacio en la vista 3D para una primera cara"],
+    [/^Face angle: click or press Enter\/Space for a second face \(Esc cancels\)$/, "Ángulo entre caras: haz clic o pulsa Enter/Espacio para una segunda cara (Esc cancela)"],
+    [/^Parallel faces: click or press Enter\/Space on the 3D view for a first face$/, "Caras paralelas: haz clic o pulsa Enter/Espacio en la vista 3D para una primera cara"],
+    [/^Parallel faces: click or press Enter\/Space for a second parallel face \(Esc cancels\)$/, "Caras paralelas: haz clic o pulsa Enter/Espacio para una segunda cara paralela (Esc cancela)"],
+    [/^Measure: reticle missed the model; aim over the model and try again$/, "Medir: la retícula no tocó el modelo; apunta sobre el modelo e inténtalo de nuevo"],
+    [/^Reticle off model$/, "Retícula fuera del modelo"],
+    [/^Reticle on model \((.+)\)$/, "Retícula sobre el modelo ($1)"],
+    [/^Reticle on (.+) \(([^)]+)\)$/, "Retícula sobre $1 ($2)"],
+    [/^Reticle aim on: use Arrow keys to move reticle, Enter or Space to pick$/, "Apuntar retícula activado: usa las flechas para moverla, Enter o Espacio para elegir"],
+    [/^Reticle aim off: Arrow keys orbit the model$/, "Apuntar retícula desactivado: las flechas giran el modelo"],
     [/^Faces are not parallel \(([^)]+) apart; max ([^)]+)\)\. Select two parallel faces\.$/, "Las caras no son paralelas ($1 de diferencia; máx. $2). Selecciona dos caras paralelas."],
+    [/^Radius \/ arc: click point 1 of 3 on the arc or hole rim$/, "Radio / arco: haz clic en el punto 1 de 3 sobre el arco o borde del agujero"],
+    [/^Radius \/ arc: click point 2 of 3 on the arc or hole rim$/, "Radio / arco: haz clic en el punto 2 de 3 sobre el arco o borde del agujero"],
+    [/^Radius \/ arc: click point 3 of 3 to fit the circle$/, "Radio / arco: haz clic en el punto 3 de 3 para ajustar el círculo"],
+    [/^Hole center distance: click point 1 of 3 on the first hole rim$/, "Distancia entre centros: haz clic en el punto 1 de 3 del primer agujero"],
+    [/^Hole center distance: click point 2 of 3 on the first hole rim$/, "Distancia entre centros: haz clic en el punto 2 de 3 del primer agujero"],
+    [/^Hole center distance: click point 3 of 3 on the first hole rim$/, "Distancia entre centros: haz clic en el punto 3 de 3 del primer agujero"],
+    [/^Hole center distance: click point 1 of 3 on the second hole rim$/, "Distancia entre centros: haz clic en el punto 1 de 3 del segundo agujero"],
+    [/^Hole center distance: click point 2 of 3 on the second hole rim$/, "Distancia entre centros: haz clic en el punto 2 de 3 del segundo agujero"],
+    [/^Hole center distance: click point 3 of 3 on the second hole rim$/, "Distancia entre centros: haz clic en el punto 3 de 3 del segundo agujero"],
+    [/^Points are too close or duplicate\. Pick three distinct points along the arc\.$/, "Los puntos están demasiado cerca o repetidos. Elige tres puntos distintos sobre el arco."],
+    [/^Points are collinear or nearly straight\. Pick three curved points along the arc\.$/, "Los puntos son colineales o casi rectos. Elige tres puntos curvos sobre el arco."],
+    [/^Invalid pick coordinates\. Pick three points along the arc or hole rim\.$/, "Coordenadas de selección no válidas. Elige tres puntos sobre el arco o borde del agujero."],
     [/^sample fetch failed: (\d+)$/, "no se pudo cargar el ejemplo: $1"],
     [/^This does not look like a CATIA V5 file\. .*$/, "No parece un archivo CATIA V5. Revisa que sea un .CATPart o .CATProduct guardado con CATIA V5, no con V4 ni 3DEXPERIENCE."],
     [/^The file seems to be cut short\. .*$/, "El archivo parece estar incompleto. Descárgalo o cópialo de nuevo y vuelve a soltarlo aquí."],
@@ -217,7 +232,12 @@
     [/^Fetching (\d+) remote files…$/, "Descargando $1 archivos remotos…"],
     [/^Fetching remote file (\d+)\/(\d+)…$/, "Descargando archivo remoto $1/$2…"],
     [/^Failed to load remote model$/, "No se pudo cargar el modelo remoto"],
+    [/^Edit URLs$/, "Editar URLs"],
     [/^Please enter at least one HTTPS URL\.$/, "Ingresa al menos una URL HTTPS."],
+    [/^Invalid URL: "(.+)"\. Enter a full https:\/\/ URL\.$/, "URL no válida: \"$1\". Ingresa una URL https:// completa."],
+    [/^Disallowed URL scheme "(.+)" in "(.+)"\. Only https:\/\/ URLs are allowed \(or http:\/\/localhost \/ http:\/\/127\.0\.0\.1 for local development\)\.$/, "Esquema de URL no permitido \"$1\" en \"$2\". Solo se permiten URLs https:// (o http://localhost / http://127.0.0.1 para desarrollo local)."],
+    [/^Could not fetch (.+): the request was blocked by CORS or a network error \((.+)\)\.$/, "No se pudo descargar $1: la petición fue bloqueada por CORS o ocurrió un error de red ($2)."],
+    [/^Remote server returned HTTP (\d+)(.*) for (.+)\.$/, "El servidor remoto devolvió HTTP $1$2 para $3."],
     [/^Direct link copied\.$/, "Enlace directo copiado."],
     [/^Embed snippet copied\.$/, "Código iframe copiado."],
     [/^Select and copy the text above\.$/, "Selecciona y copia el texto de arriba."],
@@ -225,9 +245,16 @@
     [/^Check that the URL is spelled correctly and publicly reachable without authentication\.$/, "Revisa que la URL esté bien escrita y sea accesible públicamente sin autenticación."],
     [/^The remote download exceeded the browser safety limit .*$/, "La descarga remota superó el límite de seguridad del navegador (128 MiB por archivo, 512 MiB en total). Descarga los archivos y ábrelos desde tu equipo."],
     [/^The hosting server blocked cross-origin browser requests \(CORS\)\. .*$/, "El servidor remoto bloqueó la petición del navegador por CORS. Configura Access-Control-Allow-Origin en el servidor o descarga el archivo y suéltalo aquí."],
+    [/^Remove measurement (\d+): Distance · /, "Quitar medición $1: Distancia · "],
+    [/^Remove measurement (\d+): Face angle · (\S+) \(2 faces\)$/, "Quitar medición $1: Ángulo entre caras · $2 (2 caras)"],
+    [/^Remove measurement (\d+): Parallel faces · (.+?) \(clearance\)/, "Quitar medición $1: Caras paralelas · $2 (separación)"],
+    [/^Remove measurement (\d+): /, "Quitar medición $1: "],
     [/^Distance · /, "Distancia · "],
     [/^Face angle · (\S+) \(2 faces\)$/, "Ángulo entre caras · $1 (2 caras)"],
     [/^Parallel faces · (.+?) \(clearance\)/, "Caras paralelas · $1 (separación)"],
+    [/^Radius \/ arc · (.+?) \(center ([^)]+)\)/, "Radio / arco · $1 (centro $2)"],
+    [/^Radius \/ arc · /, "Radio / arco · "],
+    [/^Hole centers · /, "Centros de agujeros · "],
     [/; the exploded view moves parts apart, so set it to 0 to measure between parts$/, "; la vista explosionada separa las piezas, ponla en 0 para medir entre piezas"],
     [/^Remove measurement$/, "Quitar medición"],
     [/^Measure: could not read a face normal on that triangle, try another face$/, "Medir: no se pudo leer la normal de esa cara, prueba con otra"],
@@ -292,6 +319,107 @@
     [/^Selected part (.+) is hidden by active filters\.$/, "La pieza seleccionada $1 está oculta por los filtros activos."],
     [/^Selected part$/, "La pieza seleccionada"],
     [/^is hidden by active filters\.$/, "está oculta por los filtros activos."],
+    // Viewport context menu and Bodies panel actions
+    [/^Remove isolation$/, "Quitar aislamiento"],
+    [/^Fit to window$/, "Ajustar a la ventana"],
+    [/^Show all$/, "Mostrar todo"],
+    [/^Isolate$/, "Aislar"],
+    [/^Hide$/, "Ocultar"],
+    [/^Fit$/, "Ajustar"],
+    // CAD mouse navigation presets (dynamic scene hint and help summary)
+    [/^drag or arrow keys to orbit · right\/middle\/Shift-drag to pan · wheel, pinch, or \+\/- to zoom \(Shift for finer steps\)$/, "arrastra o usa las flechas para girar · clic derecho/central/Mayús+arrastre para desplazar · rueda, pellizco o +/- para acercar (Mayús para pasos finos)"],
+    [/^CATIA V5: middle-drag to pan · middle\+left or middle\+right drag to orbit · wheel or middle-hold\+click drag to zoom$/, "CATIA V5: arrastre central para desplazar · central+izquierdo o central+derecho para girar · rueda o central+clic y arrastre para acercar"],
+    [/^SolidWorks: middle-drag to orbit · Ctrl\+middle-drag to pan · wheel or Shift\+middle-drag to zoom$/, "SolidWorks: arrastre central para girar · Ctrl+arrastre central para desplazar · rueda o Mayús+arrastre central para acercar"],
+    [/^Unigraphics \(NX\): middle-drag to orbit · Shift\+middle or middle\+right drag to pan · wheel, Ctrl\+middle, or middle\+left drag to zoom$/, "Unigraphics (NX): arrastre central para girar · Mayús+central o central+derecho para desplazar · rueda, Ctrl+central o central+izquierdo para acercar"],
+    [/^Pro\/Engineer \(Creo\): middle-drag to orbit · Shift\+middle-drag to pan · wheel or Ctrl\+middle-drag to zoom$/, "Pro/Engineer (Creo): arrastre central para girar · Mayús+arrastre central para desplazar · rueda o Ctrl+arrastre central para acercar"],
+    [/^Mouse: drag to orbit, right-drag \/ middle-drag \/ Shift\+drag to pan, wheel to zoom\. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it\.$/, "Ratón: arrastra para girar, clic derecho / central / Mayús+arrastre para desplazar, rueda para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona."],
+    [/^Mouse \(CATIA V5\): middle-drag to pan, middle\+left or middle\+right drag to orbit, wheel \/ Ctrl\+middle-drag \/ middle-hold\+click drag to zoom\. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it\.$/, "Ratón (CATIA V5): arrastre central para desplazar, central+izquierdo o central+derecho para girar, rueda / Ctrl+arrastre central / central+clic y arrastre para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona."],
+    [/^Mouse \(SolidWorks\): middle-drag to orbit, Ctrl\+middle-drag to pan, wheel or Shift\+middle-drag to zoom\. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it\.$/, "Ratón (SolidWorks): arrastre central para girar, Ctrl+arrastre central para desplazar, rueda o Mayús+arrastre central para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona."],
+    [/^Mouse \(Unigraphics \/ NX\): middle-drag to orbit, Shift\+middle-drag or middle\+right drag to pan, wheel \/ Ctrl\+middle-drag \/ middle\+left drag to zoom\. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it\.$/, "Ratón (Unigraphics / NX): arrastre central para girar, Mayús+arrastre central o central+derecho para desplazar, rueda / Ctrl+arrastre central / central+izquierdo para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona."],
+    [/^Mouse \(Pro\/Engineer \/ Creo\): middle-drag to orbit, Shift\+middle-drag to pan, wheel or Ctrl\+middle-drag to zoom\. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it\.$/, "Ratón (Pro/Engineer / Creo): arrastre central para girar, Mayús+arrastre central para desplazar, rueda o Ctrl+arrastre central para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona."],
+    // Saved camera views panel
+    [/^Perspective$/, "Perspectiva"],
+    [/\bOrtho\b/g, "Orto"],
+    [/\b([XYZ](?:, [XYZ])*) cut\b/g, "corte $1"],
+    [/\bExploded ([\d.]+x)\b/g, "Explosionada $1"],
+    [/\b(\d+) hidden\b/g, "$1 ocultas"],
+    [/\bGhosted\b/g, "Fantasma"],
+    [/^Update with current view$/, "Actualizar con la vista actual"],
+    [/^Update (.+) with current view$/, "Actualizar $1 con la vista actual"],
+    [/^Rename view$/, "Renombrar vista"],
+    [/^Rename (.+)$/, "Renombrar $1"],
+    [/^Delete view$/, "Eliminar vista"],
+    [/^Delete (.+)$/, "Eliminar $1"],
+    [/^Save name$/, "Guardar nombre"],
+    [/^Cancel rename$/, "Cancelar cambio de nombre"],
+    [/^Saved view "(.+)"\.$/, 'Vista "$1" guardada.'],
+    [/^Updated view "(.+)"\.$/, 'Vista "$1" actualizada.'],
+    [/^Renamed view to "(.+)"\.$/, 'Vista renombrada a "$1".'],
+    [/^Deleted view "(.+)"\.$/, 'Vista "$1" eliminada.'],
+    [/^Restored view "(.+)"\.$/, 'Vista "$1" restaurada.'],
+    [/^Restored view "(.+)" \(1 unknown part ignored\)\.$/, 'Vista "$1" restaurada (se ignoró 1 pieza desconocida).'],
+    [/^Restored view "(.+)" \((\d+) unknown parts ignored\)\.$/, 'Vista "$1" restaurada (se ignoraron $2 piezas desconocidas).'],
+    [/^View JSON copied to clipboard\.$/, "JSON de la vista copiado al portapapeles."],
+    [/^(\d+) saved views copied as JSON\.$/, "Se copiaron $1 vistas guardadas como JSON."],
+    [/^View JSON exported\.$/, "JSON de la vista exportado."],
+    [/^Exported (\d+) saved views as JSON\.$/, "Se exportaron $1 vistas guardadas como JSON."],
+    [/^Imported 1 view and applied it\.$/, "Se importó 1 vista y se aplicó."],
+    [/^Imported (\d+) views and applied "(.+)"\.$/, 'Se importaron $1 vistas y se aplicó "$2".'],
+    [/^Imported 1 view \(1 unknown part ignored\)\.$/, "Se importó 1 vista (se ignoró 1 pieza desconocida)."],
+    [/^Imported (\d+) views \((\d+) unknown parts ignored\)\.$/, "Se importaron $1 vistas (se ignoraron $2 piezas desconocidas)."],
+    [/^Could not copy JSON to clipboard; use Export JSON instead\.$/, "No se pudo copiar el JSON al portapapeles; usa Exportar JSON."],
+    [/^Clipboard read unavailable\. Paste JSON below\.$/, "No se puede leer el portapapeles. Pega el JSON abajo."],
+    [/^Bookmark limit reached \((\d+) views per model\)\. Delete a view before saving another\.$/, "Se alcanzó el límite de marcadores ($1 vistas por modelo). Elimina una vista antes de guardar otra."],
+    [/^Browser storage is full\. Export JSON or delete older saved views to free space\.$/, "El almacenamiento del navegador está lleno. Exporta el JSON o elimina vistas guardadas antiguas para liberar espacio."],
+    [/^Could not save views to browser storage\. Use Export JSON instead\.$/, "No se pudieron guardar las vistas en el almacenamiento del navegador. Usa Exportar JSON."],
+    [/^Browser storage is unavailable\. Use Export JSON to save your views\.$/, "El almacenamiento del navegador no está disponible. Usa Exportar JSON para guardar tus vistas."],
+    [/^Invalid JSON syntax\.$/, "Sintaxis JSON no válida."],
+    [/^JSON input is empty\.$/, "La entrada JSON está vacía."],
+    [/^View-state JSON must be an object\.$/, "El JSON del estado de vista debe ser un objeto."],
+    [/^Bookmark set contains no views\.$/, "El conjunto de marcadores no contiene vistas."],
+    [/^View name cannot be empty\.$/, "El nombre de la vista no puede estar vacío."],
+    [/^Unsupported view-state version \((.+)\)\. Expected version 1\.$/, "Versión de estado de vista no compatible ($1). Se esperaba la versión 1."],
+    // Full-stage viewport drop overlay
+    [/^Drop anywhere on the 3D stage$/, "Suelta en cualquier lugar del visor 3D"],
+    [/^Open a \.CATPart, \.CATProduct, or \.zip file\.$/, "Abre un archivo .CATPart, .CATProduct o .zip."],
+    [/^Drop to add missing parts to this assembly$/, "Suelta para agregar las piezas faltantes a este ensamble"],
+    [/^Drop missing \.CATPart files or a \.zip to add them to this assembly\.$/, "Suelta los archivos .CATPart faltantes o un .zip para agregarlos a este ensamble."],
+    // Saved views, 3D callouts, and review JSON import/export
+    [/^Saved view "(.+)"\.$/, "Vista guardada «$1»."],
+    [/^Restored view "(.+)"\.$/, "Vista «$1» restaurada."],
+    [/^Updated view "(.+)"\.$/, "Vista «$1» actualizada."],
+    [/^Renamed view to "(.+)"\.$/, "Vista renombrada a «$1»."],
+    [/^Deleted saved view\.$/, "Vista guardada eliminada."],
+    [/^Click any visible model surface to place a 3D callout\.$/, "Haz clic en cualquier superficie visible del modelo para colocar una anotación 3D."],
+    [/^Callout placement missed the model; click directly on a visible surface\.$/, "El clic no tocó el modelo; haz clic directamente sobre una superficie visible."],
+    [/^Placed callout #(\d+)\.$/, "Anotación #$1 colocada."],
+    [/^Updated callout #(\d+)\.$/, "Anotación #$1 actualizada."],
+    [/^Deleted callout\.$/, "Anotación eliminada."],
+    [/^Exported review JSON \((\d+) views?, (\d+) callouts?\)\.$/, "Revisión JSON exportada ($1 vistas, $2 anotaciones)."],
+    [/^Imported (\d+) views? and (\d+) callouts?\.$/, "Se importaron $1 vistas y $2 anotaciones."],
+    [/^Review file is empty\.$/, "El archivo de revisión está vacío."],
+    [/^Invalid JSON syntax in review file\.$/, "Sintaxis JSON no válida en el archivo de revisión."],
+    [/^Review file must contain a JSON object\.$/, "El archivo de revisión debe contener un objeto JSON."],
+    [/^Unsupported review file schema \(expected "(.+)"\)\.$/, "Esquema de archivo de revisión no compatible (se esperaba «$1»)."],
+    [/^Unsupported review file version \(expected (\d+)\)\.$/, "Versión de archivo de revisión no compatible (se esperaba $1)."],
+    [/^Review file must contain views and callouts arrays\.$/, "El archivo de revisión debe contener las listas de vistas y anotaciones."],
+    [/^Could not read the selected review file\.$/, "No se pudo leer el archivo de revisión seleccionado."],
+    [/^Clipped$/, "Cortada"],
+    [/^Off-screen$/, "Fuera de vista"],
+    [/^Hidden$/, "Oculta"],
+    [/^Update$/, "Actualizar"],
+    [/^Rename$/, "Renombrar"],
+    [/^Edit$/, "Editar"],
+    [/^Save$/, "Guardar"],
+    [/^Cancel$/, "Cancelar"],
+    [/^Hide$/, "Ocultar"],
+    [/^Show$/, "Mostrar"],
+    [/^Delete$/, "Eliminar"],
+    [/^Done placing$/, "Terminar"],
+    [/^Place callout$/, "Colocar nota"],
+    [/^Move view up$/, "Subir vista"],
+    [/^Move view down$/, "Bajar vista"],
+    [/^Focus callout #(\d+)$/, "Enfocar anotación #$1"],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {
@@ -299,8 +427,17 @@
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
   }
+  function isExplicitEnglish(el) {
+    if (!el || typeof el.getAttribute !== "function") return false;
+    var lang = el.getAttribute("lang");
+    return typeof lang === "string" && lang.trim().toLowerCase().indexOf("en") === 0;
+  }
+  if (typeof window !== "undefined") {
+    window.CARDIS = window.CARDIS || {};
+    window.CARDIS.translateViewerText = tr;
+  }
   function trAttrs(el) {
-    if (el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE") return;
+    if (el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE" || isExplicitEnglish(el)) return;
     for (var i = 0; i < ATTRS.length; i++) {
       var name = ATTRS[i];
       var raw = el.getAttribute(name);
@@ -313,13 +450,14 @@
   }
   function walk(node) {
     if (node.nodeType === 3) {
+      if (isExplicitEnglish(node.parentNode)) return;
       var raw = node.nodeValue, trimmed = raw.trim();
       if (!trimmed) return;
       var done = tr(trimmed);
       if (done !== trimmed) node.nodeValue = raw.replace(trimmed, done);
       return;
     }
-    if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
+    if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE" || isExplicitEnglish(node)) return;
     trAttrs(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
