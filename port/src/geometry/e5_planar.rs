@@ -139,7 +139,7 @@ struct Loop {
 /// CPython 3.12+ ``sum()`` over floats (int start ``0``): the first item
 /// is added plainly, the rest with Neumaier compensation, and the
 /// compensation is applied only when non-zero and finite.
-fn py_sum(values: &[f64]) -> f64 {
+pub(crate) fn py_sum(values: &[f64]) -> f64 {
     let Some((first, rest)) = values.split_first() else {
         return 0.0;
     };
@@ -317,7 +317,7 @@ fn norm_of(mut values: Vec<f64>) -> f64 {
 }
 
 /// ``math.dist`` on two 3D points.
-fn py_dist(a: &V3, b: &V3) -> f64 {
+pub(crate) fn py_dist(a: &V3, b: &V3) -> f64 {
     norm_of(vec![
         (a[0] - b[0]).abs(),
         (a[1] - b[1]).abs(),
@@ -326,12 +326,12 @@ fn py_dist(a: &V3, b: &V3) -> f64 {
 }
 
 /// ``math.dist`` on two 2D points.
-fn py_dist2(a: &V2, b: &V2) -> f64 {
+pub(crate) fn py_dist2(a: &V2, b: &V2) -> f64 {
     norm_of(vec![(a[0] - b[0]).abs(), (a[1] - b[1]).abs()])
 }
 
 /// ``math.hypot(x, y)``.
-fn py_hypot(x: f64, y: f64) -> f64 {
+pub(crate) fn py_hypot(x: f64, y: f64) -> f64 {
     norm_of(vec![x.abs(), y.abs()])
 }
 
@@ -347,7 +347,7 @@ fn py_round(x: f64, digits: usize) -> f64 {
 }
 
 /// ``round(x)`` to an integer-valued float (half-even); ``0`` stays ``+0``.
-fn py_round_int(x: f64) -> f64 {
+pub(crate) fn py_round_int(x: f64) -> f64 {
     let rounded = x.round_ties_even();
     if rounded == 0.0 { 0.0 } else { rounded }
 }
@@ -1482,17 +1482,17 @@ fn arc97_cylinder_parameters(
 }
 
 #[derive(Debug, Clone, Copy)]
-struct SphereBasis {
-    origin: V3,
-    u_axis: V3,
-    v_axis: V3,
-    w_axis: V3,
-    radius: f64,
+pub(crate) struct SphereBasis {
+    pub(crate) origin: V3,
+    pub(crate) u_axis: V3,
+    pub(crate) v_axis: V3,
+    pub(crate) w_axis: V3,
+    pub(crate) radius: f64,
 }
 
 /// A class-0xcb sphere (145 or 153 B): centre, three axes scaled by the
 /// radius (W the pole axis) and the radius as word 12.
-fn sphere_basis(payload: &[u8]) -> Option<SphereBasis> {
+pub(crate) fn sphere_basis(payload: &[u8]) -> Option<SphereBasis> {
     if !(payload.len() == 145 || payload.len() == 153) || payload[0] != 0x80 {
         return None;
     }
@@ -1528,7 +1528,7 @@ fn sphere_basis(payload: &[u8]) -> Option<SphereBasis> {
 }
 
 /// Evaluate a sphere at surface (u, v), both arc lengths.
-fn sphere_point(basis: &SphereBasis, u: f64, v: f64) -> Option<V3> {
+pub(crate) fn sphere_point(basis: &SphereBasis, u: f64, v: f64) -> Option<V3> {
     let (theta, phi) = (u / basis.radius, v / basis.radius);
     let (ring, axial) = (basis.radius * phi.cos(), basis.radius * phi.sin());
     let (cos_theta, sin_theta) = (theta.cos(), theta.sin());
@@ -1971,7 +1971,15 @@ fn spline_a0(payload: &[u8]) -> Option<Spline> {
 }
 
 /// Quintic in s=(t-t0)/h matching values/derivatives at both ends.
-fn quintic_coeffs(p0: f64, p1: f64, m0: f64, m1: f64, a0: f64, a1: f64, h: f64) -> [f64; 6] {
+pub(crate) fn quintic_coeffs(
+    p0: f64,
+    p1: f64,
+    m0: f64,
+    m1: f64,
+    a0: f64,
+    a1: f64,
+    h: f64,
+) -> [f64; 6] {
     let c0 = p0;
     let c1 = h * m0;
     let c2 = h * h * a0 / 2.0;
@@ -5219,7 +5227,7 @@ fn is_convex_polygon(points: &[V3], tolerance: f64) -> bool {
     within_plane(points, &normal, tolerance)
 }
 
-fn one_triangle_component(triangles: &[(u32, u32, u32)]) -> bool {
+pub(crate) fn one_triangle_component(triangles: &[(u32, u32, u32)]) -> bool {
     if triangles.is_empty() {
         return false;
     }
@@ -5803,7 +5811,7 @@ fn ear_clip_once_from(
 type EdgeUse = (usize, (u32, u32));
 
 /// Flip whole faces until every shared edge runs in opposite senses.
-fn orient_shell(indexed_faces: &[Vec<(u32, u32, u32)>]) -> Option<Vec<(u32, u32, u32)>> {
+pub(crate) fn orient_shell(indexed_faces: &[Vec<(u32, u32, u32)>]) -> Option<Vec<(u32, u32, u32)>> {
     let mut edge_order: Vec<(u32, u32)> = Vec::new();
     let mut edge_faces: HashMap<(u32, u32), Vec<EdgeUse>> = HashMap::new();
     for (face_index, triangles) in indexed_faces.iter().enumerate() {
@@ -5882,7 +5890,7 @@ fn orient_shell(indexed_faces: &[Vec<(u32, u32, u32)>]) -> Option<Vec<(u32, u32,
     Some(triangles)
 }
 
-fn signed_volume(vertices: &[(f64, f64, f64)], triangles: &[(u32, u32, u32)]) -> f64 {
+pub(crate) fn signed_volume(vertices: &[(f64, f64, f64)], triangles: &[(u32, u32, u32)]) -> f64 {
     let terms: Vec<f64> = triangles
         .iter()
         .map(|&(a, b, c)| {
