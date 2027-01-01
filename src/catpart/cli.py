@@ -72,6 +72,7 @@ from catpart._cli_contract import (
     emit_error,
     is_same_path,
     validate_catia_file,
+    quiet_broken_pipe,
 )
 from catpart._cli_metadata import PUBLIC_SUBCOMMANDS
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
@@ -446,6 +447,7 @@ def build_inspect_report(path: Path) -> dict:
         return build_inspect_report_from_bytes(data, file_size=file_size)
 
 
+@quiet_broken_pipe
 def main_inspect(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-inspect`` console script.
 
@@ -504,6 +506,7 @@ def main_inspect(argv: list[str] | None = None, *, prog: str | None = None) -> i
     return 1 if had_error else 0
 
 
+@quiet_broken_pipe
 def main_fitness(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-fitness`` console script (ticket #14).
 
@@ -583,6 +586,7 @@ def _format_export_summary(
     )
 
 
+@quiet_broken_pipe
 def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-export`` console script (ticket #32).
 
@@ -991,6 +995,7 @@ def _background_arg(value: str) -> str:
     return value
 
 
+@quiet_broken_pipe
 def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of ``cardis render`` / ``cardis-render`` / ``catpart-render``.
 
@@ -1044,7 +1049,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
         "-r",
         "--recursive",
         action="store_true",
-        help="recursively search directories for .CATPart/.CATProduct files",
+        help="recursively search directories for .CATPart files",
     )
     parser.add_argument(
         "-j",
@@ -1313,6 +1318,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
     return 1 if had_error else 0
 
 
+@quiet_broken_pipe
 def main_rewrite(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-rewrite`` console script (N-520, #889).
 
@@ -1355,6 +1361,7 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     return 0
 
 
+@quiet_broken_pipe
 def main_properties(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point for ``cardis properties`` / ``cardis-properties``.
 
@@ -1473,6 +1480,7 @@ def _build_main_parser(prog: str) -> argparse.ArgumentParser:
     return parser
 
 
+@quiet_broken_pipe
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Unified entry point for ``cardis <subcommand>`` and ``python -m catpart``."""
     args_list = list(sys.argv[1:] if argv is None else argv)

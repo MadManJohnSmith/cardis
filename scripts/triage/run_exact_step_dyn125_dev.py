@@ -58,13 +58,22 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # tolerances are unchanged.
 # Re-pinned for D1 (2026-12-26): the vertex distance skips vertices already within
 # the running maximum (docs/evidence/2027-01-01-vertex-upper-bound.md).
+# Re-pinned for PR #1374 (ADR-0006 validator hardening & per-solid cap metadata,
+# merged with main / PR #1421 emitter retry cache & PR #1416 BVH/timeout split):
+# - exact_types.py: add MAX_CHORD_VOLUME_TOL_REL = 0.25 and reject chord_vol_tol_rel >= 1.0 / non-finite.
+# - exact_step_validate.py & exact_step_corpus_run.py: fail Rule 2 on BRepCheck_UnorientableShape and
+#   enforce fail-closed Rule 3 ceiling MAX_CHORD_VOLUME_TOL_REL = 0.25 (plus PR #1421 fallback runner
+#   and PR #1416 BVH indexing, cone/B-spline lower bounds, regex Rule 1 parsing, and timeout/crash split).
+# - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata (plus PR #1421 retry cache).
+# Re-pinned for wave claude-an: wave/split-1379 (#837 refusal codes and seam
+# bridging side attempt) merged with wave/gates-1374 in the emitter.
 # Re-pinned for PR #1401 (per #837): exact_step_emitter.py threads a shared
 # per-part PartStageCache across fallback passes and caches _apply_shell_closure.
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "660d0e441d4090ebcfd3fbf13902bc5fb9455ac7ddada8f82a965fa636868191",
-    "scripts/triage/exact_step_emitter.py": "ace39a848c0c557dbfc4c2046df680d5ad5246dc52d336e3e08f6204560e0b6e",
-    "scripts/triage/exact_step_validate.py": "e28af9855d955585ee68ede3a2cf783e6e35c3ec6c459a9c58c19d5eebe1b724",
-    "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
+    "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
+    "scripts/triage/exact_step_emitter.py": "ed5911452eb5931da4a30fe3804a0d6688d4d3c0d3911d63c01a102c2437f52f",
+    "scripts/triage/exact_step_validate.py": "4f92246c4042054debd9e65ac19c5e2c9f18350dd422552ed647e2bcb5ca7e57",
+    "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }
 EXPECTED_PARTS = 1381
 EXPECTED_EMITTER = "exact_step_emitter:emit_exact_step"

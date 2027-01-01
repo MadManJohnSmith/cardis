@@ -36,7 +36,12 @@ import types
 from collections.abc import Callable, Iterator, Sequence
 
 from catpart.brep import exact_solid, framed_sweeps, spline_geometry
-from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
+from catpart.brep.exact_types import (
+    MAX_CHORD_VOLUME_TOL_REL,
+    ExactStepExport,
+    FaceGroup,
+    FaceSurface,
+)
 from catpart.brep.step_entities import StepEntityArena
 from catpart.brep.stored_profiles import (
     StoredCurve,
@@ -1803,14 +1808,21 @@ class _Writer:
 
 
 def _thin(first: Edge, second: Edge) -> list[tuple[int, Point3, Point3]]:
-    """The two vertices of edges side by side, and where each edge ends there."""
+    """The vertices of edges side by side where the two end apart, with both ends.
+
+    Two straight edges can leave one corner together and end apart, a sliver
+    that comes to a point.  With one vertex at each end they are one line.
+    """
     if {first.start, first.end} != {second.start, second.end} or first.start == first.end:
         return []
     ends = second.ends if first.start == second.start else second.ends[::-1]
     pairs = list(zip((first.start, first.end), first.ends, ends))
-    if not all(SAME_POINT_MM < math.dist(a, b) <= VERTEX_TOL_MM for _vertex, a, b in pairs):
+    if not all(math.dist(a, b) <= VERTEX_TOL_MM for _vertex, a, b in pairs):
         return []
-    return pairs
+    apart = [pair for pair in pairs if math.dist(*pair[1:]) > SAME_POINT_MM]
+    if len(apart) < 2 and not (_straight(first) and _straight(second)):
+        return []
+    return apart
 
 
 def _groups(
@@ -2170,9 +2182,12 @@ def _volume_tolerance(
     solid = types.SimpleNamespace(outer=shell, voids=())
     known = exact_solid._chord_volume_tolerance([solid], points, surfaces)
     if missed == 0.0 or volume <= 0.0:
-        return known
+        return min(MAX_CHORD_VOLUME_TOL_REL, known)
     # At its floor, the first number says nothing about the other faces.
-    return max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * missed / volume)
+    return min(
+        MAX_CHORD_VOLUME_TOL_REL,
+        max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * missed / volume),
+    )
 
 
 def stored_solid_step(
