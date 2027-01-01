@@ -428,6 +428,26 @@ def _best_time(fn, repeats):
     return best
 
 
+def _best_times_interleaved(old_fn, new_fn, repeats):
+    """Best CPU time of each side, sampled alternately.
+
+    Timing one side in a block and then the other lets a burst of load
+    from parallel test workers fall on one side only (#1644).
+    ``thread_time`` leaves out the time this thread waits for a core.
+    """
+    old_fn()  # warm up
+    new_fn()
+    best_old = best_new = math.inf
+    for _ in range(repeats):
+        start = time.thread_time()
+        old_fn()
+        best_old = min(best_old, time.thread_time() - start)
+        start = time.thread_time()
+        new_fn()
+        best_new = min(best_new, time.thread_time() - start)
+    return best_old, best_new
+
+
 def test_benchmark_table_slots_speedup():
     rng = random.Random(59_100)
     payload = bytes(rng.randrange(256) for _ in range(120_000))
@@ -443,8 +463,11 @@ def test_benchmark_loop_triangles_speedup():
     rng = random.Random(59_200)
     points = [(rng.uniform(-10, 10), rng.uniform(-10, 10), rng.uniform(-10, 10)) for _ in range(400)]
     idxs = list(range(400))
-    old = _best_time(lambda: ref_loop_triangles(0x42, idxs, points), 40)
-    new = _best_time(lambda: _loop_triangles(0x42, idxs, points), 40)
+    old, new = _best_times_interleaved(
+        lambda: ref_loop_triangles(0x42, idxs, points),
+        lambda: _loop_triangles(0x42, idxs, points),
+        40,
+    )
     assert new < old * 0.9, f"_loop_triangles not faster: old={old:.6f}s new={new:.6f}s"
 
 

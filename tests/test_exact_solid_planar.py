@@ -885,6 +885,7 @@ def _watertight_torus(n_faces: int) -> tuple[list[Point], list[FaceGroup]]:
 
 def test_extract_closed_components_scales_linearly_with_face_count() -> None:
     """Guard against O(F * T) face-group scanning regressions."""
+    import gc
     import time
 
     # Warm up allocator / bytecode caches on a small mesh.
@@ -894,13 +895,23 @@ def test_extract_closed_components_scales_linearly_with_face_count() -> None:
     small_v, small_g = _watertight_torus(500)
     large_v, large_g = _watertight_torus(2500)
 
-    t0 = time.perf_counter()
-    small_res = extract_closed_components(small_v, small_g)
-    t_small = time.perf_counter() - t0
+    # One sample per size flaked under parallel test load (#1644): take the
+    # best CPU time of several alternating runs, with the collector paused.
+    t_small = t_large = float("inf")
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for _ in range(5):
+            t0 = time.thread_time()
+            small_res = extract_closed_components(small_v, small_g)
+            t_small = min(t_small, time.thread_time() - t0)
 
-    t0 = time.perf_counter()
-    large_res = extract_closed_components(large_v, large_g)
-    t_large = time.perf_counter() - t0
+            t0 = time.thread_time()
+            large_res = extract_closed_components(large_v, large_g)
+            t_large = min(t_large, time.thread_time() - t0)
+    finally:
+        if gc_was_enabled:
+            gc.enable()
 
     assert len(small_res.solids) == 1 and not small_res.excluded
     assert len(small_res.solids[0].outer.faces) == 500
