@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dyn-952: what is left of #60 item 2 on today's frame.
+"""dyn-954: what is left of #60 item 2 on today's frame.
 
 Re-measures the 101 Dev parts that had no mesh in dyn-804 with today's export
 and display census, and asks of every decoded ``33 37`` circle on a part that
@@ -7,8 +7,8 @@ still has no mesh whether any displayed point lies on it (distance ``r`` from
 the centre within 1e-3 mm): the one thing on such a part that could check a
 plane for it.
 
-    python scripts/triage/build_dyn952_issue60_display_close.py --corpus-root <dir containing corpus/>
-    python scripts/triage/build_dyn952_issue60_display_close.py --check
+    python scripts/triage/build_dyn954_issue60_display_close.py --corpus-root <dir containing corpus/>
+    python scripts/triage/build_dyn954_issue60_display_close.py --check
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts" / "triage"))
 BEFORE = ROOT / "docs/evidence/data/dyn-804-display-files.csv"
-OUT = ROOT / "docs/evidence/data/dyn-952-issue60-display.csv"
-NOTE = ROOT / "docs/evidence/2027-01-01-dyn-952-issue60-display-close.md"
+OUT = ROOT / "docs/evidence/data/dyn-954-issue60-display.csv"
+NOTE = ROOT / "docs/evidence/2027-01-01-dyn-954-issue60-display-close.md"
 COLUMNS = (
     "sha256", "present", "open_kind", "triangles", "display_points",
     "display_segments", "circles_decoded", "circles_with_a_point_on_them",
@@ -121,12 +121,12 @@ def check() -> int:
     with OUT.open(newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     if [r["sha256"] for r in rows] != no_mesh_before():
-        print("dyn-952: rows are not dyn-804's no-mesh parts", file=sys.stderr)
+        print("dyn-954: rows are not dyn-804's no-mesh parts", file=sys.stderr)
         return 1
     if table(rows) not in NOTE.read_text(encoding="utf-8"):
-        print("dyn-952: the note's table differs from the CSV", file=sys.stderr)
+        print("dyn-954: the note's table differs from the CSV", file=sys.stderr)
         return 1
-    print("dyn-952: ok")
+    print("dyn-954: ok")
     return 0
 
 

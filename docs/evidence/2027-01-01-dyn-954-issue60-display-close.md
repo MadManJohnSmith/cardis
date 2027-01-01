@@ -1,8 +1,8 @@
 ---
 sources:
-  - docs/evidence/data/dyn-952-issue60-display.csv
+  - docs/evidence/data/dyn-954-issue60-display.csv
 ---
-# dyn-952: #60 item 2 (circles as segments) closes as a negative (2027-01-01)
+# dyn-954: #60 item 2 (circles as segments) closes as a negative (2027-01-01)
 
 Issue [#60](https://github.com/MadManJohnSmith/cardis/issues/60). Acceptance
 items 1, 3 and 4 landed in `33597e3`. Item 2 ("at least the 77 circle-bearing
@@ -56,11 +56,11 @@ here, so the other levers #60 named are empty too.
 ## Reproduce
 
 ```sh
-python scripts/triage/build_dyn952_issue60_display_close.py --corpus-root <dir containing corpus/>
-python scripts/triage/build_dyn952_issue60_display_close.py --check
+python scripts/triage/build_dyn954_issue60_display_close.py --corpus-root <dir containing corpus/>
+python scripts/triage/build_dyn954_issue60_display_close.py --check
 ```
 
-Data: [`dyn-952-issue60-display.csv`](data/dyn-952-issue60-display.csv).
+Data: [`dyn-954-issue60-display.csv`](data/dyn-954-issue60-display.csv).
 
 ## What this does NOT show
 
