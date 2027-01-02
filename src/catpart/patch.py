@@ -473,7 +473,7 @@ def _canonical_quaternion_accepted(doubles: Sequence[float]) -> bool:
     but the shipped semantic byte map still uses it, so the patch keeps the
     acceptance state unchanged and its attribution stays exact.
     """
-    norm2 = sum(doubles[index] ** 2 for index in range(3, 7))
+    norm2 = sum(doubles[index] * doubles[index] for index in range(3, 7))
     return abs(norm2 - 1.0) <= 1e-9
 
 
