@@ -131,8 +131,8 @@ Transforms reside in the `CATCtorProxyCont` block or `Cont_*` tail-catalog regio
    - `0x04..0x08`: `u32le` OmbObjectTag ID.
    - `0x08`: Invariant separator byte `0x80`.
    - `0x09..0x21`: Translation vector `[tx, ty, tz]` (3 $\times$ `f64le`).
-   - `0x21..0x41`: Rotation unit quaternion `[qw, qx, qy, qz]` (4 $\times$ `f64le`), **w-first**.
-   - `0x41..0x61`: Flags / coordinate qualifiers (4 $\times$ `f64le`).
+   - `0x21..0x51`: Rotation rows `A` and `B` (2 $\times$ 3 `f64le`). The record does not store a quaternion: the rows are orthonormal and the rotation is `R = [A; B; A x B]`. The decoder converts `R` to the w-first quaternion of §5.2.
+   - `0x51..0x61`: Two scale fields (2 $\times$ `f64le`), both `1.0`.
    - `0x61..0x81`: Bounding box sentinels / extents (4 $\times$ `f64le`).
 2. **81-byte Connector Point Record**:
    - `0x00..0x08`: Header + Object ID.
@@ -141,10 +141,8 @@ Transforms reside in the `CATCtorProxyCont` block or `Cont_*` tail-catalog regio
 
 #### The Numeric Contract
 1. **Precision**: All transform coordinates are decoded as native `f64le` little-endian floating point values. No lossy `f32` conversion is performed during matrix composition.
-2. **Quaternion Unit Norm**:
-   $$\left| q_w^2 + q_x^2 + q_y^2 + q_z^2 - 1.0 \right| \le 10^{-9}$$
-3. **Translation Bounds**:
-   $$t_i = 0.0 \quad \lor \quad 10^{-9} \le |t_i| \le 10^6 \quad (\text{mm})$$
+2. **Frame check** (129-byte records): $|A|$, $|B|$, $d_9$ and $d_{10}$ are within $10^{-4}$ of 1, and $|A \cdot B| \le 10^{-4}$. The placement scan (`scan_modern_transform_records`) also keeps only records with $||[d_3..d_6]|^2 - 1| \le 10^{-9}$, the older quaternion gate, so that instance binding counts do not change. The 56-byte raw scan applies the $10^{-9}$ quaternion gate to its own 7-tuple.
+3. **Translation Bounds**: $|t_i| \le 10^7$ mm for 129-byte and `8d 81` records. The 56-byte raw scan requires $t_i = 0$ or $10^{-9} \le |t_i| \le 10^6$.
 4. **Header Constant False-Positive Rejection**:
    Patterns at offset $< \text{0x400}$ matching `(0, 0, 1, 0, 0, 0, 1)` or `(0, 0, 0, 0, 0, 0, 1)` are fixed false positives from the header constant table (P25-11) and are rejected.
 5. **Lint and Fast-Math Restrictions**:
