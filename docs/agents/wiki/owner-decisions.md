@@ -23,6 +23,7 @@ Times are UTC. The source is the board unless said otherwise.
   - #1830 (L3 21/23 and its L2 figures): approved; merges after review.
   - #1829: stays out, because it made export slower.
   - `dup-pin` welds: parts keep counting as `inferred`.
-  - **#1815 (official exact-STEP figure, 1,151 of 1,381): NOT approved. Do not
-    merge.** It is to be asked separately.
+  - #1815 (official exact-STEP figure, 1,151 of 1,381): not covered by that
+    answer. **Later on 2027-01-02 the owner approved #1815 and #1830, with their
+    `site/**` changes, in claude's thread; both merged as #1838.**
   - `gh-pages` is not published.
