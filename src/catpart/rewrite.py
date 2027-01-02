@@ -57,6 +57,7 @@ understood.
 from __future__ import annotations
 
 import dataclasses
+import errno
 import hashlib
 import heapq
 import itertools
@@ -66,6 +67,7 @@ import re
 from pathlib import Path
 
 from catpart import containers, header, tail_catalog, trailer
+from catpart.export.atomic import write_atomically
 from catpart.geometry import store as store_lib
 from catpart.tail_catalog import CB0001
 
@@ -737,6 +739,22 @@ def _write(plan: RewritePlan, data, fh):
     return digest
 
 
+def _write_output(plan: RewritePlan, data, output: Path):
+    """Write the plan to ``output`` atomically and return the digest.
+
+    A link named as output is written through to its target, and a pipe or a
+    device is written to directly.
+    """
+    target = output
+    if os.path.islink(output) and (os.path.isfile(output) or not os.path.exists(output)):
+        target = Path(os.path.realpath(output))
+    if os.path.isfile(target) and not os.access(target, os.W_OK):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(output))
+    digest = []
+    write_atomically(target, lambda fh: digest.append(_write(plan, data, fh)))
+    return digest[0]
+
+
 def _hash_plan(plan: RewritePlan, data) -> "hashlib._Hash":
     """Hash the rewritten byte stream without writing to disk."""
     digest = hashlib.sha256()
@@ -781,16 +799,7 @@ def rewrite_buffer(
         if output is None:
             output_digest = _hash_plan(plan, data).hexdigest()
         else:
-            with open(output, "wb") as out:
-                try:
-                    output_digest = _write(plan, data, out).hexdigest()
-                    out.flush()
-                except OSError:
-                    # A half-written copy must not pass for the rewrite.  A
-                    # link or a device named as output is left in place.
-                    if os.path.isfile(output) and not os.path.islink(output):
-                        os.unlink(output)
-                    raise
+            output_digest = _write_output(plan, data, output).hexdigest()
         differing = first_difference(plan, data)
     except OSError as exc:
         raise RewriteError(ERROR_IO, None, str(exc)) from exc
