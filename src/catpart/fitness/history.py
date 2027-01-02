@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 from fractions import Fraction
 from pathlib import Path
 
@@ -61,6 +62,7 @@ REASON_BASELINE_CORPUS_CHANGED = (
     "baseline: previous accepted row has a different corpus digest"
 )
 REASON_BASELINE_NO_L2 = "baseline: previous accepted row has no L2 scalar"
+REASON_REJECTED_UNMEASURED = "not every manifest file was measured (absent, or sha256 differs)"
 REASON_ACCEPTED = "dev rose and held-out did not fall"
 REASON_ACCEPTED_L2 = "L2 dev rose with L1 dev flat"
 REASON_REJECTED_DEV = "dev did not rise"
@@ -510,5 +512,13 @@ def append_row(history_path: Path, row: dict) -> None:
         raise FitnessError(f"schema fitness-history-row-v0 is invalid: {exc}") from exc
     history_path.parent.mkdir(parents=True, exist_ok=True)
     # newline="\n" keeps the committed history at LF endings on every platform.
+    # A last line without its newline would be glued to the new row, and the
+    # history would no longer parse.
+    separator = ""
+    if history_path.is_file() and history_path.stat().st_size:
+        with history_path.open("rb") as fh:
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                separator = "\n"
     with history_path.open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(row, separators=(",", ":")) + "\n")
+        fh.write(separator + json.dumps(row, separators=(",", ":")) + "\n")

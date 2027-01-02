@@ -863,3 +863,5 @@ id,family,note,issue,date,collision
 998,dyn-998-seed-scan-speed,docs/evidence/2027-01-02-dyn-998-seed-scan-speed.md,872,2027-01-02,
 1000,dyn-1000-near-caps,docs/evidence/2027-01-02-dyn-1000-near-caps.md,872,2027-01-02,
 1001,dyn-1001-far-edges,docs/evidence/2027-01-02-dyn-1001-far-edges.md,1895,2027-01-02,
+1002,dyn-1002-dev-current-verdicts,docs/evidence/2027-01-02-dyn-1002-dev-current-verdicts.md,836,2027-01-02,
+1004,dyn-1004-validator-time,docs/evidence/2027-01-02-dyn-1004-validator-time.md,871,2027-01-02,

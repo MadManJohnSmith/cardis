@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/error-line-v1.json",
+  "title": "cardis JSON error line, schema v1",
+  "description": "One JSON line on stderr for a classified failure. `structure` appears in catpart-rewrite refusals, `path` in batch export and render.",
+  "type": "object",
+  "properties": {
+    "error_class": {
+      "type": "string",
+      "minLength": 1
+    },
+    "detail": {
+      "type": "string"
+    },
+    "structure": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "error_class",
+    "detail"
+  ],
+  "additionalProperties": true
+}

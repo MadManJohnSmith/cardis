@@ -1292,6 +1292,38 @@ def _records_counted(data, lo: int, hi: int, spans, element_count: int):
     return None
 
 
+def unread_counted_lists(data, lo: int, hi: int, spans) -> int:
+    """Counted facet lists of ``[lo, hi)`` that no span of ``spans`` touches (#1900).
+
+    A store can hold several lists, each with its own count, and the reading of
+    #1275 keeps only the first. This only counts the others, so that the export
+    says what it left out; it reads nothing of them. A list of one record is
+    not counted: its count is too weak a sign.
+    """
+    if not spans:
+        return 0
+    spans = list(spans)
+    reach = _span_reach(spans)
+    budget = [4 * (hi - lo)]
+    unread = 0
+    for m in FACET_COUNT_RE.finditer(data, min(s for s, _ in spans), hi):
+        if _overlaps_span(reach, m.start(), m.end()):
+            continue
+        declared = m[1][0] if m[1] else int.from_bytes(m[2], "little")
+        if not 1 < declared <= (hi - m.end()) // 7:
+            continue
+        tiled = _tile_records(data, m.end(), hi, declared, 65_535, budget)
+        if tiled:
+            found = [(r.offset, r.end) for r in tiled]
+            if not any(_overlaps_span(reach, a, b) for a, b in found):
+                unread += 1
+                spans += found
+                reach = _span_reach(spans)
+        if budget[0] < 0:
+            break
+    return unread
+
+
 def _records_declared(data, lo: int, hi: int, spans, element_count: int):
     """The records that the count of the file asks for and no reader took (#1241).
 
@@ -3829,6 +3861,14 @@ def decode_composite_store(
     # stage-15 dedup's keeper rule needs them at the assembled mesh
     # (:func:`decode_composite_store` pops the key and applies the law
     # there — the mesh the store actually exports).
+    unread_lists = unread_counted_lists(
+        data,
+        lo,
+        hi,
+        [*_short_record_spans(data, hi, records), *((r.offset, r.end) for r in extended)],
+    )
+    if unread_lists:
+        info["counted_lists_unread"] = unread_lists
     info["_space_offsets"] = (0,)
     if track_faces:
         info["_tri_face_ids"] = tri_face_ids
