@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from catpart import _cli_contract
+from catpart import _cli_contract, cli
 from catpart._cli_contract import quiet_broken_pipe, quiet_broken_pipe_json
 from catpart.edit import main as main_edit
 
@@ -23,6 +23,11 @@ class _FullStdout:
 
     def fileno(self) -> int:
         raise ValueError("no descriptor")
+
+
+class _FullAtFlush(_FullStdout):
+    def flush(self) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
 
 
 def _print_one(_argv=None) -> int:
@@ -40,6 +45,17 @@ def test_full_stdout_exits_one_with_one_line(monkeypatch, capsys, decorator) -> 
         assert json.loads(lines[0])["error_class"] == "io-error"
     else:
         assert lines[0].startswith("cardis: error: cannot write standard output")
+
+
+@pytest.mark.parametrize(
+    "entry", ["main_export", "main_render", "main_rewrite", "main_properties"]
+)
+def test_json_commands_report_a_full_stdout_as_json(monkeypatch, capsys, entry) -> None:
+    monkeypatch.setattr(_cli_contract.sys, "stdout", _FullAtFlush())
+    assert getattr(cli, entry)(["--help"]) == 1
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["error_class"] == "io-error"
 
 
 def test_full_disk_on_a_named_file_is_not_swallowed() -> None:
