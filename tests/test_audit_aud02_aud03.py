@@ -66,6 +66,7 @@ def _worker_facts(**overrides):
         "volume_mm3": 1000.0,
         "per_solid_volumes": [1000.0],
         "mesh_volume_mm3": 1000.0,
+        "max_edge_face_dist_mm": 0.0,
         "max_vertex_dist_mm": 0.0,
         "occt_statuses": [],
     }

@@ -538,6 +538,7 @@ class _FakeValidator:
             "per_solid_volumes": [mesh_volume_mm3],
             "occt_statuses": [],
             "mesh_volume_mm3": mesh_volume_mm3,
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
         }
         if "dyn81-selftest-rule3" in text:

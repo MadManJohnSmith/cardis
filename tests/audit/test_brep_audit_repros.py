@@ -103,6 +103,7 @@ def test_rule3_is_not_ok_without_a_volume_comparison(tmp_path) -> None:
             "volume_mm3": 1000.0,
             "per_solid_volumes": [1000.0],
             "mesh_volume_mm3": 0.0,
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
             "occt_statuses": [],
         }
