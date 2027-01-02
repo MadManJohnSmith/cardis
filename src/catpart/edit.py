@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -28,11 +30,33 @@ from catpart._cli_contract import (
     quiet_broken_pipe_json,
     validate_catia_file,
 )
+from catpart.export.atomic import write_atomically
 
 
 def _fail(detail: str) -> int:
     print(json.dumps({"error_class": "edit-refused", "detail": detail}), file=sys.stderr)
     return 1
+
+
+def _write_new(output: Path, data: bytes) -> None:
+    """Create ``output`` with all of ``data``, or not at all; never overwrite."""
+    staged = output.parent / f".edit.{secrets.token_hex(8)}.new"
+    try:
+        write_atomically(staged, lambda handle: handle.write(data))
+        try:
+            os.link(staged, output)
+        except FileExistsError:
+            raise
+        except OSError:  # a file system without hard links
+            with output.open("xb"):
+                pass
+            try:
+                os.replace(staged, output)
+            except OSError:
+                output.unlink(missing_ok=True)
+                raise
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 @quiet_broken_pipe_json
@@ -75,14 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"--set needs SLOT=NUMBER, got {item!r}")
     try:
         result = patch.apply_patches(data, edits)
-        with args.output.open("xb") as handle:
-            try:
-                handle.write(result.data)
-                handle.flush()
-            except OSError:
-                # This run created the file: a half copy must not stay.
-                args.output.unlink(missing_ok=True)
-                raise
+        _write_new(args.output, result.data)
     except (patch.PatchError, OSError) as error:
         return _fail(str(error))
     print(
