@@ -27,6 +27,11 @@ from the mesh. The writer already reads the mesh to pick bodies and the sense of
 closed curves, but Rule 3 measures against the same mesh, so a reviewer should
 weigh this.
 
+A move is taken back when it puts two edges in one place: two edges with the
+same two corners, one straight and one curved, where the move brings the chord
+to within 1e-4 mm of the curve. The first version lacked this, and a review
+found six parts that then crossed themselves (PR #1875).
+
 ## Method
 
 Base: the runner of `exact_step_corpus_run.py` (300 s and 60 s caps) on the
@@ -86,6 +91,18 @@ Reach: 1098 exact parts checked, 22 with a moved corner, 22 of those still `exac
 | dd213a2eb240 | float32-far | validation_failed | 0.003290027397493305 |  | 0.25 |
 | ef61cfc2c32c | volume-only | error | 7.584599663529602e-05 | 0.03579428297663801 | 0.013675851973605163 |
 <!-- dyn-996:result-table:end -->
+
+## Self-intersection
+
+OCCT `BRepAlgoAPI_Check(shape, True, True)` on the STEP of the 22 exact parts
+with a moved corner and of the six gains, at `origin/main` `1b1aef45` and at
+head. Each part has the same verdict on both: 16 clean, 8 that already fail on
+`main`, and 4 that did not finish in 400 s. The 8 are `0ece01cfa77e`,
+`52001b6d9409`, `902e503432d7`, `ae857334925e`, `b2456416ab4c`,
+`b9ae7809dfac`, `c594912a9853` and `d594d37ad093`. The 4 are `3e322eab99c6`,
+`6193dcab9646`, `d39149ebbfcc` and `ea0022868986`; in them no two edges with
+the same corners are within 1e-4 mm of each other, on `main` or at head. That
+is a narrower check than the OCCT one.
 
 ## The classes that stay
 

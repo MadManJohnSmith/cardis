@@ -248,7 +248,7 @@ sha12,corners_moved,method,head_status
 3db97da6e602,0,whole emitter,
 3ddf27f7b9f0,0,whole emitter,
 3dff4d934c50,0,whole emitter,
-3e322eab99c6,9,whole emitter,exact_ok
+3e322eab99c6,8,whole emitter,exact_ok
 3e76b4025378,0,whole emitter,
 3e802cad6b8d,0,whole emitter,
 3ed073f3697d,0,whole emitter,
@@ -414,7 +414,7 @@ sha12,corners_moved,method,head_status
 61830f3aec8a,0,whole emitter,
 618357053e10,0,whole emitter,
 618f18ec1fcd,0,whole emitter,
-6193dcab9646,9,whole emitter,exact_ok
+6193dcab9646,8,whole emitter,exact_ok
 61d72b598f9c,0,whole emitter,
 620c1c689675,0,whole emitter,
 62571c894918,0,whole emitter,
@@ -569,7 +569,7 @@ sha12,corners_moved,method,head_status
 893e19033e0c,0,whole emitter,
 89cd439ae18f,0,whole emitter,
 89d0279a1f27,0,whole emitter,
-89d9d6423df9,7,whole emitter,exact_ok
+89d9d6423df9,6,whole emitter,exact_ok
 89f6f5ec67dd,0,whole emitter,
 89fad3db7102,0,whole emitter,
 8a80a0126b32,0,whole emitter,
@@ -603,7 +603,7 @@ sha12,corners_moved,method,head_status
 90f1ef7fe901,0,whole emitter,
 91084cfa4cea,0,whole emitter,
 9179fcf5362e,0,whole emitter,
-91be66553263,7,whole emitter,exact_ok
+91be66553263,6,whole emitter,exact_ok
 91fce1ad248b,2,corner placement only,exact_ok
 9242fae8d199,0,whole emitter,
 9253a265661b,0,whole emitter,
@@ -903,7 +903,7 @@ d3027997ef2f,0,corner placement only,
 d31ea2c17d63,0,whole emitter,
 d34ca0d8b315,0,corner placement only,
 d37281c4daba,0,whole emitter,
-d39149ebbfcc,7,whole emitter,exact_ok
+d39149ebbfcc,6,whole emitter,exact_ok
 d39500a72c0c,0,whole emitter,
 d3bd34d0cc34,0,whole emitter,
 d442f14632b8,0,whole emitter,
@@ -1007,7 +1007,7 @@ e7d47a6e271b,0,whole emitter,
 e7d5df3fe502,0,whole emitter,
 e8c4fe200220,0,whole emitter,
 e8dbf4605f8f,0,whole emitter,
-e8e299f86eea,7,whole emitter,exact_ok
+e8e299f86eea,6,whole emitter,exact_ok
 e90ea64832aa,0,whole emitter,
 e92b1d03a2ea,0,whole emitter,
 e9743e0af645,0,whole emitter,
@@ -1030,7 +1030,7 @@ ee36ca87af44,0,whole emitter,
 ee5e58026c1b,0,whole emitter,
 ee8b7579e49f,0,whole emitter,
 eebd42698d05,0,whole emitter,
-eebed1d806a6,7,whole emitter,exact_ok
+eebed1d806a6,6,whole emitter,exact_ok
 eefa07123a19,0,whole emitter,
 ef30cb2f71dc,0,whole emitter,
 ef33633660e6,0,whole emitter,
