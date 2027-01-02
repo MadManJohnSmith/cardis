@@ -66,6 +66,7 @@ from catpart.brep.exact_solid import (
     ExactSolidError,
     keep_tangent_edges,
     record_balanced_corners,
+    with_border_lines,
 )
 from catpart.brep.exact_types import (
     ALLOWED_ENTITIES,
@@ -1378,6 +1379,19 @@ def emit_stored_solid_fallback(
                 triangle_list,
             )
         refusals[road] = solid.refusal or "empty-step-text"
+    # The last road (dyn-975): the mesh road again, with an edge that leaves a
+    # stored patch taken from a line of the patch.  It comes after the stored
+    # solids, so its fitted faces never take the place of decoded ones.
+    with with_border_lines() as replaced:
+        retry, retry_vertices, retry_triangles = emit_exact_step(
+            path, header_name=header_name
+        )
+    if replaced and retry.refusal is None and retry.step_text:
+        return (
+            _with_metadata(retry, {"road": "border_lines", "validation_fallback": True}),
+            retry_vertices,
+            retry_triangles,
+        )
     return _refusal("stored-solid-fallback-refused", refusals), vertex_list, triangle_list
 
 
