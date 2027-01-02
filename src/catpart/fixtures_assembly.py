@@ -837,6 +837,15 @@ def is_class_token(t: str) -> bool:
     return t in CLASS_TOKENS
 
 
+_RELATION_TEXT = re.compile(r"^CtorToProd:|#[0-9]+_")
+
+
+def is_relation_text(t: str) -> bool:
+    """Relation text interned in a pool: a constraint operand path
+    (``CtorToProd:...``) or a formula over ``#<n>_`` parameters."""
+    return _RELATION_TEXT.search(t) is not None
+
+
 def is_constraint_name(name: str) -> bool:
     """Check if name represents an assembly constraint rather than a part instance."""
     prefix = name.split(".")[0].strip().lower()
@@ -1480,6 +1489,7 @@ def read_product_name_table(texts: Sequence[str]) -> dict[str, Any] | None:
             or is_class_token(text)
             or text in NAME_TABLE_SCHEMA_TOKENS
             or text == self_name
+            or is_relation_text(text)
         ):
             continue
         if text in seen:
@@ -1949,7 +1959,8 @@ def _bind_framed_instances(
             or len(raw_recs) == n_pos + 1
             or (len(raw_recs) == 2 and n_pos == 3 and last_is_root_ref)
         )
-        if legacy_places:
+        # the port reads the position layer only for a positioned instance
+        if legacy_places and n_pos:
             if cache is not None and cache_key is not None:
                 position_recs = cache.records_for(cache_key, data)
             else:

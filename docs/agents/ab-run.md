@@ -40,6 +40,11 @@ of `manifests/corpus-manifest.csv` only:
 `python scripts/agents/ab_run.py --check` rebuilds them from those sources and
 fails on any drift (registered in `scripts/triage/checks.toml`).
 
+A PR's result file named after one of these samples must have a row for every
+part of it (`scripts/agents/check_ab_file.py`). A host that holds only some of
+the parts commits its run under a name of its own, for example
+`speed-timing-50-present-13`.
+
 ## Output
 
 `.runtime/ab/ab-<base7>-<head7>-<sample>.csv` (change with `--out-dir`):

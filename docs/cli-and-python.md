@@ -3,9 +3,25 @@
 CARDIS ships a unified `cardis` command-line interface and a curated top-level
 Python API under the `catpart` import name.
 
-- **Package name on PyPI:** `cardis` (`pip install cardis`, Python 3.11+)
+- **Package name on PyPI:** `cardis` (Python 3.11+). The release there is older than this page, see [Installing](#installing)
 - **Python import name:** `catpart`
 - **Module invocation:** every subcommand works as `cardis <subcommand>` or `python -m catpart <subcommand>`
+
+## Installing
+
+For what this page describes, install from a checkout:
+
+```console
+$ git clone https://github.com/MadManJohnSmith/cardis
+$ pip install ./cardis
+```
+
+`pip install cardis` installs the PyPI release 2.0.0a1 (published
+2026-12-22), which is older: it has `cardis-inspect`, `cardis-export`,
+`cardis-describe`, `cardis-diff`, `cardis-fitness` and `cardis-rewrite` (and
+their `catpart-*` names), but no `cardis` command, no `render`, `assembly` or
+`properties`, and no curated top-level Python API. The checkout reports the
+same version number, 2.0.0a1.
 
 ## Command-line interface
 
@@ -223,7 +239,7 @@ The `catpart` package exports eight curated top-level functions, plus the
 
 | Symbol | Signature / Value | Returns / Meaning |
 |---|---|---|
-| `build_inspect_report` | `build_inspect_report(path: Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
+| `build_inspect_report` | `build_inspect_report(path: str \| Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
 | `build_export` | `build_export(path, out_path) -> dict` | `export-summary-v1` dict after writing a binary PLY mesh |
 | `export_mesh` | `export_mesh(path, out_path, *, fmt=None, unit=None, scale=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
 | `SUPPORTED_FORMATS` | `("ply", "stl", "obj", "glb")` | Canonical tuple of supported mesh export format names |
@@ -235,6 +251,13 @@ The `catpart` package exports eight curated top-level functions, plus the
 
 For multi-format export (`ply`, `stl`, `obj`, `glb`) from Python, use
 `catpart.export_mesh`.
+
+### Errors
+
+`export_mesh` and `build_export` raise `catpart.geometry.errors.ExportError`,
+which carries a kebab-case `error_class` and a `detail` string. When
+`out_path` is the input file (the same path, a hard link or a symbolic link to
+it), the class is `output-is-input` and nothing is written.
 
 ### Example
 

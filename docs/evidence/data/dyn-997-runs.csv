@@ -1,0 +1,4 @@
+sha256,base_status,base_cause,head_status,head_rule1,head_rule2,head_rule3,head_faces
+a380a2c5ed10e7ad13f889cddeeea71ce168374fdbdaa50a2042a7c77b56b560,validation_failed,BRepCheck_UnorientableShape,exact_ok,1,1,1,54
+07d3c70bcaa64ce8377b14f2700a29dcf51c1a96af1e6f6874e32dfe481a37e6,exact_ok,,exact_ok,1,1,1,177
+d665cd12f7bef75cc2858a779b4195c0ab97b6f52e8fcef32b683d3610d1ae11,exact_ok,,exact_ok,1,1,1,177
