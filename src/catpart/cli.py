@@ -73,6 +73,7 @@ from catpart._cli_contract import (
     is_same_path,
     validate_catia_file,
     quiet_broken_pipe,
+    quiet_broken_pipe_json,
 )
 from catpart._cli_metadata import PUBLIC_SUBCOMMANDS
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
@@ -586,7 +587,7 @@ def _format_export_summary(
     )
 
 
-@quiet_broken_pipe
+@quiet_broken_pipe_json
 def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-export`` console script (ticket #32).
 
@@ -995,7 +996,7 @@ def _background_arg(value: str) -> str:
     return value
 
 
-@quiet_broken_pipe
+@quiet_broken_pipe_json
 def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of ``cardis render`` / ``cardis-render`` / ``catpart-render``.
 
@@ -1319,6 +1320,7 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
 
 
 @quiet_broken_pipe
+@quiet_broken_pipe_json
 def main_rewrite(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-rewrite`` console script (N-520, #889).
 
@@ -1361,7 +1363,7 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     return 0
 
 
-@quiet_broken_pipe
+@quiet_broken_pipe_json
 def main_properties(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point for ``cardis properties`` / ``cardis-properties``.
 
