@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/byte-attribution-v0.json",
+  "title": "cardis diff --byte-attribution, schema v0",
+  "description": "The `byte_attribution` object of `cardis diff --json --byte-attribution`.",
+  "type": "object",
+  "properties": {
+    "size_a": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "size_b": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "identical": {
+      "type": "boolean"
+    },
+    "changed_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "attributed_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unexplained_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "explained_fraction": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "by_layer": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "by_container": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "by_confidence": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "regions_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "regions_listed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "regions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "a_start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "a_end": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "b_start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "b_end": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "attributed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unexplained": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "by_layer": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "a_start",
+          "a_end",
+          "b_start",
+          "b_end",
+          "length",
+          "attributed",
+          "unexplained",
+          "by_layer"
+        ],
+        "additionalProperties": true
+      }
+    }
+  },
+  "required": [
+    "size_a",
+    "size_b",
+    "identical",
+    "changed_bytes",
+    "attributed_bytes",
+    "unexplained_bytes",
+    "explained_fraction",
+    "by_layer",
+    "by_container",
+    "by_confidence",
+    "regions_total",
+    "regions_listed",
+    "truncated",
+    "regions"
+  ],
+  "additionalProperties": true
+}

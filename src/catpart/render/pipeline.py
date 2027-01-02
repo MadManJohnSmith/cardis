@@ -26,6 +26,34 @@ from catpart.render.rasterizer import rasterize_mesh
 
 RENDER_SCHEMA_VERSION = 1
 WARN_EMPTY_MESH = "empty-mesh"
+WARN_UNUSABLE_COORDINATE = "unusable-coordinate"
+#: Same bound as ``MAX_COORDINATE_MM`` in ``site/viewer/mass_properties.js``.
+MAX_COORDINATE_MM = 1e9
+
+
+def _drop_unusable(vertices, triangles):
+    """Leave out non-finite or out-of-range points and the triangles using them.
+
+    A damaged file can carry them: one NaN stops the rasterizer, and one point
+    far outside the part shrinks the rest to nothing in the fitted camera.
+    """
+    remap: list[int | None] = []
+    kept = []
+    for point in vertices:
+        if all(abs(c) <= MAX_COORDINATE_MM for c in point):  # False for NaN
+            remap.append(len(kept))
+            kept.append(point)
+        else:
+            remap.append(None)
+    if len(kept) == len(remap):
+        return vertices, triangles, 0
+    count = len(remap)
+    faces = [
+        tuple(remap[i] for i in tri)
+        for tri in triangles
+        if all(0 <= i < count and remap[i] is not None for i in tri)
+    ]
+    return kept, faces, len(remap) - len(kept)
 
 
 def _write_png_atomically(
@@ -61,8 +89,11 @@ def render_mesh_to_png(
     Returns a ``render-summary-v1`` summary dict.
     """
     bg_hex, bg_rgba = parse_background(background, transparent=transparent)
+    drawn, faces, unusable = _drop_unusable(vertices, triangles)
+    if unusable:
+        bounding_box = None  # the decoder's box covers the points left out
     resolved_view, camera = fit_camera(
-        vertices,
+        drawn,
         width,
         height,
         view=view,
@@ -70,9 +101,11 @@ def render_mesh_to_png(
         up=up,
         projection=projection,
     )
+    # With every triangle left out, draw nothing rather than a point cloud.
+    nothing = unusable and triangles and not faces
     pixels, render_mode = rasterize_mesh(
-        vertices,
-        triangles,
+        [] if nothing else drawn,
+        faces,
         camera,
         width,
         height,
@@ -84,18 +117,26 @@ def render_mesh_to_png(
         raise ExportError("io-error", f"cannot write {out_path}: {exc}") from exc
 
     warnings: list[dict] = list(decode_warnings) if decode_warnings else []
+    if unusable:
+        warnings.append(
+            {
+                "class": WARN_UNUSABLE_COORDINATE,
+                "detail": f"{unusable} vertices with a non-finite or out-of-range "
+                f"coordinate and {len(triangles) - len(faces)} triangles not drawn",
+            }
+        )
     if render_mode == "empty":
         warnings.append(
             {
                 "class": WARN_EMPTY_MESH,
-                "detail": "decoded mesh has no vertices or triangles; wrote background-only PNG",
+                "detail": "decoded mesh has no vertices or triangles to draw; wrote background-only PNG",
             }
         )
 
-    if bounding_box is None and vertices:
-        xs = [v[0] for v in vertices]
-        ys = [v[1] for v in vertices]
-        zs = [v[2] for v in vertices]
+    if bounding_box is None and drawn:
+        xs = [v[0] for v in drawn]
+        ys = [v[1] for v in drawn]
+        zs = [v[2] for v in drawn]
         bounding_box = {
             "min": [min(xs), min(ys), min(zs)],
             "max": [max(xs), max(ys), max(zs)],
