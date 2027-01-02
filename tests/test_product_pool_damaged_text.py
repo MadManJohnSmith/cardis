@@ -70,3 +70,15 @@ def test_the_undecodable_warning_counts_records_as_the_decoder_does():
     )
     details = [w["detail"] for w in doc["warnings"] if w["class"] == "undecodable-placement"]
     assert details and "(3 records for 1 instances)" in details[0]
+
+
+def test_a_record_with_no_instance_raises_no_undecodable_warning():
+    record = (
+        b"\xb5\x13\x27\x79" + struct.pack("<I", 7) + b"\x80"
+        + struct.pack("<15d", 1, 2, 3, 1, *[0] * 11)
+    )
+    # identity rotation and zero translation in the run-length form
+    position = fa.POSITION_EXPLICIT_HEADER + b"\x8d\x81" + bytes.fromhex("e7e8e8e8e7e8e8e8e7e8e8e8")
+    data = b"V5_CFV2\x00" + bytes(40) + _pool(b"_DescriptionInst", b"_InstanceName", b"_x", b"_Position") + bytes(16) + record + position + bytes(16)
+    assert fa.parse_position_matrix_records(data)
+    assert fa.read_product_structure(data)["warnings"] == []

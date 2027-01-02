@@ -298,10 +298,14 @@ impl<'a> Iterator for FramedNames<'a> {
             }
             let start = self.pos;
             let mut run_end = start;
-            while run_end < self.data.len() && is_name_byte(self.data[run_end]) {
+            // stop at one chunk: measuring the whole run each time is quadratic
+            while run_end < self.data.len()
+                && run_end - start < NAME_RUN_MAX
+                && is_name_byte(self.data[run_end])
+            {
                 run_end += 1;
             }
-            let chunk = (run_end - start).min(NAME_RUN_MAX);
+            let chunk = run_end - start;
             self.pos = start + chunk;
             if chunk < 2 {
                 continue;
@@ -350,10 +354,14 @@ impl<'a> Iterator for ExtendedRuns<'a> {
             }
             let start = self.pos;
             let mut run_end = start;
-            while run_end < self.data.len() && is_extended_name_byte(self.data[run_end]) {
+            // stop at one chunk: measuring the whole run each time is quadratic
+            while run_end < self.data.len()
+                && run_end - start < NAME_RUN_MAX
+                && is_extended_name_byte(self.data[run_end])
+            {
                 run_end += 1;
             }
-            let chunk = (run_end - start).min(NAME_RUN_MAX);
+            let chunk = run_end - start;
             self.pos = start + chunk;
             if chunk < 2 {
                 continue;
@@ -749,6 +757,15 @@ mod tests {
     /// The dominant measured prefix (dyn-14 V-02):
     /// `80 <u16> <enum> 00 e8 <u8> 07 01` (`80000000e8c00701`).
     const SKELETON: [u8; 8] = [0x80, 0x00, 0x00, 0x00, 0xe8, 0xc0, 0x07, 0x01];
+
+    #[test]
+    fn a_long_run_of_name_bytes_is_scanned_in_linear_time() {
+        let data = vec![b'a'; 2 << 20];
+        let started = std::time::Instant::now();
+        assert!(scan_spec_tree(&data).items.is_empty());
+        // quadratic scanning needs minutes here, linear milliseconds
+        assert!(started.elapsed().as_secs() < 20);
+    }
 
     fn framed(name: &str) -> Vec<u8> {
         let raw = name.as_bytes();
