@@ -28,6 +28,8 @@ You can load models into the viewer in four ways:
 - **Zoom:** Mouse wheel (or pinch with two fingers on touch screens).
 - **Select part:** Click or tap a part in an assembly to select it.
 
+The shortcuts panel also has a **Mouse navigation** selector that switches the mouse bindings above (**CARDIS**, the default) to those of **CATIA V5**, **SolidWorks**, **Unigraphics (NX)**, or **Pro/Engineer (Creo)**.
+
 ### Keyboard shortcuts
 
 Press `?` or click **Keys** in the toolbar to open the in-viewer shortcut reference and configure the **Single-key shortcuts** mode:
@@ -40,14 +42,20 @@ Press `?` or click **Keys** in the toolbar to open the in-viewer shortcut refere
 |---|---|
 | Arrow keys | Orbit the model when the 3D view is focused (`Shift` for finer steps) |
 | `+` / `-` | Zoom in or out when the 3D view is focused (`Shift` for finer steps) |
-| `F` | Fit the model in view |
+| `F` | Fit the selected part, or the whole model if nothing is selected (`Shift` + `F` always fits the whole model) |
 | `1`–`7` | Snap to Iso, Front, Back, Top, Bottom, Left, or Right view |
 | `O` | Toggle orthographic / perspective projection |
 | `W` | Toggle wireframe |
+| `X` | Toggle X-ray translucency |
+| `,` / `.` | Lower or raise model opacity by 10% |
+| `K` | Toggle free orbit (trackball) mode |
+| `G` | Toggle the reference grid |
 | `E` | Toggle edges |
 | `A` | Toggle origin axes |
 | `S` | Toggle section cut |
 | `M` | Toggle measure mode |
+| `[` / `]` | Previous or next part when several parts are loaded |
+| `B` | Show or hide the saved views panel |
 | `↑` `↓` `←` `→` | Navigate rows and buttons in the assembly tree (`Home` / `End` for row ends) |
 | `?` | Show or hide the keyboard shortcuts panel |
 
@@ -73,6 +81,9 @@ The toolbar and **Display** popover control how geometry is shaded and framed:
   - **Lighting:** Choose **Default**, **Bright**, or **Soft**.
   - **Edge color:** Pick a custom color for crease edges.
   - **Crease angle:** Adjust the edge-detection threshold (`0°`–`90°`, default `28°`).
+  - **Opacity:** Set the model opacity (`10%`–`100%`).
+
+- **Saved views:** The **Saved views** panel stores named camera views for the current model on your device.
 
 ## Section cuts
 
@@ -87,7 +98,7 @@ Click **Section cut** (`S`) to open the **Section planes** panel:
 
 Click **Measure** (`M`) to inspect dimensions directly on the decoded mesh:
 
-- **Modes:** Choose **Distance** (point-to-point), **Face angle**, or **Parallel faces**.
+- **Modes:** Choose **Distance** (point-to-point), **Face angle**, **Parallel faces**, **Radius / arc (3-pt)**, or **Hole center distance**.
 - **Units:** Switch readouts between `mm`, `cm`, and `in` (file coordinates are assumed to be in `mm`).
 - **Saved measurements:** Completed measurements appear in the list below the toolbar; click **Clear** to remove them.
 
