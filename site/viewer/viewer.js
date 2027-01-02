@@ -77,6 +77,7 @@ import {
   computeMassGrams,
   formatArea,
   formatExtents,
+  isUsableBbox,
   formatInvalidVolumeNotice,
   formatMass,
   formatPoint,
@@ -2330,7 +2331,7 @@ function fmtBbox(bbox) {
 }
 
 function fmtSize(bbox) {
-  if (!bbox) return "—";
+  if (!isUsableBbox(bbox)) return "—";
   const d = [0, 1, 2].map((i) => {
     const span = Math.abs(bbox.max[i] - bbox.min[i]);
     return String(Number(span.toFixed(1)));
