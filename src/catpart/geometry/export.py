@@ -1343,7 +1343,8 @@ def _display_summary(previous, scan, tree, grid_scan) -> tuple[dict, list, list]
         display_block["grid_shaped"] = grid_scan.shaped
         display_block["grid_refusals"] = dict(grid_scan.refusals)
 
-    tree_block = tree.block() if tree is not None else None
+    # no block for a part that carries no tree, as in the port
+    tree_block = tree.block() if tree is not None and tree.has_tree else None
 
     if previous is not None:
         summary = dict(previous[0])
