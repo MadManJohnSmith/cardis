@@ -75,13 +75,15 @@ PLANE, CYLINDER, CONE, SPHERE, TORUS = 0xC8, 0xC9, 0xCA, 0xCB, 0xCC
 EXTRUSION, REVOLUTION, NURBS = 0xD2, 0xD3, 0xE7
 OFFSET = 0xD7
 FILLET, RULED = 0xD8, 0xF3
+#: Curves that are the profile of a sweep: a line, and a curve offset in a plane.
+LINE_CURVE, OFFSET_CURVE = 0x64, 0x6E
 #: A surface moved to another place.  Its E5 class is not known, so this is the
 #: class of the framed record (:func:`catpart.brep.framed_solid._moved_surface`).
 MOVED = 0x3D
 #: A surface that says how it was made: the first record it names is the surface
 #: itself, and the others are where it came from.  A copy (0xd4), an offset
 #: (0xd6), a rolling-ball fillet (0xf1), and two kinds of chamfer.
-MADE_SURFACES = (0xD4, 0xD6, 0xF1, 0xF2, 0xF4)
+MADE_SURFACES = (0xD4, 0xD6, 0xF1, 0xF2, 0xF4, 0xFB)
 
 #: How far a written edge may be from the stored one, in mm.
 CURVE_TOL_MM = 1e-5
@@ -1215,17 +1217,24 @@ class Store:
         base = self._surface(named[0][0], depth)
         return _offset_surface(base, distance)
 
-    def _profile(self, record_id: int) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
+    def _profile(
+        self, record_id: int, depth: int = 0
+    ) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
         """A profile: its point at a parameter, its knots, and its B-spline."""
+        _need(depth < 4, "profile")
         kind, payload = self._record(record_id)
         if kind in (0x78, 0x82):
             curve = (read_hermite if kind == 0x78 else read_bspline)(payload[1:])
             _need(curve is not None, "profile")
             return curve.evaluate, curve.knots, _curve_params(curve)
+        if kind == LINE_CURVE:
+            return _line_profile(payload)
+        if kind == OFFSET_CURVE:
+            return self._offset_profile(payload, depth)
         forms = self.forms(record_id)
         _need(bool(forms), "profile")
         if forms[0] != record_id:
-            return self._profile(forms[0])
+            return self._profile(forms[0], depth + 1)
         form = self.form(record_id)
         surface = self.surface(form.surface_id)
         if form.kind == LINE_FORM and surface.kind == NURBS:
@@ -1238,6 +1247,22 @@ class Store:
             return (lambda t: surface.point(*form.uv(t))), tuple(curve["knots"]), curve
         _need(surface.kind == PLANE, "profile")
         return (lambda t: surface.point(*form.uv(t))), form.knots, _plane_curve(form, surface)
+
+    def _offset_profile(
+        self, payload: bytes, depth: int = 0
+    ) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
+        """A curve offset in a plane: base, range, distance and plane normal."""
+        named = references(payload)
+        _need(named is not None and len(named[0]) == 1, "profile")
+        rest = payload[named[1] :]
+        _need(len(rest) == 68 and rest[16:20] == b"\x01\0\0\0", "profile")
+        distance, *normal, low, high = struct.unpack_from("<6d", rest, 20)
+        _need(all(map(math.isfinite, (distance, *normal, low, high))), "profile")
+        _need(high - low > 1e-9, "profile")
+        _, _, base = self._profile(named[0][0], depth + 1)
+        first, last = base["knots"][0], base["knots"][-1]
+        _need(first <= low + 1e-9 and high <= last + 1e-9, "profile")
+        return _offset_curve(base, distance, tuple(normal), low, high)
 
     def _sweep(self, kind: int, payload: bytes) -> Surface | None:
         named = references(payload)
@@ -1516,6 +1541,89 @@ def _grid(u: tuple, v: tuple, poles: list, weights: list) -> dict:
     if any(w != 1.0 for row in weights for w in row):
         params["weights"] = tuple(map(tuple, weights))
     return params
+
+
+def _line_profile(payload: bytes) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
+    """A line as a profile: a point, a unit direction and its range."""
+    named = references(payload)
+    _need(named is not None and not named[0] and len(payload) - named[1] == 72, "profile")
+    values = struct.unpack_from("<9d", payload, named[1])
+    origin, direction, one, low, high = values[:3], values[3:6], values[6], *values[7:]
+    _need(all(map(math.isfinite, values)) and one == 1.0 and low < high, "profile")
+    _need(abs(math.hypot(*direction) - 1.0) <= 1e-9, "profile")
+
+    def point(t: float) -> Point3:
+        return _along(origin, (t, direction))
+
+    curve = {
+        "degree": 1,
+        "control_points": (point(low), point(high)),
+        "weights": (1.0, 1.0),
+        "knots": (low, high),
+        "multiplicities": (2, 2),
+    }
+    return point, (low, high), curve
+
+
+def _difference(
+    curve: Callable[[float], Point3], t: float, step: float, low: float, high: float
+) -> Point3:
+    """The derivative of a curve, to second order, also at an end of its range."""
+    if t - step < low or t + step > high:
+        step = step if t - step < low else -step
+        points = curve(t), curve(t + step), curve(t + 2.0 * step)
+        return tuple((-3.0 * a + 4.0 * b - c) / (2.0 * step) for a, b, c in zip(*points))
+    return tuple((b - a) / (2.0 * step) for a, b in zip(curve(t - step), curve(t + step)))
+
+
+def _offset_curve(
+    base: dict, distance: float, normal: Point3, low: float, high: float
+) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
+    """The offset of a curve across ``normal``, as a cubic B-spline within 1e-7 mm."""
+
+    def on_base(t: float) -> Point3:
+        return _rational_point(base, base["control_points"], base["weights"], t)
+
+    first, last = base["knots"][0], base["knots"][-1]
+
+    def point(t: float) -> Point3:
+        tangent = _difference(on_base, t, (last - first) * 1e-5, first, last)
+        across = _cross(tangent, normal)
+        length = math.hypot(*across)
+        _need(length > 1e-9, "profile")
+        return _along(on_base(t), (distance / length, across))
+
+    def slope(t: float) -> Point3:
+        return _difference(point, t, (high - low) * 1e-4, low, high)
+
+    breaks = [low, *(k for k in base["knots"] if low < k < high), high]
+    for pieces in (1, 2, 4, 8, 16, 32, 64, 128, 256):
+        knots = [low]
+        for a, b in itertools.pairwise(breaks):
+            knots.extend(a + (b - a) * i / pieces for i in range(1, pieces + 1))
+        poles = [point(low)]
+        worst = 0.0
+        for a, b in itertools.pairwise(knots):
+            third = (b - a) / 3.0
+            ends = point(a), _along(point(a), (third, slope(a)))
+            ends += _along(point(b), (-third, slope(b))), point(b)
+            poles.extend(ends[1:])
+            for x in (0.25, 0.5, 0.75):
+                weights = _bernstein(3, x)
+                there = tuple(sum(w * q[i] for w, q in zip(weights, ends)) for i in range(3))
+                worst = max(worst, math.dist(there, point(a + (b - a) * x)))
+        # max() above drops a NaN distance, so the poles are checked themselves.
+        _need(all(math.isfinite(c) for pole in poles for c in pole), "profile")
+        if worst <= 1e-7:
+            curve = {
+                "degree": 3,
+                "control_points": tuple(poles),
+                "weights": (1.0,) * len(poles),
+                "knots": tuple(knots),
+                "multiplicities": (4, *[3] * (len(knots) - 2), 4),
+            }
+            return point, tuple(knots), curve
+    raise Unread("profile")
 
 
 def _extruded(curve: dict, direction: Point3, low: float, high: float) -> dict:

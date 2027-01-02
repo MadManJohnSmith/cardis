@@ -104,3 +104,22 @@ def test_reads_body_from_github_event_and_stdin(tmp_path):
 
     event.write_text(json.dumps({"push": {}}))
     assert run("--event", str(event)).returncode == 2
+
+
+def test_inline_backticks_do_not_open_a_fence():
+    body = (FIXTURES / "valid.md").read_text()
+    body = body.replace("## Agent id\n\n", "## Agent id\n\n```x``` is a span, not a fence.\n", 1)
+    assert checker.check_body(body) == []
+
+
+def test_a_shorter_fence_inside_a_block_does_not_close_it():
+    hidden = "````markdown\n```\n" + (FIXTURES / "valid.md").read_text() + "\n````\n"
+    assert "missing section '## Closes'" in checker.check_body(hidden)
+
+
+def test_a_box_ticked_only_inside_a_code_block_does_not_count():
+    body = (FIXTURES / "valid.md").read_text()
+    ticked = "- [x] No protected path"
+    line = next(line for line in body.split("\n") if line.startswith(ticked))
+    body = body.replace(line, line.replace("[x]", "[ ]") + f"\n\n```\n{line}\n```", 1)
+    assert checker.check_body(body) == ["checklist item 'no protected path' is not ticked"]
