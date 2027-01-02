@@ -49,6 +49,12 @@ NAME_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-
 NAME_RE = re.compile(b"[" + NAME_CHARS + b"]{3,64}")
 MIN_LEN = 4
 MAX_LEN = 40
+# NAME_RE with its length byte in front. A length byte is never a name byte,
+# so this finds the same frames, and the scan skips in C every run that has
+# no possible length byte before it.
+_FRAMED_RE = re.compile(
+    b"[\\x%02x-\\x%02x][" % (MIN_LEN, MAX_LEN) + NAME_CHARS + b"]{3,64}"
+)
 
 #: The widened charset (dyn-42, F-03): the identifier charset plus the
 #: measured name characters outside it -- space, parentheses and the UTF-8
@@ -190,14 +196,13 @@ def framed_names(data, lo: int = 0, hi: int | None = None):
     """
     if hi is None:
         hi = len(data)
-    for match in NAME_RE.finditer(data, lo, hi):
-        start, end = match.span()
-        length = end - start + 1
+    for match in _FRAMED_RE.finditer(data, max(lo - 1, 0), hi):
+        anchor, end = match.span()
+        length = end - anchor
         # The length byte first: it rejects almost every run without a copy.
-        if start < 1 or data[start - 1] != length:
+        if data[anchor] != length or length > MAX_LEN:
             continue
-        if MIN_LEN <= length <= MAX_LEN:
-            yield start, length, match.group()
+        yield anchor + 1, length, match.group()[1:]
 
 
 def _name_text(run: bytes) -> str | None:
@@ -295,10 +300,17 @@ def extended_names(data, old_names, lo: int = 0, hi: int | None = None):
     starts = [span[0] for span in spans]
     last_end = lo
     for match in NAME_RE_EXTENDED.finditer(data, lo, hi):
+        chunk = match.group()
+        # Most runs are binary noise. A frame lies inside its run unless the
+        # regex cut the run at 64 bytes, so a short run without enough
+        # identifier bytes, or with nothing else, holds no widened name.
+        if len(chunk) < 64:
+            rest = len(chunk.translate(None, NAME_CHARS))
+            if not rest or len(chunk) - rest < EXTENDED_MIN_IDENTIFIER:
+                continue
         m_start, m_end = match.span()
         anchors = [m_start - 1]
-        # Search the run only when it holds one: most runs are binary noise.
-        chunk = match.group()
+        # Search the run only when it holds one.
         if 32 in chunk or 40 in chunk:
             anchors += [
                 found.start()

@@ -1,0 +1,5 @@
+check,parts,base_cpu_s,head_cpu_s,base_max_peak_mb,head_max_peak_mb,different_outputs
+byte_map,12,65.51,55.61,494,494,0
+diff,12,180.25,162.07,1322,1322,0
+describe,12,846.78,836.98,925,925,0
+scan digests,1682,,,,,0
