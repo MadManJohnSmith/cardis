@@ -87,7 +87,7 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # built again on the patch, and the runner tries the stored solid of such a part.
 # The stored solid counts only when it passes the same Rules 1-3; rules and
 # tolerances are unchanged.
-# Re-pinned for dyn-1004 (2027-01-02, #1895): Rule 2 also limits the distance from
+# Re-pinned for dyn-1006 (2027-01-02, #1895): Rule 2 also limits the distance from
 # an edge to the surface of its own face to 0.001 mm (ADR-0013, owner decision).
 # This is a stricter rule: a run from here on counts fewer parts than one before it.
 EXPECTED_SOURCE_HASHES = {
