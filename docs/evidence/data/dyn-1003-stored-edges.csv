@@ -1,0 +1,10 @@
+measure,before,after
+Dev parts exact_ok in the runs compared,1162,1162
+of them with an edge over 0.001 mm from the surface of its face,44,34
+of them with an edge over 0.002 mm from the surface of its face,35,34
+of them with an edge over 0.005 mm from the surface of its face,20,20
+of them with an edge over 0.01 mm from the surface of its face,3,3
+parts that the writer corrects: edge over the limit,10,0
+parts at 0.001000000 mm: edge over the limit,0,0
+parts where the facet corners hold the edge: edge over the limit,5,5
+parts where the two surfaces are too far apart: edge over the limit,29,29

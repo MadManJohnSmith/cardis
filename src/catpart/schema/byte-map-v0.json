@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/byte-map-v0.json",
+  "title": "cardis describe --byte-map --json, schema v0",
+  "description": "Output of `cardis describe --byte-map --json`: a partition of the file's bytes into labelled spans. Child spans are informative and have no children of their own.",
+  "type": "object",
+  "properties": {
+    "total_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "mapped_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unmapped_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "coverage_fraction": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "spans": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "covered_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mapped_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unmapped_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "by_layer": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "by_kind": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "by_confidence": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "size",
+        "spans",
+        "covered_bytes",
+        "mapped_bytes",
+        "unmapped_bytes",
+        "coverage",
+        "by_layer",
+        "by_kind",
+        "by_confidence"
+      ],
+      "additionalProperties": true
+    },
+    "spans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "semantic_layer": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "dictionary_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "length": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "semantic_layer": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "dictionary_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "confidence": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "maxItems": 0
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "length",
+                "semantic_layer",
+                "kind",
+                "dictionary_id",
+                "confidence",
+                "label",
+                "children"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "length",
+          "semantic_layer",
+          "kind",
+          "dictionary_id",
+          "confidence",
+          "label",
+          "children"
+        ],
+        "additionalProperties": true
+      }
+    }
+  },
+  "required": [
+    "total_bytes",
+    "mapped_bytes",
+    "unmapped_bytes",
+    "coverage_fraction",
+    "summary",
+    "spans"
+  ],
+  "additionalProperties": true
+}

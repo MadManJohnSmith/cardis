@@ -1,0 +1,278 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/diff-sections-v0.json",
+  "title": "cardis diff --sections, sections block, schema v0",
+  "description": "The `sections` object of `cardis diff --json --sections` (beside `version_diff`, which follows version-diff-v1). A section with status `ok` carries its fields; with status `reason` it carries `reason` only.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "diff-sections-v0"
+    },
+    "document_name": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "reason"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "a": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "b": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": true
+    },
+    "containers": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "reason"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "count_a": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "count_b": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changed": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": true
+    },
+    "mesh": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "reason"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "a": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "ok",
+                "reason"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "vertex_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "triangle_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "area": {
+              "type": "number",
+              "minimum": 0
+            },
+            "area_note": {
+              "type": "string"
+            },
+            "mesh_closed": {
+              "type": "boolean"
+            },
+            "boundary_edges": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": true
+        },
+        "b": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "ok",
+                "reason"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "vertex_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "triangle_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "area": {
+              "type": "number",
+              "minimum": 0
+            },
+            "area_note": {
+              "type": "string"
+            },
+            "mesh_closed": {
+              "type": "boolean"
+            },
+            "boundary_edges": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": true
+        },
+        "diff": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "distance_note": {
+          "type": "string"
+        },
+        "distance_method": {
+          "type": "string"
+        },
+        "distance_sample": {
+          "type": "object",
+          "properties": {
+            "cap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "a": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "b": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "cap",
+            "a",
+            "b"
+          ],
+          "additionalProperties": true
+        },
+        "distance": {
+          "type": "object",
+          "properties": {
+            "a_to_b": {
+              "type": "object",
+              "properties": {
+                "max": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "mean": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "max",
+                "mean"
+              ],
+              "additionalProperties": true
+            },
+            "b_to_a": {
+              "type": "object",
+              "properties": {
+                "max": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "mean": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "max",
+                "mean"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "a_to_b",
+            "b_to_a"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": true
+    },
+    "limits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "document_name",
+    "containers",
+    "mesh",
+    "limits"
+  ],
+  "additionalProperties": true
+}

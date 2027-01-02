@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+import catpart.fitness.runner as runner_mod
 from catpart.fitness import LevelScore, SplitScore, evaluate_no_regret
 from catpart.fitness.history import CoverageScore
 from catpart.fitness.runner import _score_export
@@ -133,6 +134,26 @@ def clean_bytes(build_catpart, **kwargs) -> bytes:
 
 
 # --- slice 1: first run writes the report and exactly one baseline row -----
+
+
+_REAL_CLASSIFY_BUFFER = runner_mod._classify_buffer
+
+
+def parser_now_reads(monkeypatch, path: Path, as_bytes: bytes) -> None:
+    """Simulate a parser change: from now on ``path``'s bytes parse like ``as_bytes``.
+
+    The file itself is left alone, because the runner does not score a
+    file whose sha256 differs from its manifest row.
+    """
+    previous = runner_mod._classify_buffer
+    target = path.read_bytes()
+
+    def classify(data, *, file_size=None):
+        if bytes(data) == target:
+            return _REAL_CLASSIFY_BUFFER(as_bytes, file_size=len(as_bytes))
+        return previous(data, file_size=file_size)
+
+    monkeypatch.setattr(runner_mod, "_classify_buffer", classify)
 
 
 def test_first_run_writes_report_and_single_baseline_row(
@@ -498,7 +519,7 @@ def test_second_run_appends_exactly_one_row_and_never_rewrites(
 
 
 def test_no_regret_flags_dev_rise_with_held_out_fall_as_rejected(
-    tmp_path: Path, build_catpart, capsys
+    tmp_path: Path, build_catpart, capsys, monkeypatch
 ) -> None:
     manifest_path, _ = write_mini_corpus(tmp_path, build_catpart)
     code1, out1, err1 = run_fitness_cli(tmp_path, capsys)
@@ -511,10 +532,12 @@ def test_no_regret_flags_dev_rise_with_held_out_fall_as_rejected(
     # Simulate a parser change (the manifest, and with it the corpus
     # digest, stays fixed): every dev file now parses clean, while one
     # held-out file no longer parses at all.
-    (parts / "dev-crash.CATPart").write_bytes(
-        clean_bytes(build_catpart, payload=b"\x11\x22\x33\x44" * 8)
+    parser_now_reads(
+        monkeypatch,
+        parts / "dev-crash.CATPart",
+        clean_bytes(build_catpart, payload=b"\x11\x22\x33\x44" * 8),
     )
-    (parts / "ho-a.CATPart").write_bytes(b"V5_CFV2\x00")
+    parser_now_reads(monkeypatch, parts / "ho-a.CATPart", b"V5_CFV2\x00")
 
     code2, out2, err2 = run_fitness_cli(tmp_path, capsys)
     assert code2 == 0, err2
@@ -533,14 +556,16 @@ def test_no_regret_flags_dev_rise_with_held_out_fall_as_rejected(
 
 
 def test_accepted_when_dev_rises_and_held_out_stable(
-    tmp_path: Path, build_catpart, capsys
+    tmp_path: Path, build_catpart, capsys, monkeypatch
 ) -> None:
     manifest_path, _ = write_mini_corpus(tmp_path, build_catpart)
     code1, out1, err1 = run_fitness_cli(tmp_path, capsys)
     assert code1 == 0, err1
 
-    (tmp_path / "corpus" / "fixture" / "parts" / "dev-crash.CATPart").write_bytes(
-        clean_bytes(build_catpart, payload=b"\x11\x22\x33\x44" * 8)
+    parser_now_reads(
+        monkeypatch,
+        tmp_path / "corpus" / "fixture" / "parts" / "dev-crash.CATPart",
+        clean_bytes(build_catpart, payload=b"\x11\x22\x33\x44" * 8),
     )
     code2, out2, err2 = run_fitness_cli(tmp_path, capsys)
     assert code2 == 0, err2
@@ -557,13 +582,17 @@ def test_accepted_when_dev_rises_and_held_out_stable(
     assert second_row["baseline_run_id"] == json.loads(out1)["run_id"]
 
 
-def test_dev_fall_is_rejected(tmp_path: Path, build_catpart, capsys) -> None:
+def test_dev_fall_is_rejected(
+    tmp_path: Path, build_catpart, capsys, monkeypatch
+) -> None:
     manifest_path, _ = write_mini_corpus(tmp_path, build_catpart)
     code1, out1, err1 = run_fitness_cli(tmp_path, capsys)
     assert code1 == 0, err1
 
-    (tmp_path / "corpus" / "fixture" / "parts" / "dev-a.CATPart").write_bytes(
-        b"V5_CFV2\x00"
+    parser_now_reads(
+        monkeypatch,
+        tmp_path / "corpus" / "fixture" / "parts" / "dev-a.CATPart",
+        b"V5_CFV2\x00",
     )
     code2, out2, err2 = run_fitness_cli(tmp_path, capsys)
     assert code2 == 0, err2
@@ -577,22 +606,28 @@ def test_dev_fall_is_rejected(tmp_path: Path, build_catpart, capsys) -> None:
 
 
 def test_comparison_targets_the_last_accepted_row(
-    tmp_path: Path, build_catpart, capsys
+    tmp_path: Path, build_catpart, capsys, monkeypatch
 ) -> None:
     manifest_path, _ = write_mini_corpus(tmp_path, build_catpart)
     _, out1, _ = run_fitness_cli(tmp_path, capsys)
     baseline_row = json.loads(out1)
 
     # Run 2 (rejected): one dev file stops parsing.
-    (tmp_path / "corpus" / "fixture" / "parts" / "dev-a.CATPart").write_bytes(b"V5_CFV2\x00")
+    parser_now_reads(
+        monkeypatch,
+        tmp_path / "corpus" / "fixture" / "parts" / "dev-a.CATPart",
+        b"V5_CFV2\x00",
+    )
     _, out2, _ = run_fitness_cli(tmp_path, capsys)
     assert json.loads(out2)["accepted"] is False
 
     # Run 3: the dev file is back to its run-1 state. Compared against the
     # last ACCEPTED row (run 1: dev 2/3), not against rejected run 2
     # (dev 1/3): equal dev does not rise, so run 3 is rejected too.
-    (tmp_path / "corpus" / "fixture" / "parts" / "dev-a.CATPart").write_bytes(
-        build_catpart(header_dword=1024)
+    parser_now_reads(
+        monkeypatch,
+        tmp_path / "corpus" / "fixture" / "parts" / "dev-a.CATPart",
+        build_catpart(header_dword=1024),
     )
     _, out3, _ = run_fitness_cli(tmp_path, capsys)
     third_row = json.loads(out3)
@@ -1074,8 +1109,10 @@ def test_l3_fall_rejects_a_run_that_rises_on_dev(
 
     # A parser change fixes the dev crash (L1 dev rises 2/3 -> 3/3) while
     # the construct coverage falls 23/23 -> 20/23: no-regret rejects.
-    (tmp_path / "corpus" / "fixture" / "parts" / "dev-crash.CATPart").write_bytes(
-        clean_bytes(build_catpart, payload=b"\x11\x22\x33\x44" * 8)
+    parser_now_reads(
+        monkeypatch,
+        tmp_path / "corpus" / "fixture" / "parts" / "dev-crash.CATPart",
+        clean_bytes(build_catpart, payload=b"\x11\x22\x33\x44" * 8),
     )
     enable_l3(tmp_path, monkeypatch, resolved=20)
     code2, out2, err2 = run_fitness_cli(tmp_path, capsys)

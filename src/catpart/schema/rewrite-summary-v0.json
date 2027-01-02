@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/rewrite-summary-v0.json",
+  "title": "catpart-rewrite summary, schema v0",
+  "description": "Stdout of `catpart-rewrite` on success. A refusal prints an error line (error-line-v1) instead.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 0
+    },
+    "input": {
+      "type": "string"
+    },
+    "output": {
+      "type": "string"
+    },
+    "input_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "output_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "identical": {
+      "type": "boolean"
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "spans": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "bytes_by_mode": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "bytes_by_kind": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "uncovered_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "uncovered_by_structure": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "catalog": {
+      "type": "object",
+      "properties": {
+        "walk_complete": {
+          "type": "boolean"
+        },
+        "entries_primary": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entries_resync": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "walk_complete",
+        "entries_primary",
+        "entries_resync"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "schema_version",
+    "input",
+    "output",
+    "input_sha256",
+    "output_sha256",
+    "identical",
+    "size",
+    "spans",
+    "bytes_by_mode",
+    "bytes_by_kind",
+    "uncovered_bytes",
+    "uncovered_by_structure",
+    "catalog"
+  ],
+  "additionalProperties": true
+}
