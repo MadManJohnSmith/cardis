@@ -3,9 +3,25 @@
 CARDIS ships a unified `cardis` command-line interface and a curated top-level
 Python API under the `catpart` import name.
 
-- **Package name on PyPI:** `cardis` (`pip install cardis`, Python 3.11+)
+- **Package name on PyPI:** `cardis` (Python 3.11+). The release there is older than this page, see [Installing](#installing)
 - **Python import name:** `catpart`
 - **Module invocation:** every subcommand works as `cardis <subcommand>` or `python -m catpart <subcommand>`
+
+## Installing
+
+For what this page describes, install from a checkout:
+
+```console
+$ git clone https://github.com/MadManJohnSmith/cardis
+$ pip install ./cardis
+```
+
+`pip install cardis` installs the PyPI release 2.0.0a1 (published
+2026-12-22), which is older: it has `cardis-inspect`, `cardis-export`,
+`cardis-describe`, `cardis-diff`, `cardis-fitness` and `cardis-rewrite` (and
+their `catpart-*` names), but no `cardis` command, no `render`, `assembly` or
+`properties`, and no curated top-level Python API. The checkout reports the
+same version number, 2.0.0a1.
 
 ## Command-line interface
 
