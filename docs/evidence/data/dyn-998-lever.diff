@@ -1,0 +1,72 @@
+diff --git a/src/catpart/brep/spline_geometry.py b/src/catpart/brep/spline_geometry.py
+index 7fdb269e..d6ba5e53 100644
+--- a/src/catpart/brep/spline_geometry.py
++++ b/src/catpart/brep/spline_geometry.py
+@@ -24,6 +24,7 @@ parameterization instead of this search.
+ from __future__ import annotations
+ 
+ import collections
++import heapq
+ import functools
+ import math
+ 
+@@ -810,25 +811,35 @@ def _span_seed_nearest(
+     found: tuple[float, float, float],
+     count: int,
+     descend: bool = False,
++    refined: tuple[float, float] | None = None,
+ ) -> tuple[float, float, float]:
+-    """Retry a projection from the nearest samples of a per-span scan."""
++    """Retry a projection from the nearest samples of a per-span scan.
++
++    ``refined`` is the start that gave ``found``.  A seed equal to it is not
++    refined again: the same start gives the same answer, which is not closer.
++    """
+     u_spans = _domain_spans(patch.u_knots, patch.u_low, patch.u_high)
+     v_spans = _domain_spans(patch.v_knots, patch.v_low, patch.v_high)
+     u_count = max(count, SEEDS_PER_SPAN * u_spans)
+     v_count = max(count, SEEDS_PER_SPAN * v_spans)
+-    seeds: list[tuple[float, float, float]] = []
+     px, py, pz = point
+     sqrt = math.sqrt
+-    for u, v, (x, y, z) in patch.scan(u_count, v_count):
+-        dx, dy, dz = x - px, y - py, z - pz
+-        seeds.append((sqrt(dx * dx + dy * dy + dz * dz), u, v))
+-    seeds.sort()
+-    for _seed_distance, seed_u, seed_v in seeds[:SPAN_SEED_REFINES]:
++    # The same list as sorting every sample and keeping the first few.
++    seeds = heapq.nsmallest(
++        SPAN_SEED_REFINES,
++        [
++            (sqrt((x - px) * (x - px) + (y - py) * (y - py) + (z - pz) * (z - pz)), u, v)
++            for u, v, (x, y, z) in patch.scan(u_count, v_count)
++        ],
++    )
++    for _seed_distance, seed_u, seed_v in seeds:
++        if (seed_u, seed_v) == refined:
++            continue
+         u, v, distance = _surface_nearest_once(patch, point, seed_u, seed_v)
+         if distance < found[0]:
+             found = (distance, u, v)
+     if descend and found[0] > SPAN_SEED_RETRY_MM:
+-        starts = (found, *seeds[:SPAN_SEED_REFINES])
++        starts = (found, *seeds)
+         nearer = min(_descend(patch, point, start) for start in starts)
+         # The last digits stay as they were: only another place counts.
+         if nearer[0] < found[0] - SPAN_SEED_RETRY_MM:
+@@ -927,10 +938,12 @@ def surface_nearest(
+         distance = sqrt(dx * dx + dy * dy + dz * dz)
+         if distance < best[0]:
+             best = (distance, u, v)
+-    _distance, u, v = best
+-    u, v, distance = _surface_nearest_once(patch, point, u, v)
++    _distance, start_u, start_v = best
++    u, v, distance = _surface_nearest_once(patch, point, start_u, start_v)
+     if span_seeds and distance > SPAN_SEED_RETRY_MM:
+-        u, v, distance = _span_seed_nearest(patch, point, (distance, u, v), count, descend)
++        u, v, distance = _span_seed_nearest(
++            patch, point, (distance, u, v), count, descend, (start_u, start_v)
++        )
+     result = (u, v, patch.combine(patch.u_row(u), patch.v_row(v)), distance)
+     if len(patch.nearest) >= _NEAREST_CACHE_SIZE:
+         patch.nearest.clear()

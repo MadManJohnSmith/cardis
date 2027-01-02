@@ -26,13 +26,18 @@ Rules of ``--check``:
 3. when two or more notes share an id, every one of them needs a row and all
    rows need the same family, unless every row says ``historical``.  A new
    note that reuses an id therefore fails until it takes a fresh id or is
-   added to the id's family on purpose.
+   added to the id's family on purpose;
+4. ``historical`` is only for the collisions that predate this registry
+   (``HISTORICAL_IDS``, notes dated before ``REGISTRY_DATE``): it cannot be
+   used to pass a new one.
 
 ``--next`` prints the next free id: one more than the highest id named by
 any path of the working tree (notes, data, scripts, tests), any evidence-note
-title, the CSV, the tree of ``origin/main`` after a fetch, and the branch
-names on ``origin`` (in-flight ``fleet/dyn-<n>-...`` work).  It never fills a
-gap: a gap may be an id whose branch is not pushed yet.  Two agents that ask
+title, the CSV, the tree of ``origin/main`` after a fetch, the branch names on
+``origin`` (in-flight ``fleet/dyn-<n>-...`` work) and the paths changed by
+commits on those branches that are not in ``main`` (branches whose name has
+no id).  It never fills a gap: a gap may be an id whose branch is not pushed
+yet.  An id reserved only in a board comment is not seen.  Two agents that ask
 at the same instant can still get the same number; the second one to merge
 then fails ``--check`` (rule 3) and renames its note before merging.
 
@@ -65,6 +70,8 @@ EVIDENCE = Path("docs/evidence")
 CSV_PATH = EVIDENCE / "dyn-ids.csv"
 COLUMNS = ["id", "family", "note", "issue", "date", "collision"]
 HISTORICAL = "historical"
+HISTORICAL_IDS = frozenset({130})
+REGISTRY_DATE = "2026-12-13"
 
 _NAME_ID = re.compile(r"(?<![A-Za-z0-9])dyn-(\d+)(?!\d)")
 _TITLE_ID = re.compile(r"(?<![\w-])dyn-(\d+)\b")
@@ -165,6 +172,13 @@ def check(root: Path = ROOT) -> list[str]:
         by_note[r.note] = r
         if r.collision not in ("", HISTORICAL):
             errors.append(f"{r.note}: collision must be empty or {HISTORICAL!r}, not {r.collision!r}")
+        if r.collision == HISTORICAL:
+            date = _DATE.match(Path(r.note).name)
+            if r.id not in HISTORICAL_IDS or not date or date.group(1) >= REGISTRY_DATE:
+                errors.append(
+                    f"{r.note}: {HISTORICAL!r} is only for collisions older than the registry; "
+                    "take a fresh id or join the id's family"
+                )
         if not r.family:
             errors.append(f"{r.note}: empty family")
         if r.note not in notes:
@@ -236,11 +250,32 @@ def used_ids(root: Path = ROOT, *, offline: bool = False, remote: str = "origin"
             f"dyn_ids: cannot read {remote} ({err}); rerun with --offline to allocate "
             "from the local tree only"
         )
-    used |= ids_in([ln.split("\t", 1)[-1] for ln in heads.stdout.splitlines()])
+    refs = [ln.split("\t", 1) for ln in heads.stdout.splitlines()]
+    used |= ids_in([name for _, name in refs])
+    used |= ids_in(_unmerged_paths(root, remote, refs))
     tree = _git(root, "ls-tree", "-r", "--name-only", f"{remote}/main")
     if tree.returncode == 0:
         used |= ids_in(tree.stdout.splitlines()) | _titled_ids_at(root, f"{remote}/main")
     return used
+
+
+def _unmerged_paths(root: Path, remote: str, refs: list[list[str]]) -> list[str]:
+    """Paths touched by commits on ``remote`` branches that are not in its main."""
+    if not refs:
+        return []
+    # --refmap= fetches the objects without moving any local ref.
+    fetch = _git(root, "fetch", "-q", "--no-tags", "--refmap=", remote, *(name for _, name in refs))
+    log = _git(
+        root, "log", "--format=", "--name-only", "--no-renames",
+        *(sha for sha, _ in refs), "--not", f"{remote}/main", "--",
+    )
+    if fetch.returncode != 0 or log.returncode != 0:
+        err = (fetch.stderr or log.stderr).strip()
+        raise SystemExit(
+            f"dyn_ids: cannot read the branches of {remote} ({err}); rerun with --offline "
+            "to allocate from the local tree only"
+        )
+    return log.stdout.splitlines()
 
 
 def next_free_id(root: Path = ROOT, *, offline: bool = False, remote: str = "origin") -> int:

@@ -55,6 +55,16 @@ def write_binary_glb(fh, vertices, faces, *, scale: float = 1.0) -> None:
     verts = vertices if isinstance(vertices, (list, tuple)) else list(vertices)
     tris = faces if isinstance(faces, (list, tuple)) else list(faces)
 
+    # glTF forbids NaN and infinity: drop the triangles a damaged coordinate
+    # reaches and park such a vertex on a usable one so the bounds stay true.
+    bad = {i for i, v in enumerate(verts) if not all(map(math.isfinite, v))}
+    if bad:
+        spare = next((v for i, v in enumerate(verts) if i not in bad), None)
+        tris = [t for t in tris if bad.isdisjoint(t)]
+        verts = [] if spare is None else [
+            spare if i in bad else v for i, v in enumerate(verts)
+        ]
+
     gltf: dict = {
         "asset": {
             "version": "2.0",
