@@ -101,3 +101,27 @@ def test_command_needs_set_and_output_together(tmp_path, extra):
     with pytest.raises(SystemExit) as caught:
         edit.main([str(tmp_path / "p.CATPart"), *extra])
     assert caught.value.code == 2
+
+
+def test_a_write_that_fails_leaves_no_partial_copy(tmp_path, capsys, monkeypatch):
+    source, out = tmp_path / "part.CATPart", tmp_path / "out.CATPart"
+    source.write_bytes(_part())
+    (slot,) = _typed(_part())
+    real_open = type(out).open
+
+    def full_disk(path, mode="r", *args, **kwargs):
+        handle = real_open(path, mode, *args, **kwargs)
+        if mode == "xb":
+            handle.write(b"half")
+
+            def write(data):
+                raise OSError(28, "No space left on device")
+
+            handle.write = write
+        return handle
+
+    monkeypatch.setattr(type(out), "open", full_disk)
+    argv = [str(source), "--set", f"{slot.slot_id}=2.0", "-o", str(out)]
+    assert edit.main(argv) == 1
+    assert "edit-refused" in capsys.readouterr().err
+    assert not out.exists()
