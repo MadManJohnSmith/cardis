@@ -178,7 +178,7 @@ def git(*args: str, root: Path = ROOT) -> str:
 
 def tagged_files(ref: str | None, root: Path = ROOT) -> dict[str, str]:
     """Tracked `*.py` files under SCAN_DIRS that mention the tag, at `ref` (None: working tree)."""
-    cmd = ["grep", "-l", "-I", "-F", "-e", TAG_MARKER]
+    cmd = ["grep", "-z", "-l", "-I", "-F", "-e", TAG_MARKER]
     if ref is not None:
         cmd.append(ref)
     try:
@@ -187,7 +187,7 @@ def tagged_files(ref: str | None, root: Path = ROOT) -> dict[str, str]:
         if exc.returncode == 1:  # no match
             return {}
         raise
-    paths = [line.removeprefix(f"{ref}:") if ref else line for line in out.splitlines()]
+    paths = [line.removeprefix(f"{ref}:") if ref else line for line in out.split("\0") if line]
     return {p: read(ref, p, root) for p in paths if p.endswith(".py")}
 
 
