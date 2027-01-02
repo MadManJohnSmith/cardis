@@ -1,0 +1,5 @@
+class,cases,on_pr_1829
+"Python meshes with framed-brep-body-meshed, native and WASM refuse",149,"native PLY and summary equal Python"
+"Same mesher: Python summary has e5_planar_body, port summary does not",53,"native PLY and summary equal Python"
+"WASM vertex differs from Python by at most 2.3e-14 mm",50,"not rerun"
+"Bounding box beyond exact JavaScript integers, values equal",7,"not rerun"
