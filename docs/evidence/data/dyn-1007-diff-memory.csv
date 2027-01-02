@@ -1,0 +1,5 @@
+set,diffs,cpu_s_base,cpu_s_head,peak_mb_base,peak_mb_head,mean_peak_mb_base,mean_peak_mb_head,outputs_differ
+"12 largest parts, each with itself and the next",24,351.7,356.4,1322,980,500,399,0
+consecutive revisions,42,16.8,16.8,123,122,64,64,0
+"consecutive revisions, both options",42,25.4,25.6,126,126,64,64,0
+"largest part, both options",2,154.0,152.6,1611,1610,1515,1514,0
