@@ -67,8 +67,7 @@ EXTENSIONS = frozenset(
 # (`s6.csv`) are usually local files, not repo paths.
 BARE_EXTENSIONS = frozenset("py pyi rs md toml yml yaml sh js mjs ts".split())
 
-_FENCE = re.compile(r"^\s*(```|~~~)")
-_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _CODE_SPAN = re.compile(r"(`+)(.+?)\1")
 _SKIP_CHARS = re.compile(r"[\s*?<>{}\[\]…|=(),;:'\"$~]|\.\.\.")
 _LINE_SUFFIX = re.compile(r"(?::\d+(?:[-–]\d+)?|#L\d+(?:-L?\d+)?)$")
@@ -228,20 +227,52 @@ def definitions(lines: list[str], path: str, name: str) -> list[int]:
 
 
 def visible_lines(text: str) -> list[tuple[int, str]]:
-    """(line number, text) of every line outside fences, comments removed."""
-    text = _COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text.replace("\r\n", "\n"))
-    out, fence = [], None
-    for num, line in enumerate(text.split("\n"), 1):
-        m = _FENCE.match(line)
-        if m:
-            if fence is None:
-                fence = m.group(1)
-            elif m.group(1) == fence:
+    """(line number, text) of every line outside fences, comments removed.
+
+    Fences follow CommonMark: a closing fence repeats the opening character at
+    least as many times and carries no info string, and a line such as
+    ```` ```x``` is ```` opens none.  A `<!--` inside a code span or a fence is
+    literal text.  Anything wrongly skipped here goes unchecked.
+    """
+    lines = text.replace("\r\n", "\n").split("\n")
+    last_close = max((i for i, line in enumerate(lines) if "-->" in line), default=-1)
+    out, fence, comment = [], None, False
+    for index, line in enumerate(lines):
+        if fence is not None:
+            m = _FENCE.match(line)
+            if m and m.group(1).startswith(fence) and not m.group(2).strip():
                 fence = None
             continue
-        if fence is None:
-            out.append((num, line))
+        line, comment = _strip_comments(line, comment, index < last_close)
+        m = _FENCE.match(line)
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence = m.group(1)
+            continue
+        out.append((index + 1, line))
     return out
+
+
+def _strip_comments(line: str, comment: bool, closes_later: bool) -> tuple[str, bool]:
+    """`line` without its HTML comments, and whether one is still open.
+
+    A `<!--` that nothing ever closes stays text, so it hides nothing.
+    """
+    kept, pos = [], 0
+    while True:
+        if comment:
+            end = line.find("-->", pos)
+            if end < 0:
+                return "".join(kept), True
+            pos, comment = end + 3, False
+        rest = line[pos:]
+        spans = [m.span() for m in _CODE_SPAN.finditer(rest)]
+        start = rest.find("<!--")
+        while start >= 0 and any(a < start < b for a, b in spans):
+            start = rest.find("<!--", start + 4)
+        if start < 0 or ("-->" not in rest[start + 4 :] and not closes_later):
+            return "".join(kept) + rest, False
+        kept.append(rest[:start])
+        pos, comment = pos + start + 4, True
 
 
 @dataclass(frozen=True)

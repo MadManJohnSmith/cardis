@@ -126,8 +126,9 @@ def git(*args: str, root: Path = ROOT) -> str:
 
 
 def tree_files(ref: str, prefix: str, suffix: str, root: Path = ROOT) -> list[str]:
-    out = git("ls-tree", "-r", "--name-only", ref, "--", prefix, root=root)
-    return [p for p in out.splitlines() if p.endswith(suffix)]
+    # -z: without it git quotes non-ASCII names and the suffix test drops them.
+    out = git("ls-tree", "-r", "-z", "--name-only", ref, "--", prefix, root=root)
+    return [p for p in out.split("\0") if p.endswith(suffix)]
 
 
 def read_blob(ref: str, path: str, root: Path = ROOT) -> str:
@@ -384,9 +385,10 @@ def compare(base: Snapshot, head: Snapshot) -> list[Finding]:
 
 def compare_collected(base: dict[str, int], head: dict[str, int]) -> list[Finding]:
     return [
-        Finding("collected", f"{suite} collected count went from {base[suite]} to {head[suite]}")
+        Finding("collected", f"{suite} collected count went from {base[suite]} to {head.get(suite, 0)}")
         for suite in sorted(base)
-        if suite in head and head[suite] < base[suite]
+        # A suite missing at the head ran nothing there (its files moved or gone).
+        if head.get(suite, 0) < base[suite]
     ]
 
 

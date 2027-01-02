@@ -9,12 +9,15 @@ verification and CI cover the installed case.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+import catpart
 
 pytestmark = pytest.mark.skipif(
     shutil.which("cardis") is None
@@ -56,12 +59,16 @@ def test_fitness_console_script_help() -> None:
 def test_fitness_console_script_fails_cleanly_without_manifest(tmp_path: Path) -> None:
     # Outside a repository layout the default manifest does not exist:
     # a clean error line, not a traceback.
+    # Name the package under test by absolute path: a relative PYTHONPATH=src
+    # (a checkout without an install) does not survive the change of cwd.
+    source_root = str(Path(catpart.__file__).resolve().parents[1])
     proc = subprocess.run(
         [sys.executable, "-m", "catpart.fitness"],
         capture_output=True,
         text=True,
         timeout=60,
         cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": source_root},
     )
     assert proc.returncode == 1
     assert proc.stdout == ""

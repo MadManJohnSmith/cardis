@@ -18,11 +18,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import secrets
 import sys
 from pathlib import Path
 
 from catpart import patch
-from catpart._cli_contract import is_same_path
+from catpart._cli_contract import (
+    InputValidationError,
+    is_same_path,
+    quiet_broken_pipe_json,
+    validate_catia_file,
+)
+from catpart.export.atomic import write_atomically
 
 
 def _fail(detail: str) -> int:
@@ -30,6 +38,28 @@ def _fail(detail: str) -> int:
     return 1
 
 
+def _write_new(output: Path, data: bytes) -> None:
+    """Create ``output`` with all of ``data``, or not at all; never overwrite."""
+    staged = output.parent / f".edit.{secrets.token_hex(8)}.new"
+    try:
+        write_atomically(staged, lambda handle: handle.write(data))
+        try:
+            os.link(staged, output)
+        except FileExistsError:
+            raise
+        except OSError:  # a file system without hard links
+            with output.open("xb"):
+                pass
+            try:
+                os.replace(staged, output)
+            except OSError:
+                output.unlink(missing_ok=True)
+                raise
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+@quiet_broken_pipe_json
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m catpart.edit", description=__doc__.splitlines()[0]
@@ -44,8 +74,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--set and -o go together")
 
     try:
+        validate_catia_file(args.file)
         data = args.file.read_bytes()
-    except OSError as error:
+    except (InputValidationError, OSError) as error:
         return _fail(str(error))
 
     if not args.edits:
@@ -68,8 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"--set needs SLOT=NUMBER, got {item!r}")
     try:
         result = patch.apply_patches(data, edits)
-        with args.output.open("xb") as handle:
-            handle.write(result.data)
+        _write_new(args.output, result.data)
     except (patch.PatchError, OSError) as error:
         return _fail(str(error))
     print(

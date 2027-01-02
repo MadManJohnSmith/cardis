@@ -83,7 +83,7 @@ Ranked by what blocks the AI-copilot goal (compare, modify and create CAD). Each
 | `storage_block` | both | confirmed | scan: every ASCII CATStorageProperty prefixed by 34 12 | A CATStorageProperty block: the payload container header that names what a region holds (geometry, product structure, property set) and carries its GUID. Every named payload region in the file starts with one. |
 | `string_framing` | both | confirmed | framing_rule: inside payload regions and property sections | The length-prefixed string framings that carry names, property keys and stream names inside payload regions. They are how an AI finds human-readable identifiers in an otherwise binary stream. |
 | `unit_system` | both | negative | scan: fixed vocabulary of 29 unit tokens, framed patterns only | The model unit system (length/mass/angle) is a documented negative: no unit-system structure exists in the decoded territories. Coordinates are plausible millimetres but no unit field was decoded, so an AI must treat units as an assumption, not a decoded fact. |
-| `version_marker` | both | confirmed | scan: CNEXTINFOS-anchored V5RxxSPxxHFxx token in the first 8 KB, fallback first 64 KB | The CATIA release that wrote the file (detected_version). It is what a designer or AI needs to scope every other claim to a release; files without it fall in the unknown bucket. |
+| `version_marker` | both | confirmed | scan: CNEXTINFOS-anchored V5RxxSPxxHFxx token in the first 8 KB, fallback first 64 KB; with no marker, the pre-R15 forms CATIAV5Rnn / V5Rnn-<tag> (reported as V5Rnn) | The CATIA release that wrote the file (detected_version). It is what a designer or AI needs to scope every other claim to a release; files without it fall in the unknown bucket. |
 
 ## assembly-structure
 

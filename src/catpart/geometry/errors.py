@@ -51,6 +51,9 @@ convention of kebab-case classes plus evidence-citing detail):
   ``undecoded-variant`` / ...).
 - ``unreadable-file`` / ``io-error``: input path cannot be read, output
   cannot be written (OSError).
+- ``output-is-input``: the output path is the input file; nothing is written.
+- ``coordinate-out-of-range``: a (scaled) coordinate does not fit the 32-bit
+  float that PLY, STL and GLB store; nothing is written.
 """
 
 from __future__ import annotations

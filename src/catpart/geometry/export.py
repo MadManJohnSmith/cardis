@@ -251,6 +251,7 @@ def build_export_with_faces(path, out_path):
     ``(summary, groups)`` with the side channel of
     :func:`export_mesh_with_faces`.
     """
+    refuse_input_as_output(path, out_path)
     try:
         with open(path, "rb") as fh:
             # mmap refuses an empty file with ValueError, not OSError.
@@ -271,6 +272,16 @@ def build_export_with_faces(path, out_path):
     return summary, groups
 
 
+def refuse_input_as_output(path, out_path) -> None:
+    """Raise ``output-is-input`` if writing ``out_path`` would destroy ``path``."""
+    try:
+        same = os.path.samefile(path, out_path)
+    except OSError:  # either side does not exist yet
+        return
+    if same:
+        raise ExportError("output-is-input", f"{out_path} is the input file")
+
+
 def build_export(path, out_path) -> dict:
     """Export ``path``'s nested-store geometry to the PLY ``out_path``.
 
@@ -282,6 +293,7 @@ def build_export(path, out_path) -> dict:
     ``path``/``out_path`` are anything :func:`open` accepts (usually
     :class:`pathlib.Path`).
     """
+    refuse_input_as_output(path, out_path)
     try:
         with open(path, "rb") as fh:
             # mmap refuses an empty file with ValueError, not OSError.
@@ -1331,7 +1343,8 @@ def _display_summary(previous, scan, tree, grid_scan) -> tuple[dict, list, list]
         display_block["grid_shaped"] = grid_scan.shaped
         display_block["grid_refusals"] = dict(grid_scan.refusals)
 
-    tree_block = tree.block() if tree is not None else None
+    # no block for a part that carries no tree, as in the port
+    tree_block = tree.block() if tree is not None and tree.has_tree else None
 
     if previous is not None:
         summary = dict(previous[0])

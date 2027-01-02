@@ -62,12 +62,29 @@ def _is_windows_closed_pipe(exc: OSError) -> bool:
     return _WINDOWS and exc.errno == errno.EINVAL and exc.filename is None
 
 
-def quiet_broken_pipe(main: Callable[..., int]) -> Callable[..., int]:
-    """Exit 1 without a traceback when the reader of stdout goes away.
+#: errnos that only a write can raise: the disk or quota behind stdout is full.
+_OUTPUT_FULL = (errno.ENOSPC, errno.EDQUOT)
+
+
+def _discard_stdout() -> None:
+    """Point stdout at the null device so the shutdown flush stays silent."""
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+    except (OSError, ValueError):
+        pass  # a replaced stdout has no file descriptor
+
+
+def quiet_broken_pipe(
+    main: Callable[..., int], *, json_errors: bool = False
+) -> Callable[..., int]:
+    """Exit 1 without a traceback when stdout cannot be written.
 
     ``cardis inspect part.CATPart | head`` closes the pipe early.  Stdout is
     then pointed at the null device so the flush at interpreter shutdown
-    stays silent too.
+    stays silent too.  A full disk behind stdout (``> out.json``) also exits 1,
+    with one error line: JSON when ``json_errors`` is set.
     """
 
     @functools.wraps(main)
@@ -83,16 +100,21 @@ def quiet_broken_pipe(main: Callable[..., int]) -> Callable[..., int]:
         except OSError as exc:
             # A long output fails inside main, a short one at the flush.
             if not (isinstance(exc, BrokenPipeError) or _is_windows_closed_pipe(exc)):
-                raise
-            try:
-                devnull = os.open(os.devnull, os.O_WRONLY)
-                os.dup2(devnull, sys.stdout.fileno())
-                os.close(devnull)
-            except (OSError, ValueError):
-                pass  # a replaced stdout has no file descriptor
+                if exc.errno not in _OUTPUT_FULL or exc.filename is not None:
+                    raise
+                emit_error(
+                    "cardis",
+                    f"cannot write standard output: {exc}",
+                    error_class="io-error",
+                    json_mode=json_errors,
+                )
+            _discard_stdout()
             return 1
 
     return wrapper
+
+
+quiet_broken_pipe_json = functools.partial(quiet_broken_pipe, json_errors=True)
 
 
 def package_version() -> str:

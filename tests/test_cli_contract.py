@@ -372,3 +372,15 @@ def test_properties_emits_parity_json_for_closed_and_open_shells(
     assert open_doc["centroid"] is None
     assert open_doc["surface_area"] == pytest.approx(12400.0)
 
+
+
+def test_inspect_describes_non_catia_bytes_and_exits_zero(tmp_path: Path, capsys) -> None:
+    """``inspect`` classifies instead of refusing (#60): scripts read ``kind``."""
+    path = tmp_path / "plain.CATPart"
+    path.write_bytes(b"not a CATIA container, just forty-odd bytes of text\n")
+
+    assert main_inspect([str(path)]) == 0
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["kind"] == "not-a-catpart"
+    assert captured.err == ""

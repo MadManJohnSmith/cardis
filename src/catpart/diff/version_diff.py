@@ -1051,7 +1051,8 @@ def _diff_geometry(side_a: _Side, side_b: _Side, *, mesh: bool) -> dict:
             or shift > 1e-6 * reach
         ):
             changed += 1
-            if len(sample) < FACE_GROUP_SAMPLE:
+            # A group measured from an unusable vertex has no area to state.
+            if len(sample) < FACE_GROUP_SAMPLE and math.isfinite(new.area - old.area):
                 sample.append(
                     {
                         "face_id": key[0],

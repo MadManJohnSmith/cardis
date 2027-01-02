@@ -34,7 +34,7 @@ A figure passes when the declared sources account for it:
   rounded to the decimals shown.
 
 Anything else carries a ``[derived: <formula>]`` tag right after it, e.g.
-``a quarter of them (18 [derived: 72 / 4])``.  Fenced code blocks, HTML comments,
+``a quarter of them (18 [derived: 72 / 4])``.  Fenced code blocks (one that never closes is a finding), HTML comments,
 code spans and link targets are not read, and neither are decimals without
 a ``%`` nor numbers glued to a word, an id or a date (``dyn-825``, ``#807``,
 ``L2``, ``0x5f``, ``2026-12-14``).
@@ -79,7 +79,7 @@ NEW_NOTES_FROM = "2026-12-16"
 # A column with at most this many distinct values is a grouping column.
 GROUP_LIMIT = 50
 
-_FENCE = re.compile(r"^\s*(```|~~~)")
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 _RESULT = re.compile(r"results?\b", re.I)
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -166,6 +166,33 @@ def front_matter(text: str) -> tuple[dict[str, list[str] | str] | None, int]:
     return None, 0
 
 
+def next_fence(fence: str | None, line: str) -> str | None:
+    """The code fence open after ``line``, given the one open before it.
+
+    As in CommonMark, only a run of the same character, at least as long and
+    with nothing after it, closes a fence; any other marker is code.
+    """
+    marker = _FENCE.match(line)
+    if not marker:
+        return fence
+    if fence is None:
+        # ``` `x` ``` at the start of a line is a code span, not a fence.
+        inline = marker.group(1)[0] == "`" and "`" in marker.group(2)
+        return None if inline else marker.group(1)
+    closes = marker.group(1).startswith(fence) and not marker.group(2).strip()
+    return None if closes else fence
+
+
+def unclosed_fence(text: str) -> int | None:
+    """The line of a code fence that never closes: nothing after it is read."""
+    fence, opened = None, None
+    for no, line in enumerate(text.splitlines(), start=1):
+        before, fence = fence, next_fence(fence, line)
+        if before is None and fence:
+            opened = no
+    return opened if fence else None
+
+
 def result_lines(text: str) -> list[tuple[int, str]]:
     """(1-based line number, text) of every line inside a Result section.
 
@@ -175,12 +202,10 @@ def result_lines(text: str) -> list[tuple[int, str]]:
     """
     out: list[tuple[int, str]] = []
     level = 0  # 0: outside a Result section
-    fenced = False
+    fence = None
     for no, line in enumerate(text.splitlines(), start=1):
-        if _FENCE.match(line):
-            fenced = not fenced
-            continue
-        if fenced:
+        opened, fence = fence, next_fence(fence, line)
+        if opened or fence:
             continue
         heading = _HEADING.match(line)
         if heading:
@@ -378,6 +403,8 @@ def check_text(text: str, root: Path = ROOT, sources: list[str] | None = None) -
             report.findings.append(Finding(1, f"source {rel} does not exist"))
         else:
             paths.append(path)
+    if line := unclosed_fence(text):
+        report.findings.append(Finding(line, "code fence is never closed, so the figures after it are not read"))
     lines = result_lines(text)
     if not lines:
         report.findings.append(Finding(1, "no Result section (a heading starting with 'Result')"))

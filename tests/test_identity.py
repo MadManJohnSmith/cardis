@@ -89,3 +89,25 @@ def test_non_ascii_name2_is_null() -> None:
     bad = bytearray(identity_block(b"Sample.CATPart"))
     bad[bad.find(b"Sample.CATPart")] = 0xC3  # non-ASCII byte inside name2
     assert identity.parse_document_name(bytes(bad)) is None
+
+
+def test_identity_block_without_the_block_tag_is_still_read() -> None:
+    data = identity_block(b"Sample.CATPart")
+    assert data.startswith(identity.BLOCK_TAG)
+    assert identity.parse_document_name(data[2:]) == "Sample.CATPart"
+
+
+def test_unreadable_name1_is_not_an_identity_block() -> None:
+    for replacement in (b"\xc3", b"\x01"):  # not ASCII, not printable
+        bad = bytearray(identity_block(b"X.CATPart"))
+        bad[bad.find(b"CATIA") + 2 : bad.find(b"CATIA") + 3] = replacement
+        assert identity.parse_document_name(bytes(bad)) is None
+
+
+def test_broken_name2_header_or_terminator_is_null() -> None:
+    full = identity_block(b"X.CATPart")
+    name2 = full.find(b"X.CATPart")
+    for offset in (name2 - 2, name2 - 1, name2 + len(b"X.CATPart")):
+        bad = bytearray(full)
+        bad[offset] = 0x01
+        assert identity.parse_document_name(bytes(bad)) is None

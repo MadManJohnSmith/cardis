@@ -2,6 +2,7 @@
    Pure native ES module with zero DOM or WASM imports. */
 
 import { decodeSectionCut } from "./section.js";
+import { MAX_COORDINATE_MM } from "./mass_properties.js";
 import { parseViewerHash } from "./url_loader.js";
 
 /**
@@ -119,4 +120,55 @@ export function parseSharedViewParams(hash = "", search = "") {
   const cut = decodeSectionCut(cutRaw);
 
   return { pose, projection, cut };
+}
+
+export { MAX_COORDINATE_MM };
+
+/**
+ * A damaged part can decode with a coordinate that is NaN, infinite or beyond
+ * MAX_COORDINATE_MM. A NaN turns the bounding sphere into NaN and the canvas
+ * stays empty; a huge value shrinks the real part to nothing. This drops the
+ * elements that use such a vertex and moves the vertex onto a usable one, so
+ * that it cannot widen the bounds. Input without such a value is returned as it
+ * is; the input arrays are never changed.
+ *
+ * @param {Float32Array} vertices xyz triples
+ * @param {Uint32Array} indices
+ * @param {Uint8Array|null} [colors] RGB per element
+ * @param {number} [size] indices per element (3 triangles, 2 segments)
+ * @returns {{vertices: Float32Array, indices: Uint32Array, colors: Uint8Array|null, dropped: number}}
+ */
+export function dropUnusable(vertices, indices, colors = null, size = 3) {
+  const bad = new Set();
+  for (let i = 0; i < vertices.length; i++) {
+    if (!(Math.abs(vertices[i]) <= MAX_COORDINATE_MM)) bad.add((i / 3) | 0);
+  }
+  if (bad.size === 0) return { vertices, indices, colors, dropped: 0 };
+  let anchor = [0, 0, 0];
+  for (let v = 0; v < vertices.length / 3; v++) {
+    if (!bad.has(v)) {
+      anchor = vertices.slice(3 * v, 3 * v + 3);
+      break;
+    }
+  }
+  const moved = Float32Array.from(vertices);
+  for (const v of bad) moved.set(anchor, 3 * v);
+  const kept = [];
+  const keptColors = [];
+  let dropped = 0;
+  for (let e = 0; e < indices.length / size; e++) {
+    const element = indices.subarray(size * e, size * e + size);
+    if (element.some((v) => bad.has(v))) {
+      dropped++;
+      continue;
+    }
+    kept.push(...element);
+    if (colors) keptColors.push(...colors.subarray(3 * e, 3 * e + 3));
+  }
+  return {
+    vertices: moved,
+    indices: Uint32Array.from(kept),
+    colors: colors ? Uint8Array.from(keptColors) : null,
+    dropped,
+  };
 }

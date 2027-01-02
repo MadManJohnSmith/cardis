@@ -405,3 +405,13 @@ def test_describe_includes_js_and_node_counts(tmp_path: Path) -> None:
     assert "test.skip(=0" in line
     assert "collected cargo=5, node=21, pytest=10" in line
 
+
+
+def test_a_suite_that_disappears_is_a_drop() -> None:
+    found = guard.compare_collected({"pytest": 10, "node": 4}, {"pytest": 10})
+    assert [(f.kind, f.message) for f in found] == [("collected", "node collected count went from 4 to 0")]
+
+
+def test_a_non_ascii_test_file_is_still_read(tmp_path: Path) -> None:
+    head = {"tests/test_se\u00f1al.py": "import pytest\n\n\n@pytest.mark.skip\ndef test_new():\n    pass\n"}
+    assert [f.kind for f in findings(make_repo(tmp_path, head))] == ["marker"]
