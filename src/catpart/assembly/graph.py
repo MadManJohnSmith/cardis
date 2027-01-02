@@ -81,7 +81,7 @@ from catpart.assembly.transforms import (
     union_bbox,
 )
 from catpart.geometry.errors import ExportError
-from catpart.geometry.export import export_mesh_with_faces
+from catpart.geometry.export import export_mesh_summary
 from catpart.parametric.spec_tree import extended_names, framed_names
 from catpart.schema import load_schema
 from catpart.schema.validate import validate as _validate_schema
@@ -486,7 +486,7 @@ class _Builder:
         result: dict[str, Any]
         try:
             with open(path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
-                summary = export_mesh_with_faces(data)[0]
+                summary = export_mesh_summary(data)
         except ExportError as exc:
             result = {
                 "status": "empty",

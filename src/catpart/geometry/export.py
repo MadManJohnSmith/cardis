@@ -244,6 +244,16 @@ def export_mesh_with_faces(data):
     return summary, vertices, triangles, _build_face_groups(triangles, track)
 
 
+def export_mesh_summary(data) -> dict:
+    """The export summary of ``data``, without the face side channel.
+
+    The summary is the one :func:`export_mesh_with_faces` returns first;
+    callers that read only counts and the bounding box skip the cost of
+    grouping the triangles by face.
+    """
+    return _export_data(data)[0]
+
+
 def build_export_with_faces(path, out_path):
     """Export ``path`` to the PLY ``out_path`` and return the face groups.
 

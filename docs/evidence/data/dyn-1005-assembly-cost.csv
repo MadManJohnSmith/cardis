@@ -1,0 +1,3 @@
+resolution,products,identical,exit_1,cpu_base_s,cpu_head_s,max_cpu_base_s,max_cpu_head_s,max_rss_base_mb,max_rss_head_mb
+normalised,363,363,2,52.2,44.6,7.3,6.0,119,119
+identity,363,363,2,99.9,90.4,11.0,9.6,456,454
