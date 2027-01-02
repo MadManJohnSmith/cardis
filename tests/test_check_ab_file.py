@@ -96,3 +96,41 @@ def test_a_result_of_other_commits_does_not_count(check, name) -> None:
 )
 def test_a_bad_result_fails_even_next_to_a_good_one(check, text) -> None:
     assert check({"ab-{base}-{head}-a.csv": SAME, "ab-{base}-{head}-b.csv": text}) == 1
+
+
+SAMPLE = "docs/evidence/data/ab-samples/s2.csv"
+BOTH = HEADER + "abc,pass,pass,same\ndef,pass,pass,same\n"
+
+
+def sampled_pr(root: Path, name: str, text: str, *, shrink: bool = False, late: bool = False) -> int:
+    """A PR whose A/B file is ``name``, over a base that commits the sample ``s2``."""
+    root.mkdir()
+    git(root, "init", "-q")
+    source = "src/catpart/geometry/x.py"
+    base = commit(root, {source: "X = 1\n", SAMPLE: "sha256,local_path\nabc,a\ndef,b\n"})
+    measured = commit(root, {source: "X = 2\n"})
+    added = {f"docs/evidence/data/ab-{base[:7]}-{measured[:7]}-{name}.csv": text}
+    if shrink:
+        added[SAMPLE] = "sha256,local_path\nabc,a\n"
+    if late:
+        added[source] = "X = 3\n"
+    head = commit(root, added)
+    return guard.main(["--repo", str(root), "--base", base, "--head", head])
+
+
+@pytest.mark.parametrize("shrink", [False, True])
+def test_a_part_of_a_named_sample_is_not_that_sample(tmp_path, capsys, shrink) -> None:
+    # The sample is read from the base, so the PR cannot shrink it to fit.
+    assert sampled_pr(tmp_path / "r", "s2", SAME, shrink=shrink) == 1
+    assert "no row for 1 of them" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name, text", [("s2", BOTH), ("s2-present", SAME)])
+def test_a_whole_sample_or_another_name_passes(tmp_path, name, text) -> None:
+    assert sampled_pr(tmp_path / "r", name, text) == 0
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_metric_code_changed_after_the_run_is_warned_about(tmp_path, capsys, late) -> None:
+    assert sampled_pr(tmp_path / "r", "s2", BOTH, late=late) == 0
+    assert ("changed after the measured commit" in capsys.readouterr().out) is late
