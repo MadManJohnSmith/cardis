@@ -1,0 +1,8 @@
+run,cases,diverging,class
+parity_damaged seed 21,23896,71,all
+parity_damaged_surfaces seed 22,12608,0,all
+parity_damaged seed 21,,30,"Python meshes, port refuses: malformed-store-header"
+parity_damaged seed 21,,19,"WASM mesh bytes differ (libm)"
+parity_damaged seed 21,,13,"e5_planar_body key only in Python"
+parity_damaged seed 21,,8,"Python meshes, port refuses: missing-geometry-store"
+parity_damaged seed 21,,1,"Python meshes, port refuses: undecoded-variant"
