@@ -856,6 +856,8 @@ id,family,note,issue,date,collision
 989,dyn-989-wasm-inspect-null-keys,docs/evidence/2027-01-01-dyn-989-wasm-inspect-null-keys.md,798,2027-01-01,
 990,dyn-990-u4-skip-slot-truth,docs/evidence/2027-01-01-dyn-990-u4-skip-slot-truth.md,798,2027-01-01,
 991,dyn-991-face-box-slabs,docs/evidence/2027-01-02-dyn-991-face-box-slabs.md,871,2027-01-02,
+992,dyn-992-name-table-relation-text,docs/evidence/2027-01-02-dyn-992-name-table-relation-text.md,798,2027-01-02,
 996,dyn-996-rule3-corners,docs/evidence/2027-01-02-dyn-996-rule3-corners.md,871,2027-01-02,
 997,dyn-997-touching-walls,docs/evidence/2027-01-02-dyn-997-touching-walls.md,798,2027-01-02,
+998,dyn-998-seed-scan-speed,docs/evidence/2027-01-02-dyn-998-seed-scan-speed.md,872,2027-01-02,
 999,dyn-999-rule3-rest,docs/evidence/2027-01-02-dyn-999-rule3-rest.md,871,2027-01-02,
