@@ -24,10 +24,13 @@ def _params(rng: random.Random, columns: int, rows: int) -> dict:
 
 
 def _sorted_scan(patch, point, u_count, v_count):
-    return sorted(
-        (math.sqrt(sum((a - b) * (a - b) for a, b in zip(sample, point))), u, v)
-        for u, v, sample in patch.scan(u_count, v_count)
-    )
+    """The whole scan sorted, with the distance written as the module writes it."""
+    px, py, pz = point
+    found = []
+    for u, v, (x, y, z) in patch.scan(u_count, v_count):
+        dx, dy, dz = x - px, y - py, z - pz
+        found.append((math.sqrt(dx * dx + dy * dy + dz * dz), u, v))
+    return sorted(found)
 
 
 def test_nearest_samples_match_a_full_sort() -> None:
