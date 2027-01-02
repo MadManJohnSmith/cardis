@@ -1172,6 +1172,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn995_hull_prefilter.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn996_rule3.py"
 args = ["--check"]
 corpus_free = true

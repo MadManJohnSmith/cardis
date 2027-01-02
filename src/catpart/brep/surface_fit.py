@@ -6659,6 +6659,29 @@ def _fit_single_candidate_group(
     return None
 
 
+#: Room for rounding when a patch is judged by its control points.
+_HULL_SLACK_MM = 1e-6
+
+
+def _hull_box(params: dict[str, object]) -> tuple[Point3, Point3] | None:
+    """The box of a patch's control points, which holds the whole patch.
+
+    That is the convex-hull property, so it needs weights above zero;
+    ``None`` when it does not apply.
+    """
+    weights = params.get("weights")
+    if weights is not None and not all(w > 0.0 for row in weights for w in row):
+        return None
+    axes = list(zip(*(pole for row in params["control_points"] for pole in row)))
+    return tuple(map(min, axes)), tuple(map(max, axes))
+
+
+def _outside_box(point: Point3, box: tuple[Point3, Point3], tol_mm: float) -> bool:
+    """Whether ``point`` is farther than ``tol_mm`` from everything in ``box``."""
+    gap = [max(low - x, x - high, 0.0) for x, low, high in zip(point, *box)]
+    return math.sqrt(sum(g * g for g in gap)) > tol_mm + _HULL_SLACK_MM
+
+
 def _decoded_guided_partition(
     vertices: object,
     group: FaceGroup,
@@ -6695,27 +6718,34 @@ def _decoded_guided_partition(
             break
     if len(views) < 2:
         return None
-    # Project each unique vertex onto every overlapping decoded surface to
-    # determine which surface(s) contain each triangle within tol_mm.
-    point_dists: list[dict[Point3, float]] = []
+    # A triangle goes to the nearest surface that holds all three vertices
+    # within tol_mm.  A vertex is projected only while that can still be true,
+    # and never onto a patch whose control points are all too far from it.
+    patches: list[tuple[dict[str, object], tuple[Point3, Point3] | None, dict[Point3, float]]] = []
     for _raw_decoded, view in views:
         params = _bspline_params(view)
-        dists: dict[Point3, float] = {}
-        for point in points:
-            _u, _v, _on, dist = surface_nearest(
-                params, point, span_seeds=True, descend=True
-            )
-            dists[point] = dist
-        point_dists.append(dists)
+        patches.append((params, _hull_box(params), {}))
     buckets: dict[int, list[int]] = {}
     for tri_idx, tri in enumerate(triangles):
         best_surf = -1
         best_dist = math.inf
-        for surf_idx, dists in enumerate(point_dists):
-            tri_dist = max(dists[tri[0]], dists[tri[1]], dists[tri[2]])
-            if tri_dist <= tol_mm and tri_dist < best_dist:
-                best_dist = tri_dist
-                best_surf = surf_idx
+        for surf_idx, (params, box, dists) in enumerate(patches):
+            if box is not None and any(_outside_box(p, box, tol_mm) for p in tri[:3]):
+                continue
+            tri_dist = 0.0
+            for point in tri[:3]:
+                dist = dists.get(point)
+                if dist is None:
+                    dist = dists[point] = surface_nearest(
+                        params, point, span_seeds=True, descend=True
+                    )[3]
+                if not dist <= tol_mm:
+                    break
+                tri_dist = max(tri_dist, dist)
+            else:
+                if tri_dist < best_dist:
+                    best_dist = tri_dist
+                    best_surf = surf_idx
         if best_surf < 0:
             return None
         buckets.setdefault(best_surf, []).append(tri_idx)
