@@ -155,6 +155,11 @@ def export_mesh(
         _write_mesh_atomically(out_path, writer, vertices, triangles)
     except OSError as exc:
         raise ExportError("io-error", f"cannot write {out_path}: {exc}") from exc
+    except OverflowError as exc:
+        raise ExportError(
+            "coordinate-out-of-range",
+            f"a coordinate times {scale_factor} does not fit a 32-bit float",
+        ) from exc
     if unit is not None or scale is not None:
         summary["export_unit"] = export_unit
         summary["scale_factor"] = scale_factor
