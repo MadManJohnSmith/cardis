@@ -232,6 +232,36 @@ def test_adaptive_resplit_decoded_guided_partition() -> None:
     assert all(s.entity == "B_SPLINE_SURFACE_WITH_KNOTS" for s in adapt_fitted.values() if s)
 
 
+def test_decoded_guided_partition_skips_patches_too_far_to_hold_a_vertex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A vertex outside a patch's control-point box is never projected on it."""
+    patch_left = _decoded_bspline_patch((0.0, 10.0), (0.0, 10.0), lambda u, v: 0.01 * u * v)
+    patch_right = _decoded_bspline_patch((10.0, 20.0), (0.0, 10.0), lambda u, v: 0.01 * (20.0 - u) * v)
+    v_left, t_left = _sample_patch_mesh(patch_left, nu=4, nv=4)
+    v_right, t_right = _sample_patch_mesh(patch_right, nu=4, nv=4)
+    offset = len(v_left)
+    triangles = t_left + tuple((a + offset, b + offset, c + offset) for a, b, c in t_right)
+    mixed = FaceGroup(face_id=5, component_id=0, triangles=triangles, provenance="record")
+    real = sf.surface_nearest
+    seen: list[tuple[float, float]] = []
+
+    def spy(params, point, **kwargs):
+        low = params["control_points"][0][0][0]
+        high = params["control_points"][-1][0][0]
+        seen.append((max(low - point[0], point[0] - high), point[0]))
+        return real(params, point, **kwargs)
+
+    monkeypatch.setattr(sf, "surface_nearest", spy)
+    found = sf._decoded_guided_partition(
+        v_left + v_right, mixed, (patch_left, patch_right), 1e-3, [1], None
+    )
+    assert found is not None
+    assert [len(group.triangles) for group in found[0]] == [len(t_left), len(t_right)]
+    assert seen
+    assert max(outside for outside, _x in seen) <= 2e-3
+
+
 def test_match_decoded_bspline_distinguishes_nearmiss_and_projection_miss(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
