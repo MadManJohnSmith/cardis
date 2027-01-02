@@ -22,7 +22,7 @@ The browser viewer also exports assembly bills of materials as **CSV** and **JSO
 
 ## CATIA V5 release coverage
 
-CARDIS targets **CATIA V5** binary containers (`V5_CFV2`). Files from **CATIA V4** or **3DEXPERIENCE** are not supported and are rejected with a `not-catia` / `not-a-catpart` error.
+CARDIS targets **CATIA V5** binary containers (`V5_CFV2`). Files from **CATIA V4** or **3DEXPERIENCE** are not supported. The viewer shows a `not-catia` / `not-a-catpart` error; `cardis inspect` still exits `0` and reports `"kind": "not-a-catpart"` (see [CLI reference](cli-reference.md)).
 
 Measured across CARDIS's public test corpus (see [Full results](results.md) for current figures and methodology):
 

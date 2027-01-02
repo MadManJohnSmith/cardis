@@ -92,7 +92,9 @@ $ cardis export ./parts --format obj --output-dir out/ -r -j 4
   file): `export` and `render` report `missing-geometry-store`, because their
   classes describe the search for decodable geometry. The commands that check
   the header first, such as `properties`, report `not-a-catia-container` or
-  `truncated-header` for the same file. Both behaviours are pinned by tests.
+  `truncated-header` for the same file. `inspect` does not refuse a file of 32
+  bytes or more: it exits `0` and reports `"kind": "not-a-catpart"`. These
+  behaviours are pinned by tests.
 
 ### `cardis render`
 
