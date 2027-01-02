@@ -53,7 +53,30 @@ _CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#\d+\b", re
 _METRIC_NONE = re.compile(r"^\W*none\b", re.I)
 _METRIC_AB = re.compile(r"\bab-[^\s`'\"]*\.csv\b")
 _WHERE = re.compile(r"\b(?:vm|local)\b", re.I)
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _TASK = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s*(.*)$")
+
+
+def fence_flags(lines: list[str]) -> list[bool]:
+    """True for each line that is part of a fenced code block.
+
+    A closing fence repeats the opening character at least as many times and
+    carries nothing after it; a backtick line with a backtick after the run
+    opens none (CommonMark).
+    """
+    flags, fence = [], ""
+    for line in lines:
+        found = _FENCE.match(line)
+        if fence:
+            flags.append(True)
+            if found and found[1].startswith(fence) and not found[2].strip():
+                fence = ""
+        elif found and not (found[1][0] == "`" and "`" in found[2]):
+            flags.append(True)
+            fence = found[1]
+        else:
+            flags.append(False)
+    return flags
 
 
 def split_sections(body: str) -> tuple[dict[str, str], list[str]]:
@@ -65,7 +88,6 @@ def split_sections(body: str) -> tuple[dict[str, str], list[str]]:
     duplicates: list[str] = []
     current: str | None = None
     lines: list[str] = []
-    in_fence = False
 
     def flush() -> None:
         if current is None:
@@ -75,9 +97,8 @@ def split_sections(body: str) -> tuple[dict[str, str], list[str]]:
         else:
             sections[current] = "\n".join(lines)
 
-    for line in _COMMENT.sub("", body.replace("\r\n", "\n")).split("\n"):
-        if line.lstrip().startswith(("```", "~~~")):
-            in_fence = not in_fence
+    visible = _COMMENT.sub("", body.replace("\r\n", "\n")).split("\n")
+    for line, in_fence in zip(visible, fence_flags(visible), strict=True):
         match = None if in_fence else _HEADING.match(line)
         if match:
             flush()
@@ -115,7 +136,10 @@ def check_body(body: str) -> list[str]:
     if checklist is None:
         problems.append(f"missing section '## {CHECKLIST}'")
     else:
-        tasks = [m.groups() for m in map(_TASK.match, checklist.splitlines()) if m]
+        # A box shown inside a code block is an example, not a tick.
+        shown = checklist.split("\n")
+        outside = [line for line, fenced in zip(shown, fence_flags(shown), strict=True) if not fenced]
+        tasks = [m.groups() for m in map(_TASK.match, outside) if m]
         for name, pattern in CHECKLIST_ITEMS.items():
             marks = [mark for mark, text in tasks if pattern.search(text)]
             if not marks:
