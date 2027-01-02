@@ -1,0 +1,5 @@
+sha12,function,calls,cumulative_s,total_profiled_s
+6dc601c83817,surface_nearest,1240710,226.6,793.6
+6dc601c83817,_surface_nearest_once,709451,163.7,793.6
+6dc601c83817,_span_seed_nearest,70483,76.5,793.6
+6dc601c83817,_descend,37060,10.4,793.6

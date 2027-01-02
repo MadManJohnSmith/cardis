@@ -215,3 +215,24 @@ def test_cli_checks_notes_added_since_a_base(mini_repo):
         assert "dyn-7.csv" not in proc.stdout.replace("data/dyn-9.csv", "")
     finally:
         git(mini_repo, "reset", "-q", "--hard", base)
+
+
+@pytest.mark.parametrize(
+    "prefix,suffix",
+    [
+        ("```x``` is a literal\n", ""),
+        ("```\n```python\n```\n", ""),
+        ("````\n```\n````\n", ""),
+        ("Use `<!--` here.\n", "\n<!-- t -->"),
+        ("```\n<!--\n```\n", "\n<!-- end -->"),
+        ("<!-- never closed\n", ""),
+    ],
+)
+def test_markup_does_not_hide_a_later_reference(prefix: str, suffix: str) -> None:
+    text = f"{prefix}see `src/nope.py`{suffix}"
+    assert [number for number, line in checker.visible_lines(text) if "nope" in line]
+
+
+def test_comments_and_fences_are_still_skipped() -> None:
+    text = "a <!-- x --> b\n<!--\nhidden\n-->\n~~~\nfenced\n```\nstill\n~~~\nc"
+    assert [line for _, line in checker.visible_lines(text) if line] == ["a  b", "c"]

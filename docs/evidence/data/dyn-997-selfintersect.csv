@@ -1,0 +1,3 @@
+writer,analyzer_valid,boolean_check_valid,boolean_check_status
+main_415cc39c,True,True,none
+own_edge_per_wall_rejected,True,False,BOPAlgo_SelfIntersect

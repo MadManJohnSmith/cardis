@@ -1,0 +1,2 @@
+# setup.py copies these into the wheel, so a wheel built from the sdist needs them.
+include docs/evidence/data/br*claims.csv

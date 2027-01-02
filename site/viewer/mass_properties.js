@@ -63,6 +63,21 @@ export const UNIT_CONFIG = {
   },
 };
 
+/** 1,000 km: no part is this large. */
+export const MAX_COORDINATE_MM = 1e9;
+
+/** False for the bounds of a damaged part: missing, not finite or huge. */
+export function isUsableBbox(bbox) {
+  return (
+    !!bbox &&
+    [bbox.min, bbox.max].every(
+      (p) =>
+        p?.length >= 3 &&
+        [0, 1, 2].every((i) => p[i] !== null && Math.abs(Number(p[i])) <= MAX_COORDINATE_MM),
+    )
+  );
+}
+
 export function getUnitConfig(unit) {
   return UNIT_CONFIG[unit] || UNIT_CONFIG[DEFAULT_UNIT];
 }
@@ -104,12 +119,11 @@ function fmtNum(value, decimals) {
 }
 
 export function formatExtents(bbox, unit = DEFAULT_UNIT) {
-  if (!bbox || !Array.isArray(bbox.min) || !Array.isArray(bbox.max)) return "—";
+  if (!isUsableBbox(bbox)) return "—";
   const cfg = getUnitConfig(unit);
   const dx = Math.abs(Number(bbox.max[0]) - Number(bbox.min[0])) * cfg.lengthFactor;
   const dy = Math.abs(Number(bbox.max[1]) - Number(bbox.min[1])) * cfg.lengthFactor;
   const dz = Math.abs(Number(bbox.max[2]) - Number(bbox.min[2])) * cfg.lengthFactor;
-  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return "—";
   return `${fmtNum(dx, cfg.lengthDecimals)} × ${fmtNum(dy, cfg.lengthDecimals)} × ${fmtNum(dz, cfg.lengthDecimals)} ${cfg.label}`;
 }
 
@@ -232,7 +246,7 @@ export function buildMassPropertiesSnapshot({
   const mp = massProperties || null;
   const volumeValid = Boolean(mp && mp.volume_valid && typeof mp.volume === "number");
   const extents =
-    bbox && Array.isArray(bbox.min) && Array.isArray(bbox.max)
+    isUsableBbox(bbox)
       ? [
           Math.abs(bbox.max[0] - bbox.min[0]) * cfg.lengthFactor,
           Math.abs(bbox.max[1] - bbox.min[1]) * cfg.lengthFactor,
