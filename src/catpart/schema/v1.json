@@ -82,8 +82,8 @@
           },
           "index": {
             "type": "integer",
-            "minimum": 1,
-            "description": "Record field idx at S+12 (little-endian): 1-based index within the table id; skips observed."
+            "minimum": 0,
+            "description": "Record field idx at S+12 (little-endian): 1-based index within the table id; skips observed. Reported as stored: 1 or more on every intact record of the corpus, 0 has been seen on a damaged file."
           },
           "stream_id": {
             "type": "integer",
