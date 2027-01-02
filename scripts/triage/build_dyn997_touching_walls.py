@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Build the dyn-991 CSV and the Result table of its note (issue #798).
+"""Build the dyn-997 CSV and the Result table of its note (issue #798).
 
 Scaffolded by scripts/agents/new_note.py.  Fill in FIELDS and build(); the
 rest writes and checks the outputs:
 
-* docs/evidence/data/dyn-991-touching-walls.csv
+* docs/evidence/data/dyn-997-touching-walls.csv
 * the table between the markers under Result in
-  docs/evidence/2027-01-02-dyn-991-touching-walls.md
+  docs/evidence/2027-01-02-dyn-997-touching-walls.md
 
 Run::
 
-    python scripts/triage/build_dyn991_touching_walls.py          # write both
-    python scripts/triage/build_dyn991_touching_walls.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn997_touching_walls.py          # write both
+    python scripts/triage/build_dyn997_touching_walls.py --check  # recompute, compare, write nothing
 
 After changing build(), re-probe the registry entry::
 
-    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn991_touching_walls.py
+    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn997_touching_walls.py
 """
 
 from __future__ import annotations
@@ -27,12 +27,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2027-01-02-dyn-991-touching-walls.md"
-CSV = ROOT / "docs/evidence/data/dyn-991-touching-walls.csv"
-BEGIN = "<!-- dyn-991:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-991:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2027-01-02-dyn-997-touching-walls.md"
+CSV = ROOT / "docs/evidence/data/dyn-997-touching-walls.csv"
+BEGIN = "<!-- dyn-997:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-997:result-table:end -->"
 
-RUNS = ROOT / "docs/evidence/data/dyn-991-runs.csv"
+RUNS = ROOT / "docs/evidence/data/dyn-997-runs.csv"
 TAXONOMY = ROOT / "docs/evidence/data/dyn980-dev-taxonomy.csv"
 FIELDS = ("key", "value")
 
@@ -47,8 +47,8 @@ def build() -> list[dict[str, str]]:
         "brepcheck_parts_in_dyn980": sum(int(r["count"]) for r in taxonomy),
         "parts_run": len(runs),
         "exact_ok_at_base": sum(r["base_status"] == "exact_ok" for r in runs),
-        "exact_ok_with_change": sum(r["head_status"] == "exact_ok" for r in runs),
-        "lost": sum(r["base_status"] == "exact_ok" != r["head_status"] for r in runs),
+        "exact_ok_with_rejected_change": sum(r["head_status"] == "exact_ok" for r in runs),
+        "lost_with_rejected_change": sum(r["base_status"] == "exact_ok" != r["head_status"] for r in runs),
     }
     return [{"key": k, "value": str(v)} for k, v in counts.items()]
 
@@ -92,13 +92,13 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-991: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(f"dyn-997: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
             return 1
-        print(f"dyn-991: ok, {len(rows)} row(s)")
+        print(f"dyn-997: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-991: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(f"dyn-997: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
     return 0
 
 
