@@ -430,7 +430,7 @@ def test_one_crashing_part_does_not_abort_the_assembly(tmp_path, monkeypatch, er
     def boom(data):
         raise error("boom")
 
-    monkeypatch.setattr("catpart.assembly.graph.export_mesh_with_faces", boom)
+    monkeypatch.setattr("catpart.assembly.graph.export_mesh_summary", boom)
     graph = build_assembly_graph(tmp_path / "Root.CATProduct")
     record = next(r for r in graph.unresolved if r["kind"] == "unreadable-file")
     assert error.__name__ in record["detail"]
