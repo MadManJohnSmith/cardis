@@ -1,0 +1,10 @@
+measure,before,after
+parts where the writer finds an edge that left its face,62,62
+of them exact_ok,62,62
+of them written from the stored solid,21,54
+fitted faces in them,633,217
+of them with an edge over 0.001 mm from its surface,38,1
+of them with an edge over 0.01 mm from its surface,22,0
+of them with an edge over 0.1 mm from its surface,7,0
+of them with an edge over 1 mm from its surface,4,0
+Dev parts exact_ok in the runs compared,1159,1160
