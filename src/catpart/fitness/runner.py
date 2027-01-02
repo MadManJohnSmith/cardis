@@ -1262,6 +1262,15 @@ def run_fitness(
     def exact_refuse(reason: str) -> None:
         exact_refusals[reason] = exact_refusals.get(reason, 0) + 1
 
+    def not_measured(row: dict[str, str], detail: str) -> None:
+        """Record a row whose file this run cannot score (it stays in the denominator)."""
+        l2 = None
+        if row["kind"] == L2_POPULATION_KIND:
+            l2 = _l2_unavailable(detail)
+            l2["coverage"] = None
+        results.append((row, CLASS_UNAVAILABLE, detail, None, l2))
+        roundtrips.append(roundtrip_unavailable(detail))
+
     with contextlib.ExitStack() as stack:
         scratch_dir: Path | None = None
         if not use_in_memory_l2:
@@ -1303,21 +1312,7 @@ def run_fitness(
                     else None
                 )
                 if not file_path.is_file():
-                    classification, error, output = (
-                        CLASS_UNAVAILABLE,
-                        f"missing on disk: {row['local_path']}",
-                        None,
-                    )
-                    l2 = (
-                        _l2_unavailable(f"missing on disk: {row['local_path']}")
-                        if row["kind"] == L2_POPULATION_KIND
-                        else None
-                    )
-                    roundtrip = roundtrip_unavailable(f"missing on disk: {row['local_path']}")
-                    if l2 is not None:
-                        l2["coverage"] = None
-                    results.append((row, classification, error, output, l2))
-                    roundtrips.append(roundtrip)
+                    not_measured(row, f"missing on disk: {row['local_path']}")
                     continue
 
                 with contextlib.ExitStack() as file_stack:
@@ -1344,6 +1339,13 @@ def run_fitness(
                             l2 = None
                         roundtrip = roundtrip_io_error(str(exc))
                     else:
+                        # Other bytes under this row's digest are not the
+                        # corpus: scoring them would measure something else.
+                        if hashlib.sha256(data).hexdigest() != row["sha256"]:
+                            not_measured(
+                                row, f"sha256 differs from the manifest: {row['local_path']}"
+                            )
+                            continue
                         if use_buffer_l1:
                             classification, error, output = _classify_buffer(data)
                         else:
@@ -1481,9 +1483,10 @@ def run_fitness(
         )
 
     baseline = load_last_accepted_row(fitness_dir / "history.jsonl")
-    # A run that found none of a split's files measured nothing there: as a
-    # baseline it would let any later regression through.
-    unmeasured = any(splits[split]["available"] == 0 for split in SPLITS)
+    # A run with no comparable baseline becomes the new one without a
+    # comparison, so it must have measured every manifest file: a lower
+    # rate from absent or different files would hide later regressions.
+    unmeasured = any(splits[split]["unavailable"] for split in SPLITS)
     if unmeasured and (baseline is None or baseline["corpus_digest"] != corpus_digest):
         accepted = False
         baseline_run_id = None if baseline is None else baseline["run_id"]
