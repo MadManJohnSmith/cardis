@@ -1,0 +1,6 @@
+sha12,cap_s,validator_cap_s,wall_s,status,detail,samples,emit_s,validate_s,n_solids,n_faces,volume_tol_rel,resplit_pct,decoded_match_pct,spline_nearest_pct,face_distance_pct,top_self
+08ab03c16e7c,14400,60,8895.8,emitter_refused,unfitted-faces,15757,8892,,,0,,96,3,95,0,spline_geometry.py:basis
+13bb5c0c4961,14400,60,2269.6,validation_failed,worker: worker_timeout: worker restart after timeout (60s); stderr tail: <none>,4009,2187,69,0,32730,,0,0,12,44,stored_solid.py:distance
+1f9685813701,14400,60,7773.1,emitter_refused,unfitted-faces,14898,7772,,,0,,97,2,97,0,spline_geometry.py:basis
+50c37f72816f,14400,60,7202.4,emitter_refused,unfitted-faces,13523,7200,,,0,,95,4,95,0,spline_geometry.py:basis
+13bb5c0c4961,14400,3600,2254.7,exact_ok,,3979,2172,70,60,32730,0.25,0,0,11,45,stored_solid.py:distance

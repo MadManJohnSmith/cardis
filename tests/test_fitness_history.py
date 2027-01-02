@@ -68,8 +68,8 @@ L3_BLOCK = {
     },
 }
 
-#: The last accepted committed row (official run at main 17a83881, 2026-12-26).
-LAST_ACCEPTED_RUN_ID = "20261226T015858Z-7b6820"
+#: The last accepted committed row (official run at main bbdfe77d, 2027-01-02).
+LAST_ACCEPTED_RUN_ID = "20270102T000934Z-9879c2"
 
 
 def row_with_l3(l3: object) -> dict:
@@ -170,7 +170,7 @@ def test_every_committed_history_row_still_validates() -> None:
         for line in HISTORY_PATH.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    assert len(rows) == 46
+    assert len(rows) == 47
     for row in rows:
         validate(row, ROW_SCHEMA)
     # The 14 pre-#58 rows are unchanged; every post-#58 row carries L3.

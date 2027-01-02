@@ -100,7 +100,7 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
         )
         assert 2 <= len(ticks) <= 7, f"Unexpected tick count at width={width}: {ticks}"
         assert ticks[0][2] == "11-10"
-        assert ticks[-1][2] == "12-26"
+        assert ticks[-1][2] == "01-02"
         xs = [float(t[1]) for t in ticks]
         min_gap = max(66.0, (68.0 / max(width, 240)) * 900.0)
         for a, b in zip(xs, xs[1:], strict=False):
@@ -116,18 +116,18 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
         assert '<g class="chart-decor" aria-hidden="true">' in svg
         assert '<g class="chart-x-ticks" id="chart-x-ticks" aria-hidden="true">' in svg
 
-        # All 38 L2 runs use roving tabindex (1 tabindex="0", 37 tabindex="-1")
+        # All 39 L2 runs use roving tabindex (1 tabindex="0", 38 tabindex="-1")
         # and r="11" hit targets with Dev + Held-out aria-labels.
         pts = re.findall(
             r'<g class="chart-pt" tabindex="(0|-1)" role="button" data-index="(\d+)" aria-label="([^"]+)">'
             r'<circle class="chart-pt-hit"[^>]*r="11"/>',
             svg,
         )
-        assert len(pts) == 38
+        assert len(pts) == 39
         assert sum(1 for tab, _, _ in pts if tab == "0") == 1
-        assert sum(1 for tab, _, _ in pts if tab == "-1") == 37
+        assert sum(1 for tab, _, _ in pts if tab == "-1") == 38
         assert pts[0][0] == "0"
-        assert "1,297 of 1,381 (93.92%)" in pts[-1][2]
+        assert "1,305 of 1,381 (94.50%)" in pts[-1][2]
         assert "61 of 61 (100.00%)" in pts[-1][2]
 
         # Both pill badges exist and do not collide with Dev or Held-out paths/dots.
@@ -143,7 +143,7 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
                 svg,
             )
         ]
-        assert len(dots) == 76
+        assert len(dots) == 78
         for name, bx, by, bw, bh in badges:
             x0, y0, w0, h0 = float(bx), float(by), float(bw), float(bh)
             for cx, cy, r in dots:
@@ -260,24 +260,24 @@ process.stdout.write(JSON.stringify({{
 
     assert 'id="tl-sort" type="button" aria-label="Sort order: Newest first"' in html
     assert 'id="tl-sort" type="button" aria-pressed' not in html
-    assert res["initial"]["summary"] == "Showing 12 of 60 entries"
+    assert res["initial"]["summary"] == "Showing 12 of 61 entries"
     assert res["initial"]["sortLabel"] == "Newest first"
     assert res["initial"]["sortAriaLabel"] == "Sort order: Newest first"
     assert res["initial"]["sortAriaPressed"] is None
     assert res["initial"]["sortStatus"] == ""
     assert not res["initial"]["moreHidden"]
-    assert "All (60)" in res["initial"]["chips"]
-    assert "Measurement accepted (26)" in res["initial"]["chips"]
+    assert "All (61)" in res["initial"]["chips"]
+    assert "Measurement accepted (27)" in res["initial"]["chips"]
     assert "Decoder update (18)" in res["initial"]["chips"]
     assert "Analysis / ruled out (9)" in res["initial"]["chips"]
     assert "Tooling update (6)" in res["initial"]["chips"]
     assert "Queued (1)" in res["initial"]["chips"]
     first_date = re.search(r'<time class="tl-date">([^<]+)</time>', res["initial"]["tl"])
-    assert first_date is not None and first_date.group(1) == "2026-12-26"
+    assert first_date is not None and first_date.group(1) == "2027-01-02"
     assert "https://github.com/MadManJohnSmith/cardis/commit/17a83881" in res["initial"]["tl"]
-    assert "run 20261226T015858Z-7b6820" in res["initial"]["tl"]
+    assert "run 20270102T000934Z-9879c2" in res["initial"]["tl"]
 
-    assert res["afterMore"] == {"summary": "Showing 24 of 60 entries", "count": 24}
+    assert res["afterMore"] == {"summary": "Showing 24 of 61 entries", "count": 24}
     assert res["afterCensus"] == {
         "summary": "Showing 9 of 9 entries",
         "moreHidden": True,
@@ -295,7 +295,7 @@ process.stdout.write(JSON.stringify({{
         "hasEmpty": True,
         "hasReset": True,
     }
-    assert res["afterReset"] == {"summary": "Showing 12 of 60 entries", "searchVal": ""}
+    assert res["afterReset"] == {"summary": "Showing 12 of 61 entries", "searchVal": ""}
 
 
 def test_chart_roving_tabindex_escape_and_tooltip_hover_persistence() -> None:
@@ -329,7 +329,7 @@ function makeNode(extra) {{
   }}, extra || {{}});
 }}
 
-const ptNodes = Array.from({{ length: 38 }}, (_, i) => {{
+const ptNodes = Array.from({{ length: 39 }}, (_, i) => {{
   const node = makeNode({{
     focused: 0,
     scrolled: 0,
@@ -408,16 +408,16 @@ const afterRight = {{
 ptNodes[1].trigger("keydown", {{ key: "End", preventDefault: () => {{}} }});
 const afterEnd = {{
   t1: ptNodes[1].getAttribute("tabindex"),
-  t37: ptNodes[37].getAttribute("tabindex"),
-  f37: ptNodes[37].focused,
-  s37: ptNodes[37].scrolled,
+  t38: ptNodes[38].getAttribute("tabindex"),
+  f38: ptNodes[38].focused,
+  s38: ptNodes[38].scrolled,
   leftPx: parseInt(tooltip.style.left, 10),
 }};
 
-ptNodes[37].trigger("keydown", {{ key: "Home", preventDefault: () => {{}} }});
+ptNodes[38].trigger("keydown", {{ key: "Home", preventDefault: () => {{}} }});
 const afterHome = {{
   t0: ptNodes[0].getAttribute("tabindex"),
-  t37: ptNodes[37].getAttribute("tabindex"),
+  t38: ptNodes[38].getAttribute("tabindex"),
 }};
 
 // 2. Document-level Escape dismisses tooltip when activeIndex >= 0
@@ -454,11 +454,11 @@ process.stdout.write(JSON.stringify({{
         "tipVisible": True,
     }
     assert res["afterEnd"]["t1"] == "-1"
-    assert res["afterEnd"]["t37"] == "0"
-    assert res["afterEnd"]["f37"] == 1
-    assert res["afterEnd"]["s37"] == 1
+    assert res["afterEnd"]["t38"] == "0"
+    assert res["afterEnd"]["f38"] == 1
+    assert res["afterEnd"]["s38"] == 1
     assert 8 <= res["afterEnd"]["leftPx"] <= 320 - 215 - 8
-    assert res["afterHome"] == {"t0": "0", "t37": "-1"}
+    assert res["afterHome"] == {"t0": "0", "t38": "-1"}
     assert res["afterDocEsc"] == {"tipVisible": False}
     assert res["whileOverTooltip"] == {"tipVisible": True}
     assert res["afterLeaveTooltip"] == {"tipVisible": False}
