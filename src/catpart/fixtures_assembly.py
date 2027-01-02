@@ -1019,7 +1019,8 @@ def _legacy_129b_quaternion(doubles: tuple[float, ...]) -> list[float] | None:
     q = doubles[3:7]
     if not all(math.isfinite(value) for value in q):
         return None
-    norm2 = q[0] ** 2 + q[1] ** 2 + q[2] ** 2 + q[3] ** 2
+    # x * x gives inf where x ** 2 raises OverflowError; the port rejects inf
+    norm2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]
     if abs(norm2 - 1.0) > _LEGACY_PLACEMENT_TOL:
         return None
     return list(q)
