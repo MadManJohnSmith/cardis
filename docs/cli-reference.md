@@ -152,6 +152,24 @@ Compute mass properties (surface area, guarded volume, and centroid) from a `.CA
 $ cardis properties model.CATPart
 ```
 
+## `python -m catpart.edit`
+
+A module command, not a `cardis` subcommand. It changes a stored real value in a
+copy of a part.
+
+```console
+$ python -m catpart.edit part.CATPart
+$ python -m catpart.edit part.CATPart --set "SLOT_ID=12.5" -o edited.CATPart
+```
+
+Without `--set` it prints, as JSON, the typed real values of the framed streams
+with the features that own them. `--set SLOT=NUMBER` (repeatable) takes a
+`slot_id` from that list and needs `-o`; the input file and existing files are
+never overwritten. A refused edit prints an `edit-refused` JSON error to stderr
+and exits 1. The value is written as the file stores it, with no unit
+conversion. The geometry is not updated, and no CATIA release has opened a file
+edited this way.
+
 ## Legacy aliases
 
 The older hyphenated commands remain installed as compatibility aliases:
