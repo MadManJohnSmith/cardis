@@ -172,6 +172,29 @@ and exits 1. The value is written as the file stores it, with no unit
 conversion. The geometry is not updated, and no CATIA release has opened a file
 edited this way.
 
+## JSON schemas
+
+The JSON outputs have schemas in `src/catpart/schema/`, shipped in the wheel and
+loaded with `catpart.schema.load_schema(name)`. Outputs may gain properties
+within a version.
+
+| Output | Schema |
+|---|---|
+| `cardis inspect` | `v1` |
+| `cardis export` summary | `export-summary-v1` |
+| `cardis render` summary | `render-summary-v1` |
+| `cardis describe --json` | `describe-v1` |
+| `cardis describe --byte-map --json` | `byte-map-v0` |
+| `cardis diff --json` (and `version_diff`) | `version-diff-v1` |
+| `sections` of `cardis diff --sections` | `diff-sections-v0` |
+| `byte_attribution` of `cardis diff --byte-attribution` | `byte-attribution-v0` |
+| `cardis assembly --json` | `assembly-graph-v1` |
+| `cardis properties` | `properties-v1` |
+| `catpart-rewrite` summary | `rewrite-summary-v0` |
+| `python -m catpart.edit` slot list | `edit-slots-v1` |
+| `python -m catpart.edit --set` summary | `edit-summary-v1` |
+| JSON error lines on stderr | `error-line-v1` |
+
 ## Legacy aliases
 
 The older hyphenated commands remain installed as compatibility aliases:
