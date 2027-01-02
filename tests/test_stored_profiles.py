@@ -11,6 +11,7 @@ import fixtures_gen as gen
 import pytest
 
 from catpart.brep import stored_profiles as sp
+from catpart.brep import stored_topology as st
 from catpart.geometry import export, grid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "triage"))
@@ -681,3 +682,24 @@ def test_a_point_of_a_curve_counts_from_the_knot_of_its_segment() -> None:
     (store,) = census.stores(_part(E5, records))
     want = sp.read_bspline(_bspline(E5)).evaluate(KNOTS[1] + 0.5)
     assert census.vertex_point(store, (300, 0.5, 2)) == pytest.approx(want)
+
+
+@pytest.mark.usefixtures("whole_file")
+@pytest.mark.parametrize("count", [1, 2, 3, 5])
+def test_wanted_classes_keep_the_runs_and_their_ids(count: int) -> None:
+    """A run with no wanted record is still there, so run numbers do not move."""
+    records = [
+        (40 + 2 * index, 0x5D if index % 2 else 0x5E, b"\x03\x00", None) for index in range(count)
+    ]
+    data = NOISE + _stream(STEPS, records) + NOISE
+    every = [[(f.record_id, f.record_class) for f in run] for run in sp.framed_runs(data)]
+    wanted = [[(f.record_id, f.record_class) for f in run] for run in sp.framed_runs(data, {0x5D})]
+    assert wanted == [[item for item in run if item[1] == 0x5D] for run in every]
+
+
+def test_only_a_record_of_the_asked_class_is_kept() -> None:
+    topology = st.Topology({1: (st.EDGE, b"")})
+
+    assert topology.parts(1, st.BODY) is None
+    assert topology.parts(2, st.BODY) is None
+    assert not topology._parts
