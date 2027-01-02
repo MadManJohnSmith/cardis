@@ -51,12 +51,13 @@
     <li><b>2026-12-23</b><span>Exact solids reach 886 of 1,381 parts, and 938 the same day.</span></li>
     <li><b>2026-12-24</b><span>Exact solids reach 962 of 1,381 parts.</span></li>
     <li><b>2026-12-25</b><span>Exact solids reach 1,028 of 1,381 parts.</span></li>
-    <li><b>2026-12-26</b><span>Latest accepted run: <span data-fig="l2.pass">1,297</span> of <span data-fig="l2.total">1,381</span> parts become a mesh (+17, 0 lost), and 20 of 23 shape kinds are decoded.</span></li>
+    <li><b>2026-12-26</b><span>Accepted run: 1,297 of 1,381 parts become a mesh, with no part lost.</span></li>
+    <li><b>2027-01-02</b><span>Latest accepted run: <span data-fig="l2.pass">1,305</span> of <span data-fig="l2.total">1,381</span> parts become a mesh (+8, 0 lost), and 21 of 23 shape kinds are decoded.</span></li>
   </ol>
 
   <div class="panel">
     <h2>Parts turned into a mesh, run by run</h2>
-    <p class="lede">Covers the accepted L2 runs, 2026-11-10 to 2026-12-26.</p>
+    <p class="lede">Covers the accepted L2 runs, 2026-11-10 to 2027-01-02.</p>
     <p class="lede">Only accepted runs count: a run is accepted when it loses no part. A pass means the part gave a clean,
     non-empty mesh; it does not measure how close the mesh is to the real geometry. Held-out parts are never used to tune the decoder.</p>
     <div class="legend">
@@ -70,10 +71,10 @@
 
   <h2 class="section">The working log</h2>
   <p class="section-sub">Each entry is a merged change or a measurement; work still waiting is marked as queued. Ideas that failed stay in, marked as ruled out, with their date.</p>
-  <p class="lede">The latest accepted run is now at 93.92% (1,297/1,381 Dev) and 61/61 held-out parts (+17 Dev parts gained, 0 lost), with 20 of 23 shape kinds decoded. Beside the raw rate, adjusted (documented negatives credited) is 97.39% (1,345/1,381 Dev) for mesh export (L2) and 100.00% (1,751/1,751) for container reading (L1). Mesh export reached 74.80% on 2026-11-13, three days after the 2026-11-10 baseline, and climbed to 90.44% by 2026-11-29. Every entry below is a merged change or an accepted measurement — ideas that failed are recorded as ruled out rather than smoothed away. Corrections are dated, never massaged.</p>
+  <p class="lede">The latest accepted run is now at 94.50% (1,305/1,381 Dev) and 61/61 held-out parts (+8 Dev parts gained, 0 lost), with 21 of 23 shape kinds decoded. Beside the raw rate, adjusted (documented negatives credited) is 99.93% (1,380/1,381 Dev) for mesh export (L2) and 100.00% (1,751/1,751) for container reading (L1). Mesh export reached 74.80% on 2026-11-13, three days after the 2026-11-10 baseline, and climbed to 90.44% by 2026-11-29. Every entry below is a merged change or an accepted measurement — ideas that failed are recorded as ruled out rather than smoothed away. Corrections are dated, never massaged.</p>
   <details class="tech-details">
     <summary>Technical details<span class="tech-sub">Internal milestone shorthand and run IDs</span></summary>
-    <p class="lede">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80% on 2026-11-13. Latest run ID: <code>20261226T015858Z-7b6820</code> vs <code>20261212T020324Z-9a461f</code>.</p>
+    <p class="lede">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80% on 2026-11-13. Latest run ID: <code>20270102T000934Z-9879c2</code> vs <code>20261226T015858Z-7b6820</code>.</p>
   </details>
   <div class="tl-toolbar" id="tl-toolbar">
     <div class="tl-chips" id="tl-chips" role="group" aria-label="Filter working log by category"></div>
