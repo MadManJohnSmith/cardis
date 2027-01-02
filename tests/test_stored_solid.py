@@ -10,8 +10,10 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import random
 import re
 import struct
+import types
 
 import pytest
 
@@ -836,3 +838,71 @@ def test_occt_reads_the_bar_with_the_patch_that_covers_itself(tmp_path) -> None:
         )
     assert result.ok, result.refusal
     assert result.volume_mm3 == pytest.approx(math.pi * RADIUS**2 / 2 * HEIGHT, rel=3e-3)
+
+
+def face_boxes() -> list[ss._FaceBox]:
+    """Faces of every kind with a formula, turned any way, each in the box of a ball."""
+    pick = random.Random(871)
+    boxes = []
+    for kind in (ss.PLANE, ss.CYLINDER, ss.CONE, ss.SPHERE, ss.TORUS) * 20:
+        origin = [pick.uniform(-50, 50) for _axis in range(3)]
+        turned = [pick.gauss(0, 1) for _axis in range(3)]
+        straight = [0.0, 0.0, 0.0]
+        straight[pick.randrange(3)] = pick.choice((-1.0, 1.0))
+        normal = pick.choice((turned, straight))
+        normal = [x / math.hypot(*normal) for x in normal]
+        radii = {ss.PLANE: (), ss.CONE: (pick.uniform(0.2, 1.3), 2.0), ss.TORUS: (8.0, 0.5)}
+        box = ss._FaceBox.__new__(ss._FaceBox)
+        frame = (origin, None, None, normal, *radii.get(kind, (5.0,)))
+        box.surface = types.SimpleNamespace(kind=kind, frame=frame)
+        size = pick.uniform(1, 12)
+        box.low, box.high = ([x + side * size for x in origin] for side in (-1, 1))
+        boxes.append(box)
+    return boxes
+
+
+def test_the_slabs_leave_out_no_face_that_can_hold_a_point() -> None:
+    pick = random.Random(872)
+    boxes = face_boxes()
+    index = ss._FaceBoxes(boxes)
+    near = 0
+    for box in boxes:
+        # The corners of the box are where a slab starts or ends.
+        points = [box.low, box.high]
+        for _try in range(50):
+            point = [pick.uniform(a, b) for a, b in zip(box.low, box.high)]
+            # Down the slope of the distance to a place just inside the tolerance.
+            for _step in range(3):
+                gap = box.distance(point) - 0.999 * ss.CORNER_TOL_MM
+                moved = [[x + 1e-6 * (i == axis) for i, x in enumerate(point)] for axis in range(3)]
+                slope = [(ss._distance(box.surface, m) - ss._distance(box.surface, point)) / 1e-6 for m in moved]
+                if not math.isfinite(gap) or not any(slope):
+                    break
+                point = [x - gap * s / math.hypot(*slope) ** 2 for x, s in zip(point, slope)]
+            points.append(point)
+        for point in points:
+            distances = [other.distance(point) for other in boxes]
+            whole = list(index.at((point,), index.whole))
+            close = list(index.at((point,), index.near))
+            assert [b for b, d in zip(boxes, distances) if d < math.inf and b not in whole] == []
+            assert [b for b, d in zip(boxes, distances) if d <= ss.CORNER_TOL_MM and b not in close] == []
+            assert whole == [b for b in boxes if b in whole]
+            assert index.distance(point) == min(distances)
+            near += box in close and box.distance(point) <= ss.CORNER_TOL_MM
+    assert near > 5 * len(boxes)
+
+
+def test_a_flat_ring_is_only_tried_for_points_at_its_height() -> None:
+    rings = []
+    for height in (0.0, 30.0, 60.0):
+        ring = ss._FaceBox.__new__(ss._FaceBox)
+        frame = ((0.0, 0.0, height), None, None, (0.0, 0.0, 1.0), 100.0, 0.5)
+        ring.surface = types.SimpleNamespace(kind=ss.TORUS, frame=frame)
+        ring.low, ring.high = ([x + side * 100.5 for x in frame[0]] for side in (-1, 1))
+        rings.append(ring)
+    index = ss._FaceBoxes(rings)
+    at_rings = list(index.at(((100.0, 0.0, 30.5),), index.near))
+    assert rings[1] in at_rings and rings[2] not in at_rings
+    assert rings[0] not in index.at(((100.0, 0.0, 45.0),), index.near)
+    assert list(index.at(((100.0, 0.0, 45.0),), index.whole)) == rings
+    assert index.distance((100.0, 0.0, 45.0)) == 14.5
