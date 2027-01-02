@@ -741,7 +741,7 @@ def test_both_emitters_take_whole_curve_loops(tmp_path: Path, monkeypatch) -> No
 
 
 @pytest.mark.parametrize(("stored", "road"), [(True, "framed_solids"), (False, None)])
-def test_the_fallback_writes_only_stored_solids(
+def test_border_lines_come_after_the_stored_solids(
     tmp_path: Path, monkeypatch, stored: bool, road: str | None
 ) -> None:
     """The mesh road, with its fitted faces, never comes back as the fallback (dyn-975)."""
