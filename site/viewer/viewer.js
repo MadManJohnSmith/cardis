@@ -4977,6 +4977,12 @@ document.querySelectorAll(".fold-toggle").forEach((btn) => {
   });
 
   els.canvas.addEventListener("pointerdown", (ev) => {
+    // A second finger makes the gesture a pinch or pan, never a tap.
+    if (ev.isPrimary === false) {
+      leftDown = null;
+      rightDown = null;
+      return;
+    }
     if (ev.button === 0 && !ev.shiftKey && !(ev.buttons & 4)) {
       leftDown = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
       rightDown = null;

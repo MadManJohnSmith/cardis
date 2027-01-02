@@ -1,0 +1,8 @@
+dyn980_status,head_status,parts
+emitter_refused,emitter_refused,62
+emitter_refused,exact_ok,1
+error,exact_ok,1
+exact_ok,exact_ok,553
+validation_failed,exact_ok,2
+validation_failed,validation_failed,8
+total,,627

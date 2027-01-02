@@ -555,7 +555,8 @@ export function serializeObj(exportScene) {
 
   const lines = [
     "# CARDIS Wavefront OBJ export",
-    `# Model: ${exportScene.name}`,
+    // The name comes from the file: a line break would start a new OBJ statement.
+    `# Model: ${String(exportScene.name).replace(/[\x00-\x1f\x7f\u2028\u2029]+/g, " ")}`,
     `# Triangles: ${exportScene.triangleCount}`,
   ];
 
