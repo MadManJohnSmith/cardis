@@ -299,13 +299,13 @@ def test_grind_shows_adjusted_scalar_beside_the_raw_rate() -> None:
     # committed documented negatives and is labelled as such (#801).
     lead = " ".join(GRIND_PATH.read_text(encoding="utf-8").split())
     assert "adjusted (documented negatives credited)" in lead
-    assert "97.39% (1,345/1,381 Dev)" in lead
+    assert "99.93% (1,380/1,381 Dev)" in lead
     assert "100.00% (1,751/1,751)" in lead
     data = _grind_data()["classes"]["latest_row"]
     assert data["adjusted"]["L2"]["dev"] == {
-        "pass": 1345,
+        "pass": 1380,
         "total": 1381,
-        "pct": 97.39,
+        "pct": 99.93,
     }
     assert data["adjusted"]["L1"]["dev"] == {
         "clean": 1751,
@@ -474,7 +474,7 @@ def test_by_version_table_reproduces_the_last_accepted_report() -> None:
         seen += 1
         pass_total += w["pass"]
     assert seen == len(want) == 5
-    assert pass_total == last_row()["scalars"]["L2"]["dev"]["pass"] == 1297
+    assert pass_total == last_row()["scalars"]["L2"]["dev"]["pass"] == 1305
 
 
 def test_no_marker_rate_in_the_when_not_list_matches_the_table_row() -> None:
@@ -484,7 +484,7 @@ def test_no_marker_rate_in_the_when_not_list_matches_the_table_row() -> None:
     nm = [f for f in _dev_l2_population(_last_report()) if _version_bucket(f["detected_version"]) == "No CNEXTINFOS marker"]
     passed = sum(1 for f in nm if f["l2"]["status"] == "pass")
     rate = f"{passed / len(nm) * 100:.1f}%"
-    assert (passed, len(nm), rate) == (203, 240, "84.6%")
+    assert (passed, len(nm), rate) == (209, 240, "87.1%")
     assert f"{passed} ({rate})" in results
     assert f"files with no version marker pass {rate}" in index
     for page in (results, index):
@@ -500,7 +500,7 @@ def test_declined_geometry_count_agrees_across_the_site() -> None:
         for f in _dev_l2_population(_last_report())
         if f["l2"]["status"] == "pass" and f["l2"]["quality"]["declined_total"] > 0
     )
-    assert declined == 48
+    assert declined == 47
     assert f"{declined} passing parts skipped some geometry" in page
     assert f"{declined} piezas aprobadas omitieron parte de su geometría" in page_es
 
@@ -511,7 +511,7 @@ def test_chart_and_phase4_window_make_no_unsupported_day_count() -> None:
     rows = [json.loads(line) for line in HISTORY_PATH.read_text(encoding="utf-8").splitlines()]
     l2_accepted = [r for r in rows if r["accepted"] and r["scalars"]["L2"]]
     first, last = l2_accepted[0]["timestamp"][:10], l2_accepted[-1]["timestamp"][:10]
-    assert (first, last) == ("2026-11-10", "2026-12-26")
+    assert (first, last) == ("2026-11-10", "2027-01-02")
     grind = " ".join(GRIND_PATH.read_text(encoding="utf-8").split())
     assert f"accepted L2 runs, {first} to {last}" in grind
     assert "3 days of the #34 grind" not in grind
@@ -550,7 +550,7 @@ def test_stage_3b_big_form_figure_is_the_review_corrected_note_figure() -> None:
     assert "464/650" not in entry["text"]
 
 
-# --- dyn-939: the current whole-Dev measurement; dyn-938 is the one before it. ---
+# --- dyn-980: the current whole-Dev measurement; dyn-939 is the one before it. ---
 
 N401_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "n401-dev-summary.csv"
 DYN890_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "dyn890-dev-summary.csv"
@@ -558,6 +558,7 @@ DYN930_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "dyn930-dev-summary.
 DYN936_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "dyn936-dev-summary.csv"
 DYN938_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "dyn938-dev-summary.csv"
 DYN939_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "dyn939-dev-summary.csv"
+DYN980_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "dyn980-dev-summary.csv"
 
 
 def test_n401_superseded_run_stays_published() -> None:
@@ -588,18 +589,24 @@ def test_dyn938_superseded_run_stays_published() -> None:
     _assert_run_is_published(
         DYN938_SUMMARY, "dyn938-dev-parts.csv", (EXACT_STEP_PATH, PROGRESS_PATH, *README_PATHS)
     )
+
+
+def test_dyn939_superseded_run_stays_published() -> None:
+    _assert_run_is_published(
+        DYN939_SUMMARY, "dyn939-dev-parts.csv", (EXACT_STEP_PATH, PROGRESS_PATH, *README_PATHS)
+    )
     # The landing shows the current run only; the results page quotes this
     # one as the step before it.
-    with DYN938_SUMMARY.open(newline="", encoding="utf-8") as handle:
+    with DYN939_SUMMARY.open(newline="", encoding="utf-8") as handle:
         exact = next(r["exact_ok"] for r in csv.DictReader(handle) if r["row"] == "all_dev_parts")
     results = " ".join(re.sub(r"<[^>]+>", "", RESULTS_PATH.read_text(encoding="utf-8")).split())
-    assert f"up from {exact} in the run before" in results
+    assert f"up from {int(exact):,} in the run before" in results
 
 
-def test_dyn939_current_run_is_published_everywhere() -> None:
+def test_dyn980_current_run_is_published_everywhere() -> None:
     _assert_run_is_published(
-        DYN939_SUMMARY,
-        "dyn939-dev-parts.csv",
+        DYN980_SUMMARY,
+        "dyn980-dev-parts.csv",
         (INDEX_PATH, EXACT_STEP_PATH, PROGRESS_PATH, *README_PATHS),
     )
 
@@ -625,7 +632,7 @@ BASELINES_PATH = REPO_ROOT / "fitness" / "baselines.json"
 README_PATHS = (REPO_ROOT / "README.md", REPO_ROOT / "README.es.md")
 
 #: The landing quotes no parity figure (dated, see the parity pins below) and
-#: no superseded run (dyn-125, N-401, dyn-890, dyn-930, dyn-936 and dyn-938 are on the exact STEP page); both READMEs do.
+#: no superseded run (dyn-125, N-401, dyn-890, dyn-930, dyn-936, dyn-938 and dyn-939 are on the exact STEP page); both READMEs do.
 SITE_QUOTES_NO = {
     "parity-rust",
     "parity-wasm",
@@ -637,6 +644,7 @@ SITE_QUOTES_NO = {
     "exact-dev-dyn930",
     "exact-dev-dyn936",
     "exact-dev-dyn938",
+    "exact-dev-dyn939",
 }
 
 
@@ -662,7 +670,7 @@ def _flat(path: Path) -> str:
 def test_baselines_are_the_issue_set_with_sources_that_exist() -> None:
     base = baselines()
     expected_ids = {
-        "L1-dev", "L2-dev", "L3-decoded", "exact-dev", "exact-dev-dyn938", "exact-dev-dyn936",
+        "L1-dev", "L2-dev", "L3-decoded", "exact-dev", "exact-dev-dyn939", "exact-dev-dyn938", "exact-dev-dyn936",
         "exact-dev-dyn930", "exact-dev-dyn890", "exact-dev-n401", "exact-dev-dyn125",
         "parity-rust", "parity-wasm", "parity-wasm-dev",
     }
@@ -727,10 +735,11 @@ def _summary_all_dev(path: Path) -> tuple[int, int]:
 
 def test_exact_and_parity_baselines_are_their_committed_data() -> None:
     base = baselines()
-    for key in ("exact-dev", "exact-dev-dyn938", "exact-dev-dyn936", "exact-dev-dyn930", "exact-dev-dyn890", "exact-dev-n401", "exact-dev-dyn125"):
+    for key in ("exact-dev", "exact-dev-dyn939", "exact-dev-dyn938", "exact-dev-dyn936", "exact-dev-dyn930", "exact-dev-dyn890", "exact-dev-n401", "exact-dev-dyn125"):
         b = base[key]
         assert (b["count"], b["total"]) == _summary_all_dev(REPO_ROOT / b["source"]["data"]), key
-    assert base["exact-dev"]["source"]["data"] == DYN939_SUMMARY.relative_to(REPO_ROOT).as_posix()
+    assert base["exact-dev"]["source"]["data"] == DYN980_SUMMARY.relative_to(REPO_ROOT).as_posix()
+    assert base["exact-dev-dyn939"]["source"]["data"] == DYN939_SUMMARY.relative_to(REPO_ROOT).as_posix()
     assert base["exact-dev-dyn938"]["source"]["data"] == DYN938_SUMMARY.relative_to(REPO_ROOT).as_posix()
     assert base["exact-dev-dyn936"]["source"]["data"] == DYN936_SUMMARY.relative_to(REPO_ROOT).as_posix()
     assert base["exact-dev-dyn930"]["source"]["data"] == DYN930_SUMMARY.relative_to(REPO_ROOT).as_posix()
