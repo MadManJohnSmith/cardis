@@ -1,0 +1,3 @@
+sha12,main_refusal,head_outcome,reason
+9b8fc438a6cc,unfitted-faces,exact_ok,line and offset-curve profiles and the 0xfb surface now read
+96a08dd2f098,unfitted-faces,unfitted-faces,"12 mesh vertices outside the matched body lie on faces that belong to no lump of any body (sheets)"
