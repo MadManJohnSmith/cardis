@@ -28,16 +28,17 @@ import dyn971_measure as base
 ROOT = base.ROOT
 RUNS = ROOT / "docs/evidence/data/dyn-986-four-parts-runs.csv"
 CAP_S = 14400
+VALIDATOR_S = 60  # the runner default; --validator-timeout-s raises it
 PARTS = ("08ab03c16e7c", "13bb5c0c4961", "1f9685813701", "50c37f72816f")
 FIELDS = (
-    "sha12", "cap_s", "wall_s", "status", "detail", "samples",
+    "sha12", "cap_s", "validator_cap_s", "wall_s", "status", "detail", "samples",
     *(name for name, _ in base.STAGES), "face_distance_pct", "top_self",
 )
 
 
-def run(out: Path) -> None:
+def run(out: Path, only: str | None = None, validator_s: int = VALIDATOR_S) -> None:
     (out / "dyn971_sampler.py").write_text(base.SAMPLER)
-    rows = [m for m in csv.DictReader(base.MANIFEST.open(newline="")) if m["sha256"][:12] in PARTS]
+    rows = [m for m in csv.DictReader(base.MANIFEST.open(newline="")) if m["sha256"][:12] in ((only,) if only else PARTS)]
 
     def work(row: dict[str, str], core: int) -> None:
         h = row["sha256"][:12]
@@ -53,7 +54,8 @@ def run(out: Path) -> None:
             ["taskset", "-c", str(core), sys.executable, "scripts/triage/exact_step_corpus_run.py",
              "--manifest", str(one), "--corpus-root", str(ROOT), "--split", "dev",
              "--out-jsonl", str(out / f"{h}.jsonl"), "--emitter", "dyn971_sampler:emit",
-             "--part-timeout-s", str(CAP_S), "--occ-python", sys.executable],
+             "--part-timeout-s", str(CAP_S), "--occ-python", sys.executable,
+             "--validator-timeout-s", str(validator_s)],
             cwd=ROOT, env=env, check=False)
         (out / f"{h}.wall").write_text(f"{time.time() - start:.1f}")
 
@@ -65,14 +67,18 @@ def run(out: Path) -> None:
 
 
 def collect(out: Path) -> None:
+    """``out`` holds the first run; ``out/validator`` reruns with a longer validator cap."""
     rows = []
-    for h in PARTS:
-        r = json.loads((out / f"{h}.jsonl").read_text().splitlines()[-1])
-        samp = json.loads((out / f"{h}.samp.json").read_text())
+    for h, sub, validator_s in [(h, "", VALIDATOR_S) for h in PARTS] + [
+        (f.stem, "validator", int((f.parent / "cap").read_text())) for f in sorted(out.glob("validator/*.wall"))
+    ]:
+        run_dir = out / sub
+        r = json.loads((run_dir / f"{h}.jsonl").read_text().splitlines()[-1])
+        samp = json.loads((run_dir / f"{h}.samp.json").read_text())
         incl = collections.Counter(dict(samp["incl"]))
         pct = lambda key: round(100 * incl[key] / samp["n"])  # noqa: E731
         rows.append(dict(
-            sha12=h, cap_s=CAP_S, wall_s=(out / f"{h}.wall").read_text(), status=r["status"],
+            sha12=h, cap_s=CAP_S, validator_cap_s=validator_s, wall_s=(run_dir / f"{h}.wall").read_text(), status=r["status"],
             detail=" ".join(str(r.get("refusal") or "").split())[:160], samples=samp["n"],
             **{name: pct(key) for name, key in base.STAGES},
             face_distance_pct=pct("stored_solid.py:distance"), top_self=samp["self"][0][0]))
@@ -86,9 +92,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("step", choices=("run", "collect"))
     parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--only", help="one sha12 instead of all four")
+    parser.add_argument("--validator-timeout-s", type=int, default=VALIDATOR_S)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    {"run": run, "collect": collect}[args.step](args.work.resolve())
+    work = args.work.resolve()
+    if args.step == "collect":
+        collect(work)
+    else:
+        (work / "cap").write_text(str(args.validator_timeout_s))
+        run(work, args.only, args.validator_timeout_s)
     return 0
 
 
