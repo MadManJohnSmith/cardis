@@ -756,10 +756,39 @@ def _has_far_edges(export: Any) -> bool:
     )
 
 
+def _contacts(export: Any) -> tuple[int, int] | None:
+    """How many edges of a written solid touch or cross (#1853).
+
+    ``None`` for a STEP text that the search cannot read: the count only chooses
+    between two solids that pass the rules, and must not cost a part.
+    """
+    try:
+        from catpart.brep.solid_contacts import count_contacts
+
+        return count_contacts(str(getattr(export, "step_text", "")))
+    except Exception:  # noqa: BLE001 - the part keeps the solid that it has
+        return None
+
+
+def _is_better_solid(export: Any, stored: Any) -> bool:
+    """Whether the stored solid may replace a mesh solid that passes the rules."""
+    if not _is_stored_road(stored):
+        return False
+    if _has_far_edges(export):
+        return True
+    before, after = _contacts(export), _contacts(stored)
+    return before is not None and after is not None and after <= before
+
+
 def _should_try_stored_solid_fallback(export: Any, metric: dict[str, Any]) -> bool:
-    """Whether to retry via stored/framed solids: the mesh road failed or has far edges."""
+    """Whether to retry via stored/framed solids.
+
+    The mesh road failed, or its solid has far edges or edges that touch.
+    """
     if metric.get("ok"):
-        return _has_far_edges(export)
+        return _has_far_edges(export) or (
+            not _is_stored_road(export) and any(_contacts(export) or ())
+        )
     if _is_stored_road(export):
         return False
     if metric.get("rule1_ok") is False:
@@ -914,8 +943,8 @@ def _process_part(
             fb_triangles = None
             fb_emit_ms = 0.0
             fb_result = None
-        if metric.get("ok") and not _is_stored_road(fb_export):
-            fb_export = None  # only the solid that the file stores is a better one
+        if metric.get("ok") and not _is_better_solid(export, fb_export):
+            fb_export = None
         if (
             fb_export is not None
             and getattr(fb_export, "refusal", None) is None

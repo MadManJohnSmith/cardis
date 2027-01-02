@@ -1335,7 +1335,8 @@ def emit_stored_solid_fallback(
 
     Used by ``exact_step_corpus_run.py`` when the primary mesh-road STEP fails
     OCCT Rule 2, Rule 3, or triggers a validator worker timeout, and when an
-    edge of the mesh road left its own face (#1895).  Returns the
+    edge of the mesh road left its own face (#1895) or touches another edge
+    (#1853).  Returns the
     original file mesh so Rule 3 compares the fallback solid against the
     unmodified mesh with unchanged tolerances.
     """

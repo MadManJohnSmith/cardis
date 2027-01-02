@@ -1169,20 +1169,8 @@ def test_validation_fallback_skips_rule1_and_stored_road_and_preserves_primary_f
     assert rows[2]["occt_statuses"] == ["BRepCheck_UnorientableShape"]
 
 
-@pytest.mark.parametrize(
-    ("metadata", "road", "fallback_ok", "calls", "kept"),
-    [
-        ({"edges_on_patch": 1, "far_edges": 0}, "stored_solids", True, 1, "decoded"),
-        ({"edges_on_patch": 0, "far_edges": 2}, "framed_solids", True, 1, "decoded"),
-        ({"edges_on_patch": 1, "far_edges": 0}, "stored_solids", False, 1, "fitted"),
-        ({"edges_on_patch": 1, "far_edges": 0}, None, True, 1, "fitted"),
-        ({}, "stored_solids", True, 0, "fitted"),
-    ],
-)
-def test_a_solid_whose_edges_left_a_face_yields_to_the_stored_one(
-    tmp_path, metadata, road, fallback_ok, calls, kept
-):
-    """#1895: the stored solid wins only when it validates; the part stays exact."""
+def _mesh_and_stored_solid(tmp_path, metadata, road, fallback_ok):
+    """The row of a part that has a fitted mesh solid and a stored one, and the calls."""
     module = _load_runner()
     cfg, _ = _write_mini_corpus(tmp_path, ["part"])
     vertices = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
@@ -1230,6 +1218,56 @@ def test_a_solid_whose_edges_left_a_face_yields_to_the_stored_one(
     )
 
     (row,) = _read_rows(cfg.out_jsonl)
+    return row, called
+
+
+@pytest.mark.parametrize(
+    ("metadata", "road", "fallback_ok", "calls", "kept"),
+    [
+        ({"edges_on_patch": 1, "far_edges": 0}, "stored_solids", True, 1, "decoded"),
+        ({"edges_on_patch": 0, "far_edges": 2}, "framed_solids", True, 1, "decoded"),
+        ({"edges_on_patch": 1, "far_edges": 0}, "stored_solids", False, 1, "fitted"),
+        ({"edges_on_patch": 1, "far_edges": 0}, None, True, 1, "fitted"),
+        ({}, "stored_solids", True, 0, "fitted"),
+    ],
+)
+def test_a_solid_whose_edges_left_a_face_yields_to_the_stored_one(
+    tmp_path, metadata, road, fallback_ok, calls, kept
+):
+    """#1895: the stored solid wins only when it validates; the part stays exact."""
+    row, called = _mesh_and_stored_solid(tmp_path, metadata, road, fallback_ok)
+    assert row["status"] == "exact_ok"
+    assert len(called) == calls
+    assert row["by_provenance"] == {kept: 1}
+
+
+@pytest.mark.parametrize(
+    ("mesh", "stored", "road", "fallback_ok", "calls", "kept"),
+    [
+        ((1, 1), (0, 0), "stored_solids", True, 1, "decoded"),
+        ((0, 3), (0, 0), "framed_solids", True, 1, "decoded"),
+        ((2, 9), (2, 9), "stored_solids", True, 1, "decoded"),
+        ((1, 1), (0, 0), "stored_solids", False, 1, "fitted"),
+        ((1, 9), (2, 2), "stored_solids", True, 1, "fitted"),
+        ((1, 1), (0, 0), None, True, 1, "fitted"),
+        ((1, 1), ValueError, "stored_solids", True, 1, "fitted"),
+        ((0, 0), (0, 0), "stored_solids", True, 0, "fitted"),
+        (ValueError, (0, 0), "stored_solids", True, 0, "fitted"),
+    ],
+)
+def test_a_solid_whose_edges_touch_yields_to_a_stored_one_that_has_no_more(
+    tmp_path, monkeypatch, mesh, stored, road, fallback_ok, calls, kept
+):
+    """#1853: the part stays exact, also when the search cannot read a solid."""
+
+    def count(text):
+        found = mesh if "/* fitted */" in text else stored
+        if found is ValueError:
+            raise found
+        return found
+
+    monkeypatch.setattr("catpart.brep.solid_contacts.count_contacts", count)
+    row, called = _mesh_and_stored_solid(tmp_path, {}, road, fallback_ok)
     assert row["status"] == "exact_ok"
     assert len(called) == calls
     assert row["by_provenance"] == {kept: 1}

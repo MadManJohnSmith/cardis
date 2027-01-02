@@ -87,9 +87,12 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # built again on the patch, and the runner tries the stored solid of such a part.
 # The stored solid counts only when it passes the same Rules 1-3; rules and
 # tolerances are unchanged.
+# Re-pinned for dyn-1010 (2027-01-02, #1853): the runner also tries the stored solid of
+# a part whose mesh solid has edges that touch or cross.  It counts only when it passes
+# the same Rules 1-3 and has no more of them; rules and tolerances are unchanged.
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "01e7c3971e7d06eef3cd8945c74d7f3cf2845ed1761de5b7554ef44992e9b191",
-    "scripts/triage/exact_step_emitter.py": "1dbe684f22be534b581d525ebe444a2b40ec1db66de761d631478d7606b453b8",
+    "scripts/triage/exact_step_corpus_run.py": "178ad3719926b7aa0998891d48eeea2977708b59bd130c0a2c4d957723c4d391",
+    "scripts/triage/exact_step_emitter.py": "88d339ea93a25bf832c04b72fb826238ab20717bee47a7f1458a3991e084bd8b",
     "scripts/triage/exact_step_validate.py": "34e1cded51d85472d1ff7b9e824eca4e0403603dd459a051223d03335242b316",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }
