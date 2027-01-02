@@ -2006,6 +2006,8 @@ class _Writer:
         self._curves: dict[int, tuple[dict, bool]] = {}
         self._steps: collections.Counter = collections.Counter()
         self._edges: dict[int, int] = {}
+        #: The second curve of an edge where two walls of a shell touch.
+        self._second: dict[int, int] = {}
         self._surfaces: dict[int, int] = {}
         self.faces: list[FaceSurface] = []
         self.shells = 0
@@ -2079,6 +2081,49 @@ class _Writer:
         ):
             return _long_curve(edge, start, end)
         return cubic
+
+    def second_edge(self, edge_id: int) -> int:
+        if edge_id not in self._second:
+            self._second[edge_id] = self.arena.copy_of(self.edge(edge_id))
+        return self._second[edge_id]
+
+    def _touching(self, faces: Sequence[tuple[int, int]]) -> set[tuple[int, int]]:
+        """The (face, edge) uses that go to the second curve of an edge.
+
+        Four faces of a shell on one edge are two walls that touch along it,
+        and a reader cannot orient that (BRepCheck_UnorientableShape).  Each
+        wall gets its own curve.  The two faces of a wall are the two that
+        share the most other edges, and that run along this one in opposite
+        directions.  Without one best pairing the edge stays as it is.
+        """
+        uses: dict[int, list[tuple[int, int]]] = collections.defaultdict(list)
+        for face_id, sense in faces:
+            ids, tail = self.store.topology.parts(face_id, FACE)
+            own = struct.unpack_from("<h", tail)[0]
+            for loop_id in ids[1:]:
+                for edge_id, use, _ends in self._chain(loop_id, own * sense):
+                    uses[edge_id].append((face_id, use))
+        four = {
+            edge_id: on
+            for edge_id, on in uses.items()
+            if len(on) == 4
+            and len({face for face, _use in on}) == 4
+            and sum(use == 1 for _face, use in on) == 2
+        }
+        if not four:
+            return set()
+        shared = collections.Counter(
+            frozenset(face for face, _use in on) for on in uses.values() if len(on) == 2
+        )
+        second: set[tuple[int, int]] = set()
+        for edge_id, on in four.items():
+            a, b = (face for face, use in on if use == 1)
+            c, d = (face for face, use in on if use != 1)
+            first = shared[frozenset((a, c))] + shared[frozenset((b, d))]
+            other = shared[frozenset((a, d))] + shared[frozenset((b, c))]
+            if first != other:
+                second.update({(b, edge_id), (d if first > other else c, edge_id)})
+        return second
 
     def surface(self, record_id: int) -> int:
         if record_id not in self._surfaces:
@@ -2322,7 +2367,9 @@ class _Writer:
             len(self.faces), "decoded", [bound], surface, read.same_sense
         )
 
-    def face(self, face_id: int, sense: int) -> list[int]:
+    def face(
+        self, face_id: int, sense: int, second: set[tuple[int, int]] = frozenset()
+    ) -> list[int]:
         """A face with its outside on the hand of ``sense``, and the walls it needs."""
         ids, tail = self.store.topology.parts(face_id, FACE)
         own = struct.unpack_from("<h", tail)[0]
@@ -2342,7 +2389,8 @@ class _Writer:
                     steps.append(top)
                     walls.append(wall)
                 else:
-                    steps.append(self.arena.oriented_edge(self.edge(edge), use == 1))
+                    write = self.second_edge if (face_id, edge) in second else self.edge
+                    steps.append(self.arena.oriented_edge(write(edge), use == 1))
                 corners = (
                     lifted[index][1] if index in lifted else self.ends[edge][use == 1],
                     lifted[after][0] if after in lifted else self.ends[next_edge][next_use != 1],
@@ -2364,14 +2412,17 @@ class _Writer:
     def lump(self, lump: Lump) -> None:
         """A solid for each cell.  The wall of a cavity is written from inside it."""
         for cell in lump.cells:
-            shells = [
-                self.arena.closed_shell(
-                    written
-                    for face, sense in shell.faces
-                    for written in self.face(face, sense * shell.side)
+            shells = []
+            for shell in cell.shells:
+                faces = [(face, sense * shell.side) for face, sense in shell.faces]
+                second = self._touching(faces)
+                shells.append(
+                    self.arena.closed_shell(
+                        written
+                        for face, sense in faces
+                        for written in self.face(face, sense, second)
+                    )
                 )
-                for shell in cell.shells
-            ]
             self.shells += len(shells)
             _need(
                 all(n == 1 == self._steps[b, a] for (a, b), n in list(self._steps.items())),

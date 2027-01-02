@@ -591,6 +591,11 @@ class StepEntityArena:
             f"EDGE_CURVE('',#{start_ref},#{end_ref},#{curve},{sense})",
         )
 
+    def copy_of(self, identifier: int) -> int:
+        """A second entity with the body of ``identifier``, not interned."""
+        self._bodies.append(self._bodies[identifier - 1])
+        return len(self._bodies)
+
     def oriented_edge(self, edge: int, forward: bool = True) -> int:
         sense = ".T." if forward else ".F."
         return self._add(f"ORIENTED_EDGE('',*,*,#{edge},{sense})")
