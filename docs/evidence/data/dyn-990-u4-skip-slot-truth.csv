@@ -1,0 +1,18 @@
+measure,value
+Dev parts read,1381
+distinct point regions,1982
+points written after another point,3515557
+of them repeating their first stored word,0
+skip slots,771969
+skip slots with no point before them,3
+"twin loop positions (skipped in one store, written in its twin)",833
+distinct skip slots among them,814
+parts with such a position,36
+positions with a twin in another part,386
+previous written point matches every twin,833
+next written point matches every twin,10
+point before the previous matches every twin,12
+"positions in triangle strips (0x42, 0x4a)",745
+positions in records with no stored normal,830
+dup-pin oracle decides,417
+of them it rejects the confirmed point,192
