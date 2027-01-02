@@ -2187,12 +2187,13 @@ class _Writer:
         for edge_id in edge_ids:
             self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
 
-    def settle_edges(self, lumps: Sequence[Lump]) -> None:
+    def settle_edges(self, lumps: Sequence[Lump], vertices: Sequence[Sequence[float]]) -> None:
         """Put an edge that is far from one of its faces close to both (#1895).
 
         Its corners go with it when one is far from a face that meets there.  A
         body with one edge that cannot, because its two faces stay apart in the
-        file, keeps all of them as the file has them.
+        file, keeps all of them as the file has them.  ``vertices`` are the facet
+        corners, and they stay.
         """
         sheets = functools.cache(self._sheet)
         at_corner: dict[tuple[int, int], set[int]] = collections.defaultdict(set)
@@ -2218,7 +2219,7 @@ class _Writer:
                 sheets(i) if own[i] is None else sheets(i).near(_seeds(own[i])) for i in sorted(own)
             ]
             if settled_edges.is_far(edge, pair):
-                share = settled_edges.edge_share(edge, pair)
+                share = settled_edges.edge_share(edge, pair, vertices)
                 if share is None:
                     return
                 shares[edge_id], both[edge_id] = share, pair
@@ -2227,7 +2228,7 @@ class _Writer:
             around = [sheets(i) for i in sorted(at_corner[corner])]
             point = self.points[corner]
             if settled_edges.farthest(point, around) > settled_edges.EDGE_LIMIT_MM:
-                share = settled_edges.share_for([point], around)
+                share = settled_edges.share_for([point], around, [point])
                 if share is None:
                     return
                 corners[corner] = settled_edges.settle(point, around, share)
@@ -3073,7 +3074,7 @@ def stored_solid_step(
         for lumps in bodies:
             edge_ids = set().union(*map(_lump_edges, lumps))
             writer.place_vertices(edge_ids, _loops(store, lumps))
-            writer.settle_edges(lumps)
+            writer.settle_edges(lumps, vertices)
             for lump in lumps:
                 writer.lump(lump)
         return ExactStepExport(
