@@ -7,7 +7,7 @@ validates against the same committed file. Names are ``v1`` (the current
 contract for previously emitted reports), ``fitness-report-v0`` /
 ``fitness-history-row-v0`` (the two ``catpart-fitness`` artifacts,
 ticket #14) and ``export-summary-v1`` (the ``catpart-export`` summary,
-ticket #32).
+ticket #32). ``docs/cli-reference.md`` lists the schema of each JSON output.
 
 Evolution rule: output changes are additive within a schema version —
 consumers must ignore properties they do not know. That is why every

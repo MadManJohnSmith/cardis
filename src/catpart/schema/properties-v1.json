@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/properties-v1.json",
+  "title": "cardis properties, schema v1",
+  "description": "Output of `cardis properties`.",
+  "type": "object",
+  "properties": {
+    "surface_area": {
+      "type": "number",
+      "minimum": 0
+    },
+    "volume": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "centroid": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "volume_valid": {
+      "type": "boolean"
+    },
+    "volume_invalid_reason": {
+      "enum": [
+        null,
+        "empty-mesh",
+        "not-manifold",
+        "open-shell",
+        "not-oriented",
+        "nonfinite-geometry",
+        "zero-volume",
+        "ambiguous-shells"
+      ]
+    }
+  },
+  "required": [
+    "surface_area",
+    "volume",
+    "centroid",
+    "volume_valid",
+    "volume_invalid_reason"
+  ],
+  "additionalProperties": true
+}
