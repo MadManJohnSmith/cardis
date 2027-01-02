@@ -164,6 +164,16 @@ pub fn has_name_table_signature(texts: &[String]) -> bool {
         .any(|pair| pair[0] == "PRDBAGREP" && pair[1] == "3DIC")
 }
 
+/// Relation text interned in a pool: a constraint operand path
+/// (`CtorToProd:...`) or a formula over `#<n>_` parameters.
+fn is_relation_text(text: &str) -> bool {
+    text.starts_with("CtorToProd:")
+        || text.split('#').skip(1).any(|rest| {
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            digits > 0 && rest.as_bytes().get(digits) == Some(&b'_')
+        })
+}
+
 /// Recognise the name-table signature and enumerate its interned names.
 ///
 /// The body is a bag: it lists the document's own children and the leaves of
@@ -202,6 +212,7 @@ pub fn read_name_table(texts: &[String]) -> Option<NameTable> {
             || is_class_token(text)
             || NAME_TABLE_SCHEMA_TOKENS.contains(&text.as_str())
             || self_name.as_ref() == Some(text)
+            || is_relation_text(text)
         {
             continue;
         }
