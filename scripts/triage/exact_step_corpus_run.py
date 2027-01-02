@@ -739,15 +739,28 @@ def _sanitized_step_name(part_id: str, index: int) -> str:
     return f"{index:06d}-{cleaned or 'part'}"
 
 
-def _should_try_stored_solid_fallback(export: Any, metric: dict[str, Any]) -> bool:
-    """Whether a failed validation should retry via stored/framed solids."""
-    if metric.get("ok"):
-        return False
+def _is_stored_road(export: Any) -> bool:
+    """Whether an export is the solid that the file stores."""
     metadata = getattr(export, "metadata", None)
-    if isinstance(metadata, dict) and metadata.get("road") in (
+    return isinstance(metadata, dict) and metadata.get("road") in (
         "stored_solids",
         "framed_solids",
-    ):
+    )
+
+
+def _has_far_edges(export: Any) -> bool:
+    """Whether the writer built an edge that left its own face (#1895)."""
+    metadata = getattr(export, "metadata", None)
+    return isinstance(metadata, dict) and bool(
+        metadata.get("edges_on_patch") or metadata.get("far_edges")
+    )
+
+
+def _should_try_stored_solid_fallback(export: Any, metric: dict[str, Any]) -> bool:
+    """Whether to retry via stored/framed solids: the mesh road failed or has far edges."""
+    if metric.get("ok"):
+        return _has_far_edges(export)
+    if _is_stored_road(export):
         return False
     if metric.get("rule1_ok") is False:
         return False
@@ -901,6 +914,8 @@ def _process_part(
             fb_triangles = None
             fb_emit_ms = 0.0
             fb_result = None
+        if metric.get("ok") and not _is_stored_road(fb_export):
+            fb_export = None  # only the solid that the file stores is a better one
         if (
             fb_export is not None
             and getattr(fb_export, "refusal", None) is None

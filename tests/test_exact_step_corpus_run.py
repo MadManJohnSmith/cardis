@@ -1169,6 +1169,72 @@ def test_validation_fallback_skips_rule1_and_stored_road_and_preserves_primary_f
     assert rows[2]["occt_statuses"] == ["BRepCheck_UnorientableShape"]
 
 
+@pytest.mark.parametrize(
+    ("metadata", "road", "fallback_ok", "calls", "kept"),
+    [
+        ({"edges_on_patch": 1, "far_edges": 0}, "stored_solids", True, 1, "decoded"),
+        ({"edges_on_patch": 0, "far_edges": 2}, "framed_solids", True, 1, "decoded"),
+        ({"edges_on_patch": 1, "far_edges": 0}, "stored_solids", False, 1, "fitted"),
+        ({"edges_on_patch": 1, "far_edges": 0}, None, True, 1, "fitted"),
+        ({}, "stored_solids", True, 0, "fitted"),
+    ],
+)
+def test_a_solid_whose_edges_left_a_face_yields_to_the_stored_one(
+    tmp_path, metadata, road, fallback_ok, calls, kept
+):
+    """#1895: the stored solid wins only when it validates; the part stays exact."""
+    module = _load_runner()
+    cfg, _ = _write_mini_corpus(tmp_path, ["part"])
+    vertices = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    triangles = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+    called = []
+
+    def _export(provenance, extra):
+        export = _FakeExport(
+            step_text=(
+                f"ISO-10303-21;\n/* {provenance} */\nHEADER;\nENDSEC;\nDATA;\n"
+                f"#1 = ADVANCED_FACE('face[0] {provenance} rms=0 max=0',(#10),#20,.T.);\n"
+                "#10 = FACE_OUTER_BOUND('',#30,.T.);\n"
+                "#20 = PLANE('',#40);\n"
+                "#30 = EDGE_LOOP('',());\n"
+                "#40 = AXIS2_PLACEMENT_3D('',#41,#42,#43);\n"
+                "#41 = CARTESIAN_POINT('',(0.,0.,0.));\n"
+                "#42 = DIRECTION('',(0.,0.,1.));\n"
+                "#43 = DIRECTION('',(1.,0.,0.));\n"
+                "ENDSEC;\nEND-ISO-10303-21;\n"
+            ),
+            faces=(_FakeFace(provenance=provenance),),
+        )
+        export.metadata = extra
+        return export, vertices, triangles
+
+    def fallback_emitter(path):
+        called.append(path.stem)
+        return _export("decoded", {"road": road})
+
+    def respond(text, mesh_volume_mm3):
+        facts = _ok_facts(mesh_volume_mm3)
+        if "/* decoded */" in text and not fallback_ok:
+            facts["is_valid"] = False
+            facts["occt_statuses"] = ["BRepCheck_InvalidWire"]
+        return facts
+
+    factory, _instances = _make_validator(respond)
+    module.run_corpus(
+        module.replace(
+            cfg,
+            emitter=lambda _path: _export("fitted", metadata),
+            fallback_emitter=fallback_emitter,
+            validator_factory=factory,
+        )
+    )
+
+    (row,) = _read_rows(cfg.out_jsonl)
+    assert row["status"] == "exact_ok"
+    assert len(called) == calls
+    assert row["by_provenance"] == {kept: 1}
+
+
 def test_runner_leaves_a_loose_open_sheet_out_of_the_rule3_volume(tmp_path):
     # A 10 mm box and, apart from it, one triangle that closes nothing (D2).
     module = _load_runner()

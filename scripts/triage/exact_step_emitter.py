@@ -1027,6 +1027,10 @@ def emit_exact_step(
     the file has it, so Rule 3 compares two readings.  A part of an older
     version has them in framed records (#1283), which are read only then.  The
     A/B arm ``emit_exact_step_no_stored_solids`` turns both off.
+
+    An edge that left a stored patch is built once more, on the patch (#1895).
+    The metadata counts those edges (``edges_on_patch``) and the ones that stay
+    far from a face (``far_edges``).
     """
     if absorb_slivers is None:
         absorb_slivers = _env_absorb_slivers()
@@ -1140,10 +1144,16 @@ def emit_exact_step(
         with (
             keep_tangent_edges(options.get("patches_first", False)),
             record_balanced_corners() as balanced,
+            with_border_lines() as far_edges,
         ):
             export, triangle_list = _emit_from_groups(**options)
         if balanced and export.refusal is None:
             export = _with_metadata(export, {"balanced_corners": True})
+        if far_edges and export.refusal is None:
+            export = _with_metadata(
+                export,
+                {"edges_on_patch": sum(far_edges), "far_edges": far_edges.count(0)},
+            )
         return export, triangle_list
 
     emit = functools.partial(
@@ -1324,7 +1334,8 @@ def emit_stored_solid_fallback(
     """Emit stored/framed solids directly against the original file mesh.
 
     Used by ``exact_step_corpus_run.py`` when the primary mesh-road STEP fails
-    OCCT Rule 2, Rule 3, or triggers a validator worker timeout.  Returns the
+    OCCT Rule 2, Rule 3, or triggers a validator worker timeout, and when an
+    edge of the mesh road left its own face (#1895).  Returns the
     original file mesh so Rule 3 compares the fallback solid against the
     unmodified mesh with unchanged tolerances.
     """
@@ -1379,19 +1390,6 @@ def emit_stored_solid_fallback(
                 triangle_list,
             )
         refusals[road] = solid.refusal or "empty-step-text"
-    # The last road (dyn-975): the mesh road again, with an edge that leaves a
-    # stored patch taken from a line of the patch.  It comes after the stored
-    # solids, so its fitted faces never take the place of decoded ones.
-    with with_border_lines() as replaced:
-        retry, retry_vertices, retry_triangles = emit_exact_step(
-            path, header_name=header_name
-        )
-    if replaced and retry.refusal is None and retry.step_text:
-        return (
-            _with_metadata(retry, {"road": "border_lines", "validation_fallback": True}),
-            retry_vertices,
-            retry_triangles,
-        )
     return _refusal("stored-solid-fallback-refused", refusals), vertex_list, triangle_list
 
 

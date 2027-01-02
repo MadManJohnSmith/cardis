@@ -158,8 +158,13 @@ KERNEL_CONFUSION_MM = 1.0e-7
 #: are excluded: their two-point projected splines are underdetermined
 #: and the analytic/chain-line branches are the faithful edge.
 RELAXED_SPLINE_TOLERANCE_MM = 1.0e-3  # metric-constant: ADR-0006
-#: Points of a spline edge that :func:`_leaves_patch` measures.
+#: Parts of a straight edge, or of the whole spline, that :func:`_leaves_patch`
+#: measures, and points that it measures in each knot span of a spline.
 _PATCH_SAMPLES = 8
+_PATCH_SPAN_SAMPLES = 2
+#: Edges of one try that may stay far from a face before the writer stops
+#: looking for a better curve: each search that fails takes seconds.
+_PATCH_FAILURES = 8
 
 #: A cone vertex this close to the analytic apex (plus the surface fit
 #: envelope) is a singular apex.  With ``CONE_APEX_REFUSE_INTERIOR`` set,
@@ -620,8 +625,9 @@ def _bspline_signed_distance_gradient(
                 "B-spline patch has a singular parameterization",
             )
         return _dot(_sub(point, sample), gradient), gradient
+    whole = _WHOLE_PATCH_DISTANCE.get()
     _u, _v, sample, _distance = _spline_surface_nearest(
-        params, point, span_seeds=span_seeds
+        params, point, span_seeds=span_seeds, descend=whole
     )
     gradient = _bspline_normal(params, _u, _v)
     if gradient is None:
@@ -629,7 +635,13 @@ def _bspline_signed_distance_gradient(
             "bspline-degenerate",
             "B-spline patch has a singular parameterization",
         )
-    return _dot(_sub(point, sample), gradient), gradient
+    offset = _sub(point, sample)
+    along = _dot(offset, gradient)
+    if whole and _distance - abs(along) > KERNEL_CONFUSION_MM:
+        # Past the border the nearest point is on the border, and the way back
+        # to the patch is not along its normal.
+        return _distance, _scale(offset, 1.0 / _distance)
+    return along, gradient
 
 
 def _signed_distance_gradient(
@@ -1516,6 +1528,7 @@ def _evaluate_spline(
 
 
 def _surface_distance(point: Point, surface: FaceSurface) -> float:
+    """The distance to a surface; to a stored patch, only along its normal."""
     value, _ = _signed_distance_gradient(surface, point)
     return abs(value)
 
@@ -1612,12 +1625,17 @@ _BORDER_LINES: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar
 )
 
 
+#: Whether the distance to a stored patch counts the part past its border.
+_WHOLE_PATCH_DISTANCE = contextvars.ContextVar("whole_patch_distance", default=False)
+
+
 @contextlib.contextmanager
 def with_border_lines() -> Iterator[list[int]]:
-    """Let an edge that leaves a stored patch take a line of the patch (dyn-975).
+    """Build an edge that leaves a stored patch once more, on the patch (#1895).
 
-    Off by default: it changes which solids validate, and the stored solids of
-    a part that fails must stay ahead of it.
+    The list holds 1 for an edge that :func:`_edge_on_patches` replaced and 0
+    for one that stays far from a face.  Off by default: whoever writes such a
+    solid has to try the stored solids of the part too (dyn-975).
     """
     replaced: list[int] = []
     token = _BORDER_LINES.set(replaced)
@@ -3246,35 +3264,100 @@ def _with_closed_conic_sense(
     return dataclasses.replace(curve, same_sense=turn > 0.0)
 
 
+def _spline_points(curve: EdgeCurveGeometry) -> list[Point]:
+    """Points inside a straight or spline edge; none for another kind."""
+    if curve.kind == "LINE":
+        way = _sub(curve.end, curve.start)
+        return [
+            _add(curve.start, _scale(way, step / _PATCH_SAMPLES))
+            for step in range(1, _PATCH_SAMPLES)
+        ]
+    if not curve.control_points:
+        return []
+    knots = expand_knots(curve.knots, curve.multiplicities)
+    spans = sorted(set(knots[curve.degree : len(knots) - curve.degree]))
+    count = max(_PATCH_SPAN_SAMPLES, math.ceil(_PATCH_SAMPLES / (len(spans) - 1)))
+    return [
+        _evaluate_spline(
+            curve.control_points,
+            curve.degree,
+            knots,
+            low + (high - low) * (step + 0.5) / count,
+        )
+        for low, high in itertools.pairwise(spans)
+        for step in range(count)
+    ]
+
+
 def _leaves_patch(
     curve: EdgeCurveGeometry, surfaces: Sequence[FaceSurface]
 ) -> bool:
-    """Whether a spline edge goes past the border of a stored patch.
+    """Whether a straight or spline edge is far from one of its two faces.
 
-    :func:`_surface_distance` reads a patch along its normal.  Past the border
-    the nearest point stays on the border, and a point that slid sideways
-    there reads as on the patch.  This measures the whole distance.
+    :func:`_surface_distance` reads a stored patch along its normal.  Past the
+    border the nearest point stays on the border, and a point that slid sideways
+    there reads as on the patch: an edge of 5 mm went 19.6 mm away (#1895).
+    This measures the whole distance to a patch.
     """
-    if not curve.control_points:
-        return False
-    patches = [
-        surface.params
-        for surface in surfaces
-        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
-        and not surface.params.get("frame")
-    ]
-    if not patches:
-        return False
-    knots = expand_knots(curve.knots, curve.multiplicities)
-    low, high = knots[curve.degree], knots[-curve.degree - 1]
-    for step in range(1, _PATCH_SAMPLES):
-        parameter = low + (high - low) * step / _PATCH_SAMPLES
-        point = _evaluate_spline(curve.control_points, curve.degree, knots, parameter)
-        for params in patches:
-            found = _spline_surface_nearest(params, point, span_seeds=True)
-            if found[3] > RELAXED_SPLINE_TOLERANCE_MM:
+    for point in _spline_points(curve):
+        for surface in surfaces:
+            if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS" or surface.params.get("frame"):
+                # A spline met this bound when it was built.
+                if curve.kind != "LINE":
+                    continue
+                try:
+                    distance = _surface_distance(point, surface)
+                except ExactSolidError:
+                    return True  # on the axis, so a radius away
+            else:
+                distance = _spline_surface_nearest(
+                    surface.params, point, span_seeds=True, descend=True
+                )[3]
+            if distance > RELAXED_SPLINE_TOLERANCE_MM:
                 return True
     return False
+
+
+def _edge_on_patches(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+) -> EdgeCurveGeometry | None:
+    """An edge that stays on both faces, for one that left a patch (#1895).
+
+    First a line of the patch, then the chord when the whole chain is on it,
+    then the projected spline with the whole distance to the patch.  ``None``
+    when none of them stays within the relaxed bound.
+    """
+    pair = (surface_a, surface_b)
+    line = _parameter_line_edge(*pair, chain_points, v_start, v_end)
+    if line is not None and not _leaves_patch(line, pair):
+        return line
+    token = _WHOLE_PATCH_DISTANCE.set(True)
+    try:
+        direction = _unit(_sub(v_end, v_start))
+        if direction is not None and all(
+            _segment_distance(_point(point), v_start, v_end) <= RELAXED_SPLINE_TOLERANCE_MM
+            for point in chain_points
+        ):
+            chord = EdgeCurveGeometry(
+                kind="LINE", start=v_start, end=v_end, closed=False, direction=direction
+            )
+            if all(
+                _surface_distance(point, surface) <= RELAXED_SPLINE_TOLERANCE_MM
+                for point in _spline_points(chord)
+                for surface in pair
+            ):
+                return chord
+        points = tuple(_point(point) for point in chain_points)
+        curve = _interpolating_curve(*pair, points, v_start, v_end)
+    except ExactSolidError:
+        return None
+    finally:
+        _WHOLE_PATCH_DISTANCE.reset(token)
+    return None if _leaves_patch(curve, pair) else curve
 
 
 def _build_edge_curve(
@@ -3301,12 +3384,13 @@ def _build_edge_curve(
         )
         replaced = _BORDER_LINES.get()
         if replaced is not None and _leaves_patch(built, (surface_a, surface_b)):
-            line = _parameter_line_edge(
-                surface_a, surface_b, chain_points, v_start, v_end
-            )
-            if line is not None:
-                replaced.append(1)
-                built = line
+            better = None
+            if replaced.count(0) < _PATCH_FAILURES:
+                better = _edge_on_patches(
+                    surface_a, surface_b, chain_points, v_start, v_end
+                )
+            replaced.append(int(better is not None))
+            built = better or built
         return _with_closed_conic_sense(built, chain_points)
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
