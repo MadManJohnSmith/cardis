@@ -1085,9 +1085,15 @@ def parse_129b_transform_records(
             if connector is not None and connector.start() < pos:
                 i = connector.start() + 81
                 continue
-        raw = data[pos : pos + 129]
-        doubles = struct.unpack_from("<15d", raw, 9)
-        if all(math.isfinite(value) for value in doubles):
+        # the quaternion window first: it rejects almost every header match
+        # (NaN fails this comparison too)
+        a, b, c, d = struct.unpack_from("<4d", data, pos + 33)
+        if abs(a * a + b * b + c * c + d * d - 1.0) <= _LEGACY_PLACEMENT_TOL:
+            raw = data[pos : pos + 129]
+            doubles = struct.unpack_from("<15d", raw, 9)
+        else:
+            doubles = None
+        if doubles is not None and all(math.isfinite(value) for value in doubles):
             legacy = _legacy_129b_quaternion(doubles)
             if legacy is not None:
                 frame = _decode_129b_frame(raw)
