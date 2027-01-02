@@ -1,0 +1,57 @@
+claim,measure,passed,of
+(corpus),Dev files with the V5_CFV2 magic,1745,1745
+GE-F8-composite,composite stores: facet references exceed the pool,794,889
+GE-F8-composite,parts with a store: it is composite (edge group or ff opener),889,1007
+GE-M1-numbering,composite stores with a list node: the table walk is exact,772,889
+GE-M1-numbering,loops with all points written: coplanar with the stored normal,20639,24096
+GE-M1-numbering,"loops: coplanar, skip-ref or multi-plane (the row's criterion)",39833,41457
+GE-M1-numbering,walk-exact stores: every pool vertex is re-listed,631,772
+GE-M1-numbering,"walk-exact stores: the written points are in (x, y, z) order",464,772
+GE-N2N3-countlaw,stores with references: element_count == max ref + 1,713,863
+GE-N2N3-countlaw,stores with references: element_count >= max ref + 1,805,863
+GE-N6a-AE,stores with E != 0: E equals the trailer length C,1,83
+GE-N6a-AE,"stores with E != 0: E is a stream start, end or length of the store",1,83
+GE-N6b-extent,nodes where some extent walks exact: only one does,62,62
+GE-N6b-extent,nodes with a zero block where the greedy skip fails: some extent walks exact,62,2004
+GE-N6b-extent,one-extent walks in a store with a pool: a pool group is re-listed,60,62
+GE-N6c-attr,exact walks in a store with a pool: a pool group is re-listed,8,8
+GE-N6c-attr,nodes with the 01 00 01 0k header: the walk after the array is exact,8,8
+GE-SB1-countfirst,nodes of the form ff ff 00: the float count is escaped u32le,16,21
+GE-SB1-countfirst,see-body nodes of the form 04 04 fd ff .. ff ff 00: the points fit their counts,17,21
+GE-SB1-countfirst,see-body nodes of the form ff ff 02 00: the points fit their counts,132,132
+GE-SB2-leadingkeep,planar triangles that use the origin: parallel to the stored normal,18,18
+GE-SB2-leadingkeep,planar triangles that use the origin: same sense as the normal,18,18
+PL-C4b-u16le,strings framed in two or more files: always the same width,12751,13395
+TB-f7,records: f7 is the commonest value of their container name,16677,18541
+TB-field-sketch,rows: d0 high u16 is 0x00bf,17910,18236
+TB-field-sketch,"rows: d0, d1, d2, d7, d9 all as sketched",17768,18236
+TB-field-sketch,rows: d1 is 0x2e,17816,18236
+TB-field-sketch,rows: d2 is 0,17914,18236
+TB-field-sketch,rows: d3 is 0xe7000200 (the sketch says usually),17786,18236
+TB-field-sketch,rows: d7 equals d6,17779,18236
+TB-field-sketch,rows: d9 is 0,17924,18236
+TB-field-sketch,"tables: one row found for each record, k = 1..N",1686,1737
+TL-ts8,entries with three values: ts1 is not older than ts2,70126,70640
+TL-ts8,entries with three values: ts3 is not older than ts2,69878,70640
+TL-ts8,files: the latest ts8 year is not before 1998 + release - 1,876,1407
+TL-ts8,"nonzero ts8 values: a FILETIME (low, high as u32be) in 1998-2027",429173,430754
+TR-041803,registration blocks whose code is 041803,19603,19603
+UT-F-nonzero,F is nonzero exactly on dual-region files,1345,1483
+UT-cnt-high-byte,catalogs: u16be at T+25 equals u16be at T+23 plus 1,1745,1745
+UT-cnt-high-byte,files with dword8 of 2^24 or more: the byte at T+27 is nonzero,33,33
+UT-cnt-high-byte,nonzero byte at T+27: dword8 is 2^24 or more,33,33
+UT-osmx-cb0001,CB0001 region ends: a catalog with its own end marker starts there,3131,3131
+UT-osmx-cb0001,OSMX region ends: a version byte and a header chunk follow,3132,3132
+UT-osmx-cb0001,OSMX region ends: a whole stream parses there,3131,3132
+UT-reg-tag-meaning,files: every registration block has the same tag,1703,1737
+UT-reg-tag-meaning,files: the tag is M exactly on dual-region files,658,1480
+UT-reg-tag-meaning,files: the tag is M exactly when F is nonzero,520,1480
+UT-strip-semantics,composite 0x49 triangles: face the stored normal,18658,18662
+UT-strip-semantics,composite 0x4a triangles: face the stored normal,55181,55210
+UT-strip-semantics,composite 0x4c triangles: face the stored normal,24251,24278
+UT-tag-0x55,tag 0x55 files: the catalog decodes to its end (2.7),8,8
+UT-tag-0x55,tag 0x55 files: the second u32be is the file size,8,8
+UT-tail-var8,catalogs: the first u32be is a stream extent boundary,0,1740
+UT-tail-var8,catalogs: the first u32be is under dword8,1742,1745
+UT-tail-var8,catalogs: the second u32be of the 8 bytes is the file size,1744,1745
+UT-u32le-subformat,u32le ASCII runs inside an OSMX string pool,0,243942

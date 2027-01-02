@@ -715,51 +715,69 @@ def _offset_nurbs(base: Surface, distance: float) -> Surface | None:
         v_params = _refine_params(v_base, max(subdivisions, 4 if len(v_base) == 2 else subdivisions))
         if len(u_params) > _OFFSET_NURBS_MAX_GRID or len(v_params) > _OFFSET_NURBS_MAX_GRID:
             break
-        u_deg = min(3, len(u_params) - 1)
-        v_deg = min(3, len(v_params) - 1)
-        grid: list[list[Point3]] = []
-        ok = True
-        for u in u_params:
-            row: list[Point3] = []
-            for v in v_params:
-                pt = offset_point(u, v)
-                if pt is None:
-                    ok = False
-                    break
-                row.append(pt)
-            if not ok:
-                break
-            grid.append(row)
-        if not ok:
+        fitted = _interpolate(offset_point, u_params, v_params)
+        if fitted is _NO_NORMAL:
             return None
-        u_full = _averaged_knots(u_params, u_deg)
-        v_full = _averaged_knots(v_params, v_deg)
-        a_u = [_bspline_basis_row(u_full, u_deg, len(u_params), u) for u in u_params]
-        a_v = [_bspline_basis_row(v_full, v_deg, len(v_params), v) for v in v_params]
-        rhs_u = [
-            [grid[i][j][axis] for j in range(len(v_params)) for axis in range(3)]
-            for i in range(len(u_params))
-        ]
-        intermediate = _solve_dense(a_u, rhs_u)
-        if intermediate is None:
+        if fitted is None:
             continue
-        rhs_v = [
-            [intermediate[i][3 * j + axis] for i in range(len(u_params)) for axis in range(3)]
+        candidate = fitted
+        if _fits(candidate, offset_point, u_params, v_params):
+            return candidate
+    return _offset_by_spans(offset_point, u_base, v_base)
+
+
+#: The interpolation asked for a point where the base surface has no normal.
+_NO_NORMAL = object()
+#: The most points in one direction when only the spans that miss are cut.
+_OFFSET_NURBS_MAX_SPAN_GRID = 97
+
+
+def _interpolate(
+    point: Callable[[float, float], Point3 | None],
+    u_params: Sequence[float],
+    v_params: Sequence[float],
+):
+    """The B-spline through ``point`` on the grid, cubic where it can be."""
+    u_deg = min(3, len(u_params) - 1)
+    v_deg = min(3, len(v_params) - 1)
+    grid: list[list[Point3]] = []
+    for u in u_params:
+        row: list[Point3] = []
+        for v in v_params:
+            found = point(u, v)
+            if found is None:
+                return _NO_NORMAL
+            row.append(found)
+        grid.append(row)
+    u_full = _averaged_knots(u_params, u_deg)
+    v_full = _averaged_knots(v_params, v_deg)
+    a_u = [_bspline_basis_row(u_full, u_deg, len(u_params), u) for u in u_params]
+    a_v = [_bspline_basis_row(v_full, v_deg, len(v_params), v) for v in v_params]
+    rhs_u = [
+        [grid[i][j][axis] for j in range(len(v_params)) for axis in range(3)]
+        for i in range(len(u_params))
+    ]
+    intermediate = _solve_dense(a_u, rhs_u)
+    if intermediate is None:
+        return None
+    rhs_v = [
+        [intermediate[i][3 * j + axis] for i in range(len(u_params)) for axis in range(3)]
+        for j in range(len(v_params))
+    ]
+    solved = _solve_dense(a_v, rhs_v)
+    if solved is None:
+        return None
+    poles = tuple(
+        tuple(
+            (solved[j][3 * i], solved[j][3 * i + 1], solved[j][3 * i + 2])
             for j in range(len(v_params))
-        ]
-        solved = _solve_dense(a_v, rhs_v)
-        if solved is None:
-            continue
-        poles = tuple(
-            tuple(
-                (solved[j][3 * i], solved[j][3 * i + 1], solved[j][3 * i + 2])
-                for j in range(len(v_params))
-            )
-            for i in range(len(u_params))
         )
-        u_unique = sorted(set(u_full))
-        v_unique = sorted(set(v_full))
-        params = {
+        for i in range(len(u_params))
+    )
+    u_unique = sorted(set(u_full))
+    v_unique = sorted(set(v_full))
+    return _spline_surface(
+        {
             "u_degree": u_deg,
             "v_degree": v_deg,
             "control_points": poles,
@@ -768,22 +786,68 @@ def _offset_nurbs(base: Surface, distance: float) -> Surface | None:
             "v_knots": tuple(v_unique),
             "v_multiplicities": tuple(v_full.count(k) for k in v_unique),
         }
-        candidate = _spline_surface(params)
-        worst = 0.0
-        for i in range(len(u_params) - 1):
-            um = 0.5 * (u_params[i] + u_params[i + 1])
-            for j in range(len(v_params) - 1):
-                vm = 0.5 * (v_params[j] + v_params[j + 1])
-                expected = offset_point(um, vm)
-                if expected is None:
-                    return None
-                worst = max(worst, math.dist(candidate.point(um, vm), expected))
-                if worst > _OFFSET_NURBS_TOL_MM:
-                    break
-            if worst > _OFFSET_NURBS_TOL_MM:
-                break
-        if worst <= _OFFSET_NURBS_TOL_MM:
+    )
+
+
+def _fits(
+    candidate: Surface,
+    point: Callable[[float, float], Point3 | None],
+    u_params: Sequence[float],
+    v_params: Sequence[float],
+) -> bool:
+    """Whether the middle of every cell is within ``_OFFSET_NURBS_TOL_MM``."""
+    for a, b in itertools.pairwise(u_params):
+        um = 0.5 * (a + b)
+        for c, d in itertools.pairwise(v_params):
+            vm = 0.5 * (c + d)
+            expected = point(um, vm)
+            if expected is None:
+                return False
+            if not math.dist(candidate.point(um, vm), expected) <= _OFFSET_NURBS_TOL_MM:
+                return False
+    return True
+
+
+def _offset_by_spans(
+    point: Callable[[float, float], Point3 | None],
+    u_params: Sequence[float],
+    v_params: Sequence[float],
+) -> Surface | None:
+    """Cut only the spans whose cells miss, until every cell fits.
+
+    For the surfaces that the even cuts do not reach.  Each miss is tried
+    along u and along v on the sides of its cell, which says which to cut.
+    The test of a cell is the same as for the even cuts.
+    """
+    point = functools.cache(point)
+    u_params, v_params = list(u_params), list(v_params)
+    while max(len(u_params), len(v_params)) <= _OFFSET_NURBS_MAX_SPAN_GRID:
+        candidate = _interpolate(point, u_params, v_params)
+        if candidate is None or candidate is _NO_NORMAL:
+            return None
+
+        def miss(u: float, v: float) -> float:
+            expected = point(u, v)
+            return math.inf if expected is None else math.dist(candidate.point(u, v), expected)
+
+        u_cuts: set[float] = set()
+        v_cuts: set[float] = set()
+        for a, b in itertools.pairwise(u_params):
+            um = 0.5 * (a + b)
+            for c, d in itertools.pairwise(v_params):
+                vm = 0.5 * (c + d)
+                if miss(um, vm) <= _OFFSET_NURBS_TOL_MM:
+                    continue
+                along_u = max(miss(um, c), miss(um, d))
+                along_v = max(miss(a, vm), miss(b, vm))
+                if along_u >= along_v / 2.0:
+                    u_cuts.add(um)
+                if along_v >= along_u / 2.0:
+                    v_cuts.add(vm)
+        if not u_cuts and not v_cuts:
             return candidate
+        u_params = sorted({*u_params, *u_cuts})
+        v_params = sorted({*v_params, *v_cuts})
     return None
 
 

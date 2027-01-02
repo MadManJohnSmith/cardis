@@ -1025,6 +1025,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn965_patch_cache.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn966_srf05_map_points.py"
 args = ["--check"]
 corpus_free = true
@@ -1040,6 +1047,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/build_dyn970_cli_cost.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn971_timeout_reasons.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -1064,6 +1078,55 @@ script = "scripts/triage/build_dyn974_l2_quality_reasons.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn976_version_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn977_refused_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn978_unfit_c_blockers.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn981_dup_pin_oracle_dev.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn983_l2_no_face.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn984_format_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
 status = "green"
 
 [[check]]
@@ -1963,6 +2026,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/n85_typed_edit.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/n886_unfitted_census.py"
 args = ["--check"]
 corpus_free = true
@@ -1971,6 +2041,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/n901_false_surface_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/parity_all_dev.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
@@ -4310,6 +4387,27 @@ script = "scripts/triage/recount_dyn802_dyn790_via_collect_all_dict_and_tokenize
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn983_l2_no_face.py"
+args = ["--check"]
+corpus_free = false
+seconds = 60.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn984_format_claims.py"
+args = ["--check"]
+corpus_free = false
+seconds = 100.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = false
+seconds = 120.0
 status = "green"
 
 [[check]]
