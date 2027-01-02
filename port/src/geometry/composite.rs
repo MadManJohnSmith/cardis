@@ -233,6 +233,9 @@ pub struct ExtendedFacetRecord {
     pub normal: Option<(f64, f64, f64)>,
     /// The voted ref width (u8/u16be/u24be, #62).
     pub width: u8,
+    /// The bytes of the first counted list of the store, when other lists
+    /// follow it (twin: ``_Records.first_list``).
+    pub first_list: Option<(usize, usize)>,
 }
 
 /// Noise-aware absorption tolerance (stage-4b R3): a pool vertex
@@ -284,6 +287,9 @@ pub struct CompositeRecord {
     pub refs: Vec<u32>,
     /// The winning width (1/2/3 bytes per reference).
     pub width: u8,
+    /// The bytes of the first counted list of the store, when other lists
+    /// follow it (twin: ``_Records.first_list``).
+    pub first_list: Option<(usize, usize)>,
 }
 
 /// The loop counters of one :fn:`triangulate` call — the twin's
@@ -1056,6 +1062,7 @@ fn parse_049_record(
         return None;
     }
     Some(CompositeRecord {
+        first_list: None,
         offset: o,
         marker: 0x49,
         normal,
@@ -1423,6 +1430,7 @@ fn parse_strip_records(
             continue;
         }
         out.push(CompositeRecord {
+            first_list: None,
             offset: o,
             marker: mk,
             normal,
@@ -1462,6 +1470,9 @@ fn parse_strip_records(
                 .next()
                 .is_some_and(|span| listed.contains(&span) || !in_counted_list(span, first_list))
         });
+        for record in &mut out {
+            record.first_list = first_list;
+        }
     }
     (out, hdrs.len())
 }
@@ -1662,6 +1673,7 @@ fn parse_escaped_extended_records(
         };
         accepted_end = end;
         records.push(ExtendedFacetRecord {
+            first_list: None,
             offset: o,
             marker: mk,
             triangles: ty,
@@ -2066,6 +2078,7 @@ pub(crate) fn parse_extended_facet_records(
         };
         accepted_end = end;
         records.push(ExtendedFacetRecord {
+            first_list: None,
             offset: o,
             marker: mk,
             triangles: ty,
@@ -2102,6 +2115,9 @@ pub(crate) fn parse_extended_facet_records(
             records.retain(|r| !in_counted_list((r.offset, r.end), first_list));
             counted.extend(records);
             counted.shared_sort_by_key(|r| r.offset);
+            for record in &mut counted {
+                record.first_list = first_list;
+            }
             return (counted, candidates + escaped_candidates);
         }
     }
@@ -2190,6 +2206,7 @@ fn readings_at(
                 continue;
             }
             readings.push(ExtendedFacetRecord {
+                first_list: None,
                 offset: o,
                 marker: mk,
                 triangles: ty,
@@ -2619,24 +2636,6 @@ fn triangulate(
         relist_skip,
     };
     let mut st = EmitState::default();
-    for rec in records {
-        if !EXPORTED_SHORT_MARKERS.contains(&rec.marker) {
-            continue;
-        }
-        let mut o = 0usize;
-        for c in &rec.counts {
-            ctx.emit(
-                &mut st,
-                rec.marker,
-                rec.normal,
-                &rec.refs[o..o + *c as usize],
-                true,
-                true,
-                seam_area,
-            );
-            o += *c as usize;
-        }
-    }
     // The extended family was the one emission outside a structural
     // check (the 2026-11-18 review: 9 carrier parts flipped to
     // not-manifold), so each record is emitted only when its triangles
@@ -2652,88 +2651,132 @@ fn triangulate(
     // guard (the twin's shared dict reaches both passes through the
     // same histogram; the clone keeps the primary state untouched).
     let mut lineage = st.guard.clone();
-    for rec in extended {
-        let mut rec_st = EmitState::default();
-        for j in (0..3 * rec.triangles as usize).step_by(3) {
-            ctx.emit(
-                &mut rec_st,
-                0x42,
-                rec.normal,
-                &rec.refs[j..j + 3],
-                false,
-                false,
-                None,
-            );
-        }
-        let mut o = 3 * rec.triangles as usize;
-        for (index, c) in rec.counts.iter().enumerate() {
-            let kind = if index < rec.strips as usize {
-                0x42
-            } else {
-                0x4C
-            };
-            ctx.emit(
-                &mut rec_st,
-                kind,
-                rec.normal,
-                &rec.refs[o..o + *c as usize],
-                true,
-                false,
-                None,
-            );
-            o += *c as usize;
-        }
-        // The member-filter law (2026-11-21, the Audi R8 forensics):
-        // a record WITHOUT degenerate members keeps the committed law
-        // verbatim — the valid remainder (possibly EMPTY: an
-        // all-skip-bearing record contributes nothing itself but its
-        // dropped loops stay weld candidates) passes the incremental
-        // guard.  A record WITH degenerate members has them FILTERED
-        // and named (``extended_members_filtered``) instead of
-        // declining the record whole — its valid siblings still emit
-        // behind the same guard, and the skips never count as
-        // degenerate (the L2 gate's degenerate-triangle rate stays 0);
-        // the valid remainder must be non-empty and guard-passing,
-        // else the record is declined as a whole exactly as before.
-        let accepted = if rec_st.degenerate == 0 {
-            lineage.admit(&rec_st.triangles)
-        } else {
-            extended_members_filtered += rec_st.degenerate;
-            !rec_st.triangles.is_empty() && lineage.admit(&rec_st.triangles)
+    // The first counted list takes its edges before the lists that follow
+    // it offer theirs, so that what follows only adds.
+    let first_list = records
+        .iter()
+        .find_map(|r| r.first_list)
+        .or_else(|| extended.iter().find_map(|r| r.first_list));
+    let groups: &[bool] = if first_list.is_some() {
+        &[true, false]
+    } else {
+        &[true]
+    };
+    for &kept in groups {
+        let in_group = |offset: usize, end: usize| {
+            first_list.is_none() || in_counted_list((offset, end), first_list) == kept
         };
-        let accepted = accepted
-            || !rec_st.triangles.is_empty()
-                && match without_shared_folds(
-                    &mut lineage,
-                    &mut [&mut st.triangles],
-                    &rec_st.triangles,
-                ) {
-                    Some(rest) => {
-                        rec_st.triangles = rest;
+        if !kept {
+            st.guard = lineage.clone();
+        }
+        for rec in records {
+            if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
+                || !in_group(rec.offset, rec.offset + 1)
+            {
+                continue;
+            }
+            let mut o = 0usize;
+            for c in &rec.counts {
+                ctx.emit(
+                    &mut st,
+                    rec.marker,
+                    rec.normal,
+                    &rec.refs[o..o + *c as usize],
+                    true,
+                    true,
+                    seam_area,
+                );
+                o += *c as usize;
+            }
+        }
+        lineage = st.guard.clone();
+        for rec in extended {
+            if !in_group(rec.offset, rec.end) {
+                continue;
+            }
+            let mut rec_st = EmitState::default();
+            for j in (0..3 * rec.triangles as usize).step_by(3) {
+                ctx.emit(
+                    &mut rec_st,
+                    0x42,
+                    rec.normal,
+                    &rec.refs[j..j + 3],
+                    false,
+                    false,
+                    None,
+                );
+            }
+            let mut o = 3 * rec.triangles as usize;
+            for (index, c) in rec.counts.iter().enumerate() {
+                let kind = if index < rec.strips as usize {
+                    0x42
+                } else {
+                    0x4C
+                };
+                ctx.emit(
+                    &mut rec_st,
+                    kind,
+                    rec.normal,
+                    &rec.refs[o..o + *c as usize],
+                    true,
+                    false,
+                    None,
+                );
+                o += *c as usize;
+            }
+            // The member-filter law (2026-11-21, the Audi R8 forensics):
+            // a record WITHOUT degenerate members keeps the committed law
+            // verbatim — the valid remainder (possibly EMPTY: an
+            // all-skip-bearing record contributes nothing itself but its
+            // dropped loops stay weld candidates) passes the incremental
+            // guard.  A record WITH degenerate members has them FILTERED
+            // and named (``extended_members_filtered``) instead of
+            // declining the record whole — its valid siblings still emit
+            // behind the same guard, and the skips never count as
+            // degenerate (the L2 gate's degenerate-triangle rate stays 0);
+            // the valid remainder must be non-empty and guard-passing,
+            // else the record is declined as a whole exactly as before.
+            let accepted = if rec_st.degenerate == 0 {
+                lineage.admit(&rec_st.triangles)
+            } else {
+                extended_members_filtered += rec_st.degenerate;
+                !rec_st.triangles.is_empty() && lineage.admit(&rec_st.triangles)
+            };
+            let accepted = accepted
+                || !rec_st.triangles.is_empty()
+                    && match without_shared_folds(
+                        &mut lineage,
+                        &mut [&mut st.triangles],
+                        &rec_st.triangles,
+                    ) {
+                        Some(rest) => {
+                            rec_st.triangles = rest;
+                            true
+                        }
+                        None => false,
+                    };
+            let accepted = accepted
+                || !rec_st.triangles.is_empty() && {
+                    let (admitted, partial_refused) =
+                        lineage.admit_partial(&rec_st.triangles, false);
+                    if admitted.is_empty() {
+                        false
+                    } else {
+                        rec_st.triangles = admitted;
+                        extended_triangles_declined += partial_refused as u32;
                         true
                     }
-                    None => false,
                 };
-        let accepted = accepted
-            || !rec_st.triangles.is_empty() && {
-                let (admitted, partial_refused) = lineage.admit_partial(&rec_st.triangles, false);
-                if admitted.is_empty() {
-                    false
-                } else {
-                    rec_st.triangles = admitted;
-                    extended_triangles_declined += partial_refused as u32;
-                    true
-                }
-            };
-        if accepted {
-            extended_triangles += rec_st.triangles.len() as u32;
-            st.triangles.extend(rec_st.triangles);
-            st.loops_exported += rec_st.loops_exported;
-            st.loops_curve_entry += rec_st.loops_curve_entry;
-            st.dropped_loops.extend(rec_st.dropped_loops);
-        } else {
-            extended_declined += 1;
-            st.loops_curve_entry += rec_st.loops_curve_entry;
+            if accepted {
+                extended_triangles += rec_st.triangles.len() as u32;
+                st.triangles.extend(rec_st.triangles);
+                st.loops_exported += rec_st.loops_exported;
+                st.loops_curve_entry += rec_st.loops_curve_entry;
+                st.dropped_loops.extend(rec_st.dropped_loops);
+            } else {
+                extended_declined += 1;
+                st.loops_curve_entry += rec_st.loops_curve_entry;
+            }
         }
     }
     // The T3 relaxed families (#61): a SECOND pass over the same
@@ -6749,6 +6792,7 @@ mod tests {
         for (marker, normal) in [(0x47u8, None), (0x4Fu8, Some((0.0, 0.0, 1.0)))] {
             let recs = vec![
                 ExtendedFacetRecord {
+                    first_list: None,
                     offset: 0,
                     marker,
                     triangles: 4,
@@ -6761,6 +6805,7 @@ mod tests {
                     width: 2,
                 },
                 ExtendedFacetRecord {
+                    first_list: None,
                     offset: 1,
                     marker,
                     triangles: 4,
@@ -6793,6 +6838,7 @@ mod tests {
             (0, Some((3.0, 1.0, 0.0))),
         ];
         let base_rec = ExtendedFacetRecord {
+            first_list: None,
             offset: 0,
             marker: 0x4F,
             triangles: 2,
@@ -6805,6 +6851,7 @@ mod tests {
             width: 2,
         };
         let seam_rec = ExtendedFacetRecord {
+            first_list: None,
             offset: 1,
             marker: 0x4F,
             triangles: 3,
@@ -7916,6 +7963,7 @@ mod tests {
             (0, Some((15.0, 5.0, 0.0))),
         ];
         let quad = CompositeRecord {
+            first_list: None,
             offset: 0,
             marker: 0x42,
             normal: None,
@@ -7924,6 +7972,7 @@ mod tests {
             width: 1,
         };
         let tiny = CompositeRecord {
+            first_list: None,
             offset: 1,
             marker: 0x42,
             normal: None,
@@ -7932,6 +7981,7 @@ mod tests {
             width: 1,
         };
         let large = CompositeRecord {
+            first_list: None,
             offset: 2,
             marker: 0x42,
             normal: None,
@@ -7997,6 +8047,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, &(marker, normal, refs))| CompositeRecord {
+                first_list: None,
                 offset: i,
                 marker,
                 normal: Some(normal),
@@ -8006,6 +8057,7 @@ mod tests {
             })
             .collect();
         records.push(CompositeRecord {
+            first_list: None,
             offset: 6,
             marker: 0x42,
             normal: None,
@@ -8060,6 +8112,7 @@ mod tests {
             (0, Some((2.0, 1.0, 0.0))),
         ];
         let rec = ExtendedFacetRecord {
+            first_list: None,
             offset: 0,
             marker: 0x47,
             triangles: 1,
@@ -8082,6 +8135,7 @@ mod tests {
         // The manifold-assembly gate: re-using the fan's (6, 8) edge
         // would push it to three uses -> declined as a whole.
         let overlapping = ExtendedFacetRecord {
+            first_list: None,
             offset: 1,
             marker: 0x47,
             triangles: 0,

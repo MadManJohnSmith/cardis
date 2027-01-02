@@ -934,6 +934,8 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
                 for record, span in zip(out, spans, strict=True)
                 if span in listed or not _in_counted_list(span, counted[1])
             ]
+            out = _Records(out)
+            out.first_list = counted[1]
     return out, len(hdrs)
 
 
@@ -1270,6 +1272,12 @@ FOLLOWING_LISTS = True
 #: How often a decode met something the two readings treat differently.  A
 #: decode that leaves it unchanged gives the same result in both.
 differing_readings = 0
+
+
+class _Records(list):
+    """Records, with the bytes of their first list when other lists follow it."""
+
+    first_list = None
 
 
 def _in_counted_list(span, first_list) -> bool:
@@ -1814,9 +1822,9 @@ def parse_extended_facet_records(
                     r for r in records if not _in_counted_list((r.offset, r.end), first_list)
                 ]
                 records = [r for r in listed if r.refs and (r.offset, r.end) not in shipped]
-                return sorted(records + outside, key=lambda r: r.offset), (
-                    candidates + escaped_candidates
-                )
+                records = _Records(sorted(records + outside, key=lambda r: r.offset))
+                records.first_list = first_list
+                return records, candidates + escaped_candidates
         declared = _records_declared(data, lo, hi, spans, element_count)
         if declared:
             records = sorted(records + declared, key=lambda r: r.offset)
@@ -2451,96 +2459,116 @@ def _triangulate(
         if track_faces:
             tri_face_ids.extend([rec_id] * len(tris))
 
-    for _off, mk, normal, counts, refs, _w in records:
-        if mk not in EXPORTED_SHORT_MARKERS:
-            continue
-        rec_id = tracker.new_face(mk, _off, normal) if track_faces else None
-        o = 0
-        for c in counts:
-            emit(mk, normal, refs[o : o + c], rec_id=rec_id)
-            o += c
-
     extended_declined = 0
     extended_triangles_declined = 0
     extended_filtered = 0
-    for rec in extended:
-        rec_id = tracker.new_face(rec.marker, rec.offset, rec.normal) if track_faces else None
-        rec_triangles = []
-        rec_degenerate = 0
-        rec_loops = 0
-        rec_dropped = []
-        for j in range(0, 3 * rec.triangles, 3):
-            loop = rec.refs[j : j + 3]
-            if not skips.isdisjoint(loop):
-                rec_dropped.append(
-                    (0x42, rec.normal, loop, rec_id)
-                    if track_faces
-                    else (0x42, rec.normal, loop)
-                )
-                continue
-            idxs = [written_rank[r] for r in loop]
-            tris, deg = _loop_triangles(0x42, idxs, points)
-            rec_triangles += tris
-            rec_degenerate += deg
-        o = 3 * rec.triangles
-        for index, c in enumerate(rec.counts):
-            loop = rec.refs[o : o + c]
-            o += c
-            if not loop:
-                continue
-            kind = 0x42 if index < rec.strips else 0x4C
-            if not skips.isdisjoint(loop):
-                rec_dropped.append(
-                    (kind, rec.normal, loop, rec_id)
-                    if track_faces
-                    else (kind, rec.normal, loop)
-                )
-                continue
-            idxs = [written_rank[r] for r in loop]
-            tris, deg = _loop_triangles(kind, idxs, points)
-            rec_triangles += tris
-            rec_degenerate += deg
-            rec_loops += 1
-        if rec_degenerate == 0:
-            # The committed law verbatim: the valid remainder (possibly
-            # EMPTY — an all-skip-bearing record contributes nothing
-            # itself but its dropped loops stay weld candidates) passes
-            # the incremental guard.
-            accepted = guard.admit(rec_triangles)
-        else:
-            # The member-filter law (2026-11-21, the Audi R8
-            # forensics): the record's degenerate member emission is
-            # FILTERED and named (extended_members_filtered) instead of
-            # declining the record whole — the valid siblings still
-            # emit behind the same incremental guard, and the skips
-            # never count as degenerate (the L2 gate's
-            # degenerate-triangle rate must stay 0).  A record whose
-            # valid remainder is empty or pushes an edge past two uses
-            # is declined as a whole exactly as before.
-            extended_filtered += rec_degenerate
-            accepted = bool(rec_triangles) and guard.admit(rec_triangles)
-        if not accepted and rec_triangles:
-            rest = _without_shared_folds(
-                guard, [(triangles, tri_face_ids if track_faces else None)], rec_triangles
+    # The first counted list takes its edges before the lists that follow it
+    # offer theirs, so that what follows only adds.
+    first_list = getattr(records, "first_list", None) or getattr(
+        extended, "first_list", None
+    )
+    groups = [(records, extended)]
+    if first_list is not None:
+        spans = [(r, (r[0], r[0] + 1)) for r in records]
+        groups = [
+            (
+                [r for r, span in spans if _in_counted_list(span, first_list) is kept],
+                [
+                    r
+                    for r in extended
+                    if _in_counted_list((r.offset, r.end), first_list) is kept
+                ],
             )
-            if rest is not None:
-                rec_triangles, accepted = rest, True
-        if not accepted and rec_triangles:
-            admitted, partial_refused = guard.admit_partial(rec_triangles)
-            if admitted:
-                rec_triangles, accepted = admitted, True
-                extended_triangles_declined += partial_refused
-        if accepted:
-            triangles += rec_triangles
-            if track_faces:
-                tri_face_ids.extend([rec_id] * len(rec_triangles))
-            loops_exported += rec_loops
-            loops_curve_entry += len(rec_dropped)
-            dropped += rec_dropped
-            extended_triangles += len(rec_triangles)
-        else:
-            extended_declined += 1
-            loops_curve_entry += len(rec_dropped)
+            for kept in (True, False)
+        ]
+    for strips, headed in groups:
+        for _off, mk, normal, counts, refs, _w in strips:
+            if mk not in EXPORTED_SHORT_MARKERS:
+                continue
+            rec_id = tracker.new_face(mk, _off, normal) if track_faces else None
+            o = 0
+            for c in counts:
+                emit(mk, normal, refs[o : o + c], rec_id=rec_id)
+                o += c
+
+        for rec in headed:
+            rec_id = tracker.new_face(rec.marker, rec.offset, rec.normal) if track_faces else None
+            rec_triangles = []
+            rec_degenerate = 0
+            rec_loops = 0
+            rec_dropped = []
+            for j in range(0, 3 * rec.triangles, 3):
+                loop = rec.refs[j : j + 3]
+                if not skips.isdisjoint(loop):
+                    rec_dropped.append(
+                        (0x42, rec.normal, loop, rec_id)
+                        if track_faces
+                        else (0x42, rec.normal, loop)
+                    )
+                    continue
+                idxs = [written_rank[r] for r in loop]
+                tris, deg = _loop_triangles(0x42, idxs, points)
+                rec_triangles += tris
+                rec_degenerate += deg
+            o = 3 * rec.triangles
+            for index, c in enumerate(rec.counts):
+                loop = rec.refs[o : o + c]
+                o += c
+                if not loop:
+                    continue
+                kind = 0x42 if index < rec.strips else 0x4C
+                if not skips.isdisjoint(loop):
+                    rec_dropped.append(
+                        (kind, rec.normal, loop, rec_id)
+                        if track_faces
+                        else (kind, rec.normal, loop)
+                    )
+                    continue
+                idxs = [written_rank[r] for r in loop]
+                tris, deg = _loop_triangles(kind, idxs, points)
+                rec_triangles += tris
+                rec_degenerate += deg
+                rec_loops += 1
+            if rec_degenerate == 0:
+                # The committed law verbatim: the valid remainder (possibly
+                # EMPTY — an all-skip-bearing record contributes nothing
+                # itself but its dropped loops stay weld candidates) passes
+                # the incremental guard.
+                accepted = guard.admit(rec_triangles)
+            else:
+                # The member-filter law (2026-11-21, the Audi R8
+                # forensics): the record's degenerate member emission is
+                # FILTERED and named (extended_members_filtered) instead of
+                # declining the record whole — the valid siblings still
+                # emit behind the same incremental guard, and the skips
+                # never count as degenerate (the L2 gate's
+                # degenerate-triangle rate must stay 0).  A record whose
+                # valid remainder is empty or pushes an edge past two uses
+                # is declined as a whole exactly as before.
+                extended_filtered += rec_degenerate
+                accepted = bool(rec_triangles) and guard.admit(rec_triangles)
+            if not accepted and rec_triangles:
+                rest = _without_shared_folds(
+                    guard, [(triangles, tri_face_ids if track_faces else None)], rec_triangles
+                )
+                if rest is not None:
+                    rec_triangles, accepted = rest, True
+            if not accepted and rec_triangles:
+                admitted, partial_refused = guard.admit_partial(rec_triangles)
+                if admitted:
+                    rec_triangles, accepted = admitted, True
+                    extended_triangles_declined += partial_refused
+            if accepted:
+                triangles += rec_triangles
+                if track_faces:
+                    tri_face_ids.extend([rec_id] * len(rec_triangles))
+                loops_exported += rec_loops
+                loops_curve_entry += len(rec_dropped)
+                dropped += rec_dropped
+                extended_triangles += len(rec_triangles)
+            else:
+                extended_declined += 1
+                loops_curve_entry += len(rec_dropped)
 
     # The T3 relaxed families (#61): a SECOND pass over the same records,
     # so the base pass's outcome is bit-identical to the pre-T3 behavior
