@@ -849,3 +849,4 @@ id,family,note,issue,date,collision
 984,dyn-984-format-claims,docs/evidence/2027-01-01-dyn-984-format-claims.md,798,2027-01-01,
 985,dyn-985-claims-left-unmeasured,docs/evidence/2027-01-01-dyn-985-claims-left-unmeasured.md,798,2027-01-01,
 989,dyn-989-wasm-inspect-null-keys,docs/evidence/2027-01-01-dyn-989-wasm-inspect-null-keys.md,798,2027-01-01,
+990,dyn-990-u4-skip-slot-truth,docs/evidence/2027-01-01-dyn-990-u4-skip-slot-truth.md,798,2027-01-01,
