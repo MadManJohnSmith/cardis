@@ -239,3 +239,17 @@ def test_committed_rules_parse_and_each_matches_a_tracked_file() -> None:
     assert tracked, "the test runs in a git checkout"
     for rule in rules:
         assert any(rule.regex.match(p) for p in tracked), f"rule line {rule.line} matches no tracked file: {rule.glob}"
+
+
+def test_text_added_to_the_last_line_of_a_note_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    unterminated = "# dyn-9\n\nCount: 1"
+    root = make_repo(tmp_path, {"docs/evidence/2026-12-01-dyn-9.md": unterminated})
+    write(root, {"docs/evidence/2026-12-01-dyn-9.md": unterminated + "## Addendum (2026-12-13)\n"})
+    git(root, "commit", "-q", "-am", "glued")
+    rc, out = findings(root, capsys)
+    assert rc == 1
+    assert "on its own line" in out
+
+    write(root, {"docs/evidence/2026-12-01-dyn-9.md": unterminated + "\n\n## Addendum (2026-12-13)\n"})
+    git(root, "commit", "-q", "-am", "own line")
+    assert guard.main(["--repo", str(root), "--base", "HEAD~2"]) == 0

@@ -20,6 +20,7 @@ import {
   deriveGeometryMetricsFromSummary,
 } from "./geometry_metrics.js";
 import { computeXrayEdgeOpacity } from "./display_snapshot.js";
+import { dropUnusable } from "./viewer_core.js";
 
 // --- Classification Status Constants (Spec §3.2 & §6.2) -----------------------
 
@@ -606,6 +607,12 @@ export function computeVertexNormals(positions, triangles) {
  * @returns {THREE.BufferGeometry}
  */
 export function buildBufferGeometry(vertices, triangles, triColors = null) {
+  const drawn = dropUnusable(
+    vertices instanceof Float32Array ? vertices : new Float32Array(vertices),
+    triangles instanceof Uint32Array ? triangles : new Uint32Array(triangles),
+    triColors instanceof Uint8Array || !triColors ? triColors : new Uint8Array(triColors),
+  );
+  ({ vertices, indices: triangles, colors: triColors } = drawn);
   const geometry = new THREE.BufferGeometry();
   const triCount = (triangles.length / 3) | 0;
   const useColors = !!(triColors && triColors.length >= triCount * 3 && triCount > 0);

@@ -32,7 +32,19 @@ inference but stay in the scans (map decision #4).
 Parsed by `catpart.version`: the primary window is the first 8 KB, the
 fallback window the first 64 KB; a release token counts only when
 `CNEXTINFOS` occurs within the 128 bytes preceding it (the documented
-line carries it 64 bytes back). Everything else is the `unknown` bucket.
+line carries it 64 bytes back). When neither window has a marker, the
+same two windows are searched for the pre-R15 string forms: the property
+value `CATIAV5Rnn` and the build tag `V5Rnn-<tag>` (1-2 digit release, no
+SP/HF suffix; the leftmost token wins, and a bare `V5Rnn` does not count).
+Everything else is the `unknown` bucket. On the 236 Dev parts without a
+marker, this second step recovers 178
+([2026-11-29-prer15-l2-cross.md](../evidence/2026-11-29-prer15-l2-cross.md);
+candidate: the property or build tag names a release, not provably the
+writer of the file).
+
+The two rows below, and the version scopes on the other pages, were
+measured with the marker step alone: their `unknown` bucket still holds
+the files the second step now names.
 
 | ID | Where | Field | Claim | Label | Scope |
 |---|---|---|---|---|---|

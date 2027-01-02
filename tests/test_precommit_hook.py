@@ -381,6 +381,19 @@ def test_binary_guard_handles_deletions_and_symlinks(repo: Repo) -> None:
     assert done.returncode != 0 and "[binary guard]" in done.stderr
 
 
+def test_binary_guard_reads_a_symlink_that_becomes_a_catia_file(repo: Repo) -> None:
+    target = repo.path / "fixture.bin"
+    target.symlink_to("nonexistent_target")
+    repo.git("add", "fixture.bin")
+    assert repo.git("commit", "-q", "-m", "symlink").returncode == 0
+
+    target.unlink()
+    target.write_bytes(CATIA_MAGIC + b"payload")
+    repo.git("add", "fixture.bin")
+    done = repo.git("commit", "-q", "-m", "now a file")
+    assert done.returncode != 0 and "[binary guard]" in done.stderr
+
+
 def test_binary_guard_fails_closed_without_any_python(repo: Repo, tmp_path: Path) -> None:
     shutil.rmtree(repo.path / ".venv")
     minimal_bin = tmp_path / "minimal_bin"

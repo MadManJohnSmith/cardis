@@ -22,7 +22,12 @@ import sys
 from pathlib import Path
 
 from catpart import patch
-from catpart._cli_contract import is_same_path
+from catpart._cli_contract import (
+    InputValidationError,
+    is_same_path,
+    quiet_broken_pipe_json,
+    validate_catia_file,
+)
 
 
 def _fail(detail: str) -> int:
@@ -30,6 +35,7 @@ def _fail(detail: str) -> int:
     return 1
 
 
+@quiet_broken_pipe_json
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m catpart.edit", description=__doc__.splitlines()[0]
@@ -44,8 +50,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--set and -o go together")
 
     try:
+        validate_catia_file(args.file)
         data = args.file.read_bytes()
-    except OSError as error:
+    except (InputValidationError, OSError) as error:
         return _fail(str(error))
 
     if not args.edits:
