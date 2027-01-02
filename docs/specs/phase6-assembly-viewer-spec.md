@@ -241,9 +241,13 @@ async function traverseFileSystemEntry(entry, list) {
     list.push(file);
   } else if (entry.isDirectory) {
     const reader = entry.createReader();
-    const subEntries = await new Promise((resolve) => reader.readEntries(resolve));
-    for (const sub of subEntries) {
-      await traverseFileSystemEntry(sub, list);
+    // readEntries returns batches (about 100 entries in Chromium): repeat until empty.
+    for (;;) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (batch.length === 0) break;
+      for (const sub of batch) {
+        await traverseFileSystemEntry(sub, list);
+      }
     }
   }
 }
@@ -298,7 +302,7 @@ class VirtualFileCatalog {
 ### 4.3 Root Product Resolution & Multi-Product Disambiguation
 
 If an uploaded dataset contains multiple `.CATProduct` files (e.g. sub-assemblies):
-1. **Heuristic Selection**: If one product contains `IsRoot` as its terminal token and matches the folder root name, it is selected as the default root.
+1. **Heuristic Selection** (`selectRootProduct` in `site/viewer/ingest.js`): a single product is the root. With several, an explicit preferred root wins; otherwise each file stem is scored by the substrings `isroot`, `root`, `main`, `assembly` and `top`, minus 5 per directory level, and the highest score wins (the first one on a tie).
 2. **User Switcher**: The UI metadata panel displays a root selector dropdown (`<select id="root-product-select">`), allowing the user to switch the active root product instantaneously.
 
 ---
@@ -393,10 +397,10 @@ To guarantee performance on large industrial assemblies without exceeding browse
 
 The viewer provides an optional interactive exploded view slider ($s \in [0.0, 3.0]$) to assist visual inspection of tightly packed assemblies.
 
-Let $C_{\text{asm}}$ be the center of the assembly bounding box in CATIA coordinates. For an instance with base position $t_i$ and bounding box center $c_i$:
-1. Direction vector: $d_i = \frac{c_i - C_{\text{asm}}}{\|c_i - C_{\text{asm}}\|}$ (if $\|c_i - C_{\text{asm}}\| < 10^{-6}$, fallback to $d_i = (0, 0, 1)$).
-2. Exploded translation: $t_i(s) = t_i + s \cdot \Delta_{\text{explode}} \cdot d_i$, where $\Delta_{\text{explode}} = 0.5 \cdot \text{radius}(B_{\text{asm}})$.
-3. Matrix update: re-compose local matrix with $t_i(s)$ while preserving quaternion $q_i$.
+Let $C_{\text{asm}}$ be the mean of the placed instances' base positions in CATIA coordinates. For an instance with base position $t_i$:
+1. Direction vector: $d_i = t_i - C_{\text{asm}}$, not normalised (if $\|d_i\|^2 < 10^{-12}$, fallback to $d_i = (0, 0, 1)$).
+2. Exploded translation: $t_i(s) = t_i + s \cdot d_i$.
+3. Matrix update: re-compose the local matrix with $t_i(s)$ while preserving quaternion $q_i$.
 
 ---
 
@@ -557,7 +561,9 @@ pub fn decode_product_structure(bytes: &[u8]) -> Result<JsValue, JsValue> {
 }
 ```
 
-### 7.3 TypeScript Interface Definition (`site/viewer/types.d.ts`)
+### 7.3 TypeScript Interface Definition
+
+The viewer ships no hand-written type file; the shape below describes the document `decode_product_structure` returns.
 
 ```typescript
 export interface ProductStructureDocument {
@@ -698,3 +704,4 @@ A dedicated Playwright runner (`scripts/assembly_viewer_acceptance.py`) runs aga
 - **2026-11-14**: P2.5 Position Encoding Probe landed ([docs/evidence/2026-11-14-p25-position-encoding.md](../evidence/2026-11-14-p25-position-encoding.md)).
 - **2026-11-16**: P2.6 Instance Binding Probe resolved constraint vs instance count and 129b/81b record anatomy ([scripts/triage/p26_instance_binding.py](../../scripts/triage/p26_instance_binding.py)).
 - **2026-11-16**: Initial Phase 6 Assembly Viewer Specification authored and published as design authority on main.
+- **2027-01-02**: §4.1, §4.3, §5.4 and §7.3 aligned with the shipped viewer code (directory batches, root selection, exploded view, no `types.d.ts`).
