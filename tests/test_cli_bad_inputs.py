@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import errno
+import io
 import json
 import sys
 
@@ -22,7 +23,7 @@ class _FullStdout:
         pass
 
     def fileno(self) -> int:
-        raise ValueError("no descriptor")
+        raise io.UnsupportedOperation("no descriptor")
 
 
 class _FullAtFlush(_FullStdout):
