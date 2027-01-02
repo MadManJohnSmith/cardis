@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/edit-slots-v1.json",
+  "title": "python -m catpart.edit slot list, schema v1",
+  "description": "Stdout of `python -m catpart.edit FILE`.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "slots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "stored_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_set": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "slot_id": {
+            "type": "string"
+          },
+          "kind": {
+            "const": "typed_real"
+          },
+          "name": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "current_value": {
+            "type": "number"
+          },
+          "dictionary_id": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string"
+          },
+          "caveats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "stored_type",
+          "is_set",
+          "slot_id",
+          "kind",
+          "name",
+          "offset",
+          "length",
+          "current_value",
+          "dictionary_id",
+          "confidence",
+          "caveats"
+        ],
+        "additionalProperties": true
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "slots"
+  ],
+  "additionalProperties": true
+}
