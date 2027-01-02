@@ -62,7 +62,7 @@ Two more causes were in the way:
 `scripts/triage/build_dyn1003_stored_edges.py` writes
 `docs/evidence/data/dyn-1003-stored-edges.csv` and the table under Result from
 them; `--check` recomputes both and writes nothing. The official A/B is
-`docs/evidence/data/ab-0e8acc1-5498718-dyn126-regression-200.csv`.
+`docs/evidence/data/ab-fdd6381-cf4d7f3-dyn126-regression-200.csv`.
 
 ```sh
 python scripts/triage/build_dyn1003_stored_edges.py
