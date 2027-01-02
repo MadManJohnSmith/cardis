@@ -13,7 +13,7 @@ Rejects:
   ``V5_CFV2\\x00`` (catching renamed binaries regardless of extension).
 
 In ``--staged`` mode, paths come from
-``git diff --cached --name-only --diff-filter=ACMR -z`` and only the first
+``git diff --cached --name-only --diff-filter=ACMRT -z`` and only the first
 8 bytes of staged regular blobs are read from the Git index (never the
 working tree), skipping deleted files, symlinks, and gitlinks when reading
 blob bytes while still checking all staged names against forbidden suffixes.
@@ -79,7 +79,8 @@ def _staged_paths(repo: Path) -> list[str]:
         "diff",
         "--cached",
         "--name-only",
-        "--diff-filter=ACMR",
+        # T: a symlink or gitlink that becomes a regular file.
+        "--diff-filter=ACMRT",
         "-z",
     )
     return [p for p in out.decode("utf-8", errors="surrogateescape").split("\0") if p]

@@ -494,4 +494,14 @@ function decodeDataUri(uri) {
   }
 }
 
+// --- OBJ keeps float32 coordinates (7 digits moved large ones) ---
+{
+  const vertices = new Float32Array([500000.15625, 0, 0, 10, 0, 0, 0, 10, 0]);
+  const scene = collectExportScene({
+    partFallback: { vertices, triangles: new Uint32Array([0, 1, 2]) },
+  });
+  const first = serializeObj(scene).split("\n").find((l) => l.startsWith("v "));
+  assert.equal(Math.fround(Number(first.split(" ")[1])), vertices[0]);
+}
+
 console.log("ALL VIEWER EXPORT TESTS PASSED");

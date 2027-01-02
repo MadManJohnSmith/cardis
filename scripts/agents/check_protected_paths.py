@@ -158,6 +158,8 @@ def check_change(change: Change, rule: Rule, base: str, head: str, root: Path = 
     if mode == "append-only":
         return None
     added = new[len(old):]
+    if old and not old.endswith(b"\n") and not added.startswith((b"\n", b"\r\n")):
+        return "text added to the end of the last line, but a new section starts on its own line"
     first = next((ln for ln in added.splitlines() if ln.strip()), b"")
     if _DATED_HEADING.match(first):
         return None

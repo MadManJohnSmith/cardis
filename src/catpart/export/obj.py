@@ -9,6 +9,8 @@ without reordering. A zero-triangle mesh writes all ``v`` lines and no
 
 from __future__ import annotations
 
+from array import array
+
 _OBJ_HEADER = b"# catpart-export: CATStdCont nested-store geometry (G1/G2/G3 decode model)\n"
 
 
@@ -19,7 +21,10 @@ def write_ascii_obj(fh, vertices, faces) -> None:
     is a sequence of ``(a, b, c)`` 0-based vertex-index triples.
     """
     fh.write(_OBJ_HEADER)
-    for x, y, z in vertices:
-        fh.write(f"v {float(x):.9g} {float(y):.9g} {float(z):.9g}\n".encode("ascii"))
+    for vertex in vertices:
+        # Round to float32 first, as PLY/STL/GLB store it; 9 digits of the
+        # double can read back one float32 step away.
+        x, y, z = array("f", vertex)
+        fh.write(f"v {x:.9g} {y:.9g} {z:.9g}\n".encode("ascii"))
     for a, b, c in faces:
         fh.write(f"f {a + 1} {b + 1} {c + 1}\n".encode("ascii"))
