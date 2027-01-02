@@ -176,6 +176,7 @@ def _ok_facts(mesh_volume_mm3, measured=None):
         "per_solid_volumes": [measured],
         "occt_statuses": [],
         "mesh_volume_mm3": mesh_volume_mm3,
+        "max_edge_face_dist_mm": 0.0,
         "max_vertex_dist_mm": 0.0,
     }
 
@@ -391,6 +392,35 @@ def test_rule3_failure_row_and_taxonomy_cause(tmp_path):
     assert row["refusal"].startswith("rule3:")
     assert row["max_vertex_dist_mm"] == 0.5
     assert row["rule3_ok"] is False and row["rule2_ok"] is True
+
+
+@pytest.mark.parametrize(
+    ("distance", "status"),
+    [(0.001, "exact_ok"), (0.0011, "validation_failed"), (None, "validation_failed")],
+)
+def test_an_edge_far_from_its_face_fails_rule2(tmp_path, distance, status):
+    module = _load_runner()
+    cfg, _ = _write_mini_corpus(tmp_path, ["p1"])
+
+    def respond(text, mesh_volume_mm3):
+        return {**_ok_facts(mesh_volume_mm3), "max_edge_face_dist_mm": distance}
+
+    module.run_corpus(
+        module.replace(cfg, emitter=_scripted_emitter(),
+                       validator_factory=_make_validator(respond)[0])
+    )
+    row = _read_rows(cfg.out_jsonl)[0]
+    assert row["status"] == status
+    assert row["max_edge_face_dist_mm"] == distance
+    if status != "exact_ok":
+        assert row["refusal"].startswith("rule2:")
+        assert row["rule2_ok"] is False and row["rule3_ok"] is True
+
+
+def test_the_runner_and_the_validator_have_one_edge_limit():
+    from tests.test_exact_step_validate import esv
+
+    assert _load_runner()._FALLBACK_MAX_EDGE_FACE_DIST_MM == esv.MAX_EDGE_FACE_DIST_MM
 
 
 def test_validation_failed_row_carries_occt_status(tmp_path):
@@ -762,6 +792,7 @@ def test_delegation_normalizes_solid_validation(tmp_path):
             "volume_mm3": mesh_volume_mm3,
             "mesh_volume_mm3": mesh_volume_mm3,
             "rel_volume_err": 0.0,
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
             "occt_statuses": ["BRepCheck_NoError"],
             "refusal": None,

@@ -17,7 +17,10 @@ Implements the pre-registered metric of
    (:class:`PersistentOCCTValidator`, one cold-start per batch, 10-20x
    faster than per-part spawns) runs ``STEPControl_Reader`` ->
    ``BRepCheck_Analyzer`` -> ``ShapeAnalysis_FreeBounds`` ->
-   ``BRepGProp`` and returns the raw kernel facts.
+   ``BRepGProp`` and returns the raw kernel facts.  Every edge must also
+   sit within ``1e-3 mm`` of the surface of each face that it bounds
+   (ADR-0013): the analyzer accepts any distance that the tolerance of
+   the edge covers, and the kernel sets that tolerance itself.
 3. **Rule 3 — fidelity to the bytes.**  Every tessellation vertex must
    sit within ``1e-3 mm`` of the solid's *faces* (never the filled
    solid: ``BRepExtrema`` against ``TopAbs_SOLID`` reports 0.0 for
@@ -81,6 +84,16 @@ DEFAULT_OCC_PYTHON = Path.home() / ".local" / "share" / "catpart-occ" / "bin" / 
 
 #: Rule 3: every tessellation vertex must sit this close to a face.
 MAX_VERTEX_DIST_MM = 1e-3  # metric-constant: ADR-0006
+
+#: Rule 2: every edge must sit this close to the surface of each face it bounds
+#: (owner decision on #1895).  The last term is the rounding of the distance: a
+#: step of exactly 0.001 mm in a file reads as 0.0010000000011.
+MAX_EDGE_FACE_DIST_MM = 1e-3 + 1e-9  # metric-constant: ADR-0013
+
+#: Parts of an edge where that distance is measured: of the whole edge, and of
+#: each knot span of a B-spline.
+_EDGE_PARTS = 64
+_EDGE_SPAN_PARTS = 4
 
 #: Rule 3: relative volume tolerance for all-planar solids.
 PLANE_VOLUME_TOL_REL = 1e-6  # metric-constant: ADR-0006
@@ -1763,6 +1776,123 @@ def _max_vertex_face_distance(
 
 
 # ---------------------------------------------------------------------------
+# Rule 2: the distance from an edge to the surfaces of its own faces
+# ---------------------------------------------------------------------------
+
+
+def _edge_points(edge: Any, on_plane: bool) -> tuple[list[float], list[Any]]:
+    """Points of an edge with their parameters.
+
+    The distance from a straight edge to a plane is largest at one of its ends.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_BSplineCurve, GeomAbs_Line
+
+    curve = BRepAdaptor_Curve(edge)
+    first, last = curve.FirstParameter(), curve.LastParameter()
+    kind = curve.GetType()
+    parts = _EDGE_PARTS
+    if kind == GeomAbs_BSplineCurve:
+        parts = max(parts, _EDGE_SPAN_PARTS * (curve.NbKnots() - 1))
+    elif kind == GeomAbs_Line and on_plane:
+        parts = 1
+    at = [first + (last - first) * i / parts for i in range(parts + 1)]
+    return at, [curve.Value(t) for t in at]
+
+
+def _surface_distance_bounds(
+    edge: Any, face: Any, surface: Any, at: list[float], points: list[Any]
+) -> list[float]:
+    """Each point of the edge to a point of the surface, so never too small.
+
+    On a surface of elementary form that point is the nearest one.  On another
+    it is the one that the kernel has for the edge at the same parameter.
+    """
+    from OCP.BRep import BRep_Tool
+    from OCP.Geom import Geom_ElementarySurface, Geom_Plane
+    from OCP.ShapeAnalysis import ShapeAnalysis_Surface
+
+    if isinstance(surface, Geom_Plane):
+        plane = surface.Pln()
+        return [plane.Distance(point) for point in points]
+    places = None
+    if not isinstance(surface, Geom_ElementarySurface):
+        on_face = BRep_Tool.CurveOnSurface_s(edge, face, 0.0, 0.0)
+        if on_face is not None:
+            places = [on_face.Value(t) for t in at]
+    if places is None:
+        search = ShapeAnalysis_Surface(surface)
+        places = [search.ValueOfUV(point, 1e-9) for point in points]
+    return [
+        point.Distance(surface.Value(place.X(), place.Y()))
+        for point, place in zip(points, places)
+    ]
+
+
+def _nearest_surface_distance(point: Any, surface: Any) -> float:
+    """The distance to the whole surface, with no trim, up to its borders."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.Geom import Geom_ElementarySurface
+    from OCP.ShapeAnalysis import ShapeAnalysis_Surface
+
+    place = ShapeAnalysis_Surface(surface).ValueOfUV(point, 1e-9)
+    found = point.Distance(surface.Value(place.X(), place.Y()))
+    if isinstance(surface, Geom_ElementarySurface):
+        return found
+    whole = BRepBuilderAPI_MakeFace(surface, 1e-7)
+    if whole.IsDone():
+        vertex = BRepBuilderAPI_MakeVertex(point).Vertex()
+        distance = BRepExtrema_DistShapeShape(vertex, whole.Face())
+        if distance.IsDone():
+            found = min(found, distance.Value())
+    return found
+
+
+def _max_edge_face_distance(shape: Any) -> float:
+    """The farthest that an edge goes from the surface of a face that it bounds.
+
+    A point within the limit of some point of the surface needs no search, so a
+    solid that passes can have a smaller distance than this.  Above the limit the
+    value is the distance at the worst of the measured points.
+    """
+    from OCP.BRep import BRep_Tool
+    from OCP.Geom import Geom_Plane
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    worst = 0.0
+    far: list[tuple[float, Any, Any]] = []
+    faces = TopExp_Explorer(shape, TopAbs_FACE)
+    while faces.More():
+        face = TopoDS.Face(faces.Current())
+        faces.Next()
+        surface = BRep_Tool.Surface_s(face)
+        on_plane = isinstance(surface, Geom_Plane)
+        edges = TopExp_Explorer(face, TopAbs_EDGE)
+        while edges.More():
+            edge = TopoDS.Edge(edges.Current())
+            edges.Next()
+            if BRep_Tool.Degenerated_s(edge):
+                continue
+            at, points = _edge_points(edge, on_plane)
+            for bound, point in zip(
+                _surface_distance_bounds(edge, face, surface, at, points), points
+            ):
+                if bound > MAX_EDGE_FACE_DIST_MM:
+                    far.append((bound, point, surface))
+                elif bound > worst:
+                    worst = bound
+    far.sort(key=lambda item: -item[0])
+    for bound, point, surface in far:
+        if bound <= worst:
+            break
+        worst = max(worst, min(bound, _nearest_surface_distance(point, surface)))
+    return worst
+
+
+# ---------------------------------------------------------------------------
 # Rule 3 signed mesh volume (pure Python; worker and parent both use it)
 # ---------------------------------------------------------------------------
 
@@ -2161,6 +2291,9 @@ def _occt_facts(
     if not is_valid and not statuses:
         statuses.append("BRepCheck_CheckFail")
 
+    # Rule 2: an invalid solid has no need of the edge distance.
+    max_edge_face_dist_mm = _max_edge_face_distance(shape) if is_valid else None
+
     # Rule 3: distance of EVERY vertex against the faces compound —
     # never the filled solid, whose interior distance is 0.0.
     max_vertex_dist_mm = None
@@ -2201,6 +2334,7 @@ def _occt_facts(
         "brepcheck_bad_wires": brepcheck_bad_wires,
         "brepcheck_seam_edges": brepcheck_seam_edges,
         "brepcheck_wires": tuple(brepcheck_wires),
+        "max_edge_face_dist_mm": max_edge_face_dist_mm,
         "max_vertex_dist_mm": max_vertex_dist_mm,
         "mesh_volume_mm3": eff_mesh_volume,
         "error": None,
@@ -2564,6 +2698,7 @@ def validate_exact_step(
         kwargs.setdefault("volume_mm3", None)
         kwargs.setdefault("mesh_volume_mm3", None)
         kwargs.setdefault("rel_volume_err", None)
+        kwargs.setdefault("max_edge_face_dist_mm", None)
         kwargs.setdefault("max_vertex_dist_mm", None)
         kwargs.setdefault("volume_tol_rel", None)
         return SolidValidation(
@@ -2622,6 +2757,7 @@ def validate_exact_step(
     volume_mm3 = resp.get("volume_mm3")
     per_solid = resp.get("per_solid_volumes") or []
     statuses = tuple(resp.get("occt_statuses") or ())
+    edge_dist = resp.get("max_edge_face_dist_mm")
 
     rule2_ok = (
         n_solids >= 1
@@ -2632,6 +2768,9 @@ def validate_exact_step(
         and volume_mm3 > 0
         and all(v > 0 for v in per_solid)
         and "BRepCheck_UnorientableShape" not in statuses
+        and edge_dist is not None
+        and math.isfinite(edge_dist)
+        and edge_dist <= MAX_EDGE_FACE_DIST_MM
     )
 
     # Rule 3 thresholds: exact planar tolerance for all-planar solids,
@@ -2693,7 +2832,8 @@ def validate_exact_step(
     if not rule2_ok:
         refusal = (
             f"rule2: solids={n_solids} valid={is_valid} free_edges={free_edges} "
-            f"volume={volume_mm3} statuses={list(statuses)}{refusal_suffix}"
+            f"volume={volume_mm3} statuses={list(statuses)} "
+            f"max_edge_face_dist_mm={edge_dist}{refusal_suffix}"
         )
     elif not rule3_ok:
         refusal = (
@@ -2714,6 +2854,7 @@ def validate_exact_step(
         volume_mm3=volume_mm3,
         mesh_volume_mm3=mesh_volume,
         rel_volume_err=rel_volume_err,
+        max_edge_face_dist_mm=edge_dist,
         max_vertex_dist_mm=max_dist,
         # The tolerance the metric actually applied (planar 1e-6, otherwise
         # the declared chord tolerance).  Persisted for audit; None when
