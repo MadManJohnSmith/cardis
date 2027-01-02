@@ -113,7 +113,11 @@ fn classified_error(error_class: &str, detail: &str) -> JsValue {
 
 fn decode_inspect_inner(bytes: &[u8]) -> Result<JsValue, JsValue> {
     match build_inspect_document(bytes) {
-        Ok(document) => to_value(&document).map_err(|err| {
+        Ok(document) => serde::Serialize::serialize(
+            &document,
+            &serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true),
+        )
+        .map_err(|err| {
             classified_error(
                 INSPECT_CRASH,
                 &format!("cannot serialize the inspect document: {err}"),
