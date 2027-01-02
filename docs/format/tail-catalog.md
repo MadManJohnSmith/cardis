@@ -126,7 +126,7 @@ by X, on walk-complete main-scope files (1070):
 |---|---|---|---|---|
 | TL-R1-min64 | R1 | min region start == 64 (the header's u16be at +19) — 1070/1070; 100% on both lines. | established | walk-complete main |
 | TL-R2-max-d8 | R2 | max region end == dword8 (the tail start) — 1070/1070; 100% on both lines. | established | walk-complete main |
-| TL-tiling-full | R3a/R3b | full tiling (no unclaimed bytes) 868/1070 = 0.811 (R3a); at most one unclaimed gap 1055/1070 = 0.986 (R3b; 0.998 R19 / 0.991 R21). Residual gaps are small (227 files, 276,706 unclaimed bytes total, sizes 1-6280 B across 217 gaps) and their bytes contain entry-like records with UTF-16 names (e.g. a 290 B gap of `00fe73a09c8c7d70` contains `..."ProjectHeader"...`) — the catalog is recursive (regions embed sub-catalogs; the `CATIA1`/`Format` region contents are themselves entry-like mini-structures). The recursion is undocumented beyond these bytes. Dev: the gaps are free extents or extents the walk did not read (2.7). | established (R3b) + open (recursion) | walk-complete main |
+| TL-tiling-full | R3a/R3b | full tiling (no unclaimed bytes) 868/1070 = 0.811 (R3a); at most one unclaimed gap 1055/1070 = 0.986 (R3b; 0.998 R19 / 0.991 R21). Residual gaps are small (202 files, 153,962 unclaimed bytes total, sizes 1-6280 B across 217 gaps) and their bytes contain entry-like records with UTF-16 names (e.g. a 290 B gap of `00fe73a09c8c7d70` contains `..."ProjectHeader"...`) — the catalog is recursive (regions embed sub-catalogs; the `CATIA1`/`Format` region contents are themselves entry-like mini-structures). The recursion is undocumented beyond these bytes. Dev: the gaps are free extents or extents the walk did not read (2.7). | established (R3b) + open (recursion) | walk-complete main |
 | (B4 correction) | R3 scope | on the 8 deep large parts the COMPLETE catalog (primary + resync, all anchors found) does not tile the body: the stream bulk between the early property regions and the late container regions (e.g. [~9 KB, 13.94 MB) of `086a4effaab7`, [~30 KB, 172.2 MB) of `13bb5c0c`) is claimed by no catalog entry — the catalog names the property/directory structures and the container payload regions, not the stream bulk between them. (Superseded on Dev by 2.7: the bulk is the further extents of one stream.) R1/R2 still hold; R3 does not extend to this file family. | established (scoped correction) | 8 deep files, V5R18-V5R24 |
 | TL-B-eq-prev-end | R4 | the trailer's region starts at B == the previous region's end — 1066/1070 = 0.996; 100% on both lines. | established | walk-complete main |
 
@@ -135,7 +135,8 @@ Paragraph claims:
 - TL-B-is-registration **(established)**: B < dword8 on 1556/1556 (100%
   on both lines) and B is always the X of the final region record; the
   region [B, B+C) starts with the writer registration block (B1's byte
-  proof). Correction/precision vs the B2 ticket framing: the
+  proof; `tail-scan.csv` finds it at B on 1516/1516 main-scope files and
+  37/40 dual-region `CB__END` files). Correction/precision vs the B2 ticket framing: the
   registration block is NOT inside the tail region — it is a payload
   block; the tail merely names its region. B is one of a family of
   identical-format registration occurrences (3-27 per file, median 12);
@@ -156,8 +157,8 @@ Paragraph claims:
 ## 2.5 Generations and outliers
 
 - **No-trailer ff x 8 (156 files, all `unknown` version)**: the tail
-  holds the same header (tag `0x4e` on 149/156, tag `0x55` on 8 —
-  open) and a normal catalog (entries parse on 156/156; cnt law
+  holds the same header (tag `0x4e` on 149/156, tag `0x55` on the other 7 —
+  open; the eighth `0x55` file of the corpus is a trailer-less dual-region one) and a normal catalog (entries parse on 156/156; cnt law
   156/156; e0 laws 144/156; e1 name `CATIA1` on 118/156) but no end
   block and no trailer — the file ends in zeros. (Correction, 2.7: on Dev
   both are there, followed by zero padding up to dword12.) Correction of B1's

@@ -355,3 +355,39 @@ def test_a_write_that_fails_leaves_no_partial_output(
     with pytest.raises(rewrite.RewriteError, match="io-error"):
         rewrite.rewrite_file(document, out)
     assert not out.exists()
+
+
+@pytest.mark.parametrize("through_link", [False, True])
+def test_a_failed_write_keeps_the_file_that_was_there(
+    document: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, through_link: bool
+) -> None:
+    def full_disk(plan, data, fh):
+        fh.write(b"half")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(rewrite, "_write", full_disk)
+    earlier = tmp_path / "earlier.CATPart"
+    earlier.write_bytes(b"earlier result")
+    out = earlier
+    if through_link:
+        out = tmp_path / "link.CATPart"
+        out.symlink_to(earlier)
+    before = sorted(tmp_path.iterdir())
+    with pytest.raises(rewrite.RewriteError, match="io-error"):
+        rewrite.rewrite_file(document, out)
+    assert earlier.read_bytes() == b"earlier result"
+    assert out.is_symlink() == through_link
+    assert sorted(tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("target_exists", [False, True])
+def test_a_link_named_as_output_is_written_through(
+    document: Path, tmp_path: Path, target_exists: bool
+) -> None:
+    target, link = tmp_path / "target.CATPart", tmp_path / "link.CATPart"
+    if target_exists:
+        target.write_bytes(b"earlier result")
+    link.symlink_to(target)
+    rewrite.rewrite_file(document, link)
+    assert link.is_symlink()
+    assert target.read_bytes() == document.read_bytes()
