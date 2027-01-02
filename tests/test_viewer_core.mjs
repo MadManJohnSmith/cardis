@@ -7,6 +7,7 @@ import {
   SHARED_NEXT_STEPS,
   computeCurrentFit,
   createWasmInitializer,
+  dropUnusable,
   parseSharedViewParams,
   resolveNextStep,
 } from "../site/viewer/viewer_core.js";
@@ -389,4 +390,39 @@ test("createFlatAssemblyCatalog validates packed and unpacked meshes, ref-counts
     /invalid or duplicate part entry/,
   );
   assert.equal(duplicateFetchCalls, 0);
+});
+
+test("dropUnusable removes triangles with unusable coordinates", () => {
+  const vertices = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, Infinity, 1e26, NaN]);
+  const triangles = new Uint32Array([0, 1, 2, 1, 2, 3]);
+  const colors = new Uint8Array([1, 2, 3, 4, 5, 6]);
+  const out = dropUnusable(vertices, triangles, colors);
+  assert.equal(out.dropped, 1);
+  assert.deepEqual([...out.indices], [0, 1, 2]);
+  assert.deepEqual([...out.colors], [1, 2, 3]);
+  assert.deepEqual([...out.vertices.slice(9)], [0, 0, 0]);
+  assert.equal(vertices[9], Infinity);
+  const clean = new Float32Array([0, 0, 0]);
+  assert.equal(dropUnusable(clean, new Uint32Array()).vertices, clean);
+});
+
+test("the size readouts hide the bounds of a damaged part", async () => {
+  const { formatSizeReadout } = await import("../site/viewer/measure.js");
+  const { formatExtents, buildMassPropertiesSnapshot } = await import("../site/viewer/mass_properties.js");
+  for (const bad of [-4.1e19, Infinity, NaN, null]) {
+    const bbox = { min: [0, 0, bad], max: [1, 2, 3] };
+    assert.equal(formatSizeReadout(bbox), "");
+    assert.equal(formatExtents(bbox), "—");
+    assert.equal(buildMassPropertiesSnapshot({ bbox }).extents, null);
+  }
+  const good = { min: [0, 0, 0], max: [1, 2, 3] };
+  assert.equal(formatSizeReadout(good), "size 1 × 2 × 3 mm (assumed file units: mm)");
+  assert.equal(formatExtents(good), "1.0 × 2.0 × 3.0 mm");
+});
+
+test("dropUnusable drops a segment with an unusable end", () => {
+  const points = new Float32Array([0, 0, 0, 1, 0, 0, NaN, 0, 0]);
+  const out = dropUnusable(points, new Uint32Array([0, 1, 1, 2]), null, 2);
+  assert.equal(out.dropped, 1);
+  assert.deepEqual([...out.indices], [0, 1]);
 });

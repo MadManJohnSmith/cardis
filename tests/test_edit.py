@@ -70,3 +70,58 @@ def test_command_lists_then_writes_a_new_copy(tmp_path, capsys):
     assert edit.main(args) == 1
     assert edit.main([*args[:-1], str(source)]) == 1
     assert source.read_bytes() == _part()
+
+
+def test_command_reports_a_refusal_without_writing(tmp_path, capsys):
+    source, out = tmp_path / "p.CATPart", tmp_path / "q.CATPart"
+    source.write_bytes(_part())
+    for args in (
+        [str(tmp_path / "absent.CATPart")],
+        [str(source), "--set", "typed_real@0#Nothing=1", "-o", str(out)],
+    ):
+        assert edit.main(args) == 1
+        error = json.loads(capsys.readouterr().err)
+        assert error["error_class"] == "edit-refused"
+        assert error["detail"]
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("item", ["noseparator", "slot=abc", "slot="])
+def test_command_rejects_a_malformed_set_as_usage(tmp_path, item):
+    source, out = tmp_path / "p.CATPart", tmp_path / "q.CATPart"
+    source.write_bytes(_part())
+    with pytest.raises(SystemExit) as caught:
+        edit.main([str(source), "--set", item, "-o", str(out)])
+    assert caught.value.code == 2
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("extra", [["--set", "a=1"], ["-o", "q.CATPart"]])
+def test_command_needs_set_and_output_together(tmp_path, extra):
+    with pytest.raises(SystemExit) as caught:
+        edit.main([str(tmp_path / "p.CATPart"), *extra])
+    assert caught.value.code == 2
+
+
+def test_a_write_that_fails_leaves_no_partial_copy(tmp_path, capsys, monkeypatch):
+    source, out = tmp_path / "part.CATPart", tmp_path / "out.CATPart"
+    source.write_bytes(_part())
+    (slot,) = _typed(_part())
+    real_open = type(out).open
+
+    def full_disk(path, mode="r", *args, **kwargs):
+        handle = real_open(path, mode, *args, **kwargs)
+        if mode == "xb":
+            handle.write(b"half")
+
+            def write(data):
+                raise OSError(28, "No space left on device")
+
+            handle.write = write
+        return handle
+
+    monkeypatch.setattr(type(out), "open", full_disk)
+    argv = [str(source), "--set", f"{slot.slot_id}=2.0", "-o", str(out)]
+    assert edit.main(argv) == 1
+    assert "edit-refused" in capsys.readouterr().err
+    assert not out.exists()

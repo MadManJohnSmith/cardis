@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import mmap
+import os
 from pathlib import Path
 
 from catpart.export.atomic import write_atomically
@@ -16,7 +17,7 @@ from catpart.export.glb import write_binary_glb
 from catpart.export.obj import write_ascii_obj
 from catpart.export.stl import write_binary_stl
 from catpart.geometry.errors import ExportError
-from catpart.geometry.export import _export_data
+from catpart.geometry.export import _export_data, refuse_input_as_output
 from catpart.geometry.ply import write_binary_little_endian_ply
 
 SUPPORTED_FORMATS: tuple[str, ...] = ("ply", "stl", "obj", "glb")
@@ -132,8 +133,12 @@ def export_mesh(
     resolved_fmt = resolve_export_format(fmt, out_path)
     export_unit, scale_factor = resolve_export_scale(unit, scale)
     writer = _FORMAT_WRITERS[resolved_fmt]
+    refuse_input_as_output(path, out_path)
     try:
         with open(path, "rb") as fh:
+            # mmap refuses an empty file with ValueError, not OSError.
+            if os.fstat(fh.fileno()).st_size == 0:
+                raise ExportError("missing-geometry-store", f"empty file (0 bytes): {path}")
             data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
     except OSError as exc:
         raise ExportError("unreadable-file", str(exc)) from exc
@@ -150,6 +155,11 @@ def export_mesh(
         _write_mesh_atomically(out_path, writer, vertices, triangles)
     except OSError as exc:
         raise ExportError("io-error", f"cannot write {out_path}: {exc}") from exc
+    except OverflowError as exc:
+        raise ExportError(
+            "coordinate-out-of-range",
+            f"a coordinate times {scale_factor} does not fit a 32-bit float",
+        ) from exc
     if unit is not None or scale is not None:
         summary["export_unit"] = export_unit
         summary["scale_factor"] = scale_factor

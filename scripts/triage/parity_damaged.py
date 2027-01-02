@@ -139,6 +139,10 @@ def check(path):
 
 
 def nonull(v):
+    # JS has one number type: an integral double past 2**53 prints as digits
+    # and parses back as an int
+    if type(v) is int and abs(v) >= 2**53:
+        return float(v)
     # serde-wasm-bindgen hands Rust's None to JS as undefined, so the key is absent
     if isinstance(v, dict):
         return {k: nonull(x) for k, x in v.items() if x is not None}

@@ -49,8 +49,8 @@ result is a result: state it. -->
 | brepcheck_parts_in_dyn980 | 3 |
 | parts_run | 3 |
 | exact_ok_at_base | 2 |
-| exact_ok_with_change | 3 |
-| lost | 0 |
+| exact_ok_with_rejected_change | 3 |
+| lost_with_rejected_change | 0 |
 <!-- dyn-997:result-table:end -->
 
 Negative result. With the change the three parts were `exact_ok`, but for
