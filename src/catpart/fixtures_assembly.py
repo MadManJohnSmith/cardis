@@ -73,6 +73,11 @@ _129B_HEADER_RE = re.compile(
     + re.escape(bytes([SEPARATOR_BYTE])),
     re.DOTALL,
 )
+#: Header of the 81-byte connector point record.
+_81B_HEADER_RE = re.compile(
+    re.escape(b"\xb5\x13\x0e\x49") + b".{4}" + re.escape(bytes([SEPARATOR_BYTE])),
+    re.DOTALL,
+)
 #: Historical placement-count gate: ``abs(|[d3..d6]|^2 - 1) <= 1e-9``.
 #:
 #: The 129-byte layer is a connector/constraint layer, not a placement layer
@@ -181,11 +186,12 @@ CONSTRAINT_PREFIXES: tuple[str, ...] = (
     "perpendicularité",
 )
 
-DOT_SHAPE = re.compile(r"^.+\.\d{1,4}$")
-COLON_SHAPE = re.compile(r"^.+:\d{1,4}$")
-USCORE_SHAPE = re.compile(r"^.+_\d{1,4}$")
+DOT_SHAPE = re.compile(r"^.+\.[0-9]{1,4}\Z", re.DOTALL)
+COLON_SHAPE = re.compile(r"^.+:[0-9]{1,4}\Z", re.DOTALL)
+USCORE_SHAPE = re.compile(r"^.+_[0-9]{1,4}\Z", re.DOTALL)
 R15_ENTRY = re.compile(rb"\xfe\xfe?[\x01-\x7f]([\x20-\x7e]{3,60})\x80")
 BINARY_SENTINEL = "\x00binary"
+_TEXT_BYTES = bytes([0x0A, *range(0x20, 0x7F), *range(0x80, 0x100)])
 
 KIND_RECORDS: dict[str, tuple[tuple[str, str], ...]] = {
     "part": (
@@ -957,7 +963,12 @@ def _scan_structure_pool_candidate(
     if best is None:
         return None
     tok_count, item_count, pos, payload_start, payload_end, chain = best
-    texts = [payload.decode("utf-8", "replace") for _, payload in chain]
+    # a payload with control bytes is not a name (port: ``is_text_payload``)
+    texts = [
+        BINARY_SENTINEL if payload.translate(None, _TEXT_BYTES) else
+        payload.decode("utf-8", "replace")
+        for _, payload in chain
+    ]
     return (tok_count, item_count, pos, payload_start, payload_end, texts)
 
 
@@ -1008,13 +1019,16 @@ def _legacy_129b_quaternion(doubles: tuple[float, ...]) -> list[float] | None:
     q = doubles[3:7]
     if not all(math.isfinite(value) for value in q):
         return None
-    norm2 = q[0] ** 2 + q[1] ** 2 + q[2] ** 2 + q[3] ** 2
+    # x * x gives inf where x ** 2 raises OverflowError; the port rejects inf
+    norm2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]
     if abs(norm2 - 1.0) > _LEGACY_PLACEMENT_TOL:
         return None
     return list(q)
 
 
-def parse_129b_transform_records(data: bytes) -> list[dict[str, Any]]:
+def parse_129b_transform_records(
+    data: bytes, *, skip_connectors: bool = False
+) -> list[dict[str, Any]]:
     """Scan the historical 129-byte **placement** subset, decoded as frames.
 
     Mirrors Rust ``scan_modern_transform_records``: a record enters the
@@ -1047,11 +1061,21 @@ def parse_129b_transform_records(data: bytes) -> list[dict[str, Any]]:
     # Match only header offsets pos <= limit (9-byte header ends at pos + 9 <= limit + 9).
     search_end = limit + 9
     i = 0
+    match = None
     while i <= limit:
-        match = _129B_HEADER_RE.search(data, i, search_end)
-        if match is None:
-            break
+        # kept across connector skips so the scan stays linear
+        if match is None or match.start() < i:
+            match = _129B_HEADER_RE.search(data, i, search_end)
+            if match is None:
+                break
         pos = match.start()
+        if skip_connectors:
+            # the product decoder skips an 81-byte connector record whole
+            # (port: ``scan_modern_transform_records``); the byte map does not
+            connector = _81B_HEADER_RE.search(data, i, pos + 8)
+            if connector is not None and connector.start() < pos:
+                i = connector.start() + 81
+                continue
         raw = data[pos : pos + 129]
         doubles = struct.unpack_from("<15d", raw, 9)
         if all(math.isfinite(value) for value in doubles):
@@ -1911,7 +1935,7 @@ def _bind_framed_instances(
     Returns the binding `mode` (for the warning) and the position records used
     (empty when the layer did not participate).
     """
-    raw_recs = parse_129b_transform_records(data)
+    raw_recs = parse_129b_transform_records(data, skip_connectors=True)
     mode = None
     position_recs: list[dict[str, Any]] = []
     if raw_recs:
@@ -2018,8 +2042,23 @@ def read_product_structure(
             if texts[i] == "_InstanceName":
                 # Check Description Block
                 if i >= 2 and texts[i - 2] == "_DescriptionInst":
-                    pn = texts[i - 3] if i >= 3 and not is_token(texts[i - 3]) else texts[i - 1].split(":")[0]
-                    inst = texts[i - 1] if ":" in texts[i - 1] else texts[i + 1]
+                    pn = (
+                        texts[i - 3]
+                        if i >= 3
+                        and not is_token(texts[i - 3])
+                        and not is_class_token(texts[i - 3])
+                        and texts[i - 3] != BINARY_SENTINEL
+                        else texts[i - 1].split(":")[0]
+                    )
+                    inst = texts[i - 1]
+                    if (
+                        not (COLON_SHAPE.match(inst) or DOT_SHAPE.match(inst))
+                        and i + 1 < n
+                        and not is_token(texts[i + 1])
+                        and texts[i + 1].strip()
+                        and texts[i + 1] != BINARY_SENTINEL
+                    ):
+                        inst = texts[i + 1]
                     if not is_constraint_name(inst):
                         has_pos = (i + 2 < n and texts[i + 2] == "_Position") or pool_has_position
                         instances.append({
@@ -2035,7 +2074,12 @@ def read_product_structure(
                 elif i > 0 and i + 1 < n:
                     prev_t = texts[i - 1]
                     next_t = texts[i + 1]
-                    if not is_token(prev_t) and not is_token(next_t) and not is_class_token(prev_t):
+                    if (
+                        not is_token(prev_t)
+                        and not is_token(next_t)
+                        and BINARY_SENTINEL not in (prev_t, next_t)
+                        and not is_class_token(prev_t)
+                    ):
                         if not is_constraint_name(next_t):
                             has_pos = (i + 2 < n and texts[i + 2] == "_Position") or pool_has_position
                             instances.append({
@@ -2131,7 +2175,7 @@ def read_product_structure(
                     "class": "undecodable-placement",
                     "detail": (
                         "constraint mesh override or unresolvable transform records "
-                        f"({len(parse_129b_transform_records(data))} records for "
+                        f"({len(parse_129b_transform_records(data, skip_connectors=True))} records for "
                         f"{len(instances)} instances)"
                     ),
                 })

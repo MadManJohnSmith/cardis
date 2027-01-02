@@ -31,9 +31,10 @@ import dataclasses
 import functools
 import itertools
 import math
+import operator
 import struct
 import types
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 
 from catpart.brep import exact_solid, framed_sweeps, spline_geometry
 from catpart.brep.exact_types import (
@@ -103,6 +104,8 @@ ROUNDED_END_MM = 1e-7
 PATCH_SAMPLES = 16
 #: A gap of this part of its triangle is searched for again from the start.
 PATCH_DOUBT = 0.02
+#: The face boxes are found by this many slabs on each axis.
+BOX_SLABS = 256
 #: How many vertices of the mesh have to be on one of the bodies.
 MESH_SAMPLES = 1000
 #: A parameter that moves less than this does not move, in mm of arc.
@@ -2598,6 +2601,30 @@ class _FaceBox:
             return _distance(self.surface, point)
         return math.inf
 
+    def near(self) -> tuple[list[float], list[float]]:
+        """The part of the box where ``distance`` can be at most ``CORNER_TOL_MM``.
+
+        A plane and a torus are thin along their axis, but the box of a tilted
+        plane is not, and the box of a torus is the one of a ball.
+        """
+        low, high = list(self.low), list(self.high)
+        frame = self.surface.frame
+        if isinstance(frame, dict) or self.surface.kind not in (PLANE, TORUS):
+            return low, high
+        origin, _u_axis, _v_axis, normal, *radii = frame
+        main = max(range(3), key=lambda i: abs(normal[i]))
+        # Twice the tolerance, so that no rounding leaves a point out.
+        reach = 2.0 * CORNER_TOL_MM + sum(map(abs, radii[1:])) + sum(
+            abs(normal[i]) * max(abs(low[i] - origin[i]), abs(high[i] - origin[i]))
+            for i in range(3)
+            if i != main
+        )
+        if normal[main]:
+            reach /= abs(normal[main])
+            low[main] = max(low[main], origin[main] - reach)
+            high[main] = min(high[main], origin[main] + reach)
+        return low, high
+
     def gap(self, point: Sequence[float]) -> float:
         """The distance, also for a patch, where it is a search."""
         found = self.distance(point)
@@ -2606,6 +2633,63 @@ class _FaceBox:
                 self.surface.frame, point, span_seeds=True, descend=True
             )[3]
         return found
+
+
+class _FaceBoxes:
+    """Face boxes in their order, and the few of them that can hold some points."""
+
+    def __init__(self, boxes: Sequence[_FaceBox]) -> None:
+        self.boxes = boxes
+        self.whole = _slabs([(box.low, box.high) for box in boxes])
+        self.near = _slabs([box.near() for box in boxes])
+
+    def at(
+        self, points: Iterable[Sequence[float]], axes: Sequence[tuple[list[float], list[int]]]
+    ) -> Iterator[_FaceBox]:
+        """The boxes that share a slab with each point on each axis, in their order."""
+        held = (1 << len(self.boxes)) - 1
+        for point in points:
+            for (cuts, slabs), x in zip(axes, point):
+                held &= slabs[bisect.bisect_right(cuts, x)]
+        bits = f"{held:b}"[::-1]
+        index = bits.find("1")
+        while index >= 0:
+            yield self.boxes[index]
+            index = bits.find("1", index + 1)
+
+    def distance(self, point: Sequence[float]) -> float:
+        """To the closest face whose box holds the point."""
+        return min((box.distance(point) for box in self.at((point,), self.whole)), default=math.inf)
+
+    def gap(self, point: Sequence[float]) -> float:
+        """The same with the search of a patch."""
+        return min((box.gap(point) for box in self.at((point,), self.whole)), default=math.inf)
+
+
+def _slabs(
+    spans: Sequence[tuple[Sequence[float], Sequence[float]]],
+) -> list[tuple[list[float], list[int]]]:
+    """For each axis its cuts, and for each slab one bit for each span that goes into it.
+
+    A point and a span that holds it always share a slab, because ``bisect_right``
+    keeps the order of its numbers.
+    """
+    axes = []
+    for axis in range(3):
+        # A span with a NaN holds no point.
+        ends = [
+            (index, low[axis], high[axis])
+            for index, (low, high) in enumerate(spans)
+            if low[axis] <= high[axis]
+        ]
+        places = sorted({place for _index, *span in ends for place in span})
+        cuts = places[:: len(places) // BOX_SLABS + 1]
+        flips = [0] * (len(cuts) + 2)
+        for index, low, high in ends:
+            flips[bisect.bisect_right(cuts, low)] ^= 1 << index
+            flips[bisect.bisect_right(cuts, high) + 1] ^= 1 << index
+        axes.append((cuts, list(itertools.accumulate(flips, operator.xor))))
+    return axes
 
 
 def _distance(surface: Surface, point: Sequence[float]) -> float:
@@ -2657,7 +2741,7 @@ def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tup
             corners = _corners(store, set().union(*map(_lump_edges, body.lumps)))
             if not all(map(mesh.has, corners)):
                 continue
-            boxes = [_FaceBox(store, face) for face in sorted(faces)]
+            boxes = _FaceBoxes([_FaceBox(store, face) for face in sorted(faces)])
         except Unread as unread:
             reason = reason or unread
             continue
@@ -2665,7 +2749,7 @@ def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tup
             point: distance
             for point, before in left.items()
             if before > SAME_POINT_MM
-            and (distance := min(box.distance(point) for box in boxes)) < before
+            and (distance := boxes.distance(point)) < before
         }
         if all(map(known.has, corners)) and min(found.values(), default=1.0) > SAME_POINT_MM:
             continue
@@ -2709,12 +2793,15 @@ def _face_surface(surface: Surface, same_sense: bool) -> FaceSurface:
     return FaceSurface(entity, params, same_sense, "decoded", 0.0, 0.0)
 
 
-def _box_of(boxes: Sequence[_FaceBox], used: Sequence[Point3]) -> _FaceBox | None:
-    """The first box that all these points are on, unless another is closer."""
+def _box_of(boxes: _FaceBoxes, used: Sequence[Point3]) -> _FaceBox | None:
+    """The first box that all these points are on, unless another is closer.
+
+    The patches are the last of the boxes.
+    """
     # Every n-th vertex can be on the same rim, so these only go first.
     sample = used[:: max(1, len(used) // 24)]
     found, best = None, CORNER_TOL_MM
-    for box in boxes:
+    for box in boxes.at(sample, boxes.near):
         patch = isinstance(box.surface.frame, dict)
         if patch and found is not None and best <= RULE_3_MM:
             break
@@ -2731,7 +2818,7 @@ def _box_of(boxes: Sequence[_FaceBox], used: Sequence[Point3]) -> _FaceBox | Non
 
 
 def _on_faces(
-    boxes: Sequence[_FaceBox],
+    boxes: _FaceBoxes,
     points: Sequence[Point3],
     triangles: Sequence[tuple[int, int, int]],
 ) -> Iterator[tuple[_FaceBox | None, Sequence[tuple[int, int, int]]]]:
@@ -2748,7 +2835,7 @@ def _on_faces(
     for triangle in triangles:
         box = _box_of(boxes, [points[i] for i in triangle])
         if box is None:
-            near = all(min(box.gap(points[i]) for box in boxes) <= CORNER_TOL_MM for i in triangle)
+            near = all(boxes.gap(points[i]) <= CORNER_TOL_MM for i in triangle)
             _need(near, "mesh-face-on-no-stored-face")
         apart.setdefault(id(box), (box, []))[1].append(triangle)
     yield from apart.values()
@@ -2767,7 +2854,7 @@ def _area(corners: Sequence[Point3]) -> float:
 
 
 def _loose_gap(
-    boxes: Sequence[_FaceBox],
+    boxes: _FaceBoxes,
     points: Sequence[Point3],
     triangles: Sequence[tuple[int, int, int]],
 ) -> float:
@@ -2775,7 +2862,7 @@ def _loose_gap(
     total = 0.0
     for triangle in triangles:
         corners = [points[i] for i in triangle]
-        gaps = [min(box.gap(middle) for box in boxes) for middle in _middles(corners)]
+        gaps = [boxes.gap(middle) for middle in _middles(corners)]
         total += _area(corners) * max(gaps)
     return total
 
@@ -2831,13 +2918,14 @@ def _volume_tolerance(
     and :func:`exact_solid._chord_volume_tolerance` does the rest.  A patch has
     no radius to say how far a chord is from it, so there the gap is measured.
     """
-    boxes = [
+    faces_of = [
         _FaceBox(store, face) for lumps in bodies for lump in lumps for face in _lump_faces(lump)
     ]
     # The rim of a cap is on the tube beside it too, so a plane goes first, and
     # another face has to be better.  The patches go last, because the distance
     # to them is a search.
-    boxes.sort(key=lambda box: (isinstance(box.surface.frame, dict), box.surface.kind != PLANE))
+    faces_of.sort(key=lambda box: (isinstance(box.surface.frame, dict), box.surface.kind != PLANE))
+    boxes = _FaceBoxes(faces_of)
     points = [tuple(map(float, vertex)) for vertex in vertices]
     faces, surfaces = [], {}
     missed = 0.0

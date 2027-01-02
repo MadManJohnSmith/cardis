@@ -236,6 +236,9 @@ def _mesh_side(data: bytes) -> tuple[dict, list]:
     if area is None:
         out["area_note"] = "area/closure skipped: a triangle references outside the vertex pool"
         return out, vertices
+    if not math.isfinite(area):
+        out["area_note"] = "area/closure skipped: a vertex coordinate is not finite"
+        return out, vertices
     out["area"] = round(area, 6)
     stats = mesh_lib.mesh_stats(triangles)
     out["mesh_closed"] = stats.closed
@@ -251,6 +254,7 @@ def section_mesh(a: bytes, b: bytes) -> dict:
     for key in ("vertex_count", "triangle_count", "area", "mesh_closed"):
         if key in ra and key in rb:
             out["diff"][key] = {"a": ra[key], "b": rb[key], "changed": ra[key] != rb[key]}
+    pa, pb = ([p for p in side if all(map(math.isfinite, p))] for side in (pa, pb))
     if not pa or not pb:
         out["distance_note"] = "distance skipped: both meshes need vertices"
         return out

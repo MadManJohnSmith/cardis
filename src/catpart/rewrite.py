@@ -782,7 +782,15 @@ def rewrite_buffer(
             output_digest = _hash_plan(plan, data).hexdigest()
         else:
             with open(output, "wb") as out:
-                output_digest = _write(plan, data, out).hexdigest()
+                try:
+                    output_digest = _write(plan, data, out).hexdigest()
+                    out.flush()
+                except OSError:
+                    # A half-written copy must not pass for the rewrite.  A
+                    # link or a device named as output is left in place.
+                    if os.path.isfile(output) and not os.path.islink(output):
+                        os.unlink(output)
+                    raise
         differing = first_difference(plan, data)
     except OSError as exc:
         raise RewriteError(ERROR_IO, None, str(exc)) from exc

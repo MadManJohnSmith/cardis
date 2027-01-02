@@ -532,3 +532,29 @@ def test_a_huge_typed_group_is_paired_in_order_not_matched(monkeypatch):
     news = [_typed(float((i + 1) % 2)) for i in range(size)]
     assert len(list(version_diff._align_typed(olds, news))) == size  # noqa: SLF001
     assert not calls
+
+
+def test_face_group_with_non_finite_area_stays_valid_json(monkeypatch):
+    # A damaged part can decode one vertex as NaN: no NaN may reach the JSON.
+    def measure(area):
+        group = version_diff._GroupMeasure(
+            face_id=1,
+            component_id=0,
+            area=area,
+            normal=(0.0, 0.0, 1.0),
+            centroid=(area if area == area else 2.0, 0.0, 0.0),
+        )
+        return version_diff._MeshMeasure(3, 1, 1, None, None, None, (group,))
+
+    monkeypatch.setattr(
+        version_diff,
+        "_mesh_measure",
+        lambda data: measure(float("nan") if data.endswith(b"x") else 1.0),
+    )
+    blob = build_catpart()
+    diff = diff_versions(blob, blob + b"x")
+    _validate(diff)
+    document = diff.to_dict()
+    json.dumps(document, allow_nan=False)
+    assert document["geometry"]["face_groups_changed"] == 1
+    assert document["geometry"]["face_groups_changed_sample"] == []
