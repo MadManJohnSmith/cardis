@@ -4,6 +4,7 @@
 //! ```text
 //! parity_dump bytemap <file>
 //! parity_dump product <file>
+//! parity_dump spectree <file>
 //! ```
 
 fn main() {
@@ -15,6 +16,10 @@ fn main() {
             Ok(doc) => serde_json::to_value(doc).expect("the document serializes"),
             Err(refusal) => serde_json::json!({ "error": refusal.class }),
         },
+        "spectree" => {
+            serde_json::to_value(port::parametric::spec_tree::scan_spec_tree(&data).to_document())
+                .expect("the document serializes")
+        }
         other => panic!("unknown mode {other}"),
     };
     println!("{document}");
