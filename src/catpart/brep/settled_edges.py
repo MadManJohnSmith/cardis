@@ -7,17 +7,18 @@ is that far from the other face.
 
 Where the two surfaces meet next to the edge, or pass closer to each other than
 twice the limit, there is a curve within the limit of both.  :func:`settle` goes
-there from a point of the stored edge.  The facets of the file end on the stored
-edge, so the new one may not go further from it than about what Rule 3 lets a facet
-corner be from its face.  Where no such curve is, the distance is in the file, and the edges
-of that body stay as the file has them.
+there from a point of the stored edge.  The facets of the file have corners on the
+stored edge, and Rule 3 lets each be 0.001 mm from its face, so the edge may not go
+further from them.  Where no such curve is, the distance is in the file, and the
+edges of that body stay as the file has them.
 
-Evidence: docs/evidence/2027-01-02-dyn-1002-stored-edges.md.
+Evidence: docs/evidence/2027-01-02-dyn-1003-stored-edges.md.
 """
 
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 from collections.abc import Sequence
 
@@ -29,13 +30,13 @@ Point2 = tuple[float, float]
 #: How far an edge may be from the surface of its own face, in mm: the distance
 #: of Rule 3, and the rounding of a distance that is equal to it.
 EDGE_LIMIT_MM = 1e-3 + 1e-9
-#: How far an edge may go to get there, in mm.  The facet corners stay where they
-#: are, and Rule 3 lets them be 0.001 mm away.  They are seldom where the gap is
-#: widest, so there is a little more room, and the validator has the last word.
-MOVE_LIMIT_MM = 1.1e-3
+#: How far an edge may go to get there, in mm: along the face of a facet corner,
+#: because of Rule 3, and where there is no corner.
+CORNER_MOVE_MM, MOVE_LIMIT_MM = 1e-3, 1e-2
 #: How much of the way to the best place an edge goes, the shortest first.  Two
-#: faces that cross need half of it, and two that are side by side all of it.
-SHARES = (0.5, 1.0)
+#: faces that cross need half of it, two that are side by side all of it, and an
+#: edge that has places of both kinds something between.
+SHARES = (0.5, 0.75, 1.0)
 #: Steps of the search.  The number is fixed, so that the settled curve is as
 #: smooth as the stored one.
 STEPS = 2
@@ -184,22 +185,61 @@ def is_far(edge, sheets: Sequence[Sheet]) -> bool:
     return False
 
 
-def share_for(points: Sequence[Point3], sheets: Sequence[Sheet]) -> float | None:
-    """The smallest share of the way that puts all the points within the limit."""
+def _on_edge(line: Sequence[Point3], points: Sequence[Point3]) -> list[Point3]:
+    """The points that are beside an edge, given as a chain of its own points.
+
+    A point past an end is beside another edge.
+    """
+    low = [min(p[k] for p in line) - CORNER_MOVE_MM for k in range(3)]
+    high = [max(p[k] for p in line) + CORNER_MOVE_MM for k in range(3)]
+    found = []
+    for point in points:
+        if not all(a <= x <= b for a, x, b in zip(low, point, high)):
+            continue
+        closest = math.inf, 0.0
+        for index, (start, end) in enumerate(itertools.pairwise(line)):
+            way, off = _sub(end, start), _sub(point, start)
+            along = min(max(_dot(off, way) / (_dot(way, way) or 1.0), 0.0), 1.0)
+            closest = min(closest, (math.dist(off, tuple(along * x for x in way)), index + along))
+        if closest[0] <= CORNER_MOVE_MM and 0.0 < closest[1] < len(line) - 1:
+            found.append(point)
+    return found
+
+
+def _left_behind(corner: Point3, sheets: Sequence[Sheet], share: float) -> float:
+    """How far a facet corner is from its face once the edge there has moved.
+
+    The corner is on one of the sheets.  The face ends at the edge, so only the
+    part of the move along that sheet takes the face away from the corner.
+    """
+    move = _sub(settle(corner, sheets, share), corner)
+    distance, normal = min((sheet.offset(corner) for sheet in sheets), key=lambda f: abs(f[0]))
+    across = _dot(move, normal)
+    return math.hypot(distance, math.sqrt(max(0.0, _dot(move, move) - across * across)))
+
+
+def share_for(
+    points: Sequence[Point3], sheets: Sequence[Sheet], corners: Sequence[Point3] = ()
+) -> float | None:
+    """The smallest share of the way that puts all the points within the limit.
+
+    ``corners`` are the facet corners there, which stay where they are.
+    """
     for share in SHARES:
-        for point in points:
-            there = settle(point, sheets, share)
-            if (
-                math.dist(point, there) > MOVE_LIMIT_MM
-                or farthest(there, sheets) > EDGE_LIMIT_MM
-            ):
-                break
-        else:
+        if all(
+            math.dist(point, there := settle(point, sheets, share)) <= MOVE_LIMIT_MM
+            and farthest(there, sheets) <= EDGE_LIMIT_MM
+            for point in points
+        ) and all(
+            _left_behind(corner, sheets, share) <= CORNER_MOVE_MM for corner in corners
+        ):
             return share
     return None
 
 
-def edge_share(edge, sheets: Sequence[Sheet]) -> float | None:
-    return share_for(_along(edge, SAMPLES), sheets) and share_for(
-        _along(edge, MORE_SAMPLES), sheets
-    )
+def edge_share(
+    edge, sheets: Sequence[Sheet], facet_corners: Sequence[Point3] = ()
+) -> float | None:
+    """:func:`share_for` along an edge; ``None`` when it has to stay."""
+    line = _along(edge, MORE_SAMPLES)
+    return share_for(line, sheets, _on_edge(line, facet_corners))

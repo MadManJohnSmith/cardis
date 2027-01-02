@@ -40,8 +40,8 @@ def distances(edge, sheets, share) -> tuple[float, float]:
     [
         # A wall 0.0015 mm beside the edge: half of the way is enough.
         pytest.param(((0.0, 0.0015, 0.0), Y), 0.00075, 0.00075, id="crossing"),
-        # A floor 0.0015 mm under the edge: the middle is the best place.
-        pytest.param(((0.0, 0.0, -0.0015), Z), 0.00075, 0.00075, id="side by side"),
+        # A floor 0.0019 mm under the edge: only the middle is near enough.
+        pytest.param(((0.0, 0.0, -0.0019), Z), 0.00095, 0.00095, id="side by side"),
     ],
 )
 def test_an_edge_goes_within_the_limit_of_both_faces(other, far, moved) -> None:
@@ -53,12 +53,35 @@ def test_an_edge_goes_within_the_limit_of_both_faces(other, far, moved) -> None:
     assert distances(edge, sheets, share) == pytest.approx((far, moved), rel=0.05)
 
 
-@pytest.mark.parametrize("other", [((0.0, 0.0025, 0.0), Y), ((0.0, 0.0, -0.0025), Z)])
-def test_an_edge_between_faces_too_far_apart_has_no_place(other) -> None:
-    edge, sheets = along_x(), [flat((0.0, 0.0, 0.0), Z), flat(*other)]
+def test_two_floors_too_far_apart_leave_no_place() -> None:
+    edge, sheets = along_x(), [flat((0.0, 0.0, 0.0), Z), flat((0.0, 0.0, -0.0025), Z)]
 
     assert se.is_far(edge, sheets)
     assert se.edge_share(edge, sheets) is None
+
+
+@pytest.mark.parametrize(
+    ("corners", "share"),
+    [
+        pytest.param([], 0.75, id="none"),
+        # The floor would end 0.0025 mm before this corner, and 0.00125 mm is not enough.
+        pytest.param([(1.03, 0.0, 0.0)], None, id="on the floor"),
+        # Past the end, and beside the edge: corners of other edges.
+        pytest.param([(2.0005, 0.0, 0.0), (1.0, 0.0, 0.5)], 0.75, id="elsewhere"),
+    ],
+)
+def test_an_edge_does_not_leave_a_facet_corner_behind(corners, share) -> None:
+    edge, sheets = along_x(), [flat((0.0, 0.0, 0.0), Z), flat((0.0, 0.0025, 0.0), Y)]
+
+    assert se.is_far(edge, sheets)
+    assert se.edge_share(edge, sheets, corners) == share
+
+
+def test_a_facet_corner_beside_two_floors_keeps_its_face() -> None:
+    # The edge goes up to the middle, and the corner is still on the lower floor.
+    edge, sheets = along_x(), [flat((0.0, 0.0, 0.0), Z), flat((0.0, 0.0, 0.0019), Z)]
+
+    assert se.edge_share(edge, sheets, [(1.0, 0.0, 0.0)]) == 1.0
 
 
 def test_a_step_of_exactly_the_limit_is_not_far() -> None:
