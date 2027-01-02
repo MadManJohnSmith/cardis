@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import types
+
+import pytest
 
 from catpart.brep import stored_solid as ss
 
@@ -42,3 +45,41 @@ def test_a_point_within_rule_3_of_the_mesh_end_stays() -> None:
 def test_with_no_stored_end_on_the_mesh_nothing_moves() -> None:
     point = (1.0014, 2.0, 3.0)
     assert ss._meshed_end(point, [(_edge((1.002, 2.0, 3.0)), 0)], _mesh()) == point
+
+
+def _between(record_id, point, kind, surface):
+    """An edge from vertex 1 to vertex 2 on the curve ``point``, t from 0 to 1."""
+    return types.SimpleNamespace(
+        record_id=record_id,
+        start=1,
+        end=2,
+        t_start=0.0,
+        t_end=1.0,
+        point=point,
+        ends=(point(0.0), point(1.0)),
+        stated=(),
+        form=types.SimpleNamespace(kind=kind),
+        surface=types.SimpleNamespace(kind=surface),
+    )
+
+
+@pytest.mark.parametrize(("bulge", "moves"), [(2e-6, False), (5e-3, True)])
+def test_a_corner_stays_when_the_move_would_put_two_edges_in_one_place(bulge, moves) -> None:
+    far = (1.033, 2.0, 3.0)
+    off = (1.0, 2.0028, 3.0)
+    line = _between(
+        10,
+        lambda t: tuple(a + t * (b - a) for a, b in zip(off, far)),
+        ss.LINE_FORM,
+        ss.PLANE,
+    )
+    curve = _between(
+        11,
+        lambda t: (1.0 + 0.033 * t, 2.0 + bulge * math.sin(math.pi * t), 3.0),
+        ss.SPLINE_FORM,
+        ss.NURBS,
+    )
+    edges = {10: line, 11: curve}
+    writer = ss._Writer(types.SimpleNamespace(edge=edges.__getitem__), "t")
+    writer.place_vertices(set(edges), [], _mesh())
+    assert (writer.points[1, 0] == MESH) is moves
