@@ -2,8 +2,7 @@
 sources:
   - docs/evidence/data/dyn-975-residue.csv
   - docs/evidence/data/dyn-975-shell-lumps.csv
-  - docs/evidence/data/ab-73b7813-5675709-dyn975-edges.csv
-  - docs/evidence/data/dyn-975-ab-reach.csv
+  - docs/evidence/data/ab-dbb4759-HEAD7-dyn975-border-lines.csv
 ---
 # dyn-975: the shell residue with a stored solid, and two invalid B-reps (2027-01-01)
 
@@ -61,8 +60,14 @@ The reason and the measure of each part are in `dyn-975-residue.csv`.
 Two edges of each part lie between a cylinder and a decoded patch. A patch is
 measured along its normal, so a point that slid sideways past the border of the
 patch measured as on it. The written curves left the patch, crossed on a thin
-face, and OCCT refused the wire. Such an edge now takes the parameter line of the
-patch when one verifies; when none does, the curve is the same as before.
+face, and OCCT refused the wire.
+
+A first version replaced such an edge at once. Its review
+([PR 1823](https://github.com/MadManJohnSmith/cardis/pull/1823)) found that 14
+parts kept `exact_ok` and lost decoded faces: their first attempt now passed, so
+the stored-solid fallback, which writes decoded faces only, never ran. The border
+line is now the last road of that fallback. The first attempt and the stored
+solids are as on `main`, and a part takes a border line only when both fail.
 
 ### The two parts with no row
 
@@ -73,16 +78,17 @@ what a longer validation would answer.
 
 ## Gains and losses
 
-A change of STEP bytes needs an edge replaced, so each Dev part whose dyn-939
-STEP has a B-spline surface was emitted with the new code and counted
-(`dyn-975-ab-reach.csv`). The parts with an edge replaced, and the one that hit
-the limit of that pass, ran on base and head with the official runner
-(`ab-73b7813-5675709-dyn975-edges.csv`). The two invalid parts are gains outside that sample
-(`dyn-975-residue.csv`).
+`ab-dbb4759-HEAD7-dyn975-border-lines.csv` runs the official runner on base
+and head over the parts the first version reached, the parts the review named and
+the two invalid parts. Its `detail` columns hold the provenance of the faces, and
+`same` asks also for the same face count, surfaces, volume and vertex distance.
 
 ## What this does NOT show
 
-* Parts whose dyn-939 STEP has no B-spline surface were not counted.
+* A part outside the A/B keeps its first attempt and its stored solids by
+  construction; only a part that fails both can differ, and those were not all
+  run, so there may be further gains.
+* The last road emits a failing part once more, which costs its emit time again.
 * `all-dev` was not run; the build VM was not used and this host was loaded.
 * `2e1684b0e046` has no readable store, so nothing here says it stores a solid or
   not.
@@ -98,6 +104,5 @@ B-spline form of its offset faces, or the metric admits offset surfaces.
 
 - `docs/evidence/data/dyn-975-residue.csv`
 - `docs/evidence/data/dyn-975-shell-lumps.csv`
-- `docs/evidence/data/ab-73b7813-5675709-dyn975-edges.csv`
-- `docs/evidence/data/dyn-975-ab-reach.csv`
+- `docs/evidence/data/ab-dbb4759-HEAD7-dyn975-border-lines.csv`
 - `scripts/triage/build_dyn975_shell_residue.py`

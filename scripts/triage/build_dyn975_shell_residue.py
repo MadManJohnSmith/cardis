@@ -32,7 +32,7 @@ def table() -> str:
         f"| `{r['sha12']}` | {r['group']} | {r['before']} | {r['after']} |"
         for r in _rows("dyn-975-residue.csv")
     ]
-    change = collections.Counter(r["change"] for r in _rows("ab-73b7813-5675709-dyn975-edges.csv"))
+    change = collections.Counter(r["change"] for r in _rows("ab-dbb4759-HEAD7-dyn975-border-lines.csv"))
     lines += ["", "| A/B change | parts |", "|---|---|"]
     lines += [f"| {key} | {count} |" for key, count in sorted(change.items())]
     return "\n".join(lines)
@@ -49,14 +49,8 @@ def problems() -> list[str]:
     ]
     found += [
         f"{r['sha256'][:12]}: lost"
-        for r in _rows("ab-73b7813-5675709-dyn975-edges.csv")
+        for r in _rows("ab-dbb4759-HEAD7-dyn975-border-lines.csv")
         if r["change"] == "lost"
-    ]
-    ran = {r["sha256"][:12] for r in _rows("ab-73b7813-5675709-dyn975-edges.csv")}
-    found += [
-        f"{r['sha12']}: an edge was replaced and it is not in the A/B"
-        for r in _rows("dyn-975-ab-reach.csv")
-        if int(r["replaced"]) and r["sha12"] not in ran
     ]
     return found
 
