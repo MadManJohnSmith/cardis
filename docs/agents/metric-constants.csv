@@ -2,6 +2,7 @@ file,name,value,adr,why
 scripts/triage/exact_step_emitter.py,FIT_BUDGET_TRIANGLES,475_000,ADR-0006,Emitter refuses with fit-budget-exceeded when a part asks to fit more decoded triangles than this.
 scripts/triage/exact_step_validate.py,FACE_NAME_RE,re.compile('^face\\[([0-9]+)\\] (decoded|fitted) rms=(\\S+) max=(\\S+)\\Z'),ADR-0006,Rule 1: required ADVANCED_FACE provenance name; a face whose name does not match is refused.
 scripts/triage/exact_step_validate.py,MAX_CHORD_VOLUME_TOL_REL,0.25,ADR-0006,"Rule 3: upper ceiling on declared relative volume tolerance for curved solids; non-positive, non-finite, or >= 1.0 tolerances fail closed."
+scripts/triage/exact_step_validate.py,MAX_EDGE_FACE_DIST_MM,1e-3 + 1e-9,ADR-0013,Rule 2: every edge must lie within this distance (mm) of the surface of each face it bounds; 1e-9 is the rounding of a distance of exactly 0.001 mm.
 scripts/triage/exact_step_validate.py,MAX_VERTEX_DIST_MM,1e-3,ADR-0006,Rule 3: every tessellation vertex must lie within this distance (mm) of the solid's faces.
 scripts/triage/exact_step_validate.py,PLANE_VOLUME_TOL_REL,1e-6,ADR-0006,Rule 3: relative tolerance between solid volume and signed mesh volume for all-planar solids.
 scripts/triage/exact_step_validate.py,_NUMBER_TOKEN_RE,re.compile('\\+?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?\\Z'),ADR-0006,Rule 1: grammar of the rms=/max= residual tokens in a face name; other tokens are refused.

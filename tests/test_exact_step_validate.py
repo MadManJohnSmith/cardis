@@ -531,6 +531,7 @@ class _FactsValidator:
             "volume_mm3": self.solid_volume,
             "per_solid_volumes": [self.solid_volume],
             "occt_statuses": [],
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
             "mesh_volume_mm3": esv._effective_mesh_volume_mm3(
                 mesh_volume_mm3, vertices, triangles
@@ -676,6 +677,7 @@ def test_validate_exact_step_receives_diagnostics_without_verdict_change(
                 "brepcheck_bad_wires": 2,
                 "brepcheck_seam_edges": 3,
                 "brepcheck_wires": (),
+                "max_edge_face_dist_mm": 0.0,
                 "max_vertex_dist_mm": 0.0,
                 "mesh_volume_mm3": 1000.0,
                 "error": None,
@@ -848,6 +850,35 @@ class _StubValidator:
         return dict(self._response)
 
 
+@pytest.mark.parametrize(
+    ("distance", "ok"),
+    [
+        (0.0, True),
+        (0.001, True),
+        # A step of 0.001 mm in a file, read back from its decimal text.
+        (0.0010000000011, True),
+        (0.0010001, False),
+        (float("nan"), False),
+        (float("inf"), False),
+        # A worker that does not report it is not a pass.
+        (None, False),
+    ],
+)
+def test_rule2_limits_the_distance_from_an_edge_to_its_face(tmp_path, distance, ok) -> None:
+    step = _write(tmp_path, "cube.step", cube_step())
+    verts, tris = cube_mesh()
+    facts = _FactsValidator().validate(step, vertices=verts, triangles=tris)
+    v = esv.validate_exact_step(
+        _StubValidator({**facts, "max_edge_face_dist_mm": distance}),
+        step,
+        vertices=verts,
+        triangles=tris,
+    )
+    assert (v.rule2_ok, v.ok) == (ok, ok)
+    assert v.rule3_ok is True
+    assert ok or (v.refusal.startswith("rule2:") and "max_edge_face_dist_mm=" in v.refusal)
+
+
 def test_rule2_rejects_unorientable_shape_even_when_is_valid(tmp_path) -> None:
     step = _write(tmp_path, "cube.step", cube_step())
     verts, tris = cube_mesh()
@@ -859,6 +890,7 @@ def test_rule2_rejects_unorientable_shape_even_when_is_valid(tmp_path) -> None:
             "volume_mm3": 1000.0,
             "per_solid_volumes": [1000.0],
             "mesh_volume_mm3": 1000.0,
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
             "occt_statuses": ["BRepCheck_UnorientableShape"],
         }
@@ -888,6 +920,7 @@ def test_rule3_rejects_vacuous_or_non_finite_chord_tol(tmp_path, bad_tol) -> Non
             "volume_mm3": 1000.0,
             "per_solid_volumes": [1000.0],
             "mesh_volume_mm3": 1000.0,
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
             "occt_statuses": [],
         }
@@ -919,6 +952,7 @@ def test_rule3_caps_chord_tol_at_max_ceiling(tmp_path) -> None:
             "volume_mm3": 1000.0 * (1.0 + failing_err),
             "per_solid_volumes": [1000.0 * (1.0 + failing_err)],
             "mesh_volume_mm3": 1000.0,
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
             "occt_statuses": [],
         }
@@ -941,6 +975,7 @@ def test_rule3_caps_chord_tol_at_max_ceiling(tmp_path) -> None:
             "volume_mm3": 1000.0 * (1.0 + passing_err),
             "per_solid_volumes": [1000.0 * (1.0 + passing_err)],
             "mesh_volume_mm3": 1000.0,
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
             "occt_statuses": [],
         }
@@ -1447,3 +1482,34 @@ def test_points_with_equal_coordinates_join_a_shell() -> None:
     unwelded = vertices + [list(vertices[a])]
     triangles = [[8, b, c], *triangles[1:]]
     assert esv._split_loose_sheets(unwelded, triangles) == (triangles, 0)
+
+
+_PATCH_DISTANCE_SCRIPT = """
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("esv", sys.argv[1])
+esv = importlib.util.module_from_spec(spec)
+sys.modules["esv"] = esv
+spec.loader.exec_module(esv)
+from OCP.Geom import Geom_BezierSurface
+from OCP.GeomConvert import GeomConvert
+from OCP.collections import Array2_gp_Pnt
+from OCP.gp import gp_Pnt
+poles = Array2_gp_Pnt(1, 2, 1, 2)
+for i in (1, 2):
+    for j in (1, 2):
+        poles.SetValue(i, j, gp_Pnt(i - 1.0, j - 1.0, 0.0))
+patch = GeomConvert.SurfaceToBSplineSurface_s(Geom_BezierSurface(poles))
+for x, z in ((0.5, 0.25), (1.3, 0.4)):
+    print(esv._nearest_surface_distance(gp_Pnt(x, 0.5, z), patch))
+"""
+
+
+@requires_occt
+def test_the_distance_to_a_patch_counts_the_part_past_its_border() -> None:
+    # Along the normal of the patch the second point is only 0.4 mm away: that
+    # reading let an edge go 19.6 mm from its face (#1895).
+    run = subprocess.run(
+        [str(esv._resolve_occ_python(None)), "-c", _PATCH_DISTANCE_SCRIPT, str(SCRIPT)],
+        capture_output=True, text=True, timeout=120, check=True,
+    )
+    assert [float(line) for line in run.stdout.split()] == pytest.approx([0.25, 0.5])

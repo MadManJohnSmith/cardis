@@ -87,11 +87,14 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # built again on the patch, and the runner tries the stored solid of such a part.
 # The stored solid counts only when it passes the same Rules 1-3; rules and
 # tolerances are unchanged.
+# Re-pinned for dyn-1006 (2027-01-02, #1895): Rule 2 also limits the distance from
+# an edge to the surface of its own face to 0.001 mm (ADR-0013, owner decision).
+# This is a stricter rule: a run from here on counts fewer parts than one before it.
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "01e7c3971e7d06eef3cd8945c74d7f3cf2845ed1761de5b7554ef44992e9b191",
+    "scripts/triage/exact_step_corpus_run.py": "019c02abc398d9a4d6e11455cfdea3ed0ba7999956c806cf11fa170bdc734f1b",
     "scripts/triage/exact_step_emitter.py": "1dbe684f22be534b581d525ebe444a2b40ec1db66de761d631478d7606b453b8",
-    "scripts/triage/exact_step_validate.py": "34e1cded51d85472d1ff7b9e824eca4e0403603dd459a051223d03335242b316",
-    "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
+    "scripts/triage/exact_step_validate.py": "a8613844fab00c95072c18f1a2746f1bb8e04a6c3fe72778b172359dd2c8c712",
+    "src/catpart/brep/exact_types.py": "41ee562ae1c969d7a251e152e750e87fafe785bd9c1f9895b234493782068a3c",
 }
 EXPECTED_PARTS = 1381
 EXPECTED_EMITTER = "exact_step_emitter:emit_exact_step"

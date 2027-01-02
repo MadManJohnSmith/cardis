@@ -1,0 +1,10 @@
+measure,parts
+exact_ok before the rule,1162
+exact_ok with the rule,1128
+taken out by the rule,34
+of them where the two surfaces are too far apart in the file,29
+of them where the facet corners hold the edge,5
+in the published dyn-980 count,1151
+"of the published ones, taken out by the rule",32
+over 0.0009 mm that still pass,57
+run again with the rule by the official runner,49

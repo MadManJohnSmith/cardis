@@ -10,7 +10,8 @@ import pytest
 from catpart.brep import settled_edges as se
 from catpart.brep import stored_solid as ss
 
-from tests.test_stored_solid import HalfBar, entities, plane, write
+from tests.test_step_entities import esv, requires_occt
+from tests.test_stored_solid import HalfBar, entities, mesh, plane, write
 
 LIMIT = 1e-3
 X, Y, Z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
@@ -175,6 +176,30 @@ def test_the_corners_go_with_the_edges_or_the_body_stays(gap, corners) -> None:
     assert heights_over_the_side(export.step_text) == {corners}
     # A settled edge is a B-spline; the edges of the file are lines and arcs.
     assert ("B_SPLINE_CURVE_WITH_KNOTS" in export.step_text) == (corners != 0.0)
+
+
+@requires_occt
+@pytest.mark.parametrize(
+    ("gap", "far", "ok"),
+    [(0.0015, 0.00075, True), (0.001, 0.001, True), (0.0025, 0.0025, False)],
+)
+def test_occt_measures_the_edges_and_rule2_has_the_limit(tmp_path, gap, far, ok) -> None:
+    vertices, groups = mesh()
+    export = write(SteppedBar(gap))
+    path = tmp_path / "bar.stp"
+    path.write_text(export.step_text, encoding="utf-8")
+    with esv.PersistentOCCTValidator() as validator:
+        result = esv.validate_exact_step(
+            validator,
+            path,
+            vertices=vertices,
+            triangles=[t for g in groups for t in g.triangles],
+            chord_tol=export.chord_vol_tol_rel,
+        )
+    assert result.is_valid
+    assert result.max_edge_face_dist_mm == pytest.approx(far, rel=0.01)
+    assert result.ok is ok, result.refusal
+    assert ok or result.refusal.startswith("rule2:")
 
 
 def test_a_knot_that_the_file_has_twice_makes_one_cut() -> None:

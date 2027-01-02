@@ -126,6 +126,7 @@ _FALLBACK_SURFACE_PROVENANCES = frozenset({"decoded", "fitted"})
 
 #: Rule 3 thresholds (cp-00 exact values).
 _FALLBACK_MAX_VERTEX_DIST_MM = 1e-3
+_FALLBACK_MAX_EDGE_FACE_DIST_MM = 1e-3 + 1e-9
 _FALLBACK_PLANE_VOLUME_TOL_REL = 1e-6
 _FALLBACK_MAX_CHORD_VOLUME_TOL_REL = 0.25
 
@@ -506,6 +507,7 @@ def _fallback_metric(
         "volume_mm3": None,
         "mesh_volume_mm3": None,
         "rel_volume_err": None,
+        "max_edge_face_dist_mm": None,
         "max_vertex_dist_mm": None,
         "volume_tol_rel": None,
         "occt_statuses": [],
@@ -552,6 +554,7 @@ def _fallback_metric(
     statuses = [str(status) for status in (response.get("occt_statuses") or [])]
     mesh_volume = _json_num(response.get("mesh_volume_mm3"))
     max_dist = _json_num(response.get("max_vertex_dist_mm"))
+    edge_dist = _json_num(response.get("max_edge_face_dist_mm"))
 
     rule2_ok = bool(
         n_solids >= 1
@@ -561,6 +564,8 @@ def _fallback_metric(
         and volume_mm3 > 0
         and all(volume is not None and volume > 0 for volume in per_solid)
         and "BRepCheck_UnorientableShape" not in statuses
+        and edge_dist is not None
+        and edge_dist <= _FALLBACK_MAX_EDGE_FACE_DIST_MM
     )
 
     all_planar = set(by_surface) <= {"PLANE"}
@@ -610,7 +615,8 @@ def _fallback_metric(
     if not rule2_ok:
         refusal = (
             f"rule2: solids={n_solids} valid={is_valid} free_edges={free_edges} "
-            f"volume={volume_mm3} statuses={statuses}{diagnostic_suffix}"
+            f"volume={volume_mm3} statuses={statuses} "
+            f"max_edge_face_dist_mm={edge_dist}{diagnostic_suffix}"
         )
     elif not rule3_ok:
         refusal = (
@@ -626,6 +632,7 @@ def _fallback_metric(
         "volume_mm3": volume_mm3,
         "mesh_volume_mm3": mesh_volume,
         "rel_volume_err": _json_num(rel_volume_err),
+        "max_edge_face_dist_mm": edge_dist,
         "max_vertex_dist_mm": max_dist,
         "volume_tol_rel": volume_tol if require_volume else None,
         "occt_statuses": statuses,
@@ -656,6 +663,7 @@ def _metric_from_solid_validation(validation: Any) -> dict[str, Any]:
         "volume_mm3": _json_num(data.get("volume_mm3")),
         "mesh_volume_mm3": _json_num(data.get("mesh_volume_mm3")),
         "rel_volume_err": _json_num(data.get("rel_volume_err")),
+        "max_edge_face_dist_mm": _json_num(data.get("max_edge_face_dist_mm")),
         "max_vertex_dist_mm": _json_num(data.get("max_vertex_dist_mm")),
         "volume_tol_rel": _json_num(data.get("volume_tol_rel")),
         "validate_ms": _json_num(data.get("elapsed_ms")),
@@ -726,6 +734,7 @@ def _empty_row(item: dict[str, Any]) -> dict[str, Any]:
         "volume_mm3": None,
         "mesh_volume_mm3": None,
         "rel_volume_err": None,
+        "max_edge_face_dist_mm": None,
         "max_vertex_dist_mm": None,
         "volume_tol_rel": None,
         "emit_ms": None,
@@ -992,6 +1001,7 @@ def _process_part(
         "by_provenance",
         "volume_mm3",
         "rel_volume_err",
+        "max_edge_face_dist_mm",
         "max_vertex_dist_mm",
         "volume_tol_rel",
     ):
@@ -1478,6 +1488,7 @@ class _SelftestValidator:
             "per_solid_volumes": [mesh_volume_mm3],
             "occt_statuses": [],
             "mesh_volume_mm3": mesh_volume_mm3,
+            "max_edge_face_dist_mm": 0.0,
             "max_vertex_dist_mm": 0.0,
         }
         if "selftest-unorientable" in text:

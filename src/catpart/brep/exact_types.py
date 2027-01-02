@@ -565,6 +565,8 @@ class SolidValidation:
     occt_statuses: tuple[str, ...] = ()
     refusal: str | None = None
     elapsed_ms: float = 0.0
+    #: The farthest that an edge goes from the surface of its own face (rule 2).
+    max_edge_face_dist_mm: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """A JSON-safe dict preserving every field exactly."""
@@ -582,6 +584,7 @@ class SolidValidation:
             "volume_mm3": self.volume_mm3,
             "mesh_volume_mm3": self.mesh_volume_mm3,
             "rel_volume_err": self.rel_volume_err,
+            "max_edge_face_dist_mm": self.max_edge_face_dist_mm,
             "max_vertex_dist_mm": self.max_vertex_dist_mm,
             "volume_tol_rel": self.volume_tol_rel,
             "occt_statuses": list(self.occt_statuses),
@@ -616,6 +619,9 @@ class SolidValidation:
             volume_mm3=_optional_num(data.get("volume_mm3"), "volume_mm3"),
             mesh_volume_mm3=_optional_num(data.get("mesh_volume_mm3"), "mesh_volume_mm3"),
             rel_volume_err=_optional_num(data.get("rel_volume_err"), "rel_volume_err"),
+            max_edge_face_dist_mm=_optional_num(
+                data.get("max_edge_face_dist_mm"), "max_edge_face_dist_mm"
+            ),
             max_vertex_dist_mm=_optional_num(
                 data.get("max_vertex_dist_mm"), "max_vertex_dist_mm"
             ),
