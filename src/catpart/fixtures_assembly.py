@@ -1949,7 +1949,8 @@ def _bind_framed_instances(
             or len(raw_recs) == n_pos + 1
             or (len(raw_recs) == 2 and n_pos == 3 and last_is_root_ref)
         )
-        if legacy_places:
+        # the port reads the position layer only for a positioned instance
+        if legacy_places and n_pos:
             if cache is not None and cache_key is not None:
                 position_recs = cache.records_for(cache_key, data)
             else:
