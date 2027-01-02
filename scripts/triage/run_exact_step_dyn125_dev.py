@@ -83,9 +83,13 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # Re-pinned for dyn-975 (2027-01-01): the stored-solid fallback has a last road,
 # the mesh road with patch border lines. The first attempt is unchanged, and so
 # are the rules and tolerances.
+# Re-pinned for dyn-1001 (2027-01-02, #1895): an edge that left its stored patch is
+# built again on the patch, and the runner tries the stored solid of such a part.
+# The stored solid counts only when it passes the same Rules 1-3; rules and
+# tolerances are unchanged.
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
-    "scripts/triage/exact_step_emitter.py": "e0aac30c23d75c22a056c02560ba7d0c6513fe1d761f79ce97718f9cd9b40830",
+    "scripts/triage/exact_step_corpus_run.py": "01e7c3971e7d06eef3cd8945c74d7f3cf2845ed1761de5b7554ef44992e9b191",
+    "scripts/triage/exact_step_emitter.py": "1dbe684f22be534b581d525ebe444a2b40ec1db66de761d631478d7606b453b8",
     "scripts/triage/exact_step_validate.py": "34e1cded51d85472d1ff7b9e824eca4e0403603dd459a051223d03335242b316",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }

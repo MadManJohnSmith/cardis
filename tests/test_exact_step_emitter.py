@@ -740,18 +740,11 @@ def test_both_emitters_take_whole_curve_loops(tmp_path: Path, monkeypatch) -> No
     assert composite._WHOLE_CURVE_LOOPS.get() is False
 
 
-@pytest.mark.parametrize(
-    ("stored", "edges", "road"),
-    [
-        (True, 1, "framed_solids"),
-        (False, 1, "border_lines"),
-        (False, 0, None),
-    ],
-)
-def test_border_lines_come_after_the_stored_solids(
-    tmp_path: Path, monkeypatch, stored: bool, edges: int, road: str | None
+@pytest.mark.parametrize(("stored", "road"), [(True, "framed_solids"), (False, None)])
+def test_the_fallback_writes_only_stored_solids(
+    tmp_path: Path, monkeypatch, stored: bool, road: str | None
 ) -> None:
-    """The mesh road with border lines never takes the place of decoded solids."""
+    """The mesh road, with its fitted faces, never comes back as the fallback (dyn-975)."""
     vertices, triangles, groups = _box()
     _patch_geometry(monkeypatch, vertices, triangles, groups)
     monkeypatch.setattr(ese, "read_records", lambda _data: None)
@@ -768,17 +761,39 @@ def test_border_lines_come_after_the_stored_solids(
         "framed_solid_step",
         lambda *_args: solid if stored else ese._refusal("stored-solid: no-store"),
     )
-
-    def mesh_road(_path, **_kwargs):
-        # What the real road does when edges left their patch.
-        ese.exact_solid._BORDER_LINES.get().extend([1] * edges)
-        return solid, vertices, triangles
-
-    monkeypatch.setattr(ese, "emit_exact_step", mesh_road)
+    mesh_roads = []
+    monkeypatch.setattr(ese, "emit_exact_step", lambda *_a, **_k: mesh_roads.append(1))
 
     export = ese.emit_stored_solid_fallback(_part_file(tmp_path))[0]
 
+    assert mesh_roads == []
     if road is None:
         assert export.refusal == "stored-solid-fallback-refused"
     else:
         assert export.metadata["road"] == road
+
+
+@pytest.mark.parametrize(
+    ("edges", "expected"),
+    [([1, 0, 1], (2, 1)), ([1], (1, 0)), ([0], (0, 1)), ([], (None, None))],
+)
+def test_the_export_says_which_edges_left_a_face(
+    tmp_path: Path, monkeypatch, edges: list[int], expected: tuple
+) -> None:
+    """The corpus runner reads these two counts to try the stored solid (#1895)."""
+    vertices, triangles, groups = _box()
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+    render = ese.exact_solid.render_exact_solid_step
+
+    def spy(*args, **kwargs):
+        ese.exact_solid._BORDER_LINES.get().extend(edges)
+        return render(*args, **kwargs)
+
+    monkeypatch.setattr(ese.exact_solid, "render_exact_solid_step", spy)
+
+    export = ese.emit_exact_step(_part_file(tmp_path))[0]
+
+    assert export.refusal is None
+    assert (
+        export.metadata.get("edges_on_patch"), export.metadata.get("far_edges")
+    ) == expected
