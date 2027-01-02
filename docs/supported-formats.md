@@ -27,7 +27,7 @@ CARDIS targets **CATIA V5** binary containers (`V5_CFV2`). Files from **CATIA V4
 Measured across CARDIS's public test corpus (see [Full results](results.md) for current figures and methodology):
 
 - **Structure and metadata:** Reads container structure and details for **99.66%** of Dev test files (`1,745/1,751`).
-- **3D mesh generation:** Produces a clean 3D mesh for **93.92%** of Dev parts (`1,297/1,381`) and **91.54%** of held-out parts (`292/319`).
+- **3D mesh generation:** Produces a clean 3D mesh for **94.50%** of Dev parts (`1,305/1,381`) and **91.54%** of held-out parts (`292/319`).
 - **Older and unmarked releases:** Files without a version marker (154 of 240 carry only V5R8–R14 tokens) pass at **84.6%**.
 - **CATIA V5R18:** Currently passes at **48.3%** and is a known lower-coverage release.
 - **Newer releases (R25+):** The public test corpus has few files from **R25** onward and **none from R33–R35**, so coverage on those releases is less tested.
