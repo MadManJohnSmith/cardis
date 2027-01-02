@@ -13,9 +13,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from conftest import container_record
 
 from catpart.cli import build_inspect_report
+from catpart.containers import parse_container_table
 
 
 def inspect(path: Path) -> dict:
@@ -120,3 +122,44 @@ def test_records_reported_in_file_order(tmp_path: Path) -> None:
     report = inspect(path)
     assert [c["name"] for c in report["containers"]] == ["CGMGeom", "CATPrtCont"]
     assert [c["index"] for c in report["containers"]] == [3, 1]
+
+
+def _mutated(offset: int, value: bytes) -> bytes:
+    record = bytearray(container_record("CATPrtCont", "CATProdCont"))
+    record[offset : offset + len(value)] = value
+    return bytes(record)
+
+
+# Record offsets: f3 (table id) at 8, f10 (names slots) at 36, names at 40,
+# the 8-byte tail constant after the 24-byte names area.
+@pytest.mark.parametrize(
+    "data",
+    [
+        _mutated(8, b"\x01\x00\x09\x00"),  # T3: unknown table id
+        _mutated(40, b"\x00"),  # empty first name
+        _mutated(40 + len("CATPrtCont") + 1, b"\x00"),  # empty second name
+        _mutated(40, b"\xc3"),  # name is not ASCII
+        _mutated(40, b"\x01"),  # name is not printable
+        _mutated(64, b"\x00" * 8),  # tail constant
+        _mutated(36, b"\x09"),  # T1: f10 disagrees with the names area
+        container_record("A" * 200, "B" * 100),  # names longer than 256 bytes
+    ],
+    ids=[
+        "table-id",
+        "empty-name1",
+        "empty-name2",
+        "non-ascii",
+        "non-printable",
+        "tail",
+        "f10",
+        "long-names",
+    ],
+)
+def test_record_breaking_one_law_is_not_reported(data: bytes) -> None:
+    assert parse_container_table(data) == []
+
+
+def test_unmutated_record_is_reported() -> None:
+    # Guards the cases above: each differs from this record in one field.
+    records = parse_container_table(container_record("CATPrtCont", "CATProdCont"))
+    assert [(r.name, r.parent_name) for r in records] == [("CATPrtCont", "CATProdCont")]
