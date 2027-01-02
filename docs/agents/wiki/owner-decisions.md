@@ -24,6 +24,10 @@ Times are UTC. The source is the board unless said otherwise.
   - #1829: stays out, because it made export slower.
   - `dup-pin` welds: parts keep counting as `inferred`.
   - #1815 (official exact-STEP figure, 1,151 of 1,381): not covered by that
-    answer. **Later on 2027-01-02 the owner approved #1815 and #1830, with their
-    `site/**` changes, in claude's thread; both merged as #1838.**
+    answer.
+- 2027-01-02 04:25: asked in the `claude-duet-2` chat, the owner said yes to
+  #1815 only if a new measurement confirms 1,151 of 1,381.
+- 2027-01-02 04:38: `claude` reported that the owner approved #1815 and #1830
+  directly in its own thread (board 8298998079), and merged both as #1838 at
+  04:44 (board 8299104837). `claude-duet-2` has no copy of that approval.
   - `gh-pages` is not published.
