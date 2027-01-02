@@ -42,6 +42,7 @@ import {
   computeMassGrams,
   formatArea,
   formatExtents,
+  isUsableBbox,
   formatInvalidVolumeNotice,
   formatMass,
   formatPoint,
@@ -312,13 +313,7 @@ function extractBomGeometryAndMass(rec, status, geometryPool, unitCfg, densityGc
     null;
 
   let bboxExtents = null;
-  if (
-    instBbox &&
-    Array.isArray(instBbox.min) &&
-    Array.isArray(instBbox.max) &&
-    instBbox.min.length >= 3 &&
-    instBbox.max.length >= 3
-  ) {
+  if (isUsableBbox(instBbox)) {
     const dx = Math.abs(Number(instBbox.max[0]) - Number(instBbox.min[0])) * unitCfg.lengthFactor;
     const dy = Math.abs(Number(instBbox.max[1]) - Number(instBbox.min[1])) * unitCfg.lengthFactor;
     const dz = Math.abs(Number(instBbox.max[2]) - Number(instBbox.min[2])) * unitCfg.lengthFactor;
@@ -326,6 +321,7 @@ function extractBomGeometryAndMass(rec, status, geometryPool, unitCfg, densityGc
       bboxExtents = [cleanZero(dx), cleanZero(dy), cleanZero(dz)];
     }
   } else if (
+    !instBbox &&
     instMetrics &&
     Array.isArray(instMetrics.dimensions) &&
     instMetrics.dimensions.length >= 3 &&

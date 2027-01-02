@@ -2,6 +2,7 @@
    Pure native ES module with zero DOM or WASM imports. */
 
 import { decodeSectionCut } from "./section.js";
+import { MAX_COORDINATE_MM } from "./mass_properties.js";
 import { parseViewerHash } from "./url_loader.js";
 
 /**
@@ -121,8 +122,7 @@ export function parseSharedViewParams(hash = "", search = "") {
   return { pose, projection, cut };
 }
 
-/** 1,000 km: no part is this large. */
-export const MAX_COORDINATE_MM = 1e9;
+export { MAX_COORDINATE_MM };
 
 /**
  * A damaged part can decode with a coordinate that is NaN, infinite or beyond
