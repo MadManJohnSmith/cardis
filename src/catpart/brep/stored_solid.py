@@ -2218,7 +2218,9 @@ class _Writer:
             pair = [
                 sheets(i) if own[i] is None else sheets(i).near(_seeds(own[i])) for i in sorted(own)
             ]
-            if settled_edges.is_far(edge, pair):
+            # The edge is a curve of its own surface.
+            others = [s for i, s in zip(sorted(own), pair) if i != edge.form.surface_id]
+            if settled_edges.is_far(edge, others):
                 share = settled_edges.edge_share(edge, pair, vertices)
                 if share is None:
                     return
