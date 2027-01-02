@@ -36,7 +36,7 @@ import struct
 import types
 from collections.abc import Callable, Iterable, Iterator, Sequence
 
-from catpart.brep import exact_solid, framed_sweeps, spline_geometry
+from catpart.brep import exact_solid, framed_sweeps, settled_edges, spline_geometry
 from catpart.brep.exact_types import (
     MAX_CHORD_VOLUME_TOL_REL,
     ExactStepExport,
@@ -1855,7 +1855,12 @@ def _cuts(edge: Edge) -> list[float]:
             if speed != 0.0:
                 inside |= {(knot - start_at) / speed for knot in edge.surface.frame[name]}
     room = (high - low) * 1e-6
-    cuts = [low, *sorted(k for k in inside if low + room < k < high - room), high]
+    cuts = [low]
+    for knot in sorted(k for k in inside if k < high - room):
+        # A file can have one knot twice, but for rounding.
+        if knot > cuts[-1] + room:
+            cuts.append(knot)
+    cuts.append(high)
     if edge.t_end < edge.t_start:
         cuts.reverse()
     return cuts
@@ -2100,6 +2105,32 @@ def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
     return curve, speed * (edge.t_end - edge.t_start) > 0.0
 
 
+#: The classes of surface that :class:`settled_edges.Sheet` measures without a search.
+_SHEETS = {PLANE: "plane", CYLINDER: "cylinder", CONE: "cone", SPHERE: "sphere", TORUS: "torus"}
+
+
+def _seeds(edge: Edge) -> list[tuple[Point3, Point2]]:
+    """Points of an edge on its patch, with the parameters of the written patch."""
+    if not isinstance(edge.surface.patch or edge.surface.frame, dict):
+        return []
+    span, found = edge.t_end - edge.t_start, []
+    for step in range(FOLLOW_SAMPLES + 1):
+        place = edge.form.uv(edge.t_start + span * step / FOLLOW_SAMPLES)
+        written = edge.surface.written
+        found.append((edge.surface.point(*place), written(*place) if written else place))
+    return found
+
+
+def _settled_edge(edge: Edge, sheets: Sequence[settled_edges.Sheet], share: float) -> Edge:
+    """The same edge with each of its points moved by this share to both sheets."""
+    stored = edge.surface.point
+    moved = dataclasses.replace(
+        edge.surface,
+        point=lambda u, v: settled_edges.settle(stored(u, v), sheets, share),
+    )
+    return dataclasses.replace(edge, surface=moved)
+
+
 # -- the text ----------------------------------------------------------------
 
 
@@ -2117,6 +2148,8 @@ class _Writer:
         self._curves: dict[int, tuple[dict, bool]] = {}
         self._steps: collections.Counter = collections.Counter()
         self._edges: dict[int, int] = {}
+        #: The edges that leave one of their faces, on a curve that does not.
+        self._settled: dict[int, Edge] = {}
         self._surfaces: dict[int, int] = {}
         self.faces: list[FaceSurface] = []
         self.shells = 0
@@ -2154,6 +2187,61 @@ class _Writer:
         for edge_id in edge_ids:
             self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
 
+    def settle_edges(self, lumps: Sequence[Lump], vertices: Sequence[Sequence[float]]) -> None:
+        """Put an edge that is far from one of its faces close to both (#1895).
+
+        Its corners go with it when one is far from a face that meets there.  A
+        body with one edge that cannot, because its two faces stay apart in the
+        file, keeps all of them as the file has them.  ``vertices`` are the facet
+        corners, and they stay.
+        """
+        sheets = functools.cache(self._sheet)
+        at_corner: dict[tuple[int, int], set[int]] = collections.defaultdict(set)
+        shares: dict[int, float] = {}
+        both: dict[int, list[settled_edges.Sheet]] = {}
+        # A face can have an edge with no form on its surface.
+        faces: dict[int, set[int]] = collections.defaultdict(set)
+        for face_id in set().union(*map(_lump_faces, lumps)):
+            surface_id, *loops = self.store.topology.parts(face_id, FACE)[0]
+            for loop_id in loops:
+                for edge_id, _sense in self.store.topology.loop(loop_id):
+                    faces[edge_id].add(surface_id)
+        for edge_id in sorted(faces):
+            choices = self.store.choices(edge_id)[0]
+            own = dict.fromkeys(faces[edge_id])
+            own.update({c.form.surface_id: c for c in choices if c.form.surface_id in own})
+            for corner in self.ends[edge_id]:
+                at_corner[corner].update(own)
+            if len(own) < 2:
+                continue
+            edge = self.store.edge(edge_id)
+            pair = [
+                sheets(i) if own[i] is None else sheets(i).near(_seeds(own[i])) for i in sorted(own)
+            ]
+            # The edge is a curve of its own surface.
+            others = [s for i, s in zip(sorted(own), pair) if i != edge.form.surface_id]
+            if settled_edges.is_far(edge, others):
+                share = settled_edges.edge_share(edge, pair, vertices)
+                if share is None:
+                    return
+                shares[edge_id], both[edge_id] = share, pair
+        corners: dict[tuple[int, int], Point3] = {}
+        for corner in sorted({c for edge_id in shares for c in self.ends[edge_id]}):
+            around = [sheets(i) for i in sorted(at_corner[corner])]
+            point = self.points[corner]
+            if settled_edges.farthest(point, around) > settled_edges.EDGE_LIMIT_MM:
+                share = settled_edges.share_for([point], around, [point])
+                if share is None:
+                    return
+                corners[corner] = settled_edges.settle(point, around, share)
+        self.points.update(corners)
+        for edge_id, share in shares.items():
+            self._settled[edge_id] = _settled_edge(self.store.edge(edge_id), both[edge_id], share)
+
+    def _sheet(self, surface_id: int) -> settled_edges.Sheet:
+        surface = self.store.surface(surface_id)
+        return settled_edges.Sheet(_SHEETS.get(surface.kind, "patch"), surface.patch or surface.frame)
+
     def step(self, start: tuple[int, int], end: tuple[int, int]) -> int:
         """The edge between two corners that are one vertex in the store."""
         _need(start[0] == end[0], "loop-not-in-order")
@@ -2170,6 +2258,10 @@ class _Writer:
     def _write_edge(self, edge: Edge) -> int:
         arena = self.arena
         start, end = (self.points[corner] for corner in self.ends[edge.record_id])
+        if (settled := self._settled.get(edge.record_id)) is not None:
+            curve = self._fit(settled, start, end)
+            self._curves[edge.record_id] = curve, True
+            return arena.edge_curve(start, end, arena.b_spline_curve_with_knots(**curve), True)
         if _straight(edge):
             _need(math.dist(start, end) > 1e-7, "edge-of-no-length")
             curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
@@ -2982,7 +3074,9 @@ def stored_solid_step(
         tolerance = _volume_tolerance(store, bodies, vertices, groups)
         writer = _Writer(store, name)
         for lumps in bodies:
-            writer.place_vertices(set().union(*map(_lump_edges, lumps)), _loops(store, lumps))
+            edge_ids = set().union(*map(_lump_edges, lumps))
+            writer.place_vertices(edge_ids, _loops(store, lumps))
+            writer.settle_edges(lumps, vertices)
             for lump in lumps:
                 writer.lump(lump)
         return ExactStepExport(
