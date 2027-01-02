@@ -43,9 +43,12 @@ python scripts/triage/build_dyn992_name_table_relation_text.py --check
 No edge is added, and no edge with another name, child or transform changes
 (`edges_added` is 0 in every row). The total instance count of the graphs does
 not move, because none of the removed edges resolved to a file; each one was
-also a false `missing-file` record. The product structure itself (`inspect`, `total_instances`)
-lists that many fewer instances. `scripts/wasm_product_parity.py` on the
-changed products reports `match` for all of them.
+also a false `missing-file` record. The product structure
+(`read_product_structure`, what `inspect` reports) is the same on `main` and on
+the change for all 363 products, as the review of #1873 measured; only the
+assembly graph and the owned tree change. So the `match` that
+`scripts/wasm_product_parity.py` reports on the changed products, which compares
+the structure only, does not exercise this change.
 
 ## What this does NOT show
 
