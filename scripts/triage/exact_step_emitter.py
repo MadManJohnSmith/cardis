@@ -53,8 +53,8 @@ import importlib.util
 import json
 import mmap
 import os
-import sys
 import signal
+import sys
 import tempfile
 import threading
 import time
@@ -62,7 +62,7 @@ from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import Any, Iterable, Iterator, Sequence
+from typing import Any, Callable, Iterable, Iterator, Sequence
 
 from catpart.brep import exact_solid
 from catpart.brep.boundary_weld import SNAP_MAX_TOL_MM
@@ -974,39 +974,41 @@ class _SecondReadingTimeout(BaseException):
     """The reading with every facet list ran out of the time that was left."""
 
 
-def emit_exact_step(
-    path: Path,
-    **kwargs: Any,
-) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
-    """Emit one CATPart, reading every facet list only when nothing is lost.
+def _adds_only(emit: Callable[..., Any]) -> Callable[..., Any]:
+    """Read every facet list of a part only when nothing is lost by it.
 
     A store can hold several counted lists.  The part is first emitted from the
     reading that takes the first one only.  When the other reading could
     differ, its result replaces the first if it exports, inside the time that
     is left, and still has every solid of the first: then it only adds.
     """
-    if not composite.FOLLOWING_LISTS:
-        return _emit_reading(path, **kwargs)
-    before = composite.differing_readings
-    composite.FOLLOWING_LISTS = False
-    try:
-        first = _emit_reading(path, **kwargs)
-    finally:
-        composite.FOLLOWING_LISTS = True
-    if composite.differing_readings == before:
+
+    @functools.wraps(emit)
+    def wrapper(path: Path, **kwargs: Any) -> Any:
+        if not composite.FOLLOWING_LISTS:
+            return emit(path, **kwargs)
+        before = composite.differing_readings
+        composite.FOLLOWING_LISTS = False
+        try:
+            first = emit(path, **kwargs)
+        finally:
+            composite.FOLLOWING_LISTS = True
+        if composite.differing_readings == before:
+            return first
+        try:
+            with _inside_the_time_left():
+                full = emit(path, **kwargs)
+                if (
+                    full[0].refusal is None
+                    and full[0].step_text
+                    and _keeps_every_solid(first[0], full[0])
+                ):
+                    return full
+        except _SecondReadingTimeout:
+            pass
         return first
-    try:
-        with _inside_the_time_left():
-            full = _emit_reading(path, **kwargs)
-            if (
-                full[0].refusal is None
-                and full[0].step_text
-                and _keeps_every_solid(first[0], full[0])
-            ):
-                return full
-    except _SecondReadingTimeout:
-        pass
-    return first
+
+    return wrapper
 
 
 def _keeps_every_solid(first: ExactStepExport, full: ExactStepExport) -> bool:
@@ -1062,7 +1064,8 @@ def _inside_the_time_left(margin_s: float = 5.0) -> Iterator[None]:
         signal.setitimer(signal.ITIMER_REAL, max(left - (time.monotonic() - started), 0.001))
 
 
-def _emit_reading(
+@_adds_only
+def emit_exact_step(
     path: Path,
     *,
     merge_cosurface: bool = True,
