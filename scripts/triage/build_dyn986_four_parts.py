@@ -22,7 +22,8 @@ NOTE = ROOT / "docs/evidence/2027-01-02-dyn-986-four-parts.md"
 CSV = ROOT / "docs/evidence/data/dyn-986-four-parts.csv"
 BEGIN = "<!-- dyn-986:result-table:begin (written by the builder from the CSV; do not edit) -->"
 END = "<!-- dyn-986:result-table:end -->"
-FIELDS = ("sha12", "wall_s", "emitter_cap_s", "validator_cap_s", "status", "reason", "time_goes_to", "share_pct")
+FIELDS = ("sha12", "wall_s", "emitter_cap_s", "validator_cap_s", "status", "reason", "emit_s", "validate_s", "n_solids", "n_faces",
+          "volume_tol_rel", "metric_emitter_cap_s", "metric_validator_cap_s", "dyn971_cap_s", "time_goes_to", "share_pct")
 
 
 def build() -> list[dict[str, str]]:
@@ -40,7 +41,9 @@ def build() -> list[dict[str, str]]:
         reason = r["detail"].split("; stderr")[0] or "none"
         rows.append(dict(sha12=sha, wall_s=r["wall_s"], emitter_cap_s=r["cap_s"],
                          validator_cap_s=r["validator_cap_s"], status=r["status"], reason=reason,
-                         time_goes_to=where, share_pct=share))
+                         time_goes_to=where, share_pct=share,
+                         metric_emitter_cap_s="300", metric_validator_cap_s="60", dyn971_cap_s="1800",
+                         **{k: r[k] for k in ("emit_s", "validate_s", "n_solids", "n_faces", "volume_tol_rel")}))
     return rows
 
 

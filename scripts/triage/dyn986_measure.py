@@ -32,6 +32,7 @@ VALIDATOR_S = 60  # the runner default; --validator-timeout-s raises it
 PARTS = ("08ab03c16e7c", "13bb5c0c4961", "1f9685813701", "50c37f72816f")
 FIELDS = (
     "sha12", "cap_s", "validator_cap_s", "wall_s", "status", "detail", "samples",
+    "emit_s", "validate_s", "n_solids", "n_faces", "volume_tol_rel",
     *(name for name, _ in base.STAGES), "face_distance_pct", "top_self",
 )
 
@@ -81,6 +82,9 @@ def collect(out: Path) -> None:
             sha12=h, cap_s=CAP_S, validator_cap_s=validator_s, wall_s=(run_dir / f"{h}.wall").read_text(), status=r["status"],
             detail=" ".join(str(r.get("refusal") or "").split())[:160], samples=samp["n"],
             **{name: pct(key) for name, key in base.STAGES},
+            emit_s=round(r["emit_ms"] / 1000) if r.get("emit_ms") else "",
+            validate_s=round(r["validate_ms"] / 1000) if r.get("validate_ms") else "",
+            n_solids=r.get("n_solids"), n_faces=r.get("n_faces"), volume_tol_rel=r.get("volume_tol_rel"),
             face_distance_pct=pct("stored_solid.py:distance"), top_self=samp["self"][0][0]))
     with RUNS.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")

@@ -28,15 +28,15 @@ Times are wall-clock on that machine.
 
 All four finish. Three are refused as `unfitted-faces` after 2 to 2.5 hours.
 `13bb5c0c4961` passes Rules 1 to 3 (60 solids, 32730 faces, all decoded), with
-its emitter at about 2170 s and its validator at about 70 s.
+its emitter at 2172 s and its validator at 70 s.
 
 <!-- dyn-986:result-table:begin (written by the builder from the CSV; do not edit) -->
-| sha12 | wall_s | emitter_cap_s | validator_cap_s | status | reason | time_goes_to | share_pct |
-|---|---|---|---|---|---|---|---|
-| 08ab03c16e7c | 8895.8 | 14400 | 60 | emitter_refused | unfitted-faces | decoded-guided resplit (spline projection) | 96 |
-| 13bb5c0c4961 | 2254.7 | 14400 | 3600 | exact_ok | none | stored-solid volume tolerance (face boxes and distance) |  |
-| 1f9685813701 | 7773.1 | 14400 | 60 | emitter_refused | unfitted-faces | decoded-guided resplit (spline projection) | 97 |
-| 50c37f72816f | 7202.4 | 14400 | 60 | emitter_refused | unfitted-faces | decoded-guided resplit (spline projection) | 95 |
+| sha12 | wall_s | emitter_cap_s | validator_cap_s | status | reason | emit_s | validate_s | n_solids | n_faces | volume_tol_rel | metric_emitter_cap_s | metric_validator_cap_s | dyn971_cap_s | time_goes_to | share_pct |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 08ab03c16e7c | 8895.8 | 14400 | 60 | emitter_refused | unfitted-faces | 8892 |  |  | 0 |  | 300 | 60 | 1800 | decoded-guided resplit (spline projection) | 96 |
+| 13bb5c0c4961 | 2254.7 | 14400 | 3600 | exact_ok | none | 2172 | 70 | 60 | 32730 | 0.25 | 300 | 60 | 1800 | stored-solid volume tolerance (face boxes and distance) |  |
+| 1f9685813701 | 7773.1 | 14400 | 60 | emitter_refused | unfitted-faces | 7772 |  |  | 0 |  | 300 | 60 | 1800 | decoded-guided resplit (spline projection) | 97 |
+| 50c37f72816f | 7202.4 | 14400 | 60 | emitter_refused | unfitted-faces | 7200 |  |  | 0 |  | 300 | 60 | 1800 | decoded-guided resplit (spline projection) | 95 |
 <!-- dyn-986:result-table:end -->
 
 This is not a metric gain: under the caps of the exact-STEP metric (300 s
