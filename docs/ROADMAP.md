@@ -24,7 +24,7 @@ exact B-rep are out of scope of the closed plan.
 | L2 | Renderable meshes; **faceted STEP (triangle mesh, not exact B-rep)** | done (Phase 4, 2026-11-13); now 1,305/1,381 Dev (accepted run of 2027-01-02, [results](results.md)) |
 | Phase 5 | Part viewer: client-side `.CATPart` parsing in WebAssembly, WebGL render | done (2026-11-14) |
 | Phase 6 | Assembly viewer: client-side `.CATProduct` parsing, instancing, 3D placement | done (2026-11-16) |
-| L3 | B-rep constructs: topology graph + **faceted STEP (not exact B-rep)** | done (Phase 7, 2026-11-18): 14 decoded · 3 negative · 6 open |
+| L3 | B-rep constructs: topology graph + **faceted STEP (not exact B-rep)** | done (Phase 7, 2026-11-18, closed at 14 decoded · 3 negative · 6 open); now 21 decoded · 2 negative · 0 open (accepted run of 2027-01-02, [results](results.md)) |
 
 ### Spec-by-spec progress
 
