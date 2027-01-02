@@ -39,7 +39,7 @@ def both(vertices, group, decoded, tol, counter, budget, reserved_keys=None):
     return n
 sf._decoded_guided_partition = both
 sys.path.insert(0, 'scripts/triage')
-import exact_step_emitter as em
+import exact_step_emitter as em  # noqa: E402 - needs the path above
 def alarm(*_):
     raise TimeoutError
 
