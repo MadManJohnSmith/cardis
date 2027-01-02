@@ -865,4 +865,4 @@ id,family,note,issue,date,collision
 1002,dyn-1002-dev-current-verdicts,docs/evidence/2027-01-02-dyn-1002-dev-current-verdicts.md,836,2027-01-02,
 1004,dyn-1004-validator-time,docs/evidence/2027-01-02-dyn-1004-validator-time.md,871,2027-01-02,
 1005,dyn-1005-assembly-cost,docs/evidence/2027-01-02-dyn-1005-assembly-cost.md,798,2027-01-02,
-1006,dyn-1006-exact-store-memory,docs/evidence/2027-01-02-dyn-1006-exact-store-memory.md,872,2027-01-02,
+1011,dyn-1011-exact-store-memory,docs/evidence/2027-01-02-dyn-1011-exact-store-memory.md,872,2027-01-02,

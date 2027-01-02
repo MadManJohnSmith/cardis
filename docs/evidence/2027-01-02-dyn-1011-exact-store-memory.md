@@ -1,9 +1,9 @@
 ---
 sources:
-  - docs/evidence/data/dyn-1006-exact-store-memory.csv
-  - docs/evidence/data/dyn-1006-exact-store-memory-runs.csv
+  - docs/evidence/data/dyn-1011-exact-store-memory.csv
+  - docs/evidence/data/dyn-1011-exact-store-memory-runs.csv
 ---
-# dyn-1006: keep fewer records in memory while the emitter reads the store (2027-01-02)
+# dyn-1011: keep fewer records in memory while the emitter reads the store (2027-01-02)
 
 Issue #872.
 
@@ -32,12 +32,12 @@ the emitter process. Identity compares the SHA-256 of the STEP text without
 `FILE_NAME`, the shell count, faces, metadata and refusal.
 
 ```sh
-python scripts/triage/build_dyn1006_exact_store_memory.py --check
+python scripts/triage/build_dyn1011_exact_store_memory.py --check
 ```
 
 ## Result
 
-<!-- dyn-1006:result-table:begin (written by the builder from the CSV; do not edit) -->
+<!-- dyn-1011:result-table:begin (written by the builder from the CSV; do not edit) -->
 | measure | base | head |
 |---|---|---|
 | parts run | 8 | 8 |
@@ -45,7 +45,7 @@ python scripts/triage/build_dyn1006_exact_store_memory.py --check
 | sum of the peaks, MB | 14403 | 11886 |
 | CPU s | 2064.2 | 2048.6 |
 | parts with the same STEP, metadata and refusal |  | 8 |
-<!-- dyn-1006:result-table:end -->
+<!-- dyn-1011:result-table:end -->
 
 The gain depends on the part. The largest is `17930babf0fd`, the largest Dev
 part file, from 3504 to 1835 MB. Parts whose peak is in other stages move by
@@ -69,7 +69,7 @@ A Dev part whose STEP or metadata differs between the two sides.
 
 ## Sources
 
-- `docs/evidence/data/dyn-1006-exact-store-memory.csv` (generated)
-- `scripts/triage/build_dyn1006_exact_store_memory.py`
+- `docs/evidence/data/dyn-1011-exact-store-memory.csv` (generated)
+- `scripts/triage/build_dyn1011_exact_store_memory.py`
 - `docs/adr/0008-honest-negative-evidence-policy.md`
 - Issue #872

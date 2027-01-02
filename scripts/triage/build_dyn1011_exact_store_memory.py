@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build the dyn-1006 CSV and the Result table of its note (issue #872).
+"""Build the dyn-1011 CSV and the Result table of its note (issue #872).
 
 Run::
 
-    python scripts/triage/build_dyn1006_exact_store_memory.py          # write both
-    python scripts/triage/build_dyn1006_exact_store_memory.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn1011_exact_store_memory.py          # write both
+    python scripts/triage/build_dyn1011_exact_store_memory.py --check  # recompute, compare, write nothing
 """
 
 from __future__ import annotations
@@ -16,11 +16,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2027-01-02-dyn-1006-exact-store-memory.md"
-CSV = ROOT / "docs/evidence/data/dyn-1006-exact-store-memory.csv"
-RUNS = ROOT / "docs/evidence/data/dyn-1006-exact-store-memory-runs.csv"
-BEGIN = "<!-- dyn-1006:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-1006:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2027-01-02-dyn-1011-exact-store-memory.md"
+CSV = ROOT / "docs/evidence/data/dyn-1011-exact-store-memory.csv"
+RUNS = ROOT / "docs/evidence/data/dyn-1011-exact-store-memory-runs.csv"
+BEGIN = "<!-- dyn-1011:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-1011:result-table:end -->"
 FIELDS = ("measure", "base", "head")
 
 
@@ -90,13 +90,13 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-1006: FAIL, out of date: {', '.join(stale)}", file=sys.stderr)
+            print(f"dyn-1011: FAIL, out of date: {', '.join(stale)}", file=sys.stderr)
             return 1
-        print(f"dyn-1006: ok, {len(rows)} row(s)")
+        print(f"dyn-1011: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-1006: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(f"dyn-1011: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
     return 0
 
 

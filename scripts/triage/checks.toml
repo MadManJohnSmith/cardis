@@ -388,7 +388,7 @@ seconds = 0.0
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn1006_exact_store_memory.py"
+script = "scripts/triage/build_dyn1011_exact_store_memory.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
