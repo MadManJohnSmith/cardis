@@ -50,6 +50,7 @@ Evidence: ``docs/evidence/2026-12-22-dyn-912-stored-profiles.md``.
 
 from __future__ import annotations
 
+import array
 import dataclasses
 import math
 import re
@@ -504,43 +505,53 @@ def _frame(data, offset: int, end: int) -> tuple[int, int, int] | None:
     return width, start, start + size
 
 
-def framed_runs(data) -> Iterator[list[FramedRecord]]:
+def framed_runs(data, classes=None) -> Iterator[list[FramedRecord]]:
     """The runs of length-framed records of ``CATPrtCont``, with their ids.
 
     Fewer than :data:`MIN_RUN` frames in a row can be an accident.  Then the
     first one is given alone, and the search goes on one byte later.
+
+    With ``classes``, a run holds only its records of those classes, and can be
+    empty.  The runs are the same ones, so their numbers do not move.  A large
+    part has millions of records, and only a few of them are wanted.
     """
     view = memoryview(data)
     for region_start, region_end in grid.regions(data):
         position = region_start
         while (match := _FRAME_START.search(data, position, region_end)) is not None:
             position = match.start()
-            frames = []
+            # Class, width, start and end of each frame, one after the other:
+            # a list of tuples takes several times the room.
+            frames = array.array("q")
             while (frame := _frame(data, position, region_end)) is not None:
-                frames.append((data[position + 2], *frame))
+                frames.extend((data[position + 2], *frame))
                 position = frame[2]
-            if len(frames) < MIN_RUN:
-                frames = frames[:1]
+            if len(frames) < 4 * MIN_RUN:
+                del frames[4:]
                 position = match.start() + 1
-            if run := _with_ids(view, frames):
+            found, run = _with_ids(view, frames, classes)
+            if found:
                 yield run
 
 
-def _with_ids(view: memoryview, frames) -> list[FramedRecord]:
-    has_ids = all(width == 4 for _class, width, _start, _end in frames)
+def _with_ids(view: memoryview, frames, classes) -> tuple[int, list[FramedRecord]]:
+    """How many frames have an id, and the records of the wanted ones."""
+    has_ids = all(width == 4 for width in frames[1::4])
     run = []
-    current = 0
-    for record_class, width, start, end in frames:
+    found = current = 0
+    for record_class, width, start, end in zip(*[iter(frames)] * 4):
         token = view[start - width : start]
         if has_ids:
             current = int.from_bytes(token, "little")
         else:
             step = read_step(token, 0)
             if step is None or step[1] != width:
-                return run
+                break
             current += step[0]
-        run.append(FramedRecord(current, record_class, view[start:end], has_ids))
-    return run
+        found += 1
+        if classes is None or record_class in classes:
+            run.append(FramedRecord(current, record_class, view[start:end], has_ids))
+    return found, run
 
 
 def e5_records(data) -> list[tuple[int, int, bytes]]:
@@ -590,10 +601,8 @@ def stored_profiles(data) -> Iterator[StoredProfile]:
             continue
         if record:
             yield record
-    for number, run in enumerate(framed_runs(data), start=1):
+    for number, run in enumerate(framed_runs(data, FRAMED_CLASSES), start=1):
         for frame in run:
-            if frame.record_class not in FRAMED_CLASSES:
-                continue
             record_class = FRAMED_CLASSES[frame.record_class]
             payload = frame.payload
             if record_class in _CURVES and frame.has_ids:

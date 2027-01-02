@@ -1,0 +1,5 @@
+pair,a_size,b_size,flags,tree,rc,cpu_s,rss_mb,output_sha16
+17930babf0fd:bad44bdf52f5,375670078,237851950,--byte-attribution --sections,base,0,74.33,1419,28fda2e533aaed0d
+17930babf0fd:bad44bdf52f5,375670078,237851950,--byte-attribution --sections,head,0,73.51,1419,28fda2e533aaed0d
+17930babf0fd:17930babf0fd,375670078,375670078,--byte-attribution --sections,base,0,79.71,1611,7f39dbe23e5df08d
+17930babf0fd:17930babf0fd,375670078,375670078,--byte-attribution --sections,head,0,79.12,1610,7f39dbe23e5df08d

@@ -1,0 +1,9 @@
+sha12,size_bytes,base_peak_mb,head_peak_mb,base_cpu_s,head_cpu_s,step_written,same_step_and_metadata
+17930babf0fd,375670078,3504,1835,85.0,79.9,true,true
+50cd280f35dc,175046681,3756,3574,292.3,288.1,true,true
+802a6207a709,111687695,1075,632,30.5,26.3,true,true
+e48e2ee05ca5,27589218,1419,1396,566.6,567.4,false,true
+086a4effaab7,18655307,852,849,300.9,297.9,true,true
+e8d9a35806f5,3858885,1012,1010,417.4,411.4,true,true
+19a3c1ccac91,18987965,901,896,212.8,219.8,true,true
+6a92634b42b9,95236817,1884,1694,158.7,157.8,false,true
