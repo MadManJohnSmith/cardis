@@ -33,19 +33,48 @@ def emit(sha: str, work: Path) -> list[tuple[Path, dict]]:
         raise SystemExit(f"{sha}: not a Dev part")
     steps: list[tuple[Path, dict]] = []
 
-    def keep(export, validator, module, delegate, step_path, vertices, triangles,
-             mesh_volume, chord_tol, *, allow_missing_rule3):
+    def keep(
+        export,
+        validator,
+        module,
+        delegate,
+        step_path,
+        vertices,
+        triangles,
+        mesh_volume,
+        chord_tol,
+        *,
+        allow_missing_rule3,
+    ):
         copy = work / f"{sha}-{len(steps)}.stp"
         shutil.copy(step_path, copy)
-        steps.append((copy, {"vertices": vertices, "triangles": triangles,
-                             "mesh_volume_mm3": mesh_volume}))
+        steps.append(
+            (
+                copy,
+                {
+                    "vertices": vertices,
+                    "triangles": triangles,
+                    "mesh_volume_mm3": mesh_volume,
+                },
+            )
+        )
         return {"ok": False, "rule1_ok": True, "rule2_ok": False, "rule3_ok": False}
 
     runner._run_validation = keep
     emitter = runner._resolve_emitter("exact_step_emitter:emit_exact_step")
     item = {"part_id": sha, "rel_path": row["local_path"], **row}
-    runner._process_part(item, 0, emitter, None, None, True, ROOT, work, None,
-                         getattr(emitter, "stored_solid_fallback", None))
+    runner._process_part(
+        item,
+        0,
+        emitter,
+        None,
+        None,
+        True,
+        ROOT,
+        work,
+        None,
+        getattr(emitter, "stored_solid_fallback", None),
+    )
     return steps
 
 
@@ -56,6 +85,7 @@ def timed(spent: dict, key: str, func):
             return func(*args, **kwargs)
         finally:
             spent[key] = spent.get(key, 0.0) + time.perf_counter() - started
+
     return call
 
 
@@ -65,9 +95,13 @@ def measure(step: Path, mesh: dict) -> tuple[dict, dict]:
     import OCP.STEPControl
 
     spent: dict[str, float] = {}
-    real = (OCP.STEPControl.STEPControl_Reader, OCP.BRepCheck.BRepCheck_Analyzer,
-            OCP.BRepGProp.BRepGProp.VolumeProperties_s,
-            validate._prepare_face_probes, validate._max_vertex_face_distance)
+    real = (
+        OCP.STEPControl.STEPControl_Reader,
+        OCP.BRepCheck.BRepCheck_Analyzer,
+        OCP.BRepGProp.BRepGProp.VolumeProperties_s,
+        validate._prepare_face_probes,
+        validate._max_vertex_face_distance,
+    )
 
     class Reader:
         def __init__(self) -> None:
@@ -83,8 +117,9 @@ def measure(step: Path, mesh: dict) -> tuple[dict, dict]:
     validate._max_vertex_face_distance = timed(spent, "distance", real[4])
     try:
         started = time.perf_counter()
-        facts = validate._occt_facts(str(step), mesh["vertices"], mesh["triangles"],
-                                     mesh["mesh_volume_mm3"])
+        facts = validate._occt_facts(
+            str(step), mesh["vertices"], mesh["triangles"], mesh["mesh_volume_mm3"]
+        )
         spent["total"] = time.perf_counter() - started
     finally:
         OCP.STEPControl.STEPControl_Reader, OCP.BRepCheck.BRepCheck_Analyzer = real[:2]
@@ -102,15 +137,32 @@ def main() -> int:
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     out = csv.writer(sys.stdout, lineterminator="\n")
-    out.writerow(("sha12", "step", "step_bytes", "pcurves", *(f"{p}_s" for p in PHASES),
-                  "total_s", "is_valid", "max_vertex_dist_mm"))
+    out.writerow(
+        (
+            "sha12",
+            "step",
+            "step_bytes",
+            "pcurves",
+            *(f"{p}_s" for p in PHASES),
+            "total_s",
+            "is_valid",
+            "max_vertex_dist_mm",
+        )
+    )
     for index, (step, mesh) in enumerate(emit(args.sha, args.work)):
         spent, facts = measure(step, mesh)
-        out.writerow((args.sha, index, step.stat().st_size,
-                      step.read_text(encoding="utf-8").count("=PCURVE("),
-                      *(f"{spent.get(p, 0.0):.1f}" for p in PHASES),
-                      f"{spent['total']:.1f}", facts["is_valid"],
-                      facts["max_vertex_dist_mm"]))
+        out.writerow(
+            (
+                args.sha,
+                index,
+                step.stat().st_size,
+                step.read_text(encoding="utf-8").count("=PCURVE("),
+                *(f"{spent.get(p, 0.0):.1f}" for p in PHASES),
+                f"{spent['total']:.1f}",
+                facts["is_valid"],
+                facts["max_vertex_dist_mm"],
+            )
+        )
         sys.stdout.flush()
     return 0
 

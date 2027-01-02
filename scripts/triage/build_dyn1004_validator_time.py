@@ -33,7 +33,16 @@ BEGIN = "<!-- dyn-1004:result-table:begin (written by the builder from the CSV; 
 END = "<!-- dyn-1004:result-table:end -->"
 
 RUNS = ROOT / "docs/evidence/data/dyn-1004-validator-runs.csv"
-FIELDS = ("sha12", "step", "step_mb", "pcurves", "load_s", "rest_s", "total_s", "load_share_pct")
+FIELDS = (
+    "sha12",
+    "step",
+    "step_mb",
+    "pcurves",
+    "load_s",
+    "rest_s",
+    "total_s",
+    "load_share_pct",
+)
 
 
 def build() -> list[dict[str, str]]:
@@ -44,16 +53,18 @@ def build() -> list[dict[str, str]]:
     for run in runs:
         load = float(run["ReadFile_s"]) + float(run["TransferRoots_s"])
         total = float(run["total_s"])
-        rows.append({
-            "sha12": run["sha12"],
-            "step": run["step"],
-            "step_mb": f"{int(run['step_bytes']) / 1e6:.1f}",
-            "pcurves": run["pcurves"],
-            "load_s": f"{load:.1f}",
-            "rest_s": f"{total - load:.1f}",
-            "total_s": run["total_s"],
-            "load_share_pct": f"{100 * load / total:.0f}",
-        })
+        rows.append(
+            {
+                "sha12": run["sha12"],
+                "step": run["step"],
+                "step_mb": f"{int(run['step_bytes']) / 1e6:.1f}",
+                "pcurves": run["pcurves"],
+                "load_s": f"{load:.1f}",
+                "rest_s": f"{total - load:.1f}",
+                "total_s": run["total_s"],
+                "load_share_pct": f"{100 * load / total:.0f}",
+            }
+        )
     return rows
 
 
@@ -88,7 +99,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="compare, write nothing")
     args = parser.parse_args(argv)
     rows = build()
-    want = {CSV: render_csv(rows), NOTE: splice(NOTE.read_text(encoding="utf-8"), render_table(rows))}
+    want = {
+        CSV: render_csv(rows),
+        NOTE: splice(NOTE.read_text(encoding="utf-8"), render_table(rows)),
+    }
     if args.check:
         stale = [
             path.relative_to(ROOT).as_posix()
@@ -96,13 +110,18 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-1004: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(
+                f"dyn-1004: FAIL, out of date (rerun without --check): {', '.join(stale)}",
+                file=sys.stderr,
+            )
             return 1
         print(f"dyn-1004: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-1004: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(
+        f"dyn-1004: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)"
+    )
     return 0
 
 

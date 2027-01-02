@@ -52,7 +52,7 @@ result is a result: state it. -->
 
 No, for the two parts over the cap. `25aeb5a0fa3d` and `f4a5df2adceb` write the
 same STEP bytes (compared with `cmp`), and loading it takes about 153 s [derived:
-load_s], above the 60 s [derived: metric cap] cap before any rule is checked. Removing all the other
+load_s], above the validator cap before any rule is checked. Removing all the other
 work would not bring either under the cap. The STEP holds no PCURVE record, so
 OCCT builds them while it loads; that this is where the load time goes is an
 inference from the profile claude-tardis reported on #1175 for other parts
