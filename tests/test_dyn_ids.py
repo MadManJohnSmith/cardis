@@ -129,6 +129,18 @@ def test_a_new_note_on_a_historical_id_still_fails(tmp_path: Path) -> None:
     assert len(errors) == 1 and "2026-12-20-dyn-130-c.md: reuses dyn-130" in errors[0]
 
 
+@pytest.mark.parametrize("n,date", [(900, "2026-12-11"), (130, "2026-12-20")])
+def test_historical_cannot_launder_a_new_collision(tmp_path: Path, n: int, date: str) -> None:
+    names = [f"{date}-dyn-{n}-a.md", f"{date}-dyn-{n}-b.md"]
+    root = _tree(
+        tmp_path,
+        dict.fromkeys(names, ""),
+        [f"{n},{name[11:-3]},docs/evidence/{name},,{date},historical" for name in names],
+    )
+    errors = dyn_ids.check(root)
+    assert len(errors) == 2 and all("older than the registry" in e for e in errors)
+
+
 def test_rows_must_match_notes(tmp_path: Path) -> None:
     root = _tree(
         tmp_path,
@@ -219,6 +231,22 @@ def test_next_sees_work_merged_and_pushed_since_the_clone(clone: Path, tmp_path:
     _git(other, "push", "-q", "origin", "HEAD:refs/heads/fleet/dyn-950-in-flight")
     assert dyn_ids.next_free_id(clone, offline=True) == 901
     assert dyn_ids.next_free_id(clone) == 951
+
+
+def test_next_sees_notes_on_a_branch_with_no_id_in_its_name(clone: Path, tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", str(tmp_path / "origin.git"), str(other))
+    (other / "docs" / "evidence" / "2026-12-15-dyn-930-wip.md").write_text("", encoding="utf-8")
+    _commit_all(other, "unmerged work")
+    _git(other, "push", "-q", "origin", "HEAD:refs/heads/wave/some-work")
+    refs_before = subprocess.run(
+        ["git", "-C", str(clone), "for-each-ref", "refs/remotes"], capture_output=True, text=True
+    ).stdout
+    assert dyn_ids.next_free_id(clone) == 931
+    refs_after = subprocess.run(
+        ["git", "-C", str(clone), "for-each-ref", "refs/remotes"], capture_output=True, text=True
+    ).stdout
+    assert refs_after == refs_before
 
 
 def test_next_refuses_a_stale_answer_when_origin_is_unreachable(clone: Path) -> None:

@@ -329,3 +329,18 @@ def test_resolve_owned_assembly_never_invents_instances() -> None:
         "Ghost",
     ]
     assert tree["instances"][1]["child_product"] is None
+
+
+def test_name_table_skips_relation_strings() -> None:
+    """The pool also interns relation text; it names no instance ."""
+    relations = [
+        "CtorToProd:Product!ProdToRep:Shape 1!RepToShape:Shape!Geometry:ABC!",
+        "(#1_ :  #In LENGTH) : LENGTH\n",
+        "#1_*0.5",
+    ]
+    table = read_product_name_table(
+        [*NAME_TABLE_HEAD, "Top", *NAME_TABLE_SCHEMA_HEAD, "Bolt", *relations, "Nut #2", "IsRoot"]
+    )
+    assert table is not None
+    assert "Bolt" in table["names"] and "Nut #2" in table["names"]
+    assert not set(relations) & set(table["names"])

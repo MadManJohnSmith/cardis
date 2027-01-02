@@ -9,7 +9,7 @@
    from assumed millimetre file units and label the assumption explicitly. */
 
 import * as THREE from "./three.module.min.js";
-import { UNIT_CONFIG } from "./mass_properties.js";
+import { UNIT_CONFIG, isUsableBbox } from "./mass_properties.js";
 
 export const MEASURE_MODES = [
   "distance",
@@ -67,7 +67,7 @@ export function unitAssumptionNote(unit = "mm") {
 }
 
 export function formatSizeReadout(bbox, unit = "mm") {
-  if (!bbox || !bbox.min || !bbox.max) return "";
+  if (!isUsableBbox(bbox)) return "";
   const u = normalizeUnit(unit);
   const dims = bbox.max
     .map((v, i) => Number(convertLength(v - bbox.min[i], u).toPrecision(4)))

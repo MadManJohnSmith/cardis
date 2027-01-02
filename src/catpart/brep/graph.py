@@ -164,7 +164,14 @@ STATUS_LUMP_UNDECODED = "lump-undecoded"
 CYL_AXIS_COS_MIN = 0.999
 CYL_RADIUS_REL_TOL = 1e-2
 
-DATA_DIR = Path(__file__).resolve().parents[3] / "docs" / "evidence" / "data"
+#: A built package carries a copy of the tables (``setup.py``); a checkout and
+#: an editable install read the committed evidence.
+_PACKAGED_DATA_DIR = Path(__file__).resolve().parent / "claims"
+DATA_DIR = (
+    _PACKAGED_DATA_DIR
+    if _PACKAGED_DATA_DIR.is_dir()
+    else Path(__file__).resolve().parents[3] / "docs" / "evidence" / "data"
+)
 
 #: This note's own claims file cannot justify its nodes (self-reference).
 CLAIM_ALLOWLIST_EXCLUDED = ("br6-graph-claims.csv",)

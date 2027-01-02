@@ -492,3 +492,12 @@ test("viewer flat-assembly loader accepts valid in-range indices and rejects out
     console.warn = origWarn;
   }
 });
+
+test("buildBufferGeometry leaves out a triangle with a NaN vertex", () => {
+  const vertices = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, NaN, 0, 0]);
+  const geometry = buildBufferGeometry(vertices, new Uint32Array([0, 1, 2, 1, 2, 3]));
+  geometry.computeBoundingSphere();
+  assert.ok(Number.isFinite(geometry.boundingSphere.radius));
+  const index = geometry.getIndex();
+  assert.equal(index ? index.count : geometry.getAttribute("position").count, 3);
+});

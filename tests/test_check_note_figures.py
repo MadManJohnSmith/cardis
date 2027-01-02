@@ -13,6 +13,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "agents"))
 
@@ -166,3 +168,18 @@ def test_new_notes_pass() -> None:
         "new evidence notes must declare `sources:` and every Result figure must come from them "
         "(scripts/agents/check_note_figures.py, dyn-831):\n" + "\n".join(failures)
     )
+
+
+@pytest.mark.parametrize("inner", ["~~~", "``", "```python"])
+def test_only_a_matching_marker_closes_a_fence(tmp_path: Path, inner: str) -> None:
+    report = run(tmp_path, f"```\n{inner}\n```\n\n9999 parts")
+    assert flagged(report) == ["integer 9999"]
+
+
+def test_a_fence_that_never_closes_is_a_finding(tmp_path: Path) -> None:
+    report = run(tmp_path, "12 parts\n\n```\n9999 parts")
+    assert any("never closed" in f.message for f in report.findings)
+
+
+def test_a_code_span_of_three_backticks_is_not_a_fence(tmp_path: Path) -> None:
+    assert flagged(run(tmp_path, "``` `x` ``` is code\n\n9999 parts")) == ["integer 9999"]
