@@ -1,6 +1,6 @@
 # START: one entry document for agents
 
-Read this first. `AGENTS.md` and `CLAUDE.md` point here.
+Read this first. `AGENTS.md` and `CLAUDE.md` point here. Dated history: [agent wiki](wiki/index.md).
 
 ## 1. Pick
 
