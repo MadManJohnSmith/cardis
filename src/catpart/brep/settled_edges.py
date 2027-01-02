@@ -69,6 +69,8 @@ class Sheet:
         self._patch = spline_geometry._Patch(frame) if isinstance(frame, dict) else None
         #: Points of the patch with their parameters, where the search starts.
         self.seeds: list[tuple[Point3, Point2]] = []
+        #: The last foot on a patch with no such points: the next one is close.
+        self._last: Point2 | None = None
 
     def near(self, seeds: list[tuple[Point3, Point2]]) -> Sheet:
         """The same sheet, searched from these points."""
@@ -104,8 +106,10 @@ class Sheet:
 
     def _patch_offset(self, point: Point3) -> tuple[float, Point3]:
         found = (0.0, 0.0, math.inf)
+        seed = self._last
         if self.seeds:
             _at, seed = min(self.seeds, key=lambda s: math.dist(s[0], point))
+        if seed is not None:
             found = spline_geometry._surface_nearest_once(self._patch, point, *seed)
         if found[2] > EDGE_LIMIT_MM:
             u, v, _foot, distance = spline_geometry.surface_nearest(
@@ -114,6 +118,7 @@ class Sheet:
             if distance < found[2]:
                 found = u, v, distance
         u, v, distance = found
+        self._last = u, v
         foot, along_u, along_v = self._patch.jet(u, v)[:3]
         normal = (
             along_u[1] * along_v[2] - along_u[2] * along_v[1],
