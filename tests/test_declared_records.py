@@ -11,7 +11,7 @@ import struct
 
 import pytest
 
-from catpart.geometry import composite
+from catpart.geometry import composite, export
 
 COUNT = 900
 END = bytes.fromhex("300404ffffffd2d2") * 4
@@ -182,3 +182,15 @@ def test_false_counts_share_one_budget(monkeypatch) -> None:
     composite._records_counted(body, 0, len(body), [(len(body) - len(last), len(body))], COUNT)
     assert sum(read) <= 5 * len(body)
 
+
+
+def test_a_second_counted_list_is_reported_as_unread() -> None:
+    """#1900: the reading keeps the first list, and says how many it left."""
+    first = _store(PLAIN, PLAIN)
+    body = first + bytes(48) + _store(PLAIN, PLAIN) + bytes(48) + _store(PLAIN, NARROW)
+    spans = [(6, 6 + len(PLAIN)), (6 + len(PLAIN), 6 + 2 * len(PLAIN))]
+    assert composite.unread_counted_lists(body, 0, len(body), spans) == 2
+    assert composite.unread_counted_lists(first, 0, len(first), spans) == 0
+    warnings: list = []
+    export._append_unread_lists_warning(warnings, 2)
+    assert export.quality_block({"warnings": warnings})["status"] == "partial"

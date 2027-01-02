@@ -145,6 +145,8 @@ pub const WARN_E5_PLANAR_BODY_MESHED: &str = "e5-planar-body-meshed";
 pub const WARN_EARLY_BREP_BODY_MESHED: &str = "early-brep-body-meshed";
 /// The length-framed CATPrtCont B-rep rung of the display fallback.
 pub const WARN_FRAMED_BREP_BODY_MESHED: &str = "framed-brep-body-meshed";
+/// Counted facet lists after the first one that were not read (#1900).
+pub const WARN_LISTS_UNREAD: &str = "counted-facet-lists-unread";
 
 /// One ordered warning of the summary (the twin's ``{"class": ...,
 /// "detail": ...}`` dict; field order = the twin's construction).
@@ -447,7 +449,7 @@ pub struct Quality {
 }
 
 /// Warning classes whose leading count is geometry NOT exported.
-pub const QUALITY_DECLINED_CLASSES: [&str; 7] = [
+pub const QUALITY_DECLINED_CLASSES: [&str; 8] = [
     WARN_CURVE_ENTRY,
     WARN_CURVE_ENTRY_TRIANGLES_DECLINED,
     WARN_EXTENDED_DECLINED,
@@ -455,6 +457,7 @@ pub const QUALITY_DECLINED_CLASSES: [&str; 7] = [
     WARN_PRIMARY_SKIP,
     WARN_GRID_REFUSED,
     WARN_UNRESOLVED_FAMILY,
+    WARN_LISTS_UNREAD,
 ];
 /// Zero-area member filters (reported apart: no surface is lost).
 pub const QUALITY_FILTERED_CLASSES: [&str; 4] = [
@@ -463,6 +466,18 @@ pub const QUALITY_FILTERED_CLASSES: [&str; 4] = [
     WARN_SURFACE_FILTERED,
     WARN_DEGENERATE,
 ];
+
+fn push_unread_lists_warning(warnings: &mut Vec<Warning>, unread: usize) {
+    if unread > 0 {
+        warnings.push(Warning {
+            class: WARN_LISTS_UNREAD.to_string(),
+            detail: format!(
+                "{unread} counted facet lists after the first were \
+                 not read, so their geometry is not in the mesh (#1900)"
+            ),
+        });
+    }
+}
 
 fn leading_count(detail: &str) -> usize {
     let digits: String = detail.chars().take_while(char::is_ascii_digit).collect();
@@ -1791,6 +1806,8 @@ fn export_store(
         &spans,
     );
     spans.extend(extended.iter().map(|rec| (rec.offset, rec.end)));
+    let lists_unread =
+        composite::unread_counted_lists(data, span.body_lo, span.body_hi, spans.clone());
     let unread = composite::unread_headers(data, span.body_lo, span.body_hi, spans.into_iter());
     scan.candidates = scan.records.len() + extended.len() + unread;
     scan.unresolved_candidates = unread;
@@ -1925,6 +1942,7 @@ fn export_store(
             ),
         });
     }
+    push_unread_lists_warning(&mut warnings, lists_unread);
 
     let (bbox_min, bbox_max) = mesh::bounding_box(&flat).expect(
         "the twin's zip(*pool) ValueError arm: unreachable on the clean \
@@ -2166,6 +2184,7 @@ fn export_composite_store(
             ),
         });
     }
+    push_unread_lists_warning(&mut warnings, info.counted_lists_unread);
     if let Some(declined) = info.extended_header_triangles_declined {
         warnings.push(Warning {
             class: WARN_EXTENDED_TRIANGLES_DECLINED.to_string(),
