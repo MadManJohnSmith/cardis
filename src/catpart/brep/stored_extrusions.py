@@ -17,6 +17,7 @@ A file has them in one of three forms, with the same numbers in each one
 
 from __future__ import annotations
 
+import array
 import bisect
 import dataclasses
 import functools
@@ -520,18 +521,44 @@ def _frame(data, at: int, limit: int) -> tuple[int, int, int, int] | None:
     return int.from_bytes(data[at + 3 + size : start], "little"), data[at + 2], start, end
 
 
-def _runs(data) -> Iterator[list[tuple[int, int, int, int]]]:
+class _Frames(Sequence):
+    """The frames of one run, as tuples made when they are read.
+
+    A large part has millions of them, and a list of tuples takes several times
+    the room of their numbers.
+    """
+
+    __slots__ = ("_numbers",)
+
+    def __init__(self, numbers: array.array) -> None:
+        self._numbers = numbers
+
+    def __len__(self) -> int:
+        return len(self._numbers) // 4
+
+    def __getitem__(self, index: int) -> tuple[int, int, int, int]:
+        if not 0 <= index < len(self):
+            raise IndexError(index)
+        return tuple(self._numbers[4 * index : 4 * index + 4])
+
+    def __iter__(self) -> Iterator[tuple[int, int, int, int]]:
+        return zip(*[iter(self._numbers)] * 4)
+
+
+def _runs(data) -> Iterator[Sequence[tuple[int, int, int, int]]]:
     """Each chain of framed records, one right after the other."""
     for low, high in grid.regions(data):
         at = low
         while at < high:
-            run = []
+            run = None
             step = at
             while (frame := _frame(data, step, high)) is not None:
-                run.append(frame)
+                if run is None:
+                    run = array.array("q")
+                run.extend(frame)
                 step = frame[3]
-            if len(run) >= _MIN_RUN:
-                yield run
+            if run is not None and len(run) >= 4 * _MIN_RUN:
+                yield _Frames(run)
                 at = step
             else:
                 at += 1
@@ -555,7 +582,7 @@ def _step(payload: bytes, at: int) -> tuple[int, int] | None:
 class _Run:
     """One chain of records, and how its references are followed."""
 
-    def __init__(self, data, run: list[tuple[int, int, int, int]]) -> None:
+    def __init__(self, data, run: Sequence[tuple[int, int, int, int]]) -> None:
         self.data, self.run = data, run
 
     @functools.cached_property

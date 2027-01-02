@@ -37,7 +37,7 @@ from catpart._cli_contract import (
 )
 from catpart.diff.byte_attribution import ByteDiffAttribution, attribute_diff_regions
 from catpart.diff.sections import diff_sections, sections_text
-from catpart.diff.version_diff import diff_versions, summarize
+from catpart.diff.version_diff import diff_files, summarize
 
 _TOP_ENTRIES = 5
 
@@ -115,8 +115,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     try:
         validate_catia_file(args.a)
         validate_catia_file(args.b)
-        a_bytes = args.a.read_bytes()
-        b_bytes = args.b.read_bytes()
+        diff, a_bytes, b_bytes = diff_files(args.a, args.b)
     except InputValidationError as exc:
         emit_error(
             parser.prog,
@@ -133,7 +132,6 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
             json_mode=args.json,
         )
         return 1
-    diff = diff_versions(a_bytes, b_bytes)
     attribution = (
         attribute_diff_regions(a_bytes, b_bytes) if args.byte_attribution else None
     )

@@ -650,7 +650,8 @@ _retired_size = 0
 
 def _retire(key: tuple[int, ...], fields: tuple, patch: _Patch) -> None:
     global _retired_size
-    size = len(patch.nearest) + sum(map(len, patch._scans.values()))
+    # At least one, so that patches that kept nothing count too.
+    size = max(1, len(patch.nearest) + sum(map(len, patch._scans.values())))
     _retired[key] = (fields, size, patch.nearest, patch._scans)
     _retired_size += size
     while _retired_size > _RETIRED_LIMIT:

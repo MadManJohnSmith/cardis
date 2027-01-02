@@ -691,7 +691,8 @@ def _e5_records(data) -> Iterator[tuple[int, bytes]]:
 
 def read_framed_sweeps(data) -> tuple[Fillet | Ruled, ...]:
     """The fillets and ruled surfaces that the part stores, each one once."""
-    records = (*_payloads(data), *_e5_records(data))
+    # One record at a time: a tuple of them copies the payloads of the whole part.
+    records = itertools.chain(_payloads(data), _e5_records(data))
     found = (_read(*record) for record in records)
     return tuple(dict.fromkeys(sweep for sweep in found if sweep is not None))
 

@@ -1,0 +1,6 @@
+measure,base,head
+parts run,8,8
+"largest peak memory, MB",3756,3574
+"sum of the peaks, MB",14403,11886
+CPU s,2064.2,2048.6
+"parts with the same STEP, metadata and refusal",,8

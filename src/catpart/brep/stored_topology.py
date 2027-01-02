@@ -176,7 +176,11 @@ class Topology:
         if key not in self._parts:
             found = None
             kind, payload = self.records.get(record_id, (None, b""))
-            if kind == record_class and (parsed := references(payload)) is not None:
+            # :meth:`bodies` asks every record whether it is a body.  A large
+            # part has millions, so that answer is not kept.
+            if kind != record_class:
+                return None
+            if (parsed := references(payload)) is not None:
                 ids, end = parsed
                 if record_class == LOOP or len(set(ids)) == len(ids):
                     found = ids, payload[end:]
