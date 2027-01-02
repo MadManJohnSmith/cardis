@@ -106,6 +106,7 @@ from catpart.fitness.history import (
     REASON_REJECTED_BOTH,
     REASON_REJECTED_HELD_OUT,
     REASON_REJECTED_L1_DEV,
+    REASON_REJECTED_UNMEASURED,
     CoverageScore,
     LevelScore,
     NoRegret,
@@ -1480,7 +1481,14 @@ def run_fitness(
         )
 
     baseline = load_last_accepted_row(fitness_dir / "history.jsonl")
-    if baseline is None:
+    # A run that found none of a split's files measured nothing there: as a
+    # baseline it would let any later regression through.
+    unmeasured = any(splits[split]["available"] == 0 for split in SPLITS)
+    if unmeasured and (baseline is None or baseline["corpus_digest"] != corpus_digest):
+        accepted = False
+        baseline_run_id = None if baseline is None else baseline["run_id"]
+        no_regret = NoRegret(False, None, None, REASON_REJECTED_UNMEASURED)
+    elif baseline is None:
         accepted = True
         baseline_run_id = None
         no_regret = NoRegret(True, None, None, REASON_BASELINE_FIRST)
