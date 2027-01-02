@@ -505,10 +505,8 @@ export function buildBomData(instanceSource, currentDocument = null, options = {
     };
   });
 
-  const cleanPartCounts = {};
-  for (const key of Object.keys(partCounts)) {
-    cleanPartCounts[key] = partCounts[key];
-  }
+  // fromEntries defines own properties, so a part numbered "__proto__" stays.
+  const cleanPartCounts = Object.fromEntries(Object.entries(partCounts));
 
   let rollup = null;
   if (!isFlatPreview) {

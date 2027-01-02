@@ -17,6 +17,16 @@ def _normalize_zero(v: float) -> float:
     return 0.0 if v == 0.0 else v
 
 
+def _fsum(terms) -> float:
+    """``math.fsum`` that answers NaN, not an exception, when the sum leaves
+    the float range (a damaged part can hold a vertex near 1e200), so the
+    finiteness checks of the callers refuse it."""
+    try:
+        return math.fsum(terms)
+    except (OverflowError, ValueError):
+        return math.nan
+
+
 def _invalid_mass_properties(surface_area: float, reason: str) -> dict:
     return {
         "surface_area": surface_area,
@@ -605,7 +615,7 @@ def _classify_point_in_component(
             return "boundary"
         omega_terms.append(2.0 * math.atan2(num, denom))
 
-    winding = math.fsum(omega_terms) / (4.0 * math.pi)
+    winding = _fsum(omega_terms) / (4.0 * math.pi)
     if not math.isfinite(winding):
         return "boundary"
     aw = abs(winding)
@@ -646,7 +656,7 @@ def compute_mass_properties_from_flags(
         if math.isfinite(area):
             area_terms.append(area)
 
-    raw_area = math.fsum(area_terms)
+    raw_area = _fsum(area_terms)
     surface_area = _normalize_zero(raw_area) if math.isfinite(raw_area) else 0.0
 
     invalid_reason: str | None
@@ -728,10 +738,10 @@ def compute_mass_properties_from_flags(
             cy_terms.append(v * (ay + by + cy) / 4.0)
             cz_terms.append(v * (az + bz + cz) / 4.0)
 
-        signed_vol = math.fsum(vol_terms)
-        mx_sum = math.fsum(cx_terms)
-        my_sum = math.fsum(cy_terms)
-        mz_sum = math.fsum(cz_terms)
+        signed_vol = _fsum(vol_terms)
+        mx_sum = _fsum(cx_terms)
+        my_sum = _fsum(cy_terms)
+        mz_sum = _fsum(cz_terms)
         if not (
             math.isfinite(signed_vol)
             and math.isfinite(mx_sum)
@@ -860,13 +870,13 @@ def compute_mass_properties_from_flags(
         total_my_terms.append(nest_sign * comp["pos_my"])
         total_mz_terms.append(nest_sign * comp["pos_mz"])
 
-    total_vol = math.fsum(total_vol_terms)
+    total_vol = _fsum(total_vol_terms)
     if not math.isfinite(total_vol) or total_vol <= 0.0:
         return _invalid_mass_properties(surface_area, "ambiguous-shells")
 
-    mx = math.fsum(total_mx_terms) / total_vol
-    my = math.fsum(total_my_terms) / total_vol
-    mz = math.fsum(total_mz_terms) / total_vol
+    mx = _fsum(total_mx_terms) / total_vol
+    my = _fsum(total_my_terms) / total_vol
+    mz = _fsum(total_mz_terms) / total_vol
     if not (math.isfinite(mx) and math.isfinite(my) and math.isfinite(mz)):
         return _invalid_mass_properties(surface_area, "nonfinite-geometry")
 
