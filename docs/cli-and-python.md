@@ -223,7 +223,7 @@ The `catpart` package exports eight curated top-level functions, plus the
 
 | Symbol | Signature / Value | Returns / Meaning |
 |---|---|---|
-| `build_inspect_report` | `build_inspect_report(path: Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
+| `build_inspect_report` | `build_inspect_report(path: str \| Path) -> dict` | Schema-v1 inspection dict (memory-mapped read) |
 | `build_export` | `build_export(path, out_path) -> dict` | `export-summary-v1` dict after writing a binary PLY mesh |
 | `export_mesh` | `export_mesh(path, out_path, *, fmt=None, unit=None, scale=None) -> dict` | Export summary dict after writing a PLY, STL, OBJ or GLB mesh (format from `fmt` or the output suffix) |
 | `SUPPORTED_FORMATS` | `("ply", "stl", "obj", "glb")` | Canonical tuple of supported mesh export format names |
@@ -235,6 +235,13 @@ The `catpart` package exports eight curated top-level functions, plus the
 
 For multi-format export (`ply`, `stl`, `obj`, `glb`) from Python, use
 `catpart.export_mesh`.
+
+### Errors
+
+`export_mesh` and `build_export` raise `catpart.geometry.errors.ExportError`,
+which carries a kebab-case `error_class` and a `detail` string. When
+`out_path` is the input file (the same path, a hard link or a symbolic link to
+it), the class is `output-is-input` and nothing is written.
 
 ### Example
 
