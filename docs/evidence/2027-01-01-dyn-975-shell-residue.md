@@ -2,7 +2,7 @@
 sources:
   - docs/evidence/data/dyn-975-residue.csv
   - docs/evidence/data/dyn-975-shell-lumps.csv
-  - docs/evidence/data/ab-dbb4759-HEAD7-dyn975-border-lines.csv
+  - docs/evidence/data/ab-dbb4759-00b50ee-dyn975-border-lines.csv
 ---
 # dyn-975: the shell residue with a stored solid, and two invalid B-reps (2027-01-01)
 
@@ -13,8 +13,9 @@ stored-solid reader changed.
 
 ## Question
 
-Why did the two parts at offsets 1306 and 1331 of the census give no row? Which Dev parts refused as `no-closed-shell` still store a solid, and why is each
-not exact? Why do `07d3c70bcaa6` and `d665cd12f7be` give an invalid B-rep?
+Which Dev parts refused as `no-closed-shell` still store a solid, and why is each
+not exact? Why did the two parts at offsets 1306 and 1331 of the census give no
+row? Why do `07d3c70bcaa6` and `d665cd12f7be` give an invalid B-rep?
 
 ## Method
 
@@ -40,7 +41,8 @@ the part limit raised.
 
 | A/B change | parts |
 |---|---|
-| same | 45 |
+| gained | 2 |
+| same | 52 |
 <!-- dyn-975:result-table:end -->
 
 ### Stored solids
@@ -63,7 +65,7 @@ patch measured as on it. The written curves left the patch, crossed on a thin
 face, and OCCT refused the wire.
 
 A first version replaced such an edge at once. Its review
-([PR 1823](https://github.com/MadManJohnSmith/cardis/pull/1823)) found that 14
+([the review of its pull request](https://github.com/MadManJohnSmith/cardis/pull/1823)) found that 14
 parts kept `exact_ok` and lost decoded faces: their first attempt now passed, so
 the stored-solid fallback, which writes decoded faces only, never ran. The border
 line is now the last road of that fallback. The first attempt and the stored
@@ -78,10 +80,11 @@ what a longer validation would answer.
 
 ## Gains and losses
 
-`ab-dbb4759-HEAD7-dyn975-border-lines.csv` runs the official runner on base
+`ab-dbb4759-00b50ee-dyn975-border-lines.csv` runs the official runner on base
 and head over the parts the first version reached, the parts the review named and
 the two invalid parts. Its `detail` columns hold the provenance of the faces, and
-`same` asks also for the same face count, surfaces, volume and vertex distance.
+`same` asks also for the same face count, surfaces, volume and vertex distance. `d34ca0d8b315` hit the emitter cap on both sides on
+this loaded host.
 
 ## What this does NOT show
 
@@ -104,5 +107,5 @@ B-spline form of its offset faces, or the metric admits offset surfaces.
 
 - `docs/evidence/data/dyn-975-residue.csv`
 - `docs/evidence/data/dyn-975-shell-lumps.csv`
-- `docs/evidence/data/ab-dbb4759-HEAD7-dyn975-border-lines.csv`
+- `docs/evidence/data/ab-dbb4759-00b50ee-dyn975-border-lines.csv`
 - `scripts/triage/build_dyn975_shell_residue.py`
