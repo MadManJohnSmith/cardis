@@ -54,10 +54,15 @@ import json
 import mmap
 import os
 import sys
+import signal
 import tempfile
+import threading
+import time
+from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Iterator, Sequence
 
 from catpart.brep import exact_solid
 from catpart.brep.boundary_weld import SNAP_MAX_TOL_MM
@@ -94,6 +99,7 @@ from catpart.brep.stored_surfaces import (
 from catpart.brep.stored_topology import read_records
 from catpart.brep.wall_fit import refit_walls
 from catpart.brep.surface_fit import refine_face_groups
+from catpart.geometry import composite
 from catpart.geometry.composite import whole_curve_loops
 from catpart.geometry.export import export_mesh_with_faces
 from catpart.geometry.surface import decode_exact_surfaces
@@ -964,7 +970,99 @@ def _emit_from_groups(
     raise AssertionError("unreachable: every cap attempt returns")
 
 
+class _SecondReadingTimeout(BaseException):
+    """The reading with every facet list ran out of the time that was left."""
+
+
 def emit_exact_step(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """Emit one CATPart, reading every facet list only when nothing is lost.
+
+    A store can hold several counted lists.  The part is first emitted from the
+    reading that takes the first one only.  When the other reading could
+    differ, its result replaces the first if it exports, inside the time that
+    is left, and still has every solid of the first: then it only adds.
+    """
+    if not composite.FOLLOWING_LISTS:
+        return _emit_reading(path, **kwargs)
+    before = composite.differing_readings
+    composite.FOLLOWING_LISTS = False
+    try:
+        first = _emit_reading(path, **kwargs)
+    finally:
+        composite.FOLLOWING_LISTS = True
+    if composite.differing_readings == before:
+        return first
+    try:
+        with _inside_the_time_left():
+            full = _emit_reading(path, **kwargs)
+            if (
+                full[0].refusal is None
+                and full[0].step_text
+                and _keeps_every_solid(first[0], full[0])
+            ):
+                return full
+    except _SecondReadingTimeout:
+        pass
+    return first
+
+
+def _keeps_every_solid(first: ExactStepExport, full: ExactStepExport) -> bool:
+    """Whether each solid of ``first`` is also a solid of ``full``."""
+    if first.refusal is not None or not first.step_text:
+        return True
+    return not _solid_shapes(first.step_text) - _solid_shapes(full.step_text)
+
+
+def _solid_shapes(step_text: str) -> Counter:
+    """The solids of a STEP text, each as the surfaces of its faces."""
+    matcher = _load_sibling("step_oracle_fidelity")
+
+    def rounded(value: Any) -> Any:
+        if isinstance(value, float):
+            return round(value, 3) + 0.0
+        if isinstance(value, (tuple, list)):
+            return tuple(map(rounded, value))
+        return value
+
+    def shape(face: Any) -> str:
+        params = sorted((key, rounded(value)) for key, value in face.params.items())
+        return repr((face.entity, params, face.full_360, rounded(face.poles)))
+
+    with tempfile.TemporaryDirectory(prefix="exact-step-solids-") as directory:
+        step_path = Path(directory) / "part.stp"
+        step_path.write_text(step_text, encoding="utf-8")
+        solids = matcher.parse_exported_step(step_path)
+    return Counter(tuple(sorted(map(shape, solid.faces))) for solid in solids)
+
+
+@contextmanager
+def _inside_the_time_left(margin_s: float = 5.0) -> Iterator[None]:
+    """Keep the runner's ``SIGALRM`` cap from throwing away the first result."""
+    main = threading.current_thread() is threading.main_thread()
+    left = signal.getitimer(signal.ITIMER_REAL)[0] if main and hasattr(signal, "SIGALRM") else 0.0
+    if not left:
+        yield
+        return
+    if left <= margin_s:
+        raise _SecondReadingTimeout
+
+    def _raise(_signum: int, _frame: Any) -> None:
+        raise _SecondReadingTimeout
+
+    started = time.monotonic()
+    handler = signal.signal(signal.SIGALRM, _raise)
+    signal.setitimer(signal.ITIMER_REAL, left - margin_s)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGALRM, handler)
+        signal.setitimer(signal.ITIMER_REAL, max(left - (time.monotonic() - started), 0.001))
+
+
+def _emit_reading(
     path: Path,
     *,
     merge_cosurface: bool = True,
@@ -1571,17 +1669,24 @@ def emit_exact_step_with_closure(
 # ---------------------------------------------------------------------------
 
 
-def _load_validate_module() -> ModuleType:
-    path = Path(__file__).with_name("exact_step_validate.py")
-    spec = importlib.util.spec_from_file_location("exact_step_validate", path)
+def _load_sibling(name: str) -> ModuleType:
+    """Load ``scripts/triage/<name>.py``; the directory is not a package."""
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).with_name(f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load validator module from {path}")
+        raise RuntimeError(f"cannot load {name} from {path}")
     module = importlib.util.module_from_spec(spec)
     # dataclasses resolves annotations through sys.modules on 3.14; a
     # module executed without being registered breaks @dataclass.
-    sys.modules.setdefault(spec.name, module)
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def _load_validate_module() -> ModuleType:
+    return _load_sibling("exact_step_validate")
 
 
 def _validate_export(

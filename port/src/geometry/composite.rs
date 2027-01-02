@@ -1452,10 +1452,16 @@ fn parse_strip_records(
                 record_starts(data, at, hi) || list_ends(data, at, hi)
             })
         });
-    if broken && let Some(counted) = records_counted(data, lo, hi, &spans, element_count) {
+    if broken
+        && let Some((counted, first_list)) = records_counted(data, lo, hi, &spans, element_count)
+    {
         let listed: HashSet<(usize, usize)> = counted.iter().map(|r| (r.offset, r.end)).collect();
         let mut spans = spans.into_iter();
-        out.retain(|_| spans.next().is_some_and(|span| listed.contains(&span)));
+        out.retain(|_| {
+            spans
+                .next()
+                .is_some_and(|span| listed.contains(&span) || !in_counted_list(span, first_list))
+        });
     }
     (out, hdrs.len())
 }
@@ -2085,11 +2091,17 @@ pub(crate) fn parse_extended_facet_records(
     }
     let mut spans = shipped.to_vec();
     spans.extend(records.iter().map(|r| (r.offset, r.end)));
-    if let Some(mut counted) = records_counted(data, lo, hi, &spans, element_count) {
+    if let Some((mut counted, first_list)) = records_counted(data, lo, hi, &spans, element_count) {
         let listed: HashSet<(usize, usize)> = counted.iter().map(|r| (r.offset, r.end)).collect();
-        if shipped.iter().all(|span| listed.contains(span)) {
+        if shipped
+            .iter()
+            .all(|&span| listed.contains(&span) || !in_counted_list(span, first_list))
+        {
             let shipped: HashSet<(usize, usize)> = shipped.iter().copied().collect();
             counted.retain(|r| !r.refs.is_empty() && !shipped.contains(&(r.offset, r.end)));
+            records.retain(|r| !in_counted_list((r.offset, r.end), first_list));
+            counted.extend(records);
+            counted.shared_sort_by_key(|r| r.offset);
             return (counted, candidates + escaped_candidates);
         }
     }
@@ -2298,6 +2310,10 @@ fn all_placed(elements: Option<&[Element]>, refs: &[u32]) -> bool {
     })
 }
 
+/// The records of a counted list, with the bytes of the list when other lists
+/// follow it.
+type CountedList = (Vec<ExtendedFacetRecord>, Option<(usize, usize)>);
+
 /// The records of the store by the count of the file alone, or ``None`` (#1275,
 /// twin: ``_records_counted``). The count stands before the first record, the
 /// records follow one another, and the list closes after the last. When the
@@ -2311,7 +2327,7 @@ fn records_counted(
     hi: usize,
     spans: &[(usize, usize)],
     element_count: u32,
-) -> Option<Vec<ExtendedFacetRecord>> {
+) -> Option<CountedList> {
     let mut spans = spans.to_vec();
     spans.shared_sort();
     let (&(first, _), &(_, last)) = (spans.first()?, spans.last()?);
@@ -2329,11 +2345,19 @@ fn records_counted(
             && let Some(records) =
                 tile_records(data, at, hi, Some(declared), element_count, &mut budget)
         {
-            let end = records.last().map_or(at, |r| r.end);
-            return (!another_list(data, end, hi, &mut budget)).then_some(records);
+            let first_list = records.first().zip(records.last()).and_then(|(a, b)| {
+                another_list(data, b.end, hi, &mut budget).then_some((a.offset, b.end))
+            });
+            return Some((records, first_list));
         }
     }
     None
+}
+
+/// Whether the bytes of ``span`` are part of the counted list (twin:
+/// ``_in_counted_list``). With no other list, every span is.
+fn in_counted_list(span: (usize, usize), first_list: Option<(usize, usize)>) -> bool {
+    first_list.is_none_or(|(start, end)| span.0 < end && span.1 > start)
 }
 
 /// Whether a second counted list follows the one that ends at ``end`` (twin:

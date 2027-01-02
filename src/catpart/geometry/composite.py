@@ -928,8 +928,12 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
         ):
             counted = _records_counted(data, lo, hi, spans, element_count)
         if counted is not None:
-            listed = {(record.offset, record.end) for record in counted}
-            out = [record for record, span in zip(out, spans, strict=True) if span in listed]
+            listed = {(record.offset, record.end) for record in counted[0]}
+            out = [
+                record
+                for record, span in zip(out, spans, strict=True)
+                if span in listed or not _in_counted_list(span, counted[1])
+            ]
     return out, len(hdrs)
 
 
@@ -1260,8 +1264,24 @@ def _tile_records(data, start: int, stop: int, exact, element_count: int, budget
     return records[::-1]
 
 
+#: Whether the lists after the first counted one are read.  ``False`` is the
+#: reading that drops them, which the exact-STEP writer falls back to.
+FOLLOWING_LISTS = True
+#: How often a decode met something the two readings treat differently.  A
+#: decode that leaves it unchanged gives the same result in both.
+differing_readings = 0
+
+
+def _in_counted_list(span, first_list) -> bool:
+    return first_list is None or (span[0] < first_list[1] and span[1] > first_list[0])
+
+
 def _records_counted(data, lo: int, hi: int, spans, element_count: int):
     """The records of the store by the count of the file alone, or ``None`` (#1275).
+
+    Returns ``(records, first_list)``.  ``first_list`` is ``None`` when the
+    records are the whole store, and the bytes of the list when other lists
+    follow it: what lies outside them stays as the readers by header took it.
 
     The count stands before the first record, the records follow one another,
     and the list closes after the last. When the bytes are that many records in
@@ -1287,8 +1307,11 @@ def _records_counted(data, lo: int, hi: int, spans, element_count: int):
             tiled = _tile_records(data, m.end(), hi, declared, element_count, budget)
             if tiled is not None:
                 if _another_list(data, tiled[-1].end, hi, budget):
-                    return None
-                return tiled
+                    global differing_readings
+                    differing_readings += 1
+                    if FOLLOWING_LISTS:
+                        return tiled, (tiled[0].offset, tiled[-1].end)
+                return tiled, None
             if budget[0] < 0:
                 return None
     return None
@@ -1782,9 +1805,18 @@ def parse_extended_facet_records(
         spans = [*shipped_spans, *((r.offset, r.end) for r in records)]
         counted = _records_counted(data, lo, hi, spans, element_count)
         shipped = set(shipped_spans)
-        if counted is not None and shipped <= {(r.offset, r.end) for r in counted}:
-            records = [r for r in counted if r.refs and (r.offset, r.end) not in shipped]
-            return records, candidates + escaped_candidates
+        if counted is not None:
+            listed, first_list = counted
+            if {s for s in shipped if _in_counted_list(s, first_list)} <= {
+                (r.offset, r.end) for r in listed
+            }:
+                outside = [
+                    r for r in records if not _in_counted_list((r.offset, r.end), first_list)
+                ]
+                records = [r for r in listed if r.refs and (r.offset, r.end) not in shipped]
+                return sorted(records + outside, key=lambda r: r.offset), (
+                    candidates + escaped_candidates
+                )
         declared = _records_declared(data, lo, hi, spans, element_count)
         if declared:
             records = sorted(records + declared, key=lambda r: r.offset)
@@ -3580,7 +3612,12 @@ def decode_composite_store(
         broken = bool(degenerate) or not mesh.is_manifold(triangles)
         # A manifold reading can still refuse records whose references belong
         # to another body's element space; the per-region reading has them.
-        if triangles and (broken or info.get("extended_header_declined")):
+        refused_records = info.get("extended_header_declined")
+        if refused_records:
+            global differing_readings
+            differing_readings += 1
+            refused_records = FOLLOWING_LISTS
+        if triangles and (broken or refused_records):
             mr_status, mr_result, mr_failure = _decode_multiregion(
                 data, span.body_lo, span.body_hi, track_faces=track_faces
             )
