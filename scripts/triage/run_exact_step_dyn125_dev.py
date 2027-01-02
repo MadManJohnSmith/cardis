@@ -80,9 +80,12 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # unchanged.
 # Re-pinned for 65329ee154d0 (2027-01-01): the emitter takes curve-entry loops
 # whole or not at all. Rules and tolerances are unchanged.
+# Re-pinned for dyn-975 (2027-01-01): the stored-solid fallback has a last road,
+# the mesh road with patch border lines. The first attempt is unchanged, and so
+# are the rules and tolerances.
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
-    "scripts/triage/exact_step_emitter.py": "16fdac04d5769292a1680fb1724d6bde8b87b6cdfc24bec9de7ced5b7d4b98a0",
+    "scripts/triage/exact_step_emitter.py": "e0aac30c23d75c22a056c02560ba7d0c6513fe1d761f79ce97718f9cd9b40830",
     "scripts/triage/exact_step_validate.py": "34e1cded51d85472d1ff7b9e824eca4e0403603dd459a051223d03335242b316",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }
