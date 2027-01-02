@@ -1,0 +1,21 @@
+blocker,parts,float32_spacing_above_rule3
+"emitter-timeout, stored road: surface-0xd7",5,5
+"unfitted-faces, stored road: mesh-with-no-body",5,1
+"unfitted-faces, stored road: mesh-face-on-no-stored-face",4,0
+"unfitted-faces, stored road: form-0xff",3,0
+"unfitted-faces, stored road: surface-0xd7",3,2
+emitter-timeout,2,0
+rule2-invalid-brep,2,0
+rule3-distance,2,2
+"unfitted-faces, stored road: form-0x6e",2,0
+"unfitted-faces, stored road: no-store",2,0
+"fit-budget-exceeded, stored road: mesh-with-no-body",1,0
+rule3-volume,1,0
+"unfitted-faces, stored road: edge-forms-apart",1,0
+"unfitted-faces, stored road: edge-with-too-many-segments",1,1
+"unfitted-faces, stored road: parameter",1,0
+"unfitted-faces, stored road: surface-0xbf",1,0
+"unfitted-faces, stored road: surface-0xd8",1,0
+"unfitted-faces, stored road: surface-0xff",1,0
+validator-timeout,1,0
+total,39,11
