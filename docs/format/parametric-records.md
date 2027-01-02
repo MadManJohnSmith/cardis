@@ -50,7 +50,7 @@ included), kept with a `null` value.
 
 | claim | statement | evidence |
 | :--- | :--- | :--- |
-| F-01 | name framing `L = strlen + 1`, charset `[A-Za-z0-9_.-]`, maximal run; 539,329 names corpus-wide | note §2, `spec-tree-files.csv` |
+| F-01 | name framing `L = strlen + 1` (`L` 4..40), charset `[A-Za-z0-9_.-]`, maximal run; 539,329 names corpus-wide | note §2, `spec-tree-files.csv` |
 | F-02 | parameter items are `fe`-marked (`fe` at rel `-2`), 2,269/2,269 | note §2, `spec-tree-record-headers.csv` row `param` |
 | V-01 | value tag `e6` + 8-byte float64 **little-endian**: 2,269/2,269 plausible, big-endian control 14/2,269 | note §4.1, `spec-tree-parameter-values.csv` (`be_plausible`) |
 | V-04 | bbox cross-check of dimensional values: 78 fit, 0 violate | note §4.3, `spec-tree-parameter-values.csv` (`bbox_ok`) |
