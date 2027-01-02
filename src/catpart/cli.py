@@ -439,6 +439,7 @@ def build_inspect_report(path: Path) -> dict:
     :class:`NotACatiaContainerError` (a :class:`ValueError` subtype) for
     files smaller than the 32-byte header.
     """
+    path = Path(path)
     file_size = path.stat().st_size
     if file_size < HEADER_SIZE:
         raise NotACatiaContainerError(
