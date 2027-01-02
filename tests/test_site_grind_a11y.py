@@ -138,7 +138,7 @@ def test_grind_chart_thins_date_ticks_and_clears_baseline_label() -> None:
                 },
             }
         )
-    assert len(runs) == 38
+    assert len(runs) == 39
 
     harness = f"""
 const ticksGroup = {{ innerHTML: "", querySelectorAll: () => [] }};
@@ -172,9 +172,9 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
     svg = out["svg"]
     ticks_html = out["ticks"]
 
-    # All 38 accepted L2 points remain plotted on both Dev and Held-out series.
+    # All 39 accepted L2 points remain plotted on both Dev and Held-out series.
     data_dots = re.findall(r'class="chart-dot-(?:dev|ho)"', svg)
-    assert len(data_dots) == 76
+    assert len(data_dots) == 78
 
     # X-axis date ticks are thinned to 6..8 non-overlapping MM-DD labels at desktop width.
     tick_matches = re.findall(
@@ -185,7 +185,7 @@ process.stdout.write(JSON.stringify({{ svg: chartEl.innerHTML, ticks: ticksGroup
     dates = [m[2] for m in tick_matches]
     xs = [float(m[1]) for m in tick_matches]
     assert dates[0] == "11-10"
-    assert dates[-1] == "12-26"
+    assert dates[-1] == "01-02"
     for prev_d, cur_d in zip(dates, dates[1:]):
         assert prev_d != cur_d, f"Consecutive duplicate date label: {dates}"
     for prev_x, cur_x in zip(xs, xs[1:]):
