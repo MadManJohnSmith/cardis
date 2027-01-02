@@ -73,6 +73,7 @@ import hashlib
 import json
 import math
 import struct
+from pathlib import Path
 
 from catpart.containers import (
     KIND_NOT_A_CATPART,
@@ -1279,8 +1280,34 @@ def diff_versions(a_bytes, b_bytes, *, mesh: bool = True) -> VersionDiff:
     """
     a = _as_bytes(a_bytes)
     b = _as_bytes(b_bytes)
-    side_a = _scan_side(a, mesh=mesh)
-    side_b = _scan_side(b, mesh=mesh)
+    return _compare(_scan_side(a, mesh=mesh), _scan_side(b, mesh=mesh), mesh=mesh)
+
+
+def diff_files(path_a: Path, path_b: Path) -> tuple[VersionDiff, bytes, bytes]:
+    """:func:`diff_versions` of two files, plus the bytes it compared.
+
+    Scanning one side needs far more memory than the file itself, so the
+    first file is let go while the second one is scanned and read again
+    afterwards.  A path that cannot be read twice (a pipe) stays in memory.
+    """
+    a = path_a.read_bytes()
+    side_a = _scan_side(a, mesh=True)
+    reread = path_a.is_file()
+    if reread:
+        side_a.data = b""
+        del a
+    b = path_b.read_bytes()
+    side_b = _scan_side(b, mesh=True)
+    if reread:
+        a = path_a.read_bytes()
+        if hashlib.sha256(a).hexdigest() != side_a.sha256:
+            raise OSError(f"{path_a}: changed while it was being compared")
+        side_a.data = a
+    return _compare(side_a, side_b, mesh=True), a, b
+
+
+def _compare(side_a: _Side, side_b: _Side, *, mesh: bool) -> VersionDiff:
+    a, b = side_a.data, side_b.data
     spans = _SpanCollector()
     features = _diff_features(side_a, side_b, spans)
     parameters = _diff_parameters(side_a, side_b, spans)
