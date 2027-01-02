@@ -1095,6 +1095,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn978_unfit_c_blockers.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn981_dup_pin_oracle_dev.py"
 args = ["--check"]
 corpus_free = true
@@ -1113,6 +1120,27 @@ script = "scripts/triage/build_dyn984_format_claims.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn987_tr1700_audi_gaps.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn990_u4_skip_slot_truth.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -4387,6 +4415,13 @@ script = "scripts/triage/scan_dyn984_format_claims.py"
 args = ["--check"]
 corpus_free = false
 seconds = 100.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/scan_dyn985_format_claims.py"
+args = ["--check"]
+corpus_free = false
+seconds = 120.0
 status = "green"
 
 [[check]]
