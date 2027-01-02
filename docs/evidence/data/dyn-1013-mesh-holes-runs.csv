@@ -1,0 +1,6 @@
+sha12,triangles,boundary_edges,refused_triangles,refused_blocked,boundary_on_refused,addable,boundary_after_adding,rim_to_stored_edge_mm
+45ee97344137,945,13,5,3,8,2,11,0.000319
+75756ce67e47,1964,4,1,1,2,0,4,3.69e-08
+8c61ae2c42ac,448,38,36,2,38,34,4,3.44e-06
+c101493e2327,2246,110,0,0,0,0,110,8.78e-06
+ef61cfc2c32c,381707,175,251,251,175,0,175,1.51e-06
