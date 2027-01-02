@@ -162,6 +162,8 @@ RELAXED_SPLINE_TOLERANCE_MM = 1.0e-3  # metric-constant: ADR-0006
 #: measures, and points that it measures in each knot span of a spline.
 _PATCH_SAMPLES = 8
 _PATCH_SPAN_SAMPLES = 2
+#: Points that :func:`_swings_off` measures in each knot span.
+_SWING_SAMPLES = 8
 #: Edges of one try that may stay far from a face before the writer stops
 #: looking for a better curve: each search that fails takes seconds.
 _PATCH_FAILURES = 8
@@ -1757,7 +1759,33 @@ def _chain_curve(
     ):
         with contextlib.suppress(ExactSolidError):
             return _interpolating_curve_impl(*edge, tolerance=tight, hold=True)
-    return curve or _interpolating_curve_impl(*edge, tolerance=relaxed)
+    curve = curve or _interpolating_curve_impl(*edge, tolerance=relaxed)
+    if _swings_off(curve, surface_a, surface_b):
+        with contextlib.suppress(ExactSolidError):
+            closer = _interpolating_curve_impl(*edge, tolerance=0.5 * relaxed)
+            if not _swings_off(closer, surface_a, surface_b):
+                return closer
+    return curve
+
+
+def _swings_off(
+    curve: EdgeCurveGeometry, surface_a: FaceSurface, surface_b: FaceSurface
+) -> bool:
+    """Whether a relaxed spline passes its bound between the points it was fitted at (#1895).
+
+    Stored patches are left to :func:`_leaves_patch`, which searches them.
+    """
+    surfaces = (surface_a, surface_b)
+    if any(surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS" for surface in surfaces):
+        return False
+    try:
+        return any(
+            _surface_distance(point, surface) > RELAXED_SPLINE_TOLERANCE_MM
+            for point in _spline_points(curve, _SWING_SAMPLES)
+            for surface in surfaces
+        )
+    except ExactSolidError:
+        return True  # on an axis, so a radius away
 
 
 def _are_tangent(
@@ -3264,7 +3292,7 @@ def _with_closed_conic_sense(
     return dataclasses.replace(curve, same_sense=turn > 0.0)
 
 
-def _spline_points(curve: EdgeCurveGeometry) -> list[Point]:
+def _spline_points(curve: EdgeCurveGeometry, per_span: int = _PATCH_SPAN_SAMPLES) -> list[Point]:
     """Points inside a straight or spline edge; none for another kind."""
     if curve.kind == "LINE":
         way = _sub(curve.end, curve.start)
@@ -3276,7 +3304,7 @@ def _spline_points(curve: EdgeCurveGeometry) -> list[Point]:
         return []
     knots = expand_knots(curve.knots, curve.multiplicities)
     spans = sorted(set(knots[curve.degree : len(knots) - curve.degree]))
-    count = max(_PATCH_SPAN_SAMPLES, math.ceil(_PATCH_SAMPLES / (len(spans) - 1)))
+    count = max(per_span, math.ceil(_PATCH_SAMPLES / (len(spans) - 1)))
     return [
         _evaluate_spline(
             curve.control_points,
