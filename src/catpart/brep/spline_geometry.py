@@ -430,6 +430,7 @@ class _Patch:
     __slots__ = (
         "control", "weights", "u_degree", "v_degree", "u_knots", "v_knots",
         "u_low", "u_high", "v_low", "v_high", "_cells", "_scans", "nearest",
+        "_tiles",
         "_jets", "_u_ders", "_v_ders",
     )
 
@@ -448,6 +449,7 @@ class _Patch:
         #: Answers of :func:`surface_nearest`, by point and options.
         self.nearest: dict[tuple, tuple[float, float, Point3, float]] = {}
         self._scans: dict[tuple[int, int], list[tuple[float, float, Point3]]] = {}
+        self._tiles: dict[tuple[int, int], list[tuple]] = {}
         #: Answers of :meth:`jet` and the derivative rows behind them, without
         #: and with second partials.  A projection comes back to the same
         #: parameters often: the next step of an edge starts where this ended.
@@ -804,6 +806,68 @@ def _domain_spans(knots: list[float], low: float, high: float) -> int:
     return max(1, len(distinct) - 1)
 
 
+#: Scan samples per side of one tile of :func:`_nearest_samples`.
+_TILE = 8
+
+
+def _scan_tiles(patch: _Patch, u_count: int, v_count: int) -> list[tuple]:
+    """The ``(u_count, v_count)`` scan cut into tiles, each with its box."""
+    tiles = patch._tiles.get((u_count, v_count))
+    if tiles is None:
+        samples = patch.scan(u_count, v_count)
+        width = v_count + 1
+        tiles = []
+        for row in range(0, u_count + 1, _TILE):
+            rows = range(row, min(row + _TILE, u_count + 1))
+            for column in range(0, width, _TILE):
+                end = min(column + _TILE, width)
+                members = [s for i in rows for s in samples[i * width + column:i * width + end]]
+                xs, ys, zs = zip(*(point for _u, _v, point in members))
+                box = (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
+                tiles.append((box, members))
+        patch._tiles[u_count, v_count] = tiles
+    return tiles
+
+
+def _nearest_samples(
+    patch: _Patch, point: Point3, u_count: int, v_count: int, wanted: int
+) -> list[tuple[float, float, float]]:
+    """The first ``wanted`` of the sorted ``(distance, u, v)`` of a scan.
+
+    A tile whose box is farther than the ``wanted``-th sample holds none of
+    them.  Rounded subtraction, squares and sums keep their order, so the
+    distance to a box is never above the distance to a sample inside it.
+    """
+    px, py, pz = point
+    order = []
+    for index, ((x0, x1, y0, y1, z0, z1), _members) in enumerate(
+        tiles := _scan_tiles(patch, u_count, v_count)
+    ):
+        dx = x0 - px if px < x0 else x1 - px if px > x1 else 0.0
+        dy = y0 - py if py < y0 else y1 - py if py > y1 else 0.0
+        dz = z0 - pz if pz < z0 else z1 - pz if pz > z1 else 0.0
+        order.append((dx * dx + dy * dy + dz * dz, index))
+    order.sort()
+    nearest = [math.inf] * wanted  # squared distances, ascending
+    limit = math.inf
+    kept: list[tuple[float, float, float]] = []
+    for bound, index in order:
+        if bound > limit:
+            break
+        for u, v, (x, y, z) in tiles[index][1]:
+            dx, dy, dz = x - px, y - py, z - pz
+            square = dx * dx + dy * dy + dz * dz
+            if square <= limit:
+                kept.append((square, u, v))
+                if square < nearest[-1]:
+                    nearest[-1] = square
+                    nearest.sort()
+                    # Squares this close can give one square root.
+                    limit = nearest[-1] * (1.0 + 1e-12)
+    sqrt = math.sqrt
+    return sorted((sqrt(square), u, v) for square, u, v in kept)[:wanted]
+
+
 def _span_seed_nearest(
     patch: _Patch,
     point: Point3,
@@ -816,19 +880,13 @@ def _span_seed_nearest(
     v_spans = _domain_spans(patch.v_knots, patch.v_low, patch.v_high)
     u_count = max(count, SEEDS_PER_SPAN * u_spans)
     v_count = max(count, SEEDS_PER_SPAN * v_spans)
-    seeds: list[tuple[float, float, float]] = []
-    px, py, pz = point
-    sqrt = math.sqrt
-    for u, v, (x, y, z) in patch.scan(u_count, v_count):
-        dx, dy, dz = x - px, y - py, z - pz
-        seeds.append((sqrt(dx * dx + dy * dy + dz * dz), u, v))
-    seeds.sort()
-    for _seed_distance, seed_u, seed_v in seeds[:SPAN_SEED_REFINES]:
+    seeds = _nearest_samples(patch, point, u_count, v_count, SPAN_SEED_REFINES)
+    for _seed_distance, seed_u, seed_v in seeds:
         u, v, distance = _surface_nearest_once(patch, point, seed_u, seed_v)
         if distance < found[0]:
             found = (distance, u, v)
     if descend and found[0] > SPAN_SEED_RETRY_MM:
-        starts = (found, *seeds[:SPAN_SEED_REFINES])
+        starts = (found, *seeds)
         nearer = min(_descend(patch, point, start) for start in starts)
         # The last digits stay as they were: only another place counts.
         if nearer[0] < found[0] - SPAN_SEED_RETRY_MM:
