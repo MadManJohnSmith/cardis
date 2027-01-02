@@ -1,0 +1,58 @@
+sha12,dyn980_cause,emitter_cap_s,validator_cap_s,status,refusal,emit_s,validate_s,max_vertex_dist_mm
+07d3c70bcaa6,BRepCheck_InvalidWire,300,60,exact_ok,,87,2,0.00046084932832844163
+086a4effaab7,timeout,300,60,exact_ok,,288,18,1.5180998456400902e-05
+08ab03c16e7c,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+13bb5c0c4961,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+17930babf0fd,worker,300,60,exact_ok,,90,50,0.00045923220370430837
+19a3c1ccac91,timeout,300,60,exact_ok,,211,7,5.8411695166071524e-05
+1f9685813701,timeout,300,60,error,timeout: emitter exceeded 300s,301,,
+25aeb5a0fa3d,timeout,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),121,61,
+25aeb5a0fa3d,timeout,300,1500,exact_ok,,113,163,0.0009346636759039466
+30cad0a34553,timeout,300,60,exact_ok,,145,8,2.693142391563269e-05
+34aebc45ad63,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+38af32267ff7,fit-budget-exceeded,300,60,emitter_refused,fit-budget-exceeded,10,,
+40d765c7896d,edge-spline-exceeded,300,60,emitter_refused,edge-spline-exceeded,53,,
+41e4f9c9cd83,timeout,,,not-run,file not available here,,,
+4429e5a8dfc6,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),100,60,
+4429e5a8dfc6,worker,300,1500,validation_failed,"rule3: max_vertex_dist_mm=0.0013463558901075426 rel_volume_err=0.001705521792039008 (tol volume=0.026806271365507624, dist=0.001)",90,119,0.0013463558901075426
+4d1b6c35efc8,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+4ff7b61bf8c6,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),32,60,
+4ff7b61bf8c6,worker,300,1500,validation_failed,"rule3: max_vertex_dist_mm=0.0013471833071691543 rel_volume_err=0.0014698252060127309 (tol volume=0.010575650074268379, dist=0.001)",29,103,0.0013471833071691543
+50c37f72816f,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+50cd280f35dc,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+5689954c867a,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+5d60f707f853,timeout,,,not-run,file not available here,,,
+6489ed166ecf,timeout,300,60,validation_failed,"rule3: max_vertex_dist_mm=163.84020948839154 rel_volume_err=0.06729029505084914 (tol volume=0.25, dist=0.001)",143,5,163.84020948839154
+64d646b1dbf7,timeout,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),152,60,
+64d646b1dbf7,timeout,300,1500,validation_failed,"rule3: max_vertex_dist_mm=0.0013463558901075426 rel_volume_err=0.029319296585141322 (tol volume=0.25, dist=0.001)",137,129,0.0013463558901075426
+6dc601c83817,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+70d6aabc39b6,timeout,,,not-run,file not available here,,,
+70f0c9818097,timeout,300,60,emitter_refused,unfitted-faces,226,,
+80aad8d83204,timeout,300,60,emitter_refused,no-closed-shell,293,,
+839fb40ca8ec,timeout,300,60,emitter_refused,unfitted-faces,242,,
+88fe100d5480,worker,300,60,exact_ok,,28,38,0.0009570616801357699
+a380a2c5ed10,BRepCheck_UnorientableShape,300,60,validation_failed,rule2: solids=1 valid=True free_edges=0 volume=228.81762894045454 statuses=['BRepCheck_UnorientableShape'],14,1,1.4198527089974439e-05
+a9d296d61291,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),62,60,
+a9d296d61291,worker,300,1500,validation_failed,"rule3: max_vertex_dist_mm=0.0013471833071691543 rel_volume_err=0.0007267470929985424 (tol volume=0.0033265941116114696, dist=0.001)",48,112,0.0013471833071691543
+aaea685477ca,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),31,60,
+aaea685477ca,worker,300,1500,validation_failed,"rule3: max_vertex_dist_mm=0.0013554836801102771 rel_volume_err=0.0017470150304587896 (tol volume=0.011898898933517994, dist=0.001)",28,94,0.0013554836801102771
+ab1c7b09f52a,worker,,,not-run,file not available here,,,
+ae85fae7b1e6,timeout,,,not-run,file not available here,,,
+b912cbef805c,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),58,60,
+b912cbef805c,worker,300,1500,validation_failed,"rule3: max_vertex_dist_mm=0.0013554836801102771 rel_volume_err=0.0005807650823029284 (tol volume=0.003284067284560719, dist=0.001)",50,96,0.0013554836801102771
+bad44bdf52f5,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),152,65,
+bad44bdf52f5,worker,300,1500,validation_failed,worker: worker_timeout: worker restart after timeout (1500s),124,1504,
+bdc6c8855f29,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),21,61,
+bdc6c8855f29,worker,300,1500,validation_failed,"rule3: max_vertex_dist_mm=0.004694895192696799 rel_volume_err=0.013549706292010714 (tol volume=0.05337529044638512, dist=0.001)",19,91,0.004694895192696799
+ca090500a25b,timeout,300,60,emitter_refused,unfitted-faces,260,,
+d665cd12f7be,BRepCheck_InvalidWire,300,60,exact_ok,,86,2,0.00046823905585339603
+dc69d8cb907b,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),14,60,
+dc69d8cb907b,worker,300,1500,validation_failed,"rule3: max_vertex_dist_mm=0.004694895192696799 rel_volume_err=0.029169827547838645 (tol volume=0.12301670030470133, dist=0.001)",13,95,0.004694895192696799
+e30385fe62d9,timeout,300,60,emitter_refused,unfitted-faces,249,,
+e48e2ee05ca5,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+e5ba9c67be57,worker,300,60,exact_ok,,16,32,0.0009345108231765361
+e8d9a35806f5,timeout,300,60,error,timeout: emitter exceeded 300s,300,,
+f4a5df2adceb,worker,300,60,validation_failed,worker: worker_timeout: worker restart after timeout (60s),216,61,
+f4a5df2adceb,worker,300,1500,exact_ok,,205,169,0.0009346636759039466
+fd4ff542aaea,unsupported-surface,,,not-run,file not available here,,,
+50cd280f35dc,timeout,580,100,exact_ok,,286,5,7.008238466017442e-05

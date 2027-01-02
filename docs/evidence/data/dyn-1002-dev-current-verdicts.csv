@@ -1,0 +1,21 @@
+key,value
+exact within the caps with an OCCT self-intersection finding beyond vertex/vertex,7
+exact within the official caps,8
+"over 300 s, verdict with the cap raised in dyn-971 or dyn-986: emitter_refused",3
+"over 300 s, verdict with the cap raised in dyn-971 or dyn-986: exact_ok",1
+"over 300 s, verdict with the cap raised in dyn-971 or dyn-986: no record",1
+"over 300 s, verdict with the cap raised in dyn-971 or dyn-986: rule3",1
+"over 300 s, verdict with the cap raised in dyn-971 or dyn-986: unfitted-faces",5
+parts,45
+verdict: emitter over 300 s,10
+verdict: exact,8
+"verdict: exact in a solo rerun, emit 286 s, after a timeout in the loaded run",1
+verdict: exact only with the validator cap lifted,2
+verdict: not run: file not available,6
+verdict: refused: edge-spline-exceeded,1
+verdict: refused: fit-budget-exceeded,1
+verdict: refused: no-closed-shell,1
+verdict: refused: unfitted-faces,4
+verdict: rule2 failed,1
+verdict: rule3 failed,9
+verdict: validator gave no verdict at 1500 s,1
