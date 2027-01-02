@@ -381,6 +381,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn1005_assembly_cost.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn1006_exact_store_memory.py"
 args = ["--check"]
 corpus_free = true
