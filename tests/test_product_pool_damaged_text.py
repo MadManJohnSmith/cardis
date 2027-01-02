@@ -40,6 +40,15 @@ def test_a_record_inside_a_connector_record_is_skipped_as_in_the_port():
     )
     assert len(fa.parse_129b_transform_records(record)) == 1
     connector = b"\xb5\x13\x0e\x49" + bytes(4) + b"\x80" + bytes(56)
-    assert fa.parse_129b_transform_records(connector + record + bytes(16)) == []
+    assert fa.parse_129b_transform_records(connector + record + bytes(16), skip_connectors=True) == []
     # a whole connector record before it changes nothing
-    assert len(fa.parse_129b_transform_records(connector + bytes(16) + record)) == 1
+    assert len(fa.parse_129b_transform_records(connector + bytes(16) + record, skip_connectors=True)) == 1
+    # the byte map reads the overlapped record, as ``claim_transform_records`` does
+    assert len(fa.parse_129b_transform_records(connector + record + bytes(16))) == 1
+
+
+def test_a_name_holding_a_newline_keeps_its_colon_form():
+    assert fa.COLON_SHAPE.match("Ba\nr:1")
+    assert fa.DOT_SHAPE.match("Ba\nr.2")
+    doc = _product(b"Bar", b"_DescriptionInst", b"Ba\nr:1", b"_InstanceName", b"Bar_1")
+    assert [i["instance_name"] for i in doc["instances"]] == ["Ba\nr:1"]

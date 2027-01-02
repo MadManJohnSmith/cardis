@@ -186,9 +186,9 @@ CONSTRAINT_PREFIXES: tuple[str, ...] = (
     "perpendicularité",
 )
 
-DOT_SHAPE = re.compile(r"^.+\.[0-9]{1,4}\Z")
-COLON_SHAPE = re.compile(r"^.+:[0-9]{1,4}\Z")
-USCORE_SHAPE = re.compile(r"^.+_[0-9]{1,4}\Z")
+DOT_SHAPE = re.compile(r"^.+\.[0-9]{1,4}\Z", re.DOTALL)
+COLON_SHAPE = re.compile(r"^.+:[0-9]{1,4}\Z", re.DOTALL)
+USCORE_SHAPE = re.compile(r"^.+_[0-9]{1,4}\Z", re.DOTALL)
 R15_ENTRY = re.compile(rb"\xfe\xfe?[\x01-\x7f]([\x20-\x7e]{3,60})\x80")
 BINARY_SENTINEL = "\x00binary"
 _TEXT_BYTES = bytes([0x0A, *range(0x20, 0x7F), *range(0x80, 0x100)])
@@ -1025,7 +1025,9 @@ def _legacy_129b_quaternion(doubles: tuple[float, ...]) -> list[float] | None:
     return list(q)
 
 
-def parse_129b_transform_records(data: bytes) -> list[dict[str, Any]]:
+def parse_129b_transform_records(
+    data: bytes, *, skip_connectors: bool = False
+) -> list[dict[str, Any]]:
     """Scan the historical 129-byte **placement** subset, decoded as frames.
 
     Mirrors Rust ``scan_modern_transform_records``: a record enters the
@@ -1058,17 +1060,21 @@ def parse_129b_transform_records(data: bytes) -> list[dict[str, Any]]:
     # Match only header offsets pos <= limit (9-byte header ends at pos + 9 <= limit + 9).
     search_end = limit + 9
     i = 0
+    match = None
     while i <= limit:
-        match = _129B_HEADER_RE.search(data, i, search_end)
-        if match is None:
-            break
+        # kept across connector skips so the scan stays linear
+        if match is None or match.start() < i:
+            match = _129B_HEADER_RE.search(data, i, search_end)
+            if match is None:
+                break
         pos = match.start()
-        # an 81-byte connector record is skipped whole (port:
-        # ``scan_modern_transform_records``), even if a damaged file overlaps
-        connector = _81B_HEADER_RE.search(data, i, pos + 8)
-        if connector is not None and connector.start() < pos:
-            i = connector.start() + 81
-            continue
+        if skip_connectors:
+            # the product decoder skips an 81-byte connector record whole
+            # (port: ``scan_modern_transform_records``); the byte map does not
+            connector = _81B_HEADER_RE.search(data, i, pos + 8)
+            if connector is not None and connector.start() < pos:
+                i = connector.start() + 81
+                continue
         raw = data[pos : pos + 129]
         doubles = struct.unpack_from("<15d", raw, 9)
         if all(math.isfinite(value) for value in doubles):
@@ -1928,7 +1934,7 @@ def _bind_framed_instances(
     Returns the binding `mode` (for the warning) and the position records used
     (empty when the layer did not participate).
     """
-    raw_recs = parse_129b_transform_records(data)
+    raw_recs = parse_129b_transform_records(data, skip_connectors=True)
     mode = None
     position_recs: list[dict[str, Any]] = []
     if raw_recs:
