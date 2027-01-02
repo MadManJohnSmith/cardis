@@ -70,3 +70,34 @@ def test_command_lists_then_writes_a_new_copy(tmp_path, capsys):
     assert edit.main(args) == 1
     assert edit.main([*args[:-1], str(source)]) == 1
     assert source.read_bytes() == _part()
+
+
+def test_command_reports_a_refusal_without_writing(tmp_path, capsys):
+    source, out = tmp_path / "p.CATPart", tmp_path / "q.CATPart"
+    source.write_bytes(_part())
+    for args in (
+        [str(tmp_path / "absent.CATPart")],
+        [str(source), "--set", "typed_real@0#Nothing=1", "-o", str(out)],
+    ):
+        assert edit.main(args) == 1
+        error = json.loads(capsys.readouterr().err)
+        assert error["error_class"] == "edit-refused"
+        assert error["detail"]
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("item", ["noseparator", "slot=abc", "slot="])
+def test_command_rejects_a_malformed_set_as_usage(tmp_path, item):
+    source, out = tmp_path / "p.CATPart", tmp_path / "q.CATPart"
+    source.write_bytes(_part())
+    with pytest.raises(SystemExit) as caught:
+        edit.main([str(source), "--set", item, "-o", str(out)])
+    assert caught.value.code == 2
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("extra", [["--set", "a=1"], ["-o", "q.CATPart"]])
+def test_command_needs_set_and_output_together(tmp_path, extra):
+    with pytest.raises(SystemExit) as caught:
+        edit.main([str(tmp_path / "p.CATPart"), *extra])
+    assert caught.value.code == 2
