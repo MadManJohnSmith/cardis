@@ -1,0 +1,4 @@
+check,cases,of
+"vertex bytes: WASM equals native built with glibc sin/cos/atan2",0,50
+"vertex bytes: WASM equals native built with libm 0.2.16 sin/cos/atan2 in e5_planar.rs and torus.rs",50,50
+"summary: WASM equals Python once integers past 2**53 are read as doubles",7,7
