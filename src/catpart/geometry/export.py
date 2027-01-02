@@ -98,6 +98,7 @@ WARN_NO_SURFACE_DISPLAY = "no-surface-display"
 WARN_E5_PLANAR_BODY_MESHED = "e5-planar-body-meshed"
 WARN_EARLY_BREP_BODY_MESHED = "early-brep-body-meshed"
 WARN_FRAMED_BREP_BODY_MESHED = "framed-brep-body-meshed"
+WARN_LISTS_UNREAD = "counted-facet-lists-unread"
 
 
 @dataclasses.dataclass
@@ -325,6 +326,7 @@ QUALITY_DECLINED_CLASSES = (
     WARN_PRIMARY_SKIP,
     WARN_GRID_REFUSED,
     WARN_UNRESOLVED_FAMILY,
+    WARN_LISTS_UNREAD,
 )
 QUALITY_FILTERED_CLASSES = (
     WARN_EXTENDED_FILTERED,
@@ -332,6 +334,17 @@ QUALITY_FILTERED_CLASSES = (
     WARN_SURFACE_FILTERED,
     WARN_DEGENERATE,
 )
+
+
+def _append_unread_lists_warning(warnings: list, unread: int) -> None:
+    if unread:
+        warnings.append(
+            {
+                "class": WARN_LISTS_UNREAD,
+                "detail": f"{unread} counted facet lists after the first were "
+                "not read, so their geometry is not in the mesh (#1900)",
+            }
+        )
 
 
 def _leading_count(detail: str) -> int:
@@ -1492,6 +1505,12 @@ def _export_store(
         span.body_hi,
         (*short_spans, *((rec.offset, rec.end) for rec in extended)),
     )
+    lists_unread = composite.unread_counted_lists(
+        data,
+        span.body_lo,
+        span.body_hi,
+        (*short_spans, *((rec.offset, rec.end) for rec in extended)),
+    )
     scan = dataclasses.replace(
         scan,
         candidates=len(scan.records) + len(extended) + unread,
@@ -1617,6 +1636,7 @@ def _export_store(
                 "records declined by the manifold guard",
             }
         )
+    _append_unread_lists_warning(warnings, lists_unread)
 
     summary = _build_summary(
         vertex_count=len(flat),
@@ -1831,6 +1851,7 @@ def _export_composite_store(
                 "the store's other geometry exports unchanged",
             }
         )
+    _append_unread_lists_warning(warnings, info.pop("counted_lists_unread", 0))
     if info.get("extended_header_triangles_declined"):
         warnings.append(
             {

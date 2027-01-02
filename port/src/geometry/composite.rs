@@ -463,6 +463,10 @@ pub struct CompositeInfo {
     /// uses; absent when none were declined).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extended_header_declined: Option<usize>,
+    /// Counted facet lists after the first that were not read (#1900); the
+    /// summary reports them as a warning, not as a key of this block.
+    #[serde(skip)]
+    pub counted_lists_unread: usize,
     /// Extended-header family: colliding triangles dropped from
     /// partially-admitted records via ``EdgeGuard::admit_partial``
     /// (absent when 0).
@@ -2335,6 +2339,44 @@ fn records_counted(
     None
 }
 
+/// Counted facet lists of ``[lo, hi)`` that no span of ``spans`` touches (#1900,
+/// twin: ``unread_counted_lists``). A store can hold several lists, and only
+/// the first is read; the others are counted so that the export says so.
+pub(crate) fn unread_counted_lists(
+    data: &[u8],
+    lo: usize,
+    hi: usize,
+    mut spans: Vec<(usize, usize)>,
+) -> usize {
+    let Some(first) = spans.iter().map(|&(start, _)| start).min() else {
+        return 0;
+    };
+    let mut reach = SpanReach::new(spans.iter().copied());
+    let mut budget = 4 * (hi - lo) as i64;
+    let mut unread = 0;
+    for (declared, at) in facet_counts(data, first, hi) {
+        let head = if at >= 7 && data[at - 7..at - 4] == [0x02, 0x0A, 0xFF] {
+            7
+        } else {
+            3
+        };
+        if reach.overlaps(at - head, at) || declared < 2 || declared > (hi - at) / 7 {
+            continue;
+        }
+        if let Some(records) = tile_records(data, at, hi, Some(declared), 65_535, &mut budget)
+            && !records.iter().any(|r| reach.overlaps(r.offset, r.end))
+        {
+            unread += 1;
+            spans.extend(records.iter().map(|r| (r.offset, r.end)));
+            reach = SpanReach::new(spans.iter().copied());
+        }
+        if budget < 0 {
+            break;
+        }
+    }
+    unread
+}
+
 /// The records that the count of the file asks for and no reader took (#1241,
 /// twin: ``_records_declared``). The records of a store stand one after the
 /// other, and their number stands before the first one. When the readers
@@ -3387,6 +3429,7 @@ fn decode_per_rep(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        counted_lists_unread: 0,
         extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
@@ -4282,6 +4325,7 @@ fn mr_emit_reps(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        counted_lists_unread: 0,
         extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
@@ -4862,6 +4906,7 @@ fn decode_store_once(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        counted_lists_unread: 0,
         extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
@@ -4882,6 +4927,9 @@ fn decode_store_once(
         curve_entry_triangles_declined: None,
         pool_vertices_unabsorbed_surplus: None,
     };
+    let mut read_spans = short_record_spans(data, hi, &records);
+    read_spans.extend(extended.iter().map(|r| (r.offset, r.end)));
+    info.counted_lists_unread = unread_counted_lists(data, lo, hi, read_spans);
     if !extended.is_empty() {
         info.extended_header_records = Some(extended.len());
         info.extended_header_triangles = Some(tri_res.extended_triangles as usize);
@@ -5273,6 +5321,7 @@ fn decode_raw_array_path(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        counted_lists_unread: 0,
         extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
@@ -6248,6 +6297,7 @@ fn decode_mixedwrite(
         extended_header_records: None,
         extended_header_triangles: None,
         extended_header_declined: None,
+        counted_lists_unread: 0,
         extended_header_triangles_declined: None,
         extended_members_filtered: None,
         repeated_vertex_filtered: None,
@@ -6905,6 +6955,7 @@ mod tests {
             extended_header_records: None,
             extended_header_triangles: None,
             extended_header_declined: None,
+            counted_lists_unread: 0,
             extended_header_triangles_declined: None,
             extended_members_filtered: None,
             repeated_vertex_filtered: None,
@@ -7001,6 +7052,7 @@ mod tests {
             extended_header_records: None,
             extended_header_triangles: None,
             extended_header_declined: None,
+            counted_lists_unread: 0,
             extended_header_triangles_declined: None,
             extended_members_filtered: None,
             repeated_vertex_filtered: None,
@@ -7396,6 +7448,23 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].refs, refs.map(u32::from));
         assert_eq!((records[0].width, records[0].end), (2, end));
+    }
+
+    /// #1900, twin: `test_a_second_counted_list_is_reported_as_unread`.
+    #[test]
+    fn a_second_counted_list_is_reported_as_unread() {
+        // One strip record of three references, and a list of two of them.
+        let record = [1u8, 0x42, 1, 0xff, 3, 0, 0, 0, 3, 0, 7, 0, 8, 0, 9];
+        let mut list = vec![0x3e, 0x00, 0x04, 0x02, 0x0a, 2];
+        list.extend_from_slice(&record);
+        list.extend_from_slice(&record);
+        list.extend_from_slice(&[0x30, 4, 4, 0xff, 0xff, 0xff, 0xd2, 0xd2]);
+        let spans = vec![(6, 21), (21, 36)];
+        assert_eq!(unread_counted_lists(&list, 0, list.len(), spans.clone()), 0);
+        let mut body = list.clone();
+        body.extend_from_slice(&[0; 48]);
+        body.extend_from_slice(&list);
+        assert_eq!(unread_counted_lists(&body, 0, body.len(), spans), 1);
     }
 
     /// #1275, twin of the last tests of `tests/test_last_extended_record.py`: a
