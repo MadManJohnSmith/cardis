@@ -198,3 +198,10 @@ def test_test_guard_job_carries_the_metric_guard(tmp_path: Path, capsys: pytest.
     out = capsys.readouterr().out
     assert "no test weakening found" in out
     assert "`MAX_VERTEX_DIST_MM` (ADR-0006) changed from 1e-3 to 2e-3" in out
+
+
+def test_a_tagged_file_with_a_non_ascii_name_is_read(tmp_path: Path) -> None:
+    # git quotes such a name unless asked for NUL output; it was then skipped.
+    make_repo(tmp_path, {"scripts/métrica.py": "X = 1  # metric-constant: ADR-0006\n"})
+    for ref in (None, "HEAD"):
+        assert "scripts/métrica.py" in mc.tagged_files(ref, tmp_path)
