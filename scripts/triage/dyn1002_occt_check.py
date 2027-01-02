@@ -27,9 +27,15 @@ def findings(path: Path) -> dict[tuple[str, str], int]:
         check = BRepAlgoAPI_Check(solids.Current(), True, True)
         if not check.IsValid():
             for result in check.Result():
-                shapes = list(result.GetFaultyShapes1()) + list(result.GetFaultyShapes2())
-                status = str(result.GetCheckStatus()).split(".")[-1].replace("BOPAlgo_", "")
-                kinds = "+".join(sorted(str(s.ShapeType()).split("_")[-1] for s in shapes))
+                shapes = list(result.GetFaultyShapes1()) + list(
+                    result.GetFaultyShapes2()
+                )
+                status = (
+                    str(result.GetCheckStatus()).split(".")[-1].replace("BOPAlgo_", "")
+                )
+                kinds = "+".join(
+                    sorted(str(s.ShapeType()).split("_")[-1] for s in shapes)
+                )
                 count[(status, kinds)] += 1
         solids.Next()
     return dict(count)

@@ -48,8 +48,14 @@ def _verdict(row: dict[str, str]) -> str:
     status, refusal = row["status"], row["refusal"]
     if status == "exact_ok":
         if row["emitter_cap_s"] != "300":
-            return "exact in a solo rerun, emit 286 s, after a timeout in the loaded run"
-        return "exact" if row["validator_cap_s"] == "60" else "exact only with the validator cap lifted"
+            return (
+                "exact in a solo rerun, emit 286 s, after a timeout in the loaded run"
+            )
+        return (
+            "exact"
+            if row["validator_cap_s"] == "60"
+            else "exact only with the validator cap lifted"
+        )
     if status == "not-run":
         return "not run: file not available"
     if status == "error":
@@ -77,8 +83,14 @@ def build() -> list[dict[str, str]]:
     exact = {k for k, r in in_cap.items() if r["status"] == "exact_ok"}
     counts["exact within the official caps"] = len(exact)
     findings = _rows(OCCT)
-    beyond = {r["sha12"] for r in findings if r["finding"] == "SelfIntersect" and r["shapes"] != "VERTEX+VERTEX"}
-    counts["exact within the caps with an OCCT self-intersection finding beyond vertex/vertex"] = len(exact & beyond)
+    beyond = {
+        r["sha12"]
+        for r in findings
+        if r["finding"] == "SelfIntersect" and r["shapes"] != "VERTEX+VERTEX"
+    }
+    counts[
+        "exact within the caps with an OCCT self-intersection finding beyond vertex/vertex"
+    ] = len(exact & beyond)
     slow = {k for k, r in in_cap.items() if r["status"] == "error"}
     older: dict[str, str] = {}
     for path in OLDER:
@@ -88,7 +100,10 @@ def build() -> list[dict[str, str]]:
         text = older.get(k, "no record")
         if text.startswith("none"):
             continue
-        name = "over 300 s, verdict with the cap raised in dyn-971 or dyn-986: " + text.split(":")[0]
+        name = (
+            "over 300 s, verdict with the cap raised in dyn-971 or dyn-986: "
+            + text.split(":")[0]
+        )
         counts[name] = counts.get(name, 0) + 1
     return [{"key": k, "value": str(v)} for k, v in sorted(counts.items())]
 
@@ -124,7 +139,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="compare, write nothing")
     args = parser.parse_args(argv)
     rows = build()
-    want = {CSV: render_csv(rows), NOTE: splice(NOTE.read_text(encoding="utf-8"), render_table(rows))}
+    want = {
+        CSV: render_csv(rows),
+        NOTE: splice(NOTE.read_text(encoding="utf-8"), render_table(rows)),
+    }
     if args.check:
         stale = [
             path.relative_to(ROOT).as_posix()
@@ -132,13 +150,18 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-1002: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(
+                f"dyn-1002: FAIL, out of date (rerun without --check): {', '.join(stale)}",
+                file=sys.stderr,
+            )
             return 1
         print(f"dyn-1002: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-1002: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(
+        f"dyn-1002: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)"
+    )
     return 0
 
 
