@@ -58,3 +58,39 @@ def test_the_offset_of_a_parabola_stays_at_its_distance(distance) -> None:
             curve, curve["control_points"], curve["weights"], t
         )
         assert math.dist(written, there) <= 1e-6
+
+
+def _offset_record(base: int, distance: float, low: float, high: float) -> bytes:
+    rest = bytes(16) + b"\x01\0\0\0" + struct.pack("<6d", distance, 0.0, 0.0, 1.0, low, high)
+    return bytes([base]) + rest
+
+
+def _reader(monkeypatch, records: dict) -> ss.Store:
+    reader = object.__new__(ss.Store)
+    monkeypatch.setattr(reader, "_record", records.__getitem__, raising=False)
+    monkeypatch.setattr(ss, "references", lambda payload: ([payload[0]], 1))
+    return reader
+
+
+@pytest.mark.parametrize("names", [{1: 1}, {1: 2, 2: 1}])
+def test_an_offset_profile_that_names_itself_is_refused(monkeypatch, names) -> None:
+    records = {i: (ss.OFFSET_CURVE, _offset_record(j, 1.0, 0.0, 1.0)) for i, j in names.items()}
+    with pytest.raises(ss.Unread):
+        _reader(monkeypatch, records)._profile(1)
+
+
+def test_an_offset_profile_over_a_vanishing_range_is_refused(monkeypatch) -> None:
+    with pytest.raises(ss.Unread):
+        _reader(monkeypatch, {})._offset_profile(_offset_record(1, 1.0, 0.0, 5e-324))
+
+
+def test_an_offset_that_overflows_is_refused() -> None:
+    base = {
+        "degree": 2,
+        "control_points": ((0.0, 0.0, 0.0), (5.0, 10.0, 0.0), (10.0, 0.0, 0.0)),
+        "weights": (1.0, 1.0, 1.0),
+        "knots": (0.0, 1.0),
+        "multiplicities": (3, 3),
+    }
+    with pytest.raises(ss.Unread):
+        ss._offset_curve(base, 1e308, (0.0, 0.0, 1.0), 0.0, 1.0)

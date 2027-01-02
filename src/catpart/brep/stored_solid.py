@@ -1217,8 +1217,11 @@ class Store:
         base = self._surface(named[0][0], depth)
         return _offset_surface(base, distance)
 
-    def _profile(self, record_id: int) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
+    def _profile(
+        self, record_id: int, depth: int = 0
+    ) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
         """A profile: its point at a parameter, its knots, and its B-spline."""
+        _need(depth < 4, "profile")
         kind, payload = self._record(record_id)
         if kind in (0x78, 0x82):
             curve = (read_hermite if kind == 0x78 else read_bspline)(payload[1:])
@@ -1227,11 +1230,11 @@ class Store:
         if kind == LINE_CURVE:
             return _line_profile(payload)
         if kind == OFFSET_CURVE:
-            return self._offset_profile(payload)
+            return self._offset_profile(payload, depth)
         forms = self.forms(record_id)
         _need(bool(forms), "profile")
         if forms[0] != record_id:
-            return self._profile(forms[0])
+            return self._profile(forms[0], depth + 1)
         form = self.form(record_id)
         surface = self.surface(form.surface_id)
         if form.kind == LINE_FORM and surface.kind == NURBS:
@@ -1246,7 +1249,7 @@ class Store:
         return (lambda t: surface.point(*form.uv(t))), form.knots, _plane_curve(form, surface)
 
     def _offset_profile(
-        self, payload: bytes
+        self, payload: bytes, depth: int = 0
     ) -> tuple[Callable[[float], Point3], tuple[float, ...], dict]:
         """A curve offset in a plane: base, range, distance and plane normal."""
         named = references(payload)
@@ -1254,8 +1257,9 @@ class Store:
         rest = payload[named[1] :]
         _need(len(rest) == 68 and rest[16:20] == b"\x01\0\0\0", "profile")
         distance, *normal, low, high = struct.unpack_from("<6d", rest, 20)
-        _need(all(map(math.isfinite, (distance, *normal, low, high))) and low < high, "profile")
-        _, _, base = self._profile(named[0][0])
+        _need(all(map(math.isfinite, (distance, *normal, low, high))), "profile")
+        _need(high - low > 1e-9, "profile")
+        _, _, base = self._profile(named[0][0], depth + 1)
         first, last = base["knots"][0], base["knots"][-1]
         _need(first <= low + 1e-9 and high <= last + 1e-9, "profile")
         return _offset_curve(base, distance, tuple(normal), low, high)
@@ -1608,6 +1612,8 @@ def _offset_curve(
                 weights = _bernstein(3, x)
                 there = tuple(sum(w * q[i] for w, q in zip(weights, ends)) for i in range(3))
                 worst = max(worst, math.dist(there, point(a + (b - a) * x)))
+        # max() above drops a NaN distance, so the poles are checked themselves.
+        _need(all(math.isfinite(c) for pole in poles for c in pole), "profile")
         if worst <= 1e-7:
             curve = {
                 "degree": 3,
