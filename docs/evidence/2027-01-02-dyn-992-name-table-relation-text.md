@@ -45,7 +45,7 @@ No edge is added, and no edge with another name, child or transform changes
 not move, because none of the removed edges resolved to a file; each one was
 also a false `missing-file` record. The product structure
 (`read_product_structure`, what `inspect` reports) is the same on `main` and on
-the change for all 363 products, as the review of #1873 measured; only the
+the change for every product the review of #1873 compared; only the
 assembly graph and the owned tree change. So the `match` that
 `scripts/wasm_product_parity.py` reports on the changed products, which compares
 the structure only, does not exercise this change.
