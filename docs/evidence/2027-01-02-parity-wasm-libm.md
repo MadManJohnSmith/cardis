@@ -23,7 +23,7 @@ committed.
   last bit of `sin`/`cos`/`atan2`: Python and native call glibc, `wasm32`
   calls `libm`. The largest vertex difference in the run was 2.3e-14 mm.
 - The bounding box cases are the same doubles: JavaScript prints an integral
-  number past 2**53 as digits, which JSON reads back as an integer. Once read
+  number beyond its exact-integer range as digits, which JSON reads back as an integer. Once read
   as doubles, WASM equals Python on 7 of 7. `parity_damaged.py` now does so.
 
 ## Decision
