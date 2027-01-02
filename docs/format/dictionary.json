@@ -102,7 +102,7 @@
       "parent": null,
       "locator": {
         "kind": "scan",
-        "detail": "CNEXTINFOS-anchored V5RxxSPxxHFxx token in the first 8 KB, fallback first 64 KB"
+        "detail": "CNEXTINFOS-anchored V5RxxSPxxHFxx token in the first 8 KB, fallback first 64 KB; with no marker, the pre-R15 forms CATIAV5Rnn / V5Rnn-<tag> (reported as V5Rnn)"
       },
       "layout": [
         {

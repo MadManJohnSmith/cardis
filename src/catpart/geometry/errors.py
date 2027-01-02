@@ -51,6 +51,7 @@ convention of kebab-case classes plus evidence-citing detail):
   ``undecoded-variant`` / ...).
 - ``unreadable-file`` / ``io-error``: input path cannot be read, output
   cannot be written (OSError).
+- ``output-is-input``: the output path is the input file; nothing is written.
 """
 
 from __future__ import annotations

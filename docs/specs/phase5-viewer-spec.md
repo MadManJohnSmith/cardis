@@ -194,7 +194,7 @@ noise-matching fixtures exist; V2/V3 add the missing ones, §5).
 
 ### 2.3 What the WASM boundary exposes
 
-**Two whole-buffer entries, no streaming:**
+**Whole-buffer entries, no streaming.** Phase 5 defines the two below; `port/src/wasm_boundary.rs` also exports `decode_part` (both results from one copy of the buffer), `decode_product_structure` (Phase 6) and `wasm_source_digest`.
 
 - `decode_inspect(bytes) -> JsValue` — the schema-v1 inspect document
   (what the metadata panel renders).

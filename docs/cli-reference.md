@@ -44,6 +44,8 @@ $ cardis inspect model.CATPart
 $ cardis inspect part1.CATPart part2.CATPart
 ```
 
+`inspect` describes what it finds instead of refusing it: a file of at least 32 bytes without the `V5_CFV2` magic gets a report with `"kind": "not-a-catpart"` and exit code `0`, so scripts must check `kind`. A shorter file is an error (exit code `1`).
+
 ### `cardis export`
 
 Export decoded geometry from one or more `.CATPart` files or directories and print an `export-summary-v1` JSON report to stdout. Classified decode failures exit `1` and print a JSON error line (`{"error_class": ..., "detail": ...}`) to stderr.

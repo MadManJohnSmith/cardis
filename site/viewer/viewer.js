@@ -49,6 +49,7 @@ import {
   SHARED_NEXT_STEPS,
   computeCurrentFit,
   createWasmInitializer,
+  dropUnusable,
   parseSharedViewParams,
   resolveNextStep,
 } from "./viewer_core.js";
@@ -3346,9 +3347,12 @@ async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = fal
     displayPoints !== null &&
     decoded.triangles.length === 0 &&
     displayPoints.length > 0; // segments are always indexed into points
+  let unusableDropped = 0;
   if (decoded) {
     if (decoded.triangles.length > 0) {
-      buildMesh(decoded.vertices, decoded.triangles, decoded.triColors || null);
+      const drawn = dropUnusable(decoded.vertices, decoded.triangles, decoded.triColors || null);
+      unusableDropped = drawn.dropped;
+      buildMesh(drawn.vertices, drawn.indices, drawn.colors);
       setExport({
         mode: "part",
         name: file.name,
@@ -3362,7 +3366,8 @@ async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = fal
   }
   setDisplayLabel(hasDisplay ? displayBlock.label : null);
   if (hasDisplay) {
-    buildDisplayCarriers(displayPoints, displaySegments || new Uint32Array());
+    const drawn = dropUnusable(displayPoints, displaySegments || new Uint32Array(), null, 2);
+    buildDisplayCarriers(drawn.vertices, drawn.indices);
   }
 
   if (doc) {
@@ -3474,7 +3479,10 @@ async function loadFile(file, epoch = nextLoadEpoch(), { preservePartBatch = fal
   } else {
     setStatus(
       `${file.name} — ${summary.vertex_count} vertices, ` +
-        `${summary.triangle_count} triangles`,
+        `${summary.triangle_count} triangles` +
+        (unusableDropped
+          ? ` (${unusableDropped} with an unusable coordinate not drawn)`
+          : ""),
     );
     setModelControlsEnabled(true);
     viewerState.status = "loaded";

@@ -536,7 +536,8 @@ export function serializeStlBinary(exportScene) {
  */
 function fmtObjNum(v) {
   if (!Number.isFinite(v) || Math.abs(v) < 1e-12) return "0";
-  return Number(v.toPrecision(7)).toString();
+  // 9 significant digits: a float32 coordinate reads back as the same value.
+  return Number(v.toPrecision(9)).toString();
 }
 
 /**

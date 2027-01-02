@@ -1,0 +1,5 @@
+writer,code,parts,meshes,obj_files_with_a_different_coordinate,largest_difference_mm
+python catpart-export,main 415cc39c,1319,1297,19,
+python catpart-export,this change,1319,1297,0,0
+browser export.js,main 415cc39c,1319,1243,1140,0.05000000000291038
+browser export.js,this change (only values under 1e-12 mm written as 0),1319,1243,645,9.953891010050508e-13
