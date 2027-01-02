@@ -36,7 +36,7 @@ Measured across CARDIS's public test corpus (see [Full results](results.md) for 
 
 Keep the following limitations in mind when inspecting or exporting models:
 
-- **Triangulated meshes, not exact CAD solids:** Viewer displays and mesh exports (`.glb`, `.gltf`, `.stl`, `.obj`, `.ply`) are triangle meshes. Exact CAD solid export (STEP) is still under active research (`1,028/1,381` Dev parts).
+- **Triangulated meshes, not exact CAD solids:** Viewer displays and mesh exports (`.glb`, `.gltf`, `.stl`, `.obj`, `.ply`) are triangle meshes. Exact CAD solid export (STEP) is still under active research (`1,151/1,381` Dev parts).
 - **Not for certified metrology:** A mesh passes the quality check when it is clean, even if some geometry was skipped or inferred. Across the Dev corpus, 48 passing parts declined geometry the parser could not read safely, and 740 depend on `dup-pin` join inference. Always review the **Mesh check** panel in the viewer or the JSON report from `cardis export`.
 - **Parts with no 3D surface:** Some `.CATPart` files contain only points, sketches, or wireframe curves (no tessellated surface). The viewer notes `points and curves only — no 3D surface` and displays available curves when possible, or reports an empty-mesh / no-surface error class.
 - **Assemblies show placement status honestly:** When a `.CATProduct` does not store a decodable transform for a part, or when a referenced `.CATPart` is missing, CARDIS reports the instance's status instead of guessing its position.
