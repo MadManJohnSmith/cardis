@@ -182,9 +182,3 @@ def test_false_counts_share_one_budget(monkeypatch) -> None:
     composite._records_counted(body, 0, len(body), [(len(body) - len(last), len(body))], COUNT)
     assert sum(read) <= 5 * len(body)
 
-
-
-def test_a_second_counted_list_is_not_dropped() -> None:
-    """A store can hold one list per body, each with its own count."""
-    store = _store(PLAIN, PLAIN) + bytes(48) + _store(PLAIN, PLAIN)
-    assert _markers(store) == [REFS[PLAIN]] * 4

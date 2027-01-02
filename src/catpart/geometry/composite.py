@@ -1286,30 +1286,10 @@ def _records_counted(data, lo: int, hi: int, spans, element_count: int):
         if 7 * declared <= hi - m.end():
             tiled = _tile_records(data, m.end(), hi, declared, element_count, budget)
             if tiled is not None:
-                if _another_list(data, tiled[-1].end, hi, budget):
-                    return None
                 return tiled
             if budget[0] < 0:
                 return None
     return None
-
-
-def _another_list(data, end: int, hi: int, budget) -> bool:
-    """Whether a second counted list follows the one that ends at ``end``.
-
-    A store can hold one list per body, each with a count and an element space
-    of its own. The count of the first says nothing about the others then, so
-    it must not be what drops them.
-    """
-    for m in FACET_COUNT_RE.finditer(data, end, hi):
-        declared = m[1][0] if m[1] else int.from_bytes(m[2], "little")
-        if 1 < declared <= (hi - m.end()) // 7 and _tile_records(
-            data, m.end(), hi, declared, 65_535, budget
-        ):
-            return True
-        if budget[0] < 0:
-            break
-    return False
 
 
 def _records_declared(data, lo: int, hi: int, spans, element_count: int):
@@ -3577,14 +3557,13 @@ def decode_composite_store(
         # records can leave 2 skipped slivers where the multiregion
         # reading is clean (MB-Torpedo-rail-Bow-YR), and adoption
         # already requires a manifold, degenerate-free merge.
-        broken = bool(degenerate) or not mesh.is_manifold(triangles)
-        # A manifold reading can still refuse records whose references belong
-        # to another body's element space; the per-region reading has them.
-        if triangles and (broken or info.get("extended_header_declined")):
+        if triangles and (
+            degenerate or not mesh.is_manifold(triangles)
+        ):
             mr_status, mr_result, mr_failure = _decode_multiregion(
                 data, span.body_lo, span.body_hi, track_faces=track_faces
             )
-            if mr_status == "family-declined" and broken:
+            if mr_status == "family-declined":
                 info["multiregion_declined"] = mr_failure
             elif mr_status == "ok":
                 (
@@ -3599,13 +3578,6 @@ def decode_composite_store(
                     mr_triangles
                     and mr_stats.manifold
                     and mr_degenerate == 0
-                    and (
-                        broken
-                        or (
-                            not mr_info.get("extended_header_declined")
-                            and len(mr_triangles) > len(triangles)
-                        )
-                    )
                 ):
                     # The offsets travel in ``mr_offsets``; the private
                     # key must not reach the export summary (the port's
@@ -3617,7 +3589,7 @@ def decode_composite_store(
                         mr_degenerate,
                     )
                     info, offsets = mr_info, mr_offsets
-                elif broken:
+                else:
                     info["multiregion_declined"] = (
                         f"decoded {mr_info.get('multiregion_reps', 0)} "
                         "reps: the merged mesh is not adopted "

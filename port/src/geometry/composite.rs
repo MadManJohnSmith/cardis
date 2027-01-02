@@ -2329,31 +2329,10 @@ fn records_counted(
             && let Some(records) =
                 tile_records(data, at, hi, Some(declared), element_count, &mut budget)
         {
-            let end = records.last().map_or(at, |r| r.end);
-            return (!another_list(data, end, hi, &mut budget)).then_some(records);
+            return Some(records);
         }
     }
     None
-}
-
-/// Whether a second counted list follows the one that ends at ``end`` (twin:
-/// ``_another_list``). A store can hold one list per body, each with a count
-/// and an element space of its own, so the count of the first one must not be
-/// what drops the others.
-fn another_list(data: &[u8], end: usize, hi: usize, budget: &mut i64) -> bool {
-    for (declared, at) in facet_counts(data, end, hi) {
-        if declared > 1
-            && declared <= (hi - at) / 7
-            && tile_records(data, at, hi, Some(declared), 65_535, budget)
-                .is_some_and(|records| !records.is_empty())
-        {
-            return true;
-        }
-        if *budget < 0 {
-            break;
-        }
-    }
-    false
 }
 
 /// The records that the count of the file asks for and no reader took (#1241,
@@ -4579,28 +4558,17 @@ pub fn decode_composite_store(
     // skipped slivers where the multiregion reading is clean
     // (MB-Torpedo-rail-Bow-YR), and adoption already requires the
     // degenerate-free merge.
-    // A manifold reading can still refuse records whose references belong to
-    // another body's element space; the per-region reading has them.
-    let broken = chosen.degenerate > 0 || !mesh::mesh_stats(&chosen.triangles).manifold;
     if !chosen.triangles.is_empty()
-        && (broken || chosen.info.extended_header_declined.is_some_and(|n| n > 0))
+        && (chosen.degenerate > 0 || !mesh::mesh_stats(&chosen.triangles).manifold)
     {
         match decode_multiregion(data, span.body_lo, span.body_hi) {
             MrOutcome::NotFamily => {}
             MrOutcome::FamilyDeclined(reason) => {
-                if broken {
-                    chosen.info.multiregion_declined = Some(reason);
-                }
+                chosen.info.multiregion_declined = Some(reason);
             }
             MrOutcome::Adopted(cand) => {
                 let cand_stats = mesh::mesh_stats(&cand.triangles);
-                let complete = !cand.info.extended_header_declined.is_some_and(|n| n > 0)
-                    && cand.triangles.len() > chosen.triangles.len();
-                if !cand.triangles.is_empty()
-                    && cand_stats.manifold
-                    && cand.degenerate == 0
-                    && (broken || complete)
-                {
+                if !cand.triangles.is_empty() && cand_stats.manifold && cand.degenerate == 0 {
                     chosen = CompositeDecode {
                         kept_loop_tris: Vec::new(),
                         kept_loop_count: 0,
@@ -4612,7 +4580,7 @@ pub fn decode_composite_store(
                         curves: cand.curves,
                         space_offsets: cand.space_offsets,
                     };
-                } else if broken {
+                } else {
                     chosen.info.multiregion_declined = Some(format!(
                         "decoded {} reps: the merged mesh is not adopted \
                          (manifold={}, degenerate={}, triangles={})",
