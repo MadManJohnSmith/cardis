@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import mmap
+import os
 from pathlib import Path
 
 from catpart.export.atomic import write_atomically
@@ -134,6 +135,9 @@ def export_mesh(
     writer = _FORMAT_WRITERS[resolved_fmt]
     try:
         with open(path, "rb") as fh:
+            # mmap refuses an empty file with ValueError, not OSError.
+            if os.fstat(fh.fileno()).st_size == 0:
+                raise ExportError("missing-geometry-store", f"empty file (0 bytes): {path}")
             data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
     except OSError as exc:
         raise ExportError("unreadable-file", str(exc)) from exc

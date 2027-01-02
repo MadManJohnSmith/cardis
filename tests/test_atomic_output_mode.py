@@ -75,3 +75,31 @@ def test_a_failed_write_keeps_the_target_and_leaves_no_temp_file(tmp_path) -> No
         write_atomically(target, fail)
     assert target.read_bytes() == b"old"
     assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes")
+def test_a_pipe_target_is_written_to_not_replaced(tmp_path) -> None:
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    # Open the read end first, without blocking, so the writer can open.
+    reader = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        write_atomically(pipe, lambda fh: fh.write(b"mesh"))
+        assert os.read(reader, 16) == b"mesh"
+    finally:
+        os.close(reader)
+    assert stat.S_ISFIFO(pipe.stat().st_mode)
+
+
+def test_a_failed_write_keeps_the_old_file_and_no_temp_file(tmp_path) -> None:
+    out = tmp_path / "m.ply"
+    out.write_bytes(b"old")
+
+    def boom(fh):
+        fh.write(b"half")
+        raise RuntimeError("stop")
+
+    with pytest.raises(RuntimeError):
+        write_atomically(out, boom)
+    assert out.read_bytes() == b"old"
+    assert list(tmp_path.iterdir()) == [out]
