@@ -52,3 +52,21 @@ def test_a_name_holding_a_newline_keeps_its_colon_form():
     assert fa.DOT_SHAPE.match("Ba\nr.2")
     doc = _product(b"Bar", b"_DescriptionInst", b"Ba\nr:1", b"_InstanceName", b"Bar_1")
     assert [i["instance_name"] for i in doc["instances"]] == ["Ba\nr:1"]
+
+
+def test_the_undecodable_warning_counts_records_as_the_decoder_does():
+    def record(object_id):
+        return (
+            b"\xb5\x13\x27\x79" + struct.pack("<I", object_id) + b"\x80"
+            + struct.pack("<15d", 1, 2, 3, 1, *[0] * 11)
+        )
+
+    connector = b"\xb5\x13\x0e\x49" + bytes(4) + b"\x80" + bytes(56)
+    items = (b"_DescriptionInst", b"_InstanceName", b"_x", b"Bar", b"_DescriptionInst",
+             b"Bar:1", b"_InstanceName", b"Bar_1", b"_Position")
+    doc = fa.read_product_structure(
+        b"V5_CFV2\x00" + bytes(40) + _pool(*items) + bytes(16)
+        + record(7) + record(8) + record(9) + connector + record(10) + bytes(16)
+    )
+    details = [w["detail"] for w in doc["warnings"] if w["class"] == "undecodable-placement"]
+    assert details and "(3 records for 1 instances)" in details[0]
