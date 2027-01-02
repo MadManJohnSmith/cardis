@@ -2185,7 +2185,7 @@ def read_product_structure(
                     "class": "undecodable-placement",
                     "detail": (
                         "constraint mesh override or unresolvable transform records "
-                        f"({len(parse_129b_transform_records(data))} records for "
+                        f"({len(parse_129b_transform_records(data, skip_connectors=True))} records for "
                         f"{len(instances)} instances)"
                     ),
                 })
