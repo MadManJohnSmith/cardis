@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""dyn-987: per TR-1700 product, unmatched faces and the reason on record; the Audi gap.
+"""dyn-987: totals of the TR-1700 and Audi re-measurement, before and after.
 
-Reads committed files only. ``--check`` recomputes the outputs and writes nothing.
+Reads committed files only.  The per-product, per-assignment and per-triangle
+tables come from ``scan_dyn987_tr1700_rerun.py`` and
+``scan_dyn987_audi_missing.py``, which need the parts.  ``--check`` recomputes
+the summary and writes nothing.
 """
 
 from __future__ import annotations
@@ -15,13 +18,11 @@ from collections import Counter
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parents[2] / "docs/evidence/data"
-PRODUCTS_OUT = "dyn-987-tr1700-products.csv"
-SUMMARY_OUT = "dyn-987-summary.csv"
-STERN = "MD-Medio-Stern"
-
-PRODUCT_HEADER = [
-    "step_file", "product_name", "catpart_stem", "oracle_faces", "matched_faces",
-    "unmatched_faces", "wave6_status", "wave6_cause", "record", "evidence", "detail",
+OUT = "dyn-987-summary.csv"
+REASONS = [
+    "missing_solid_export", "offset_or_radius_mismatch", "angle_mismatch",
+    "extra_or_missing_face_count", "frame_unaligned", "unsupported_surface_type",
+    "other_reason",
 ]
 
 
@@ -30,106 +31,88 @@ def rows(name: str) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def products() -> list[dict[str, object]]:
-    matched = Counter(
-        (r["step_file"], r["product_name"]) for r in rows("n502-issue83-rerun-matched-faces.csv")
-    )
-    measured = {r["product_name"]: r for r in rows("n503-exported-unmatched-products.csv")}
-    refused = {r["stem"]: r for r in rows("n503-medio-stern-sample.csv") if r["status"] == "refused"}
-    out = []
-    for r in rows("n501-tr1700-product-failure.csv"):
-        faces = int(r["oracle_faces"])
-        got = matched[(r["step_file"], r["product_name"])]
-        stems = [s for s in r["catpart_stem"].split(";") if s]
-        stern = r["step_file"] == STERN
-        named = [refused[s] for s in stems if s in refused] if stern else []
-        detail = ""
-        if got == faces:
-            record, evidence = "all faces matched", "measured"
-        elif r["wave6_status"] == "no_catpart":
-            record, evidence = "no CATPart stem for the product", "proven-by-name-join"
-        elif stern and r["product_name"] in measured:
-            row = measured[r["product_name"]]
-            record, evidence = f"dyn-868: {row['top_cause']}", "measured-2026-12-21"
-            detail = f"{row['top_cause_faces']} faces in the top cause"
-        elif named and len(named) == len(stems):
-            record, evidence = f"dyn-860: refused {named[0]['refusal']}", "measured-2026-12-21"
-            detail = " | ".join(n["detail"] for n in named)
-        elif r["wave6_status"] == "refused" and got:
-            record, evidence = "wave-6 refusal no longer holds: faces match today", "no-reason"
-        elif r["wave6_status"] == "refused":
-            record, evidence = f"wave-6: refused {r['wave6_cause']}", "old-label"
-        else:
-            record, evidence = f"{r['wave6_status']} in wave-6, no later record", "no-reason"
-        out.append({
-            "step_file": r["step_file"], "product_name": r["product_name"],
-            "catpart_stem": r["catpart_stem"], "oracle_faces": faces, "matched_faces": got,
-            "unmatched_faces": faces - got, "wave6_status": r["wave6_status"],
-            "wave6_cause": r["wave6_cause"], "record": record, "evidence": evidence,
-            "detail": detail,
-        })
-    return out
+def export_class(states: list[bool]) -> str:
+    if not states:
+        return "no-catpart"
+    if all(states):
+        return "all-parts-exported"
+    return "some-parts-exported" if any(states) else "no-part-exported"
 
 
-def summary(table: list[dict[str, object]]) -> list[dict[str, object]]:
-    out = []
+def summary() -> list[dict[str, object]]:
+    out: list[dict[str, object]] = []
 
-    def add(section: str, key: str, count: object, faces: object = "") -> None:
-        out.append({"section": section, "key": key, "count": count, "faces": faces})
+    def add(section: str, key: str, before: object, after: object) -> None:
+        out.append({"section": section, "key": key, "before": before, "after": after})
 
-    add("tr1700", "products", len(table), sum(r["oracle_faces"] for r in table))
-    for evidence in ("proven-by-name-join", "measured-2026-12-21", "old-label", "no-reason"):
-        hit = [r for r in table if r["evidence"] == evidence and r["unmatched_faces"]]
-        add("unmatched_products", evidence, len(hit), sum(r["unmatched_faces"] for r in hit))
-    short = [r for r in table if r["unmatched_faces"]]
-    add("unmatched_products", "all", len(short), sum(r["unmatched_faces"] for r in short))
+    old = rows("n502-issue83-rerun-per-step.csv")
+    new = rows("dyn-987-issue83-per-step.csv")
+    for key in ("oracle_faces_total", "faces_matched_halfcyl", "solids_paired",
+                "parts_total", "parts_exported", "parts_failed"):
+        add("tr1700", key, sum(int(r[key]) for r in old), sum(int(r[key]) for r in new))
+    for a, b in zip(old, new, strict=True):
+        assert a["step_file"] == b["step_file"]
+        add("tr1700_matched_by_step", a["step_file"],
+            a["faces_matched_halfcyl"], b["faces_matched_halfcyl"])
 
-    totals = {(r["section"], r["key"]): r["count"] for r in rows("n502-issue83-rerun-summary.csv")}
-    add("assignments", "all", totals[("part", "parts_total")])
-    add("assignments", "failing", totals[("part", "parts_failed")])
-    sample = [r for r in rows("n503-medio-stern-sample.csv") if r["status"] == "refused"]
-    add("assignments", "failing_named_with_refusal", len(sample))
-    add("assignments", "failing_not_named", int(totals[("part", "parts_failed")]) - len(sample))
+    products = rows("dyn-987-tr1700-products.csv")
+    states: dict[tuple[str, str], list[bool]] = {}
+    for r in rows("dyn-987-tr1700-assignments.csv"):
+        states.setdefault((r["step_file"], r["product_name"]), []).append(r["status"] == "exported")
+    short = [r for r in products if int(r["unmatched_faces"])]
+    for reason in REASONS:
+        add("unmatched_faces_by_reason", reason, "", sum(int(r[reason]) for r in short))
+    faces: Counter = Counter()
+    for r in short:
+        key = export_class(states.get((r["step_file"], r["product_name"]), []))
+        faces[key] += int(r["unmatched_faces"])
+    for key, count in sorted(faces.items()):
+        add("unmatched_faces_by_product_export", key, "", count)
+    causes = Counter(r["cause"] for r in rows("dyn-987-tr1700-assignments.csv")
+                     if r["status"] != "exported")
+    for key, count in sorted(causes.items()):
+        add("assignments_not_exported", key, "", count)
+
+    mesh = rows("dyn-987-tr1700-mesh-ab.csv")
+    changed = [r for r in mesh if r["changed"] == "1"]
+    add("tr1700_mesh", "parts", len(mesh), len(mesh))
+    add("tr1700_mesh", "changed_parts", "", len(changed))
+    add("tr1700_mesh", "parts_with_more_triangles", "",
+        sum(int(r["triangles_fix"]) > int(r["triangles_main"]) for r in changed))
+    add("tr1700_mesh", "parts_with_fewer_triangles", "",
+        sum(int(r["triangles_fix"]) < int(r["triangles_main"]) for r in changed))
+    add("tr1700_mesh", "triangles", sum(int(r["triangles_main"]) for r in mesh),
+        sum(int(r["triangles_fix"]) for r in mesh))
+    add("tr1700_mesh", "parts_below_the_1275_parent", "",
+        sum(r["triangles_before_1275"] != ""
+            and int(r["triangles_fix"]) < int(r["triangles_before_1275"]) for r in changed))
 
     audi = json.loads((DATA / "phase4-weld-diagnosis-audi.json").read_text(encoding="utf-8"))
-    add("audi", "reference_triangles", audi["ref_triangles"])
-    add("audi", "exported_triangles", audi["ours_triangles"])
-    add("audi", "missing_triangles", audi["ref_triangles"] - audi["ours_triangles"])
-    add("audi", "missing_area_mm2", round(audi["area_ref_mm2"] - audi["area_ours_mm2"]))
-    add("audi", "missing_triangles_identified", 0)
+    missing = rows("dyn-987-audi-missing-triangles.csv")
+    add("audi", "reference_triangles", audi["ref_triangles"], audi["ref_triangles"])
+    add("audi", "missing_triangles", audi["ref_triangles"] - audi["ours_triangles"], len(missing))
+    add("audi", "missing_area_mm2", round(audi["area_ref_mm2"] - audi["area_ours_mm2"]),
+        round(sum(float(r["area_mm2"]) for r in missing)))
     return out
-
-
-def render(header: list[str], table: list[dict[str, object]]) -> str:
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, header, lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(table)
-    return buffer.getvalue()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    table = products()
-    outputs = {
-        PRODUCTS_OUT: render(PRODUCT_HEADER, table),
-        SUMMARY_OUT: render(["section", "key", "count", "faces"], summary(table)),
-    }
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, ["section", "key", "before", "after"], lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(summary())
+    path = DATA / OUT
     if not args.check:
-        for name, text in outputs.items():
-            (DATA / name).write_text(text, encoding="utf-8")
+        path.write_text(buffer.getvalue(), encoding="utf-8")
         return 0
-    stale = [
-        name for name, text in outputs.items()
-        if not (DATA / name).is_file() or (DATA / name).read_text(encoding="utf-8") != text
-    ]
-    for name in stale:
-        print(f"FAIL {name} differs from a rebuild")
-    if not stale:
-        print("PASS dyn-987")
-    return 1 if stale else 0
+    if not path.is_file() or path.read_text(encoding="utf-8") != buffer.getvalue():
+        print(f"FAIL {OUT} differs from a rebuild")
+        return 1
+    print("PASS dyn-987")
+    return 0
 
 
 if __name__ == "__main__":
