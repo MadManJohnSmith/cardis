@@ -76,7 +76,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = patch.apply_patches(data, edits)
         with args.output.open("xb") as handle:
-            handle.write(result.data)
+            try:
+                handle.write(result.data)
+                handle.flush()
+            except OSError:
+                # This run created the file: a half copy must not stay.
+                args.output.unlink(missing_ok=True)
+                raise
     except (patch.PatchError, OSError) as error:
         return _fail(str(error))
     print(

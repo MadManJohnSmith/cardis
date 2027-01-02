@@ -341,3 +341,17 @@ def test_cli_exit_codes(
     with pytest.raises(SystemExit) as usage:
         main_rewrite([str(document)])
     assert usage.value.code == 2
+
+
+def test_a_write_that_fails_leaves_no_partial_output(
+    document: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full_disk(plan, data, fh):
+        fh.write(b"half")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(rewrite, "_write", full_disk)
+    out = tmp_path / "out.CATPart"
+    with pytest.raises(rewrite.RewriteError, match="io-error"):
+        rewrite.rewrite_file(document, out)
+    assert not out.exists()

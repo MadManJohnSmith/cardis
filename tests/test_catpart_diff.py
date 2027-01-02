@@ -21,7 +21,7 @@ import pytest
 from catpart.diff import SECTIONS_SCHEMA, diff_sections, sections_text
 from catpart.diff import sections as sections_mod
 from catpart.diff.__main__ import main
-from fixtures_gen import build_fixture
+from fixtures_gen import build_catpart, build_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -173,3 +173,17 @@ def test_cli_subprocess_json(tmp_path):
     document = json.loads(proc.stdout)
     assert document["version_diff"]["file"]["identical"] is True
     assert document["sections"]["containers"]["changed"] == {}
+
+
+def test_non_finite_vertex_gives_valid_json(monkeypatch):
+    # A damaged part can decode one vertex as NaN: no NaN may reach the JSON.
+    vertices = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, float("nan"))]
+    monkeypatch.setattr(
+        sections_mod, "_export_data", lambda data: ({}, vertices, [(0, 1, 2)])
+    )
+    blob = build_catpart()
+    mesh = sections_mod.section_mesh(blob, blob)
+    json.dumps(mesh, allow_nan=False)
+    assert "area" not in mesh["a"]
+    assert "not finite" in mesh["a"]["area_note"]
+    assert mesh["distance"]["a_to_b"] == {"max": 0.0, "mean": 0.0}
