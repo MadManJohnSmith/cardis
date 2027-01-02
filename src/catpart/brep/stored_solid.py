@@ -1725,6 +1725,19 @@ def _meshed_end(point: Point3, ends: Sequence[tuple[Edge, int]], mesh: _Near) ->
     return found[0] if len(found) == 1 else point
 
 
+def _on_chord(edge: Edge, start: Point3, end: Point3) -> bool:
+    """The curve of ``edge`` is on the straight segment from start to end."""
+    along = tuple(b - a for a, b in zip(start, end))
+    square = sum(x * x for x in along)
+    for part in (0.25, 0.5, 0.75):
+        point = edge.point(edge.t_start + part * (edge.t_end - edge.t_start))
+        t = sum((p - a) * x for p, a, x in zip(point, start, along)) / square if square else 0.0
+        foot = tuple(a + min(max(t, 0.0), 1.0) * x for a, x in zip(start, along))
+        if math.dist(point, foot) > SAME_POINT_MM:
+            return False
+    return True
+
+
 def _straight(edge: Edge) -> bool:
     if edge.form.kind == LINE_FORM and edge.surface.kind == PLANE:
         return True
@@ -2044,7 +2057,8 @@ class _Writer:
         corners go apart again.
 
         With ``mesh``, a corner that the mesh has at none of its points goes
-        to the one stored end that it does have (dyn-996).
+        to the one stored end that it does have (dyn-996), unless that puts
+        two edges in one place.
         """
         found: dict[int, list[tuple[int, int, Point3]]] = collections.defaultdict(list)
         for edge_id in edge_ids:
@@ -2057,6 +2071,8 @@ class _Writer:
             for vertex, *pair in _thin(*map(self.store.edge, loop)) if len(loop) == 2 else ():
                 apart[vertex].append(tuple(pair))
         placed: dict[tuple[int, int], tuple[int, int]] = {}
+        #: Where each corner that went to a mesh end was before.
+        moved: dict[tuple[int, int], Point3] = {}
         for vertex, ends in found.items():
             for number, group in enumerate(
                 _groups([point for _e, _s, point in ends], apart.get(vertex, ()))
@@ -2067,12 +2083,46 @@ class _Writer:
                 here = [(self.store.edge(ends[i][0]), ends[i][1]) for i in group]
                 agreed = _agreed_end(here)
                 point = agreed or _corner(middle, here)
-                if mesh is not None:
-                    point = _meshed_end(point, here, mesh)
+                if mesh is not None and (meshed := _meshed_end(point, here, mesh)) != point:
+                    moved[vertex, number], point = point, meshed
                 self.points[vertex, number] = point
                 placed.update({ends[i][:2]: (vertex, number) for i in group})
         for edge_id in edge_ids:
             self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
+        self._keep_apart(edge_ids, moved)
+
+    def _keep_apart(self, edge_ids: set[int], moved: dict[tuple[int, int], Point3]) -> None:
+        """Take back the moves that put a curve on a straight edge beside it.
+
+        Two edges with the same two corners, one straight and one curved, are
+        one line twice when the move takes the chord onto the curve.  A solid
+        with them crosses itself.
+        """
+        if not moved:
+            return
+        beside: dict[frozenset, list[Edge]] = collections.defaultdict(list)
+        for edge_id in sorted(edge_ids):
+            beside[frozenset(self.ends[edge_id])].append(self.store.edge(edge_id))
+        pairs = [
+            (line, curve)
+            for edges in beside.values()
+            for line, curve in itertools.permutations(edges, 2)
+            if _straight(line) and not _straight(curve)
+        ]
+        # A move taken back changes the chords of the other edges at its corner.
+        changed = True
+        while changed:
+            changed = False
+            for line, curve in pairs:
+                corners = self.ends[line.record_id]
+                back = [corner for corner in corners if corner in moved]
+                if not back or not _on_chord(curve, *(self.points[c] for c in corners)):
+                    continue
+                if _on_chord(curve, *(moved.get(c, self.points[c]) for c in corners)):
+                    continue
+                for corner in back:
+                    self.points[corner] = moved.pop(corner)
+                changed = True
 
     def step(self, start: tuple[int, int], end: tuple[int, int]) -> int:
         """The edge between two corners that are one vertex in the store."""
