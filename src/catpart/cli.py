@@ -1319,7 +1319,6 @@ def main_render(argv: list[str] | None = None, *, prog: str | None = None) -> in
     return 1 if had_error else 0
 
 
-@quiet_broken_pipe
 @quiet_broken_pipe_json
 def main_rewrite(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-rewrite`` console script (N-520, #889).
