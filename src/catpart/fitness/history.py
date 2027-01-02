@@ -62,7 +62,7 @@ REASON_BASELINE_CORPUS_CHANGED = (
     "baseline: previous accepted row has a different corpus digest"
 )
 REASON_BASELINE_NO_L2 = "baseline: previous accepted row has no L2 scalar"
-REASON_REJECTED_UNMEASURED = "no file of a split matches the manifest on disk"
+REASON_REJECTED_UNMEASURED = "not every manifest file was measured (absent, or sha256 differs)"
 REASON_ACCEPTED = "dev rose and held-out did not fall"
 REASON_ACCEPTED_L2 = "L2 dev rose with L1 dev flat"
 REASON_REJECTED_DEV = "dev did not rise"
