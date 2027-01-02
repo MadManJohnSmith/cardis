@@ -1,6 +1,6 @@
 ## Summary
 
-Rule `rate`: L2 Dev holds at 93.92% (1,297/1,381), also printed 93.9% and 94%.
+Rule `rate`: L2 Dev holds at 94.50% (1,305/1,381), also printed 94.5% and 94%.
 This change lifts L2 to 94.1% on Dev.
 Exact STEP: 44.10% now, 38.38% under dyn-125; parity 100% on both.
 L3 is 60.87% done.

@@ -80,12 +80,15 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # unchanged.
 # Re-pinned for 65329ee154d0 (2027-01-01): the emitter takes curve-entry loops
 # whole or not at all. Rules and tolerances are unchanged.
+# Re-pinned for dyn-975 (2027-01-01): the stored-solid fallback has a last road,
+# the mesh road with patch border lines. The first attempt is unchanged, and so
+# are the rules and tolerances.
 # Re-pinned for dyn-987 (#1833): a part with several counted facet lists takes
 # the other lists only when that keeps every solid of the first-list reading.
 # Rules and tolerances are unchanged.
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "5d8ff21d1b557c202f68e4e7b3ae9a8957c70adc28b909625b8602f5eff136c5",
-    "scripts/triage/exact_step_emitter.py": "06e4f15a3503254a99ca40733816330d0026b1a50cc1440d02029920cadb56b1",
+    "scripts/triage/exact_step_emitter.py": "4bcffd54a1ed3abef7dfc3c46fcf6ab23b902aedc933c8bee4bb528293259755",
     "scripts/triage/exact_step_validate.py": "34e1cded51d85472d1ff7b9e824eca4e0403603dd459a051223d03335242b316",
     "src/catpart/brep/exact_types.py": "58ebbbe62c0880cad4fc906f2de181c354742482267929180e3576ce2bfcbf4c",
 }

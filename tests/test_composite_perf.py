@@ -471,19 +471,27 @@ def test_benchmark_loop_triangles_speedup():
     points = [(rng.uniform(-10, 10), rng.uniform(-10, 10), rng.uniform(-10, 10)) for _ in range(400)]
     idxs = list(range(400))
     clock = time.perf_counter if sys.platform == "win32" else time.thread_time
+
+    def sample(function, reps: int) -> float:
+        start = clock()
+        for _ in range(reps):
+            function(0x42, idxs, points)
+        return clock() - start
+
+    # A single call is shorter than the CPU clock tick on some hosts, which
+    # reads it as zero. Each sample repeats the call until it lasts 20 ms.
+    reps = 1
+    while sample(ref_loop_triangles, reps) < 0.02:
+        reps *= 2
     best_old = best_new = math.inf
-    # One window of 201 pairs lasts some 50 ms, all of which a busy host can
-    # slow. Later windows only lower the two minima; the limit stays the same.
+    # A busy host can slow one whole window. Later windows only lower the two
+    # minima; the limit stays the same.
     for attempt in range(10):
         if attempt:
             time.sleep(0.2)
-        for _ in range(201):
-            start = clock()
-            ref_loop_triangles(0x42, idxs, points)
-            best_old = min(best_old, clock() - start)
-            start = clock()
-            _loop_triangles(0x42, idxs, points)
-            best_new = min(best_new, clock() - start)
+        for _ in range(9):
+            best_old = min(best_old, sample(ref_loop_triangles, reps))
+            best_new = min(best_new, sample(_loop_triangles, reps))
         if best_new / best_old < 0.9:
             break
     ratio = best_new / best_old

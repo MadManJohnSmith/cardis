@@ -1081,6 +1081,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn975_shell_residue.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn976_version_census.py"
 args = ["--check"]
 corpus_free = true
@@ -1099,6 +1106,13 @@ script = "scripts/triage/build_dyn978_unfit_c_blockers.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn980_exact_dev.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
 status = "green"
 
 [[check]]
@@ -1127,6 +1141,13 @@ script = "scripts/triage/build_dyn985_format_claims.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.5
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn986_four_parts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]

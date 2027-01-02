@@ -738,3 +738,47 @@ def test_both_emitters_take_whole_curve_loops(tmp_path: Path, monkeypatch) -> No
             emit(_part_file(tmp_path))
     assert seen == [True, True]
     assert composite._WHOLE_CURVE_LOOPS.get() is False
+
+
+@pytest.mark.parametrize(
+    ("stored", "edges", "road"),
+    [
+        (True, 1, "framed_solids"),
+        (False, 1, "border_lines"),
+        (False, 0, None),
+    ],
+)
+def test_border_lines_come_after_the_stored_solids(
+    tmp_path: Path, monkeypatch, stored: bool, edges: int, road: str | None
+) -> None:
+    """The mesh road with border lines never takes the place of decoded solids."""
+    vertices, triangles, groups = _box()
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+    monkeypatch.setattr(ese, "read_records", lambda _data: None)
+    solid = ese.ExactStepExport(
+        step_text="ISO-10303-21;\nEND-ISO-10303-21;\n",
+        faces=(),
+        shell_count=1,
+        chord_vol_tol_rel=1e-6,
+        refusal=None,
+        metadata={},
+    )
+    monkeypatch.setattr(
+        ese,
+        "framed_solid_step",
+        lambda *_args: solid if stored else ese._refusal("stored-solid: no-store"),
+    )
+
+    def mesh_road(_path, **_kwargs):
+        # What the real road does when edges left their patch.
+        ese.exact_solid._BORDER_LINES.get().extend([1] * edges)
+        return solid, vertices, triangles
+
+    monkeypatch.setattr(ese, "emit_exact_step", mesh_road)
+
+    export = ese.emit_stored_solid_fallback(_part_file(tmp_path))[0]
+
+    if road is None:
+        assert export.refusal == "stored-solid-fallback-refused"
+    else:
+        assert export.metadata["road"] == road
