@@ -11,7 +11,7 @@ Issue #871.
 
 ## Question
 
-Five of the parts that dyn-971 found past the emitter cap spend their time in
+Seven of the parts that dyn-971 found past the emitter cap spend their time in
 the decoded-guided resplit, which projected every vertex of a group onto up to
 sixteen decoded patches. Does skipping the projections that cannot change the
 result bring them under 300 [derived: metric emitter cap] s with the same outcome?
@@ -28,7 +28,7 @@ which already returned `None` in that case.
 Each part was run with
 `python scripts/triage/exact_step_emitter.py --part <file> --out-stp <out> --json`
 pinned to one core. The earlier walls are the committed rows of dyn-971 and,
-for `50c37f72816f`, dyn-986.
+for `08ab03c16e7c`, `1f9685813701` and `50c37f72816f`, dyn-986.
 
 ```sh
 python scripts/triage/build_dyn995_hull_prefilter.py --check
@@ -39,6 +39,8 @@ python scripts/triage/build_dyn995_hull_prefilter.py --check
 <!-- dyn-995:result-table:begin (written by the builder from the CSV; do not edit) -->
 | sha12 | before_wall_s | after_wall_s | after_reason | under_300_s_after |
 |---|---|---|---|---|
+| 08ab03c16e7c | 8895.8 | 617.4 | unfitted-faces | no |
+| 1f9685813701 | 7773.1 | 399.3 | unfitted-faces | no |
 | 50c37f72816f | 7202.4 | 539.6 | unfitted-faces | no |
 | 6dc601c83817 | 411.5 | 332.1 | unfitted-faces | no |
 | 839fb40ca8ec | 1098.7 | 209.1 | unfitted-faces | yes |
@@ -46,7 +48,7 @@ python scripts/triage/build_dyn995_hull_prefilter.py --check
 | e30385fe62d9 | 1005.1 | 212.1 | unfitted-faces | yes |
 <!-- dyn-995:result-table:end -->
 
-Three of the five parts now end under 300 [derived: metric emitter cap] s. All five are still refused as
+Three of the seven parts now end under 300 [derived: metric emitter cap] s. All seven are still refused as
 `unfitted-faces`, so no part becomes exact: the change turns a timeout into a
 refusal with a reason.
 
