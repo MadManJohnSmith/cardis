@@ -1,11 +1,11 @@
 ---
 sources:
-  - docs/evidence/data/dyn-1007-diff-memory.csv
-  - docs/evidence/data/dyn-1007-sweep.csv
-  - docs/evidence/data/dyn-1007-revisions.csv
-  - docs/evidence/data/dyn-1007-flags.csv
+  - docs/evidence/data/dyn-1008-diff-memory.csv
+  - docs/evidence/data/dyn-1008-sweep.csv
+  - docs/evidence/data/dyn-1008-revisions.csv
+  - docs/evidence/data/dyn-1008-flags.csv
 ---
-# dyn-1007: peak memory of `cardis diff` (2027-01-02)
+# dyn-1008: peak memory of `cardis diff` (2027-01-02)
 
 Issue #798.
 
@@ -16,26 +16,26 @@ be lowered with the same output? Base `main @ 5786224e8`.
 
 ## Method and reproduce
 
-`scripts/triage/dyn1007_diff_memory.py` runs the base tree and this one on the
+`scripts/triage/dyn1008_diff_memory.py` runs the base tree and this one on the
 same pairs and records CPU seconds, peak RSS and a hash of the `--json` output.
-`build_dyn1007_diff_memory.py --check` recomputes the table.
+`build_dyn1008_diff_memory.py --check` recomputes the table.
 
 ```sh
-python scripts/triage/dyn1007_diff_memory.py sweep BASE/src OUT.csv
-python scripts/triage/dyn1007_diff_memory.py revisions BASE/src OUT.csv CACHE 100
-python scripts/triage/build_dyn1007_diff_memory.py --check
+python scripts/triage/dyn1008_diff_memory.py sweep BASE/src OUT.csv
+python scripts/triage/dyn1008_diff_memory.py revisions BASE/src OUT.csv CACHE 100
+python scripts/triage/build_dyn1008_diff_memory.py --check
 ```
 
 ## Result
 
-<!-- dyn-1007:result-table:begin (written by the builder from the CSV; do not edit) -->
+<!-- dyn-1008:result-table:begin (written by the builder from the CSV; do not edit) -->
 | set | diffs | cpu_s_base | cpu_s_head | peak_mb_base | peak_mb_head | mean_peak_mb_base | mean_peak_mb_head | outputs_differ |
 |---|---|---|---|---|---|---|---|---|
 | 12 largest parts, each with itself and the next | 24 | 351.7 | 356.4 | 1322 | 980 | 500 | 399 | 0 |
 | consecutive revisions | 42 | 16.8 | 16.8 | 123 | 122 | 64 | 64 | 0 |
 | consecutive revisions, both options | 42 | 25.4 | 25.6 | 126 | 126 | 64 | 64 | 0 |
 | largest part, both options | 2 | 154.0 | 152.6 | 1611 | 1610 | 1515 | 1514 | 0 |
-<!-- dyn-1007:result-table:end -->
+<!-- dyn-1008:result-table:end -->
 
 - The peak was both files held at once on top of the export of one of them.
   `diff_files` lets the first file go while it scans the second, reads it again

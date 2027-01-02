@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dyn-1007: peak memory and time of ``cardis diff``, base tree against this one.
+"""dyn-1008: peak memory and time of ``cardis diff``, base tree against this one.
 
 ``sweep BASE_SRC OUT.csv`` diffs the largest Dev parts (each with itself and
 with the next one) under both trees.  ``revisions BASE_SRC OUT.csv CACHE N``

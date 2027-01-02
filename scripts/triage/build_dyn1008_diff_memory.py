@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the dyn-1007 CSV and the Result table of its note (issue #798).
+"""Build the dyn-1008 CSV and the Result table of its note (issue #798).
 
-Reads the three sweeps written by ``dyn1007_diff_memory.py`` and writes
-``docs/evidence/data/dyn-1007-diff-memory.csv`` and the note's table.
+Reads the three sweeps written by ``dyn1008_diff_memory.py`` and writes
+``docs/evidence/data/dyn-1008-diff-memory.csv`` and the note's table.
 ``--check`` recomputes and compares, writing nothing.
 """
 
@@ -15,17 +15,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2027-01-02-dyn-1007-diff-memory.md"
+NOTE = ROOT / "docs/evidence/2027-01-02-dyn-1008-diff-memory.md"
 DATA = ROOT / "docs/evidence/data"
-CSV = DATA / "dyn-1007-diff-memory.csv"
-BEGIN = "<!-- dyn-1007:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-1007:result-table:end -->"
+CSV = DATA / "dyn-1008-diff-memory.csv"
+BEGIN = "<!-- dyn-1008:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-1008:result-table:end -->"
 FIELDS = ("set", "diffs", "cpu_s_base", "cpu_s_head", "peak_mb_base", "peak_mb_head",
           "mean_peak_mb_base", "mean_peak_mb_head", "outputs_differ")
 
 
 def _rows(name: str, flags: str) -> list[dict[str, str]]:
-    with open(DATA / f"dyn-1007-{name}.csv", newline="") as fh:
+    with open(DATA / f"dyn-1008-{name}.csv", newline="") as fh:
         return [r for r in csv.DictReader(fh) if r["flags"] == flags]
 
 
@@ -90,13 +90,13 @@ def main(argv: list[str] | None = None) -> int:
         stale = [p.relative_to(ROOT).as_posix() for p, text in want.items()
                  if not p.is_file() or p.read_text(encoding="utf-8") != text]
         if stale:
-            print(f"dyn-1007: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(f"dyn-1008: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
             return 1
-        print(f"dyn-1007: ok, {len(rows)} row(s)")
+        print(f"dyn-1008: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-1007: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(f"dyn-1008: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
     return 0
 
 
